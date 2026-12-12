@@ -59,12 +59,16 @@ static z72_u32 disp_information_visible(void)
         DISP_WORD(0xb202f764u)==DISP_INFORMATION_APP;
 }
 
+/* No master switch: the module owns the DISP cycle only while some Display
+ * differs from the camera's own screens. */
+static z72_u32 disp_custom_cycle(void) { return disp_customized(); }
+
 static int disp_overlays(void)
 {
-    if (!__atomic_load_n(&disp_active,__ATOMIC_ACQUIRE) || !(disp_settings()&DISP_MASTER)) return Z72_LCD_NATIVE;
+    if (!__atomic_load_n(&disp_active,__ATOMIC_ACQUIRE) || !disp_custom_cycle()) return Z72_LCD_NATIVE;
     if (disp_information_visible()) return 0;
     z72_u32 page=__atomic_load_n(&disp_preset_index,__ATOMIC_ACQUIRE);
-    if (!disp_photo_lcd() || page>=DISP_LIVE_PAGES) return Z72_LCD_NATIVE;
+    if (!disp_photo_lcd() || page>=DISP_LIVE_PAGES || disp_stock(page)) return Z72_LCD_NATIVE;
     z72_u32 layout=disp_components(page);
     return (int)(layout&DISP_GRID_MASK) |
            (layout&DISP_HISTOGRAM ? Z72_LCD_HISTOGRAM : 0) |
@@ -166,7 +170,7 @@ static void disp_update(void)
         if (disp_restore_pending) return;
     }
     if (!photo_mode || (!disp_photo_lcd() && !disp_information_visible()) ||
-        !(disp_settings()&DISP_MASTER)) {
+        !disp_custom_cycle()) {
         disp_restore(photo_mode);
         disp_suspended=0;
         return;
@@ -198,12 +202,14 @@ static void disp_update(void)
     if (!(disp_settings()&bit))
         __atomic_store_n(&disp_preset_index,disp_next(disp_preset_index),__ATOMIC_RELEASE);
     z72_u32 information=disp_preset_index==DISP_LIVE_PAGES;
+    /* A Display at its default is Nikon's own screen N with native masks. */
+    z72_u32 stock=disp_stock(disp_preset_index);
     z72_u32 layout=information ? 0 : disp_components(disp_preset_index);
-    z72_u32 base=information ? 4u : (layout&DISP_HORIZON) ? 3u : 0u;
-    z72_u32 details=layout&DISP_DETAILS;
+    z72_u32 base=information ? 4u : stock ? disp_preset_index : (layout&DISP_HORIZON) ? 3u : 0u;
+    z72_u32 details=stock ? DISP_DETAILS : layout&DISP_DETAILS;
     /* Show the native ISO adjustment text while the ISO button is held. */
     if (!information && DISP_BYTE(0xb202be70u)==5) details|=Z72_DISP_ISO;
-    z72_u32 key=(disp_preset_index<<8)|details;
+    z72_u32 key=(stock<<16)|(disp_preset_index<<8)|details;
     z72_u32 dirty=__atomic_exchange_n(&disp_dirty,0,__ATOMIC_ACQ_REL);
     if (key!=disp_mask_key || dirty) {
         /* Explicit ordinary status groups only. Unidentified controls,
@@ -215,7 +221,7 @@ static void disp_update(void)
              * AF operation. Leave the other outputs and third bank native. */
             for (z72_u32 bank=0;bank<2;++bank) {
                 z72_u32 mask=bank ? disp_operation_masks[i] : disp_masks[i];
-                if (!information) {
+                if (!information && !stock) {
                     z72_u32 visible=details&ordinary;
                     /* Cover page 0/3 in both native visibility nibbles. */
                     mask=(visible && (mask&1u)) ? 0x99u : 0u;
@@ -254,7 +260,7 @@ static z72_u32 disp_can_change(void)
      * earlier GUI pass having installed our layout. Consume the eligible DISP
      * request now; disp_update applies it when rendering can proceed. */
     if (DISP_BYTE(0xb202be70u) || (!disp_photo_lcd() && !disp_information_visible()) ||
-        !(disp_settings()&DISP_MASTER) || !disp_photo_mode()) return 0;
+        !disp_custom_cycle() || !disp_photo_mode()) return 0;
     /* Match the actual OSD/DISP handler (0x105543d3), rather than the zoom
      * handler's operation flags. Rendering-busy checks belong to disp_update. */
     if (disp_information_visible()) {
@@ -314,6 +320,7 @@ static void disp_horizon_white_balance(void)
     const z72_u32 widget=38;
     if (DISP_BYTE(0xb202be70u+0x19e)!=3 || DISP_BYTE(0xb202be70u+0x40) ||
         !disp_active || !disp_photo_lcd() || disp_preset_index>=DISP_LIVE_PAGES ||
+        disp_stock(disp_preset_index) ||
         !(disp_components(disp_preset_index)&Z72_DISP_STATUS)) return;
 
     z72_u32 descriptor=DISP_WORD(0x1094aa24u+4*widget);

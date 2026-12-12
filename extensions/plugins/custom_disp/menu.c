@@ -9,14 +9,14 @@
 
 typedef z72_u32 u32;
 enum view { ROOT, EDITOR, INFORMATION, GRID, CHOICE };
-enum label { TITLE, MASTER, STANDARD, MINIMAL, COMPOSITION, EXPOSURE, PARAMETER,
+enum label { TITLE, STANDARD, MINIMAL, COMPOSITION, EXPOSURE, PARAMETER,
              ENABLED, INFO, FRAMING, HISTOGRAM, HORIZON, HIGHLIGHTS,
              SHUTTER, APERTURE, ISO, MODE, RELEASE, FOCUS, OTHER, FOCAL,
              GRID_OFF_LABEL, FOLLOW, TWO, THIRDS, FOUR, GOLDEN, LABEL_COUNT };
 enum { ROW_ID=0x36c0, GRID_VALUE_SLOT=295 };
 static const unsigned char grid_styles[]={Z72_LCD_GRID_OFF,Z72_LCD_GRID_FOLLOW,Z72_LCD_GRID_TWO,
     Z72_LCD_GRID_THIRDS,Z72_LCD_GRID_FOUR,Z72_LCD_GRID_GOLDEN};
-static const unsigned char counts[]={6,6,8,6};
+static const unsigned char counts[]={5,6,8,6};
 static const unsigned short overlay_bits[]={DISP_HISTOGRAM,DISP_HORIZON,DISP_HIGHLIGHTS};
 
 struct list {
@@ -25,7 +25,7 @@ struct list {
 static struct list lists[4];
 static struct setup_switch_menu choice;
 static z72_open_setup_choice opener;
-static u32 callbacks[5],layout[4],cursor[4],preset,first_label,*parent_status,parent_row;
+static u32 callbacks[5],layout[4],cursor[4],preset,first_label;
 static enum view current,choice_parent;
 static struct z72_menu_back_patch nested[2];
 static const u32 *nested_header;
@@ -61,16 +61,15 @@ static u32 grid_row(void)
 static u32 value(enum view view,u32 row)
 {
     u32 flags=disp_settings();
-    if (view==ROOT) {
-        if (row==0) return flags&DISP_MASTER;
-        return flags&(row==5 ? DISP_INFO_PAGE : 1u<<(row-1));
-    }
+    if (view==ROOT) return flags&(row==DISP_LIVE_PAGES ? DISP_INFO_PAGE : 1u<<row);
     if (view==INFORMATION) return disp_components(preset)&(1u<<row);
     return row ? disp_components(preset)&overlay_bits[row-3] : flags&(1u<<preset);
 }
 
 static u32 boolean_status(u32 enabled) { return enabled ? 0xd2u : 0xd1u; }
-static u32 status(void) { return boolean_status(disp_settings()&DISP_MASTER); }
+/* No master switch: the row opens the Display list ("--"); the code's raised
+ * star shows while any Display differs from the camera's own screens. */
+static u32 status(void) { return 0xd7u; }
 
 static void refresh(void)
 {
@@ -129,11 +128,9 @@ static int save_switch(int enabled)
 {
     u32 row=cursor[choice_parent],bit;
     if (choice_parent==ROOT || (choice_parent==EDITOR && row==0)) {
-        bit=choice_parent==EDITOR ? 1u<<preset : row==0 ? DISP_MASTER : DISP_INFO_PAGE;
+        bit=choice_parent==EDITOR ? 1u<<preset : row==DISP_LIVE_PAGES ? DISP_INFO_PAGE : 1u<<row;
         u32 flags=disp_settings();
-        if (!disp_save_flags(enabled ? flags|bit : flags&~bit)) return 0;
-        if (bit==DISP_MASTER) setup_switch_set_status(parent_status,parent_row,enabled);
-        return 1;
+        return disp_save_flags(enabled ? flags|bit : flags&~bit);
     }
     bit=choice_parent==INFORMATION ? 1u<<row : overlay_bits[row-3];
     u32 layout_word=disp_components(preset);
@@ -148,8 +145,8 @@ static u32 select_row(u32 row)
         u32 next=(disp_components(preset)&~DISP_GRID_MASK)|((u32)grid_styles[row]<<Z72_LCD_GRID_SHIFT);
         return disp_save_components(preset,next) ? show(EDITOR) : 1;
     }
-    if (current==ROOT && row>=1 && row<=4) {
-        preset=row-1; cursor[EDITOR]=0;
+    if (current==ROOT && row<DISP_LIVE_PAGES) {
+        preset=row; cursor[EDITOR]=0;
         return show(EDITOR);
     }
     if (current==EDITOR) {
@@ -188,7 +185,8 @@ static void bind_events(u32 events[ROTATION_EVENTS][4],u32 row,enum view view)
 
 static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72_open_setup_choice entry)
 {
-    first_label=label; parent_status=parent; parent_row=row; opener=entry;
+    (void)parent; (void)row;
+    first_label=label; opener=entry;
     setup_switch_prepare(&choice,ROW_ID+16*CHOICE,picks,choice_init);
     choice.title[1]=1;
     for (u32 i=0;i<5;++i) callbacks[i]=choice.callbacks[i];
@@ -197,7 +195,7 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72
     const u32 *title=(const u32 *)Z72_SWITCH_WORD(0xb18512e4u+8);
     layout[0]=7;
     for (u32 i=1;i<4;++i) layout[i]=stock_layout[i]+8;
-    static const unsigned char first_row[]={MASTER,ENABLED,SHUTTER,GRID_OFF_LABEL};
+    static const unsigned char first_row[]={STANDARD,ENABLED,SHUTTER,GRID_OFF_LABEL};
     for (enum view v=ROOT;v<CHOICE;++v) {
         struct list *list=&lists[v];
         u32 count=counts[v];
@@ -243,7 +241,7 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72
             }
             lists[ROOT].maps[p.row]=(u32)lists[ROOT].events[p.row];
         }
-        lists[ROOT].header[5]=((6+extra)<<16)|(6+extra);
+        lists[ROOT].header[5]=((counts[ROOT]+extra)<<16)|(counts[ROOT]+extra);
         z72_placement_submenu(lists[ROOT].header);
         z72_placement_bind(Z72_HOST_DISP,lists[ROOT].rows,nested_open);
     }
@@ -277,15 +275,15 @@ static const unsigned short *label(u32 language,u32 offset)
 {
     if (offset==FOLLOW && language<3) return follow_label(language);
     static const unsigned short *const names[][LABEL_COUNT]={
-        {u"Custom photo DISP pages",u"Custom pages",u"Display 1",u"Display 2",u"Display 3",u"Display 4",u"Display 5",
+        {u"Custom photo DISP pages",u"Display 1",u"Display 2",u"Display 3",u"Display 4",u"Display 5",
          u"Page enabled",u"Shooting info",u"Framing grid",u"Histogram",u"Virtual horizon",u"Photo highlights",
          u"Shutter speed",u"Aperture",u"ISO sensitivity",u"Shooting mode",u"Release mode",u"Focus information",u"Other information",u"Focal length display",
          u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",u"Golden ratio"},
-        {u"自定义照片 DISP 页面",u"自定义页面",u"标准",u"极简",u"构图",u"曝光",u"参数信息页",
+        {u"自定义照片 DISP 页面",u"显示 1",u"显示 2",u"显示 3",u"显示 4",u"显示 5",
          u"页面启用",u"拍摄信息",u"取景网格",u"直方图",u"水平仪",u"照片加亮",
          u"快门速度",u"光圈",u"ISO 感光度",u"拍摄模式",u"释放模式",u"对焦信息",u"其他信息",u"焦距显示",
          u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",u"黄金分割"},
-        {u"自訂照片 DISP 頁面",u"自訂頁面",u"標準",u"精簡",u"構圖",u"曝光",u"參數資訊頁",
+        {u"自訂照片 DISP 頁面",u"顯示 1",u"顯示 2",u"顯示 3",u"顯示 4",u"顯示 5",
          u"頁面啟用",u"拍攝資訊",u"取景網格",u"直方圖",u"水平儀",u"照片加亮",
          u"快門速度",u"光圈",u"ISO 感光度",u"拍攝模式",u"釋放模式",u"對焦資訊",u"其他資訊",u"焦距顯示",
          u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",u"黃金分割"}

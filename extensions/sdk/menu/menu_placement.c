@@ -45,7 +45,7 @@ static const struct native_host hosts[Z72_HOST_COUNT]={
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
-    {0,0,0,6,ROTATION_PAGE},
+    {0,0,0,5,ROTATION_PAGE}, /* DISP root: Display 1-5 (no master switch row). */
 };
 /* Stock rows of the logical Custom groups in the shared 61-row list:
  * a1..a12, d1..d14 and f1..f12 (guarded by z72_custom_menu_probe; confirmed by
@@ -112,9 +112,10 @@ void z72_placement_init(void)
             if (target->feature!=i || target->host>=Z72_HOST_COUNT) continue;
             if (target->host==Z72_HOST_DISP) {
                 /* The owned DISP root is prepared later by its feature. Its
-                 * six existing rows retain their order; children are table-led. */
+                 * own rows retain their order; children are table-led. */
                 if (target->anchor==Z72_ANCHOR_END || !target->anchor) {
-                    l->host=target->host; l->boundary=target->anchor ? 6 : 0; l->order=target->order;
+                    l->host=target->host; l->boundary=target->anchor ? hosts[Z72_HOST_DISP].count : 0;
+                    l->order=target->order;
                 }
                 continue;
             }

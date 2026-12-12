@@ -5,8 +5,11 @@
 
 typedef z72_u32 u32;
 enum { WORDS=1+DISP_LIVE_PAGES, FOLLOW=Z72_LCD_GRID_FOLLOW<<Z72_LCD_GRID_SHIFT };
-static const u32 defaults[WORDS]={DISP_MASTER|15u,DISP_DETAILS|FOLLOW,7,FOLLOW|DISP_HORIZON,
-                                  DISP_DETAILS|DISP_HISTOGRAM|DISP_HIGHLIGHTS};
+/* Displays 1-4 default to the camera's four live-view screens (indicators on,
+ * simplified, histogram, virtual horizon), Display 5 to the information display,
+ * all in the DISP cycle. Words that still equal these are drawn by Nikon. */
+static const u32 defaults[WORDS]={DISP_MASTER|DISP_INFO_PAGE|15u,DISP_DETAILS|FOLLOW,7,
+                                  DISP_DETAILS|FOLLOW|DISP_HISTOGRAM,DISP_DETAILS|FOLLOW|DISP_HORIZON};
 static u32 settings[WORDS];
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("DISPDEV",0x31505344u,0);
 
@@ -24,6 +27,10 @@ void disp_load(void)
     u32 words[WORDS];
     for (u32 i=0;i<WORDS;++i) words[i]=defaults[i];
     extension_settings_load_record(&file,words,WORDS,valid);
+    /* A record saved with the old master switch off meant the camera's own
+     * screens; one with it on keeps its four pages as Display 1-4. */
+    if (!(words[0]&DISP_MASTER))
+        for (u32 i=0;i<WORDS;++i) words[i]=defaults[i];
     for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[i],words[i],__ATOMIC_RELEASE);
 }
 
@@ -51,6 +58,11 @@ void disp_reset_custom(void)
     if (!disp_customized() || !extension_settings_save_record(&file,defaults,WORDS,valid)) return;
     for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[i],defaults[i],__ATOMIC_RELEASE);
     disp_settings_changed();
+}
+
+u32 disp_stock(u32 page)
+{
+    return page<DISP_LIVE_PAGES && disp_components(page)==defaults[1+page];
 }
 
 u32 disp_customized(void)
