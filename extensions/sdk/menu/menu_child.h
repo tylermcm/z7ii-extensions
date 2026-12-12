@@ -1,13 +1,22 @@
 /* SPDX-License-Identifier: MIT. Preserve a module child's root Back route.
  * Only the generic leave events are replaced. Deeper pages retain their own
- * callbacks. Used on owned RAM headers with the SDK's 16-event row maps. */
+ * callbacks. Used on owned RAM headers with the SDK's 16- or 17-event row maps. */
 #ifndef Z72_MENU_CHILD_H
 #define Z72_MENU_CHILD_H
 #include "setup_switch.h"
+/* Module row maps end with event 0x31a: after ROTATION_EVENTS entries for
+ * pages built from the Setup choice map, one later for pages that append an
+ * event (Composition reference). */
+enum { Z72_CHILD_EVENTS=ROTATION_EVENTS+4 };
 struct z72_menu_back_patch {
     const z72_u32 *header;
-    z72_u32 maps[8],events[8][ROTATION_EVENTS][4];
+    z72_u32 maps[8],events[8][Z72_CHILD_EVENTS][4];
 };
+static inline z72_u32 z72_menu_child_events(const z72_u32 (*events)[4])
+{
+    for (z72_u32 i=ROTATION_EVENTS-1;i<Z72_CHILD_EVENTS;++i) if (events[i][0]==0x31a) return i+1;
+    return 0;
+}
 static inline int z72_menu_patch_back_events(struct z72_menu_back_patch *patch,const z72_u32 *header,
                                            z72_menu_callback back,int every_leave)
 {
@@ -15,13 +24,12 @@ static inline int z72_menu_patch_back_events(struct z72_menu_back_patch *patch,c
     z72_u32 count=header[5]&0xffff;
     const z72_u32 *maps=(const z72_u32 *)header[4];
     if (!count || count>8 || patch->header) return 0;
+    for (z72_u32 row=0;row<count;++row)
+        if (!z72_menu_child_events((const z72_u32 (*)[4])maps[row])) return 0;
     for (z72_u32 row=0;row<count;++row) {
         const z72_u32 (*events)[4]=(const z72_u32 (*)[4])maps[row];
-        if (events[ROTATION_EVENTS-1][0]!=0x31a) return 0;
-    }
-    for (z72_u32 row=0;row<count;++row) {
-        const z72_u32 (*events)[4]=(const z72_u32 (*)[4])maps[row];
-        for (z72_u32 i=0;i<ROTATION_EVENTS;++i) {
+        const z72_u32 n=z72_menu_child_events(events);
+        for (z72_u32 i=0;i<n;++i) {
             z72_u32 *e=patch->events[row][i];
             for (z72_u32 c=0;c<4;++c) e[c]=events[i][c];
             if ((e[0]==0x256 || e[0]==0x271 || e[0]==0x2cf || e[0]==0x27f) && (every_leave || e[3]==0x431)) {

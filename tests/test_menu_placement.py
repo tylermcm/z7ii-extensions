@@ -51,6 +51,7 @@ class PlacementTests(unittest.TestCase):
 #include "movie_options.h"
 #include "menu_placement.h"
 #include "menu_child.h"
+#include "menu_title.h"
 static struct z72_menu_back_patch patch;
 static struct setup_switch_menu choice;
 static z72_u32 value(void) { return 0xd2; }
@@ -73,6 +74,8 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     if (op==4) { custom_available=a; return 0; }
     if (op==5) return z72_menu_patch_back(&patch,(const z72_u32 *)a,(z72_menu_callback)b);
     if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
+    if (op==6) return z72_title_add_code((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,Z72_TITLE_ENTRIES,c,0x28a);
+    if (op==7) return z72_title_copy((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,c);
     return 1;
 }
 z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
@@ -294,6 +297,53 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.assertEqual(bytes(self.uc.mem_read(events,256)),original)
         self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
         self.assertEqual(self.read(header+16)[0],patched_maps)
+
+    def test_child_back_patch_accepts_a_row_map_with_one_appended_event(self):
+        # Composition reference appends one event: 0x31a is the 17th entry.
+        header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x200
+        self.write(header,0x1000,0,0,0,maps,0x10001)
+        self.write(maps,events)
+        for i in range(17): self.write(events+i*16,0x200+i,0x100001,0x100003,0x430)
+        self.write(events,0x256,0,0,0x431)
+        self.write(events+16*16,0x31a,0,0,0)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        patched=self.read(self.read(header+16)[0])[0]
+        self.assertEqual(self.read(patched,4),(0x256,0x100007,0,0x430))
+        self.assertEqual(self.read(patched+15*16,4),(0x20f,0x100001,0x100003,0x430))
+        self.assertEqual(self.read(patched+16*16),(0x31a,))
+
+    def test_module_title_gets_nikon_code_entry_after_existing_widgets(self):
+        src,dest=BUFFER,BUFFER+0x400
+        title=(0x52e,1,1,0,0x8004e,0x300272,1,0xa250000)
+        back=(0xd43,4,0,0,0x4027c,0x3402cc,0x29b,0x40000)
+        end=(0,0,0,0,0,0,1,1)
+        self.write(src,*title,*back,*end,*(0x77,)*8)
+        original=bytes(self.uc.mem_read(src,4*32))
+        self.assertEqual(self.call('test_call',6,dest,src,0x1777),1)
+        self.assertEqual(self.read(dest,8),(0x52e,1,1,0,0x80074,0x300272,1,0xa250000))
+        self.assertEqual(self.read(dest+32,8),back)
+        self.assertEqual(self.read(dest+64,8),(0x1777,4,1,0,0xa004e,0x2e0072,0x28a,0x7dc0000))
+        self.assertEqual(self.read(dest+96,8),end)
+        self.assertEqual(bytes(self.uc.mem_read(src,4*32)),original)
+        # No Setup-style title text, no image or no terminator: unchanged layout.
+        self.write(src+16,0x80074)
+        self.assertEqual(self.call('test_call',6,dest,src,0x1777),0)
+        self.write(src+16,0x8004e)
+        self.assertEqual(self.call('test_call',6,dest,src,0),0)
+        for e in range(10): self.write(src+e*32,*title)
+        self.assertEqual(self.call('test_call',6,dest,src,0x1777),0)
+
+    def test_stock_title_copy_stops_at_its_own_terminator(self):
+        src,dest=BUFFER,BUFFER+0x400
+        self.write(src,0x803,1,1,0,0x80074,0x300272,1,0x72b0000,
+                   0xece,4,1,0,0xa004e,0x2e0072,0x28a,0x7dc0000,
+                   0,0,0,0,0,0,1,1, 0x21a,1,1,0,0x8004e,0x300272,1,0x72c0000)
+        self.write(dest+3*32,*(0x55,)*8)
+        self.assertEqual(self.call('test_call',7,dest,src,10),2)
+        self.assertEqual(self.read(dest+32,2),(0xece,4))
+        self.assertEqual(self.read(dest+64,8),(0,0,0,0,0,0,1,1))
+        self.assertEqual(self.read(dest+96),(0x55,))
+        self.assertEqual(self.call('test_call',7,dest,src,2),0)
 
     @staticmethod
     def png(raw, level=6, strategy=zlib.Z_DEFAULT_STRATEGY):

@@ -7,12 +7,23 @@
 #include "native_code_images.h"
 #include "setup_switch.h"
 #include "menu_child.h"
+#include "menu_title.h"
 typedef z72_u32 u32;
 enum { HEADER=0xb1850564u, PAGE=0xb2bbad00u, STOCK=61, CALLBACKS=0x10968954u };
 static struct {
     u32 rows[STOCK+Z72_FEATURE_COUNT][7],maps[STOCK+Z72_FEATURE_COUNT];
     u32 events[Z72_FEATURE_COUNT][Z72_MENU_EVENTS][4],stock_events[STOCK][34][4],callbacks[5],added,ready;
 } custom;
+
+/* Page titles. Nikon's Custom child pages draw their item code from the code
+ * image in their ROM title layout (header word 2), e.g. Focus peaking's page
+ * names 0xece (d13). Renumbered stock items get a RAM copy of that layout with
+ * only the image swapped, exactly like the list. Module child pages get
+ * Nikon's code entry added to their Setup-style title when they open. */
+enum { HEADER_SCAN=200, TEMPLATES=0x116d8978u, TEMPLATES_END=0x116e0130u, STOCK_TITLES=24, MODULE_TITLES=16 };
+static struct { u32 header,entries[Z72_TITLE_ENTRIES][8]; } stock_titles[STOCK_TITLES];
+static u32 stock_title_count;
+static struct { const u32 *header; u32 original,entries[Z72_TITLE_ENTRIES+1][8]; } module_titles[MODULE_TITLES];
 
 int z72_custom_menu_available(void) { return custom.ready; }
 
@@ -42,14 +53,24 @@ static u32 selected_host(const u32 *page,u32 *row)
     return Z72_HOST_COUNT;
 }
 static u32 group_for(u32 host) { return host==Z72_HOST_A ? 0 : host==Z72_HOST_D ? 3 : 5; }
-static void title(const u32 *page)
+/* Nikon's header group (letter + title) comes from 0x106bda18, a control-ID
+ * lookup in its fixed 62-entry table; module IDs are not in it and resolve to
+ * group 7 (blank letter, label 0). Every native caller is an event handler:
+ * enter, the two arrows and the touch event 0x2cc. The host replaces those
+ * for added rows and supplies the group of the row's logical host. Retitling
+ * from paint or from the selection callback is deliberately avoided: native
+ * never does that, and widget changes there raced the list redraw. */
+static u32 shown_group(const u32 *page)
 {
-    /* Native arrows retitle only when the group changes, followed by the
-     * letter-icon refresh. Retitling on every paint left the letter hidden. */
     u32 row,host=selected_host(page,&row);
-    if (host==Z72_HOST_COUNT || group_for(host)==*(const volatile unsigned char *)0xb1825058u) return;
-    Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group_for(host));
-    Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
+    return host==Z72_HOST_COUNT ? Z72_SWITCH_CALL(0x106bda19u,u32,const u32 *)(page) : group_for(host);
+}
+static void retitle(const u32 *page,int back_icon)
+{
+    const u32 group=shown_group(page);
+    if (group==*(const volatile unsigned char *)0xb1825058u) return;
+    Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group);
+    if (back_icon) Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
     Z72_SWITCH_CALL(0x1061db49u,void,const u32 *)(page);
 }
 static u32 selection(const u32 *page)
@@ -68,7 +89,6 @@ static u32 selection(const u32 *page)
         u32 id=host==Z72_HOST_A ? 0x1baf : host==Z72_HOST_D ? 0x1c01 : 0x1c38;
         Z72_SWITCH_CALL(0x10638983u,void,u32,u32)(overview,id);
     }
-    title(page);
     return 0;
 }
 static u32 enter(const u32 *page)
@@ -87,13 +107,8 @@ static u32 navigate(int delta)
     const u32 *page=(const u32 *)Z72_SWITCH_CALL(0x1063c2b3u,u32,void)();
     Z72_SWITCH_CALL(0x1063ac69u,void,const u32 *,int)(page,delta);
     if (page==(const u32 *)PAGE) {
-        u32 row,host=selected_host(page,&row);
-        u32 group=host==Z72_HOST_COUNT ? Z72_SWITCH_CALL(0x106bda19u,u32,const u32 *)(page) : group_for(host);
-        if (group!=*(const volatile unsigned char *)0xb1825058u) {
-            Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group);
-            Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
-            Z72_SWITCH_CALL(0x1061db49u,void,const u32 *)(page);
-        }
+        /* Native arrows: retitle on a group change, then save the cursor. */
+        retitle(page,1);
         selection(page);
     }
     Z72_SWITCH_CALL(0x10635a8bu,void,u32,u32,u32)(0x106355a1u,3,7);
@@ -103,12 +118,27 @@ static u32 up(u32 a,u32 b,u32 c,u32 d)
 { (void)a; (void)b; (void)c; (void)d; return navigate(-1); }
 static u32 down(u32 a,u32 b,u32 c,u32 d)
 { (void)a; (void)b; (void)c; (void)d; return navigate(1); }
+static u32 touch(u32 a,u32 b,u32 c,u32 d)
+{
+    /* Touch event 0x2cc (native 0x106cab1a): same as the native Custom-list
+     * branch, but with the logical group of an added row. Other pages and
+     * stock rows keep the native handler. */
+    const u32 *page=(const u32 *)Z72_SWITCH_CALL(0x1063c2b3u,u32,void)();
+    u32 row;
+    if (page!=(const u32 *)PAGE || selected_host(page,&row)==Z72_HOST_COUNT)
+        return Z72_SWITCH_CALL(0x106cab1bu,u32,u32,u32,u32,u32)(a,b,c,d);
+    if (shown_group(page)!=*(const volatile unsigned char *)0xb1825058u) {
+        retitle(page,0);
+        Z72_SWITCH_CALL(0x10635a8bu,void,u32,u32,u32)(0x106355a1u,3,7);
+    }
+    selection(page);
+    return 0;
+}
 
 static u32 paint(const u32 *page)
 {
     u32 result=Z72_SWITCH_CALL(0x106be119u,u32,const u32 *)(page);
     if (!page[9]) return result;
-    title(page);
     u32 theme=Z72_SWITCH_CALL(0x1063619du,u32,u32)(page[3]) ? 0 : 1;
     for (u32 host=Z72_HOST_A;host<=Z72_HOST_F;++host) {
         /* Mid-group inserts renumber the stock items below them, as Nikon's
@@ -149,6 +179,59 @@ static u32 paint(const u32 *page)
     return result;
 }
 
+static u32 title_color(u32 host) { return host==Z72_HOST_A ? 0x287 : host==Z72_HOST_D ? 0x28a : 0x28c; }
+/* Native code image of a renumbered stock item -> image of its shown code. */
+static u32 renumbered_image(u32 image)
+{
+    for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h)
+        for (u32 r=z72_placement_group_first(h);r<z72_placement_group_end(h);++r) {
+            const u32 native=r-z72_placement_group_first(h)+1,shown=z72_placement_stock_code(h,r);
+            if (shown==native) continue;
+            for (u32 changed=0;changed<2;++changed)
+                if (image==z72_code_image(h,native,changed)) return z72_code_image(h,shown,changed);
+        }
+    return 0;
+}
+static void prepare_stock_titles(void)
+{
+    /* Custom page headers follow the list header in RAM; their layouts are
+     * ROM tables between the list's layout and its row table. Only a code
+     * image of a renumbered item in the layout's own entries changes. */
+    stock_title_count=0;
+    for (u32 k=0;k<HEADER_SCAN && stock_title_count<STOCK_TITLES;++k) {
+        const u32 header=HEADER+k*24,layout=Z72_SWITCH_WORD(header+8);
+        if (layout<TEMPLATES || layout>=TEMPLATES_END || (layout&3)) continue;
+        u32 (*copy)[8]=stock_titles[stock_title_count].entries,swapped=0;
+        const u32 n=z72_title_copy(copy,(const u32 (*)[8])layout,Z72_TITLE_ENTRIES);
+        for (u32 e=0;e<n;++e) {
+            const u32 image=copy[e][1]==4 ? renumbered_image(copy[e][0]) : 0;
+            if (image) { copy[e][0]=image; swapped=1; }
+        }
+        if (swapped) stock_titles[stock_title_count++].header=header;
+    }
+}
+static void add_module_code(const u32 *header)
+{
+    /* The opening row is still focused on the Custom list. */
+    u32 row,code=0;
+    const u32 host=selected_host((const u32 *)PAGE,&row);
+    if (host==Z72_HOST_COUNT) return;
+    for (u32 i=0;i<z72_placement_count(host);++i)
+        if (z72_placement_row(host,i).row==row) code=z72_placement_code(host,i);
+    for (u32 i=0;i<MODULE_TITLES;++i) if (!module_titles[i].header || module_titles[i].header==header) {
+        u32 *words=(u32 *)header;
+        /* Rebuild from the module's own layout each time, so a title the
+         * module changed before opening is kept. */
+        if (words[2]!=(u32)module_titles[i].entries) module_titles[i].original=words[2];
+        module_titles[i].header=header;
+        const int built=z72_title_add_code(module_titles[i].entries,(const u32 (*)[8])module_titles[i].original,
+                                           Z72_TITLE_ENTRIES,code ? z72_code_image(host,code,0) : 0,title_color(host));
+        __asm__ volatile("dmb sy" ::: "memory");
+        words[2]=built ? (u32)module_titles[i].entries : module_titles[i].original;
+        return;
+    }
+}
+
 static struct z72_menu_back_patch children[Z72_FEATURE_COUNT];
 static u32 return_to_custom(u32 a,u32 b,u32 c,u32 d)
 {
@@ -160,6 +243,7 @@ static u32 open_custom_child(const u32 *header,const u32 *callbacks)
 {
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) if (!children[i].header || children[i].header==header) {
         if (!z72_menu_patch_back(&children[i],header,return_to_custom)) return 1;
+        add_module_code(header);
         return z72_setup_menu_open(header,callbacks);
     }
     return 1;
@@ -197,6 +281,7 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                 for (u32 c=0;c<4;++c) dest[c]=events[e][c];
                 if (dest[1]==0x106c1289) dest[1]=(u32)up;
                 if (dest[1]==0x106c1307) dest[1]=(u32)down;
+                if (dest[1]==0x106cab1b) dest[1]=(u32)touch;
                 if (dest[0]==0x31a) break;
             }
             custom.maps[row]=(u32)custom.stock_events[stock];
@@ -229,6 +314,9 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                 u32 *event=custom.events[ordinal][e];
                 if (event[1]==0x1063aea9) event[1]=(u32)up;
                 if (event[1]==0x1063aeb5) event[1]=(u32)down;
+                /* Stock Custom rows map touch 0x2cc; the Setup template has
+                 * none. Reuse its Setup-only (already inert) 0x148 slot. */
+                if (event[0]==0x148 && !event[1]) { event[0]=0x2cc; event[1]=(u32)touch; event[3]=0x430; }
             }
             custom.maps[p.row]=(u32)custom.events[ordinal++];
         }
@@ -240,6 +328,7 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
     custom.callbacks[0]=(u32)enter;
     custom.callbacks[1]=(u32)selection;
     custom.callbacks[4]=(u32)paint;
+    prepare_stock_titles();
     return 1;
 }
 
@@ -250,5 +339,6 @@ void z72_custom_menu_publish(void)
     Z72_SWITCH_WORD(HEADER+16)=(u32)custom.maps;
     Z72_SWITCH_WORD(PAGE+16)=(u32)custom.callbacks;
     __asm__ volatile("dmb sy" ::: "memory");
+    for (u32 i=0;i<stock_title_count;++i) Z72_SWITCH_WORD(stock_titles[i].header+8)=(u32)stock_titles[i].entries;
     Z72_SWITCH_WORD(HEADER+20)=0x80000+STOCK+custom.added;
 }
