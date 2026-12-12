@@ -15,7 +15,7 @@
 | 拍摄后等待   | 0 秒、2 秒、5 秒（默认）、10 秒、30 秒、1 分钟、5 分钟                                     |
 | 未合焦时     | 不拍摄（默认）、仍然拍摄                                                                   |
 
-开启的条件必须同时满足，并且连续两帧满足才会拍摄。与 Z 9 一样先对焦再拍摄：条件第一次满足时，模块半按快门，相机用当前 AF 区域模式对主体对焦；相机报告合焦后才开始连拍。500 毫秒内未合焦时，按「未合焦时」的设置不拍摄（1 秒后重新检测）或仍然拍摄。连拍期间保持半按，AF-C 在每张之间继续追踪；连拍结束、条件消失或暂停时松开。AF-C 最合适；AF-S 每组只对焦一次；MF 下只有主体处于对焦距离时相机才报告合焦。模块不会改变对焦模式。一组拍完后等待所选时间，条件仍满足时再拍下一组。主体检测和运动都关闭时无法开启。
+开启的条件必须同时满足，并且连续两帧满足才会拍摄。与 Z 9 一样先对焦再拍摄：条件第一次满足时，模块同时按下 AF-ON 和半按快门，相机用当前 AF 区域模式对主体对焦；相机报告合焦后才开始连拍。500 毫秒内未合焦时，按「未合焦时」的设置不拍摄（1 秒后重新检测）或仍然拍摄。连拍期间保持 AF-ON 和半按，AF-C 在每张之间继续追踪；连拍结束、条件消失或暂停时松开。因为对焦由 AF-ON 启动，自定义设定 a「AF 启动」设为「仅 AF-ON」（半按快门不对焦）时也能对焦，快门仍由半按和完全按下释放。AF-ON 按钮需保持默认的 AF-ON 功能；如果在自定义控制中把它改为其他功能（例如 AF 锁定），模块按下时会执行那个功能，可能无法合焦。AF-C 最合适；AF-S 每组只对焦一次；MF 下只有主体处于对焦距离时相机才报告合焦。模块不会改变对焦模式。一组拍完后等待所选时间，条件仍满足时再拍下一组。主体检测和运动都关闭时无法开启。
 
 使用方法：
 
@@ -55,7 +55,7 @@ At the Photo Shooting Menu, open **Auto capture** right after **Pixel shift shoo
 | Wait after shooting | 0 s, 2 s, 5 s (default), 10 s, 30 s, 1 min, 5 min                                |
 | If not in focus     | Skip the burst (default), Fire anyway                                            |
 
-Every criterion that is on must be met, on two frames in a row. Like the Z 9, it focuses first: when the criteria are first met, the module half-presses the shutter so the camera focuses on the subject with the current AF-area mode, and the burst starts once the camera reports focus. If focus does not come within 500 ms, **If not in focus** decides: skip (watch again after 1 s) or fire anyway. The half-press is held through the burst so AF-C keeps tracking between shots, and released after the burst, when the criteria drop, or on any pause. AF-C works best; AF-S focuses once per burst; in MF the camera reports focus only when the subject is at the focus distance. The module never changes the focus mode. After a burst, Auto capture waits for the chosen time and fires again if the criteria are still met. It cannot be turned on with both Subject detection and Motion off.
+Every criterion that is on must be met, on two frames in a row. Like the Z 9, it focuses first: when the criteria are first met, the module presses AF-ON and half-presses the shutter so the camera focuses on the subject with the current AF-area mode, and the burst starts once the camera reports focus. If focus does not come within 500 ms, **If not in focus** decides: skip (watch again after 1 s) or fire anyway. AF-ON and the half-press are held through the burst so AF-C keeps tracking between shots, and released after the burst, when the criteria drop, or on any pause. Because AF-ON starts focus, this works when Custom Setting a "AF activation" is set to AF-ON only (no focus on a half-press); the shutter is still released by the half-press and full press. The AF-ON button must keep its default AF-ON role: if Custom controls give it another role (AF lock, for example), the module's press does that instead and focus may never come. AF-C works best; AF-S focuses once per burst; in MF the camera reports focus only when the subject is at the focus distance. The module never changes the focus mode. After a burst, Auto capture waits for the chosen time and fires again if the criteria are still met. It cannot be turned on with both Subject detection and Motion off.
 
 How to use it:
 
@@ -82,9 +82,14 @@ When more than half of the target area changes at once, Auto capture treats it a
 
 Safety: the on state lives in RAM only, and only the menu turns it off (Disable, or a setting change that leaves no criterion). Releases need photo live view with no menu, playback or image review, and the native capture phase idle. Turning it off cancels the remaining shots of a burst; a shot already started still completes.
 
-Diagnostics (Setup > Export log, section `auto_capture`): frames, subject and motion frames, triggers, the current pause, pause counts by reason (view, held button, capture, frame gap), resumes, arms, disarms and the last disarm reason (1 menu, 4 settings).
+Diagnostics (Setup > Export log, section `auto_capture`): frames, subject and motion frames, triggers, focus waits and results, frames spent focusing and how many of them had the module's AF-ON down (`focus_frames`, `focus_afon_frames`), the current pause, pause counts by reason (view, held button, capture, frame gap), resumes, arms, disarms and the last disarm reason (1 menu, 4 settings).
 
 ## 版本更新 / Version history
+
+### build 04
+
+- 先对焦改为同时按下 AF-ON 和半按快门，「AF 启动」设为「仅 AF-ON」时也能对焦；按下 AF-ON 或半按对焦期间状态图标持续重绘，不再被对焦框遮住。
+- Focus first now presses AF-ON as well as the half-press, so it focuses when AF activation is AF-ON only. Status icons keep repainting while AF runs (half-press or AF-ON), so the AF display no longer covers them.
 
 ### build 03
 
