@@ -293,3 +293,60 @@ module submenu headers show no code; My Menu / Recent settings unaudited;
 the header group letter can be hidden after the cursor arrives at an added
 row within the same group in some captures (title helper interaction, see
 stage 7).
+
+## Stage 10: header codes, group letter, rename, freeze check (2026-12-11)
+
+Group letter (703e73d). Nikon's group lookup (0x106bda18, table 0x10957a0c)
+only knows stock control IDs; an added row's ID returns group 7, and the
+title helper then blanks the header (or shows an unrelated string). The
+key paths (native enter, up/down at 0x106c1289/0x106c1307) were already
+correct in a 144-key walk on b751f6a, so the loss came from the stage 7/9
+retitle in paint/selection and from touch. Now: the host retitles only when
+the shown group differs from the stored byte (0xb1825058), in navigation
+and in a new touch handler (event 0x2cc; stock rows still go to Nikon's
+0x106cab1a). Added rows report their host group. Paint and selection no
+longer retitle.
+
+Page codes (55da562). Nikon's Custom child pages take their code from a
+code image in their ROM title layout (header word 2, entries of 8 words up
+to a {..,1,1} terminator); Focus peaking's names 0xece (d13). At startup
+the host copies each Custom title layout that holds a renumbered item's
+image into RAM and swaps only that image, matching the list (d4-d16 and
+deeper pages of those items). Module child pages opened from a Custom row
+get Nikon's code entry appended (same position, size, group color, ID
+0x7dc) and their title text moved to Nikon's offset; the layout is rebuilt
+from the module's own on each open, so widget indices do not change.
+Verified in the emulator: Sync. release mode options d4, Framing grid d13
+(unchanged), Focus peaking d15, View all d16; a13 Trap focus, a14 Reacquire,
+d3 Pre-capture, d14 Virtual horizon type, d17 highlights, d18 Composition
+reference, d19 Custom photo DISP pages, f13 Double-press ISO shortcut. Not
+decorated: pages below a module's first page (e.g. Pre-capture time, the
+Composition opacity list) keep their Setup-style titles; My Menu rows keep
+native codes.
+
+Composition reference regression (55da562). Its row maps have 17 events,
+and the child Back patch demanded 0x31a as the 16th, so since stage 5 it
+refused to open from Custom (b751f6a too; reproduced). The patch now finds
+the terminator up to four entries later.
+
+Rename (3ae8897). "Virtual horizon style" is now Nikon's "Virtual horizon
+type" (水平仪类型 / 水平儀類型), shorter than before in every language.
+
+Freeze. Two separate things:
+- Display stops updating while keys still work (f12->f13 list capture):
+  the emulator GPU model parses each upload separately; a command split
+  across uploads is "malformed", the parse aborts with a path still open,
+  and every later path is rejected. Emulator limitation, not module code.
+- Menu task stops returning to the driver: reproduced on unmodified
+  upstream 3fa532f (Focus peaking, MENU, then one step in the tab column:
+  guest idle at 0x10107094), and on this build with MENU back. With Back
+  (left), six round trips in one run (Pre-capture, Virtual horizon type,
+  Focus peaking, Trap focus, DISP pages, Flash sync speed), each followed by
+  3 down + 3 up, all respond with the right group letter. Earlier
+  claude-01 stalls happened in builds that retitled from paint; that path is
+  gone. Not ours as far as the emulator can show; the camera remains the
+  test.
+
+Fast checks: 16 compiled ARM placement tests pass (3 new: title code entry,
+title copy terminator, 17-event Back patch). Upstream cargo: 3 passed, 1
+ignored. Evidence: `claude-02/`.
