@@ -52,9 +52,12 @@ static const struct setup_switch_menu *iso_menu_prepare(z72_u32 text,z72_u32 *st
     return &choice;
 }
 
-static void iso_reset_custom(void)
+static int iso_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
 {
-    if (iso_enabled()) iso_set_enabled(0);
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=iso_enabled(); return 1; }
+    const z72_u32 next=phase==Z72_RESET_RESTORE ? state[0] : 0;
+    return (phase==Z72_RESET_APPLY && iso_enabled()==next) || iso_set_enabled(next);
 }
 
 static z72_u32 iso_menu_value(void)

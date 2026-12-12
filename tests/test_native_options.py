@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_SP
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,13 +34,28 @@ FIXTURE = r'''#include "features.h"
 #include "f2_menu.h"
 #include "extension_settings.h"
 #include "disp.h"
-z72_u32 resets[2],saves[8][2],save_count,targets[Z72_F2_BUTTONS],record[8],record_count,stored,changed;
+z72_u32 resets[2],saves[64][2],save_count,targets[Z72_F2_BUTTONS],record[8],record_count,stored,changed;
+z72_u32 fail_at,write_count,fail_restore,values[2],commits,snapshot_count,reenter,reenter_result;
+static int write_ok(void) {
+    ++write_count;
+    if (snapshot_count!=2) return 0; /* Every feature snapshot precedes any write. */
+    return write_count!=fail_at && !(fail_restore && write_count>=fail_at);
+}
 static z72_u32 target(z72_u32 b) { return targets[b]; }
-static int save(z72_u32 b,z72_u32 t) { saves[save_count][0]=b; saves[save_count++][1]=t; targets[b]=t; return 1; }
+static int save(z72_u32 b,z72_u32 t) { if (!write_ok()) return 0; saves[save_count][0]=b; saves[save_count++][1]=t; targets[b]=t; return 1; }
 static const struct z72_f2_action action={.target=target,.save=save,.buttons=0x15};
-static void reset0(void) { resets[0]=save_count+1; }
-static void reset1(void) { resets[1]=save_count+1; }
-static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action},f2={.reset_custom=reset1};
+static int reset_value(z72_u32 index,enum z72_reset_phase phase,z72_u32 *state) {
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=values[index]; ++snapshot_count; return 1; }
+    if (phase==Z72_RESET_COMMIT) { ++commits; return 1; }
+    if (reenter) { reenter=0; reenter_result=z72_custom_reset_run(); }
+    if (!write_ok()) return 0;
+    values[index]=phase==Z72_RESET_RESTORE ? state[0] : 0;
+    if (phase==Z72_RESET_APPLY) resets[index]=save_count+1;
+    return 1;
+}
+static int reset0(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(0,phase,state); }
+static int reset1(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(1,phase,state); }
+static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action,.reset_custom=disp_reset_custom},f2={.reset_custom=reset1};
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset;
 const struct z72_feature *const z72_feature_registry[]={&f0,&f1,&f2,&z72_custom_reset};
 z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid v)
@@ -53,7 +68,7 @@ z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v)
 {
     (void)s;
-    if (!v(w,n)) return 0;
+    if (!v(w,n) || (fail_at && !write_ok())) return 0;
     for (z72_u32 i=0;i<n;++i) record[i]=w[i];
     record_count=n; ++stored; return 1;
 }
@@ -66,7 +81,7 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
     if (op==2) { disp_load(); return 0; }
     if (op==3) return disp_customized();
     if (op==4) return disp_stock(a);
-    if (op==5) { disp_reset_custom(); return 0; }
+    if (op==5) { z72_u32 state[Z72_RESET_WORDS]; return disp_reset_custom(Z72_RESET_APPLY,state); }
     if (op==6) return disp_components(a);
     if (op==7) return disp_settings();
     if (op==8) return disp_save_components(a,b);
@@ -105,6 +120,9 @@ class NativeOptionsTests(unittest.TestCase):
 
     def setUp(self):
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+        self.native_calls = 0
+        def count_native(uc, address, size, data): self.native_calls += 1
+        self.uc.hook_add(UC_HOOK_CODE, count_native, begin=YES, end=YES)
         for address, size in ((BASE, 0x100000), (STACK, 0x10000), (STOP, 0x1000), (0x11600000, 0x200000),
                               (0x106c6000, 0x1000), (0xb1800000, 0x100000)):
             self.uc.mem_map(address, size)
@@ -120,6 +138,7 @@ class NativeOptionsTests(unittest.TestCase):
         for i, event in enumerate(STOCK_EVENTS): self.write(YES_MAP+16*i, *event)
         # Stand-in for Nikon's Yes handler: adds r0,r0,r3; bx lr (returns a+d).
         self.uc.mem_write(YES, struct.pack('<HH', 0x18c0, 0x4770))
+        self.op(2)
 
     def write(self, address, *words):
         self.uc.mem_write(address, struct.pack('<'+'I'*len(words), *words))
@@ -161,6 +180,70 @@ class NativeOptionsTests(unittest.TestCase):
         self.assertEqual(list(zip(saves[::2], saves[1::2])), [(0, 0), (2, 0), (4, 0)])
         self.assertEqual(self.read(self.symbol('targets'), 8), (0, 4, 0, 0, 0, 7, 8, 9))
         self.assertEqual(self.read(self.symbol('resets'), 2), (4, 4))
+        self.assertEqual(self.native_calls, 1)
+
+    def reset_wrapper(self):
+        self.op(0)
+        self.op(1)
+        copied = self.read(self.read(HEADER+16)[0])[0]
+        return next(self.read(copied+16*i, 4)[1] for i in range(len(STOCK_EVENTS))
+                    if self.read(copied+16*i)[0] == 0x257)
+
+    def test_first_write_failure_keeps_page_and_all_settings_then_retry(self):
+        self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)
+        self.write(self.symbol('values'), 21, 22)
+        wrapper = self.reset_wrapper()
+        installed_maps = self.read(HEADER+16)[0]
+        self.write(self.symbol('fail_at'), 1)
+        self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 1)
+        self.assertEqual(self.native_calls, 0)
+        self.assertEqual(self.read(HEADER+16)[0], installed_maps)
+        self.assertEqual(self.read(self.symbol('targets'), 8), (3, 4, 5, 0, 6, 7, 8, 9))
+        self.assertEqual(self.read(self.symbol('values'), 2), (21, 22))
+        self.assertEqual(self.read(self.symbol('commits'))[0], 0)
+        self.write(self.symbol('fail_at'), 0)
+        self.write(self.symbol('snapshot_count'), 0)
+        self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 42)
+        self.assertEqual(self.native_calls, 1)
+
+    def test_mid_f2_failure_restores_already_written_assignment(self):
+        self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)
+        wrapper = self.reset_wrapper()
+        self.write(self.symbol('fail_at'), 2)
+        self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 1)
+        self.assertEqual(self.native_calls, 0)
+        self.assertEqual(self.read(self.symbol('targets'), 8), (3, 4, 5, 0, 6, 7, 8, 9))
+
+    def test_mid_feature_failure_rolls_back_real_disp_record_and_f2(self):
+        self.write(self.symbol('targets'), 3, 0, 5, 0, 6, 0, 0, 0)
+        self.write(self.symbol('values'), 21, 22)
+        self.assertEqual(self.op(8, 0, 1), 1)
+        before = self.read(self.symbol('record'), 5)
+        wrapper = self.reset_wrapper()
+        self.write(self.symbol('fail_at'), 6)  # three f2 saves, reset0, DISP, reset1
+        self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 1)
+        self.assertEqual(self.native_calls, 0)
+        self.assertEqual(self.read(self.symbol('record'), 5), before)
+        self.assertEqual(self.op(6, 0), 1)
+        self.assertEqual(self.read(self.symbol('values'), 2), (21, 22))
+        self.assertEqual(self.read(self.symbol('targets'), 5), (3, 0, 5, 0, 6))
+        self.assertEqual(self.read(self.symbol('commits'))[0], 0)
+
+    def test_rollback_keeps_trying_when_storage_stays_failed(self):
+        self.write(self.symbol('targets'), 3, 0, 5, 0, 6, 0, 0, 0)
+        wrapper = self.reset_wrapper()
+        self.write(self.symbol('fail_at'), 2)
+        self.write(self.symbol('fail_restore'), 1)
+        self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 1)
+        self.assertEqual(self.native_calls, 0)
+        self.assertEqual(self.read(self.symbol('write_count'))[0], 4)  # both restores attempted
+
+    def test_reentry_does_not_overwrite_outer_snapshots(self):
+        wrapper = self.reset_wrapper()
+        self.write(self.symbol('reenter'), 1)
+        self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 42)
+        self.assertEqual(self.read(self.symbol('reenter_result'))[0], 0)
+        self.assertEqual(self.native_calls, 1)
 
     def test_unknown_page_keeps_native_reset(self):
         self.write(HEADER+20, 0x30003)

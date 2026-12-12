@@ -10,6 +10,7 @@ enum { WORDS=1+DISP_LIVE_PAGES, FOLLOW=Z72_LCD_GRID_FOLLOW<<Z72_LCD_GRID_SHIFT }
  * all in the DISP cycle. Words that still equal these are drawn by Nikon. */
 static const u32 defaults[WORDS]={DISP_MASTER|DISP_INFO_PAGE|15u,DISP_DETAILS|FOLLOW,7,
                                   DISP_DETAILS|FOLLOW|DISP_HISTOGRAM,DISP_DETAILS|FOLLOW|DISP_HORIZON};
+_Static_assert(WORDS<=Z72_RESET_WORDS,"reset snapshot must hold every Display");
 static u32 settings[WORDS];
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("DISPDEV",0x31505344u,0);
 
@@ -53,11 +54,19 @@ static int save(u32 index,u32 value)
 int disp_save_flags(u32 value) { return save(0,value); }
 int disp_save_components(u32 page,u32 value) { return save(1+page,value); }
 /* Nikon's Reset custom settings resets every Display (no per-page reset row). */
-void disp_reset_custom(void)
+int disp_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
 {
-    if (!disp_customized() || !extension_settings_save_record(&file,defaults,WORDS,valid)) return;
-    for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[i],defaults[i],__ATOMIC_RELEASE);
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) {
+        for (u32 i=0;i<WORDS;++i) state[i]=__atomic_load_n(&settings[i],__ATOMIC_ACQUIRE);
+        return 1;
+    }
+    const u32 *next=phase==Z72_RESET_RESTORE ? state : defaults;
+    if (phase==Z72_RESET_APPLY && !disp_customized()) return 1;
+    if (!extension_settings_save_record(&file,next,WORDS,valid)) return 0;
+    for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[i],next[i],__ATOMIC_RELEASE);
     disp_settings_changed();
+    return 1;
 }
 
 u32 disp_stock(u32 page)

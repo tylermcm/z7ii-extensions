@@ -104,3 +104,19 @@ Display hands DISP to the module with the others still stock; Reset custom
 settings resets the module items (and saves them) and Nikon finishes its reset;
 Chinese Display names and the renamed rows render; old DISP settings files load
 as described. Chinese captures were not taken (no language switch in the driver).
+
+## Review fix: reset save failures
+
+Reset hooks now snapshot all affected module values and f2 assignments before
+any write. Every save reports success/failure. A failed reset returns failure
+from the Yes callback, keeps the confirmation open for retry, and skips Nikon's
+Yes handler. Attempted changes (including the failed operation) are restored in
+reverse order, best-effort; a continuing card failure can also prevent rollback.
+Pre-capture switch-off and Composition boot-flag cleanup wait until every save
+succeeds. Unknown confirmation headers/maps still leave Nikon's reset untouched.
+
+Compiled ARM tests cover first-write failure and retry, mid-f2 failure, a later
+feature failure after a real DISP record save, continuing rollback failures,
+synchronous re-entry, and exactly one native Yes call on success. These are
+software checks; physical reset completion and failure-page behavior remain
+camera validation items.

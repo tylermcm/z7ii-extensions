@@ -9,7 +9,7 @@ enum { TRAP_ENABLED=1, TRAP_START_SHIFT=1, TRAP_START_MASK=3, TRAP_SHOTS_SHIFT=3
 void trap_load(void);
 z72_u32 trap_options(void);
 int trap_save(z72_u32 options);
-void trap_reset_custom(void);
+int trap_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 int trap_available(void);
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup trap_menu;
 #endif

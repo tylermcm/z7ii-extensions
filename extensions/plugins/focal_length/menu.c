@@ -43,12 +43,16 @@ static u32 save(u32 value)
     return 0;
 }
 
-static void reset(void)
+static int reset(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
 {
-    /* Unbound rows have no status cell to update. */
-    if (focal_enabled()) return;
-    if (parent_status) save(1);
-    else if (extension_settings_save(&config,1)) __atomic_store_n(&enabled,1u,__ATOMIC_RELEASE);
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=focal_enabled(); return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : 1;
+    if (phase==Z72_RESET_APPLY && (u32)focal_enabled()==next) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    __atomic_store_n(&enabled,next,__ATOMIC_RELEASE);
+    if (parent_status) setup_switch_set_status(parent_status,parent_row,next);
+    return 1;
 }
 
 static u32 on(u32 a,u32 b,u32 c,u32 d)

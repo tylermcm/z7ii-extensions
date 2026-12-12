@@ -37,10 +37,15 @@ static u32 changed(void) { return horizon_style()!=HORIZON_TYPE_C; }
 
 /* Reset custom settings: the camera's own horizon. The Custom list repaints
  * its value and code from the predicates when it is shown again. */
-static void reset(void)
+static int reset(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
 {
-    if (horizon_style()!=HORIZON_TYPE_C && extension_settings_save(&config,HORIZON_TYPE_C))
-        horizon_set_style(HORIZON_TYPE_C);
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=horizon_style(); return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : HORIZON_TYPE_C;
+    if (phase==Z72_RESET_APPLY && horizon_style()==next) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    horizon_set_style(next);
+    return 1;
 }
 
 static u32 status(void) { return 0xd7u; }

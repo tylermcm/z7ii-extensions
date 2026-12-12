@@ -54,12 +54,22 @@ static int save_options(u32 next)
 
 /* Reset custom settings: switch off and restore the default options. While a
  * buffer is configured only the switch changes, as the menu allows then. */
-void pre_capture_reset_custom(void)
+int pre_capture_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
 {
-    const int on=(options&PRE_SWITCH_ON)!=0;
-    const u32 next=pre_capture_config_busy() ? options&~(u32)PRE_SWITCH_ON : PRE_DEFAULT_OPTIONS;
-    if (!save_options(next)) return;
-    if (on) pre_capture_request_switch(0);
+    if (phase==Z72_RESET_COMMIT) {
+        if (state[0]&PRE_SWITCH_ON) pre_capture_request_switch(0);
+        return 1;
+    }
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=options; return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] :
+        pre_capture_config_busy() ? options&~(u32)PRE_SWITCH_ON : PRE_DEFAULT_OPTIONS;
+    if (phase==Z72_RESET_RESTORE) {
+        if (!extension_settings_save(&settings,next)) return 0;
+        __atomic_store_n(&options,next,__ATOMIC_RELEASE);
+        pre_capture_apply_options(next);
+        return 1;
+    }
+    return save_options(next);
 }
 
 static u32 status(void) { return pre_capture_switch_on() ? 0xd2u : 0xd1u; }

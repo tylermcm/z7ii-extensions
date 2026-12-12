@@ -15,28 +15,84 @@ enum { HEADER=0xb185054cu, LAYOUT=0x1187c500u, TITLE=0x116dd898u, ROWS=0x116e00f
        MAPS=0x1171e4e0u, YES_MAP=0x116e60d0u, NO_MAP=0x116e61c0u, YES=0x106c690bu };
 static u32 maps[2],yes_events[ROTATION_EVENTS][4],ready;
 
-/* Custom Settings f2: module roles go back to unassigned, as Nikon's own reset
- * returns the stock assignments to their defaults. */
-static void reset_f2(void)
+/* The menu task serializes reset events. Reject synchronous re-entry before
+ * touching the shared journal. All snapshots precede the first settings write. */
+static u32 busy;
+static u32 snapshots[Z72_FEATURE_COUNT][Z72_RESET_WORDS];
+static struct { const struct z72_f2_action *action; u32 button,target; }
+    assignments[Z72_FEATURE_COUNT*Z72_F2_BUTTONS];
+static u32 assignment_count,assignment_attempted;
+
+static int snapshot_f2(void)
 {
+    assignment_count=assignment_attempted=0;
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
         for (const struct z72_f2_action *a=z72_feature_registry[i]->f2;a;a=a->next) {
             if (!a->target || !a->save) continue;
-            for (u32 b=0;b<Z72_F2_BUTTONS;++b)
-                if ((!a->buttons || (a->buttons&(1u<<b))) && a->target(b)) a->save(b,0);
+            for (u32 b=0;b<Z72_F2_BUTTONS;++b) {
+                if (a->buttons && !(a->buttons&(1u<<b))) continue;
+                const u32 target=a->target(b);
+                if (!target) continue;
+                if (assignment_count>=sizeof(assignments)/sizeof(*assignments)) return 0;
+                assignments[assignment_count].action=a;
+                assignments[assignment_count].button=b;
+                assignments[assignment_count++].target=target;
+            }
         }
+    return 1;
 }
 
-void z72_custom_reset_run(void)
+static int reset_f2(void)
 {
-    reset_f2();
+    for (u32 i=0;i<assignment_count;++i) {
+        assignment_attempted=i+1;
+        if (!assignments[i].action->save(assignments[i].button,0)) return 0;
+    }
+    return 1;
+}
+
+int z72_custom_reset_run(void)
+{
+    if (busy) return 0;
+    busy=1;
+    u32 attempted=0;
+    int success=0;
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
-        if (z72_feature_registry[i]->reset_custom) z72_feature_registry[i]->reset_custom();
+        if (z72_feature_registry[i]->reset_custom &&
+            !z72_feature_registry[i]->reset_custom(Z72_RESET_SNAPSHOT,snapshots[i])) goto done;
+    if (!snapshot_f2()) goto done;
+    if (!reset_f2()) goto rollback;
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        attempted=i+1; /* Include a failed hook: a save can partially complete. */
+        if (z72_feature_registry[i]->reset_custom &&
+            !z72_feature_registry[i]->reset_custom(Z72_RESET_APPLY,snapshots[i])) goto rollback;
+    }
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
+        if (z72_feature_registry[i]->reset_custom)
+            z72_feature_registry[i]->reset_custom(Z72_RESET_COMMIT,snapshots[i]);
+    success=1;
+    goto done;
+rollback:
+    /* Keep trying after a restore failure (e.g. card stays write-protected).
+     * Nikon's reset is blocked even if best-effort rollback cannot finish. */
+    while (attempted) {
+        const u32 i=--attempted;
+        if (z72_feature_registry[i]->reset_custom)
+            z72_feature_registry[i]->reset_custom(Z72_RESET_RESTORE,snapshots[i]);
+    }
+    while (assignment_attempted) {
+        const u32 i=--assignment_attempted;
+        assignments[i].action->save(assignments[i].button,assignments[i].target);
+    }
+done:
+    busy=0;
+    return success;
 }
 
 static u32 reset_yes(u32 a,u32 b,u32 c,u32 d)
 {
-    z72_custom_reset_run();
+    /* Returning failure keeps the confirmation open, like other menu saves. */
+    if (!z72_custom_reset_run()) return 1;
     return Z72_SWITCH_CALL(YES,u32,u32,u32,u32,u32)(a,b,c,d);
 }
 

@@ -13,7 +13,7 @@ z72_u32 disp_settings(void);
 z72_u32 disp_components(z72_u32 page);
 int disp_save_flags(z72_u32 value);
 int disp_save_components(z72_u32 page,z72_u32 value);
-void disp_reset_custom(void);
+int disp_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 void disp_settings_changed(void);
 extern const struct z72_feature_setup disp_menu;
 void disp_load(void);
