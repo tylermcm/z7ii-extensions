@@ -30,6 +30,8 @@ static _Alignas(64) unsigned char snapshots[2][FACE_SLOT];
 static u32 display_snapshot[DISPLAY_BYTES/4],display_lock;
 static struct z72_subject_af_task inference_task;
 static u32 generation,input_state,input_slot,result_lock,last_capture,last_generation,installed,inference_event;
+static u32 associate_hooked;
+static void (*observer)(u32 job);
 static struct z72_subject_af_frame sample;
 
 static u32 property(u32 id)
@@ -283,8 +285,34 @@ static void subject_apply(u32 job,u32 epoch)
 static u32 subject_associate(u32 job)
 {
     u32 epoch=LOAD(generation);
-    if (subject_mode(epoch)) subject_apply(job,epoch);
+    if (LOAD(installed) && subject_mode(epoch)) subject_apply(job,epoch);
+    /* Candidates are final here: Nikon's, or the module detector's above. */
+    void (*watch)(u32)=LOAD(observer);
+    if (watch) watch(job);
     return NATIVE(ASSOCIATE_NATIVE,u32,u32)(job);
+}
+
+static int associate_native(void)
+{
+    return WORD(ASSOCIATE_200)==ASSOCIATE_NATIVE && WORD(ASSOCIATE_203)==ASSOCIATE_NATIVE &&
+        WORD(ASSOCIATE_NATIVE-1u)==0x6841b510u;
+}
+
+static int associate_hook(void)
+{
+    if (LOAD(associate_hooked)) return 1;
+    if (!associate_native()) return 0;
+    STORE(WORD(ASSOCIATE_200),(u32)subject_associate);
+    STORE(WORD(ASSOCIATE_203),(u32)subject_associate);
+    STORE(associate_hooked,1);
+    return 1;
+}
+
+int z72_subject_af_observe(void (*watch)(u32 job))
+{
+    if (!associate_hook()) return 0;
+    STORE(observer,watch);
+    return 1;
 }
 
 static void subject_display(u32 event,u32 data)
@@ -318,8 +346,7 @@ static void subject_display(u32 event,u32 data)
 int z72_subject_af_prepare(void)
 {
     if (installed) return 1;
-    if (WORD(ASSOCIATE_200)!=ASSOCIATE_NATIVE || WORD(ASSOCIATE_203)!=ASSOCIATE_NATIVE ||
-        WORD(ASSOCIATE_NATIVE-1u)!=0x6841b510u || WORD(0xb1866d88u)!=0x106d103du)
+    if ((!LOAD(associate_hooked) && !associate_native()) || WORD(0xb1866d88u)!=0x106d103du)
         return 0;
     u32 slot=0;
     for (u32 i=0;i<4;++i)
@@ -328,10 +355,9 @@ int z72_subject_af_prepare(void)
     if (!inference_event && z72_host_detect()==Z72_HOST_R5)
         NATIVE(0x10361083u,void,u32 *)(&inference_event);
     if (!z72_subject_af_start_task(&inference_task,2u,subject_worker)) return 0;
-    STORE(WORD(ASSOCIATE_200),(u32)subject_associate);
-    STORE(WORD(ASSOCIATE_203),(u32)subject_associate);
+    if (!associate_hook()) return 0;
     STORE(WORD(slot),(u32)subject_display);
-    installed=1;
+    STORE(installed,1);
     return 1;
 }
 

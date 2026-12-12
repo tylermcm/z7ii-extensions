@@ -206,6 +206,44 @@ static void trap_native_focus_result(z72_u32 event,const unsigned char *report)
         (trap_consider_focus,&sample,sizeof(sample));
 }
 
+static void trap_begin_burst(const z72_u32 *shots)
+{
+    if (!LOAD(trap_ready) || !*shots || trap_remaining || trap_release_pending) return;
+    if (!trap_photo_view() || !trap_capture_idle() || WORD(0xb23f7e70u) ||
+        (trap_shutter_full() && !LOAD(trap_full_owned))) return;
+    trap_armed_settings=trap_options();
+    trap_remaining=*shots;
+    trap_batch_started=tick();
+    STORE(trap_maintenance,1);
+    trap_maintain_input(0);
+}
+
+static void trap_end_burst(const z72_u32 *unused)
+{
+    (void)unused;
+    /* A pending release still completes in trap_maintain_input. */
+    trap_remaining=0;
+}
+
+static void trap_post(void (*function)(const z72_u32 *),z72_u32 value)
+{
+    CALL(0x10228d3bu,void,void (*)(const z72_u32 *),const void *,z72_u32)(function,&value,sizeof(value));
+}
+
+int trap_request_burst(z72_u32 shots)
+{
+    if (!trap_available() || !shots) return 0;
+    trap_post(trap_begin_burst,shots);
+    return 1;
+}
+
+void trap_cancel_burst(void)
+{
+    if (trap_available()) trap_post(trap_end_burst,0);
+}
+
+int trap_burst_busy(void) { return LOAD(trap_maintenance)!=0; }
+
 static void trap_timer(void *arg)
 {
     (void)arg;
@@ -213,7 +251,7 @@ static void trap_timer(void *arg)
         z72_u32 enabled=trap_options()&TRAP_ENABLED;
         if (LOAD(trap_ready) && (enabled || LOAD(trap_maintenance)))
             CALL(0x10228d59u,void,void (*)(void *),const void *,z72_u32)(trap_maintain_input,0,0);
-        CALL(0x103dc539u,void,z72_u32)(enabled ? 10 : 80);
+        CALL(0x103dc539u,void,z72_u32)(enabled || LOAD(trap_maintenance) ? 10 : 80);
     }
 }
 
