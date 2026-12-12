@@ -440,10 +440,15 @@ class AutoCaptureLogicTests(unittest.TestCase):
         blocker = capture[capture.index('static unsigned blocker(void)'):]
         self.assertLess(blocker.index('trap_half_ours()'), blocker.index('WORD(AF_ON)'))
 
-    def test_status_icons_repaint_while_af_runs(self):
+    def test_status_icons_repaint_only_when_overwritten(self):
+        """No repaint on every pass while AF runs (build 04 made the icon flash)."""
         status = (ROOT / 'extensions/sdk/display/photo_status.c').read_text(encoding='utf-8')
-        self.assertIn('focus_active())', status)
         self.assertIn('AF_ON=0xb18698f4u', status)
+        self.assertIn('check_icon(check,osd,object,icon,repaint,focus)', status)
+        update = status[status.index('void z72_photo_status_update'):]
+        trigger = update[update.index('if (page!=last_page'):update.index('repaint_passes=REPAINT_PASSES;')]
+        self.assertNotIn('|| focus_active()', trigger)
+        self.assertIn('!osd && focus!=(int)last_focus', trigger)
         trap = (ROOT / 'extensions/plugins/trap_focus/capture.c').read_text(encoding='utf-8')
         self.assertIn('z72_photo_status_focus_hold(', trap)
 
