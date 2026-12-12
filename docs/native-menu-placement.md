@@ -195,3 +195,42 @@ Native code images by item (from the C 1.70 paint routine): a1-a13
 0x73d-0x749 (changed 0x77f-0x78b); d1-d10 0x755-0x75e (changed 0x797-0x7a0);
 d11-d13 0xecc-0xece (changed 0xed0-0xed2); d14 0x151b (0x151c). The code
 widget is slot 3 of a row; its current image ID is at widget+8.
+
+## Stage 7: Nikon-style mid-group insertion in Custom Settings
+
+Owner decision: insert where Nikon has a slot and renumber the following
+items, as C 1.60 did for d10/d11. Policy: Pre-capture after label 0x26c (d2
+Max. continuous release) becomes **d3**; Virtual horizon style after 0x707
+(stock d12 Framing grid display) becomes **d14**. Items without a Nikon slot
+append: a13 Trap focus, a14 Reacquire after occlusion; d17 Photo shooting
+highlights, d18 Composition reference, d19 Custom photo DISP pages; f13
+Double-press ISO shortcut.
+
+Resulting d group: d1 CL mode shooting speed, d2 Max. continuous release,
+**d3 Pre-capture**, d4 Sync. release mode options ... d12 Image frame, d13
+Framing grid display, **d14 Virtual horizon style**, d15 Focus peaking, d16
+View all in continuous mode, d17-d19 appended.
+
+Mechanism: `z72_placement_code()` numbers an added row from its stock slot
+plus added rows above it; `z72_placement_stock_code()` gives a stock row's
+displayed number. After Nikon's own Custom paint, the host reads each
+renumbered stock row's code widget image (widget+8), recognises the native
+plain/changed image for its stock number and sets the image for its new
+number with the same changed state (unrecognised images are left alone). New
+numbers use native images through d14 and the runtime-composed d15+ images.
+Before publishing, the host requires every needed image, otherwise the
+upstream layout is kept. The Custom DISP grid choice "Follow d12" (and its
+"D12" value text) now names the displayed code of the grid item (d13).
+
+What references item codes: nothing in the module addresses Custom rows by
+code or absolute index other than the host itself; f2 uses its own pages;
+cursor bookkeeping is by control ID and relative offset from the group's
+first ID (native 0x106bdc1a), which stays valid. Nikon's own Reset custom
+settings resets the stock settings only and does not depend on codes. Known
+limits: Nikon's stock submenu headers draw their code from firmware data, so
+e.g. the Focus peaking page header still says d13 while the list shows d15;
+My Menu / Recent settings were not audited.
+
+The header group letter vanished after an added row because the host retitled
+the header on every paint; it now retitles only on a group change, with the
+native letter refresh, like Nikon's arrow handlers.

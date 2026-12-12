@@ -240,6 +240,43 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.assertEqual(self.call('z72_code_image',6,13,0),0x773)
         self.assertGreaterEqual(self.call('z72_code_image',5,15,1),0x15e4)
 
+    def test_mid_group_insert_renumbers_following_codes(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        custom=0x116e0130
+        self.write(custom+20*28,0x26c)  # d2 Max. continuous release
+        self.write(custom+30*28,0x707)  # d12 Framing grid display
+        self.write(custom+51*28,0x7f9)  # f12 and g9 share this label
+        self.write(custom+60*28,0x7f9)
+        self.move(13,5,0x26c)
+        self.move(15,5,0x707)
+        self.move(22,5,0xffff)
+        self.move(0,6,0x7f9)
+        self.init()
+        self.assertEqual(self.rows(5),{13:21,15:32,22:35})
+        self.assertEqual(self.rows(6),{0:55})  # only f12 matches; g9 is ignored
+        self.assertEqual([self.call('z72_placement_code',5,i) for i in range(3)],[3,14,17])
+        self.assertEqual(self.call('z72_placement_code',6,0),13)
+        self.assertEqual([self.call('z72_placement_stock_code',5,r) for r in (19,20,21,30,31,32)],[1,2,4,13,15,16])
+        self.assertEqual(self.call('z72_placement_stock_code',4,11),12)
+        self.assertEqual([self.call('z72_placement_stock_row',5,r) for r in (20,21,30,31,32)],[20,22,31,33,34])
+        self.assertEqual(self.call('z72_placement_stock_row',6,51),54)
+        # Native C 1.70 images for renumbered stock items, plain and changed.
+        self.assertEqual([self.call('z72_code_image',5,n,0) for n in (1,3,10,11,13,14)],
+                         [0x755,0x757,0x75e,0xecc,0xece,0x151b])
+        self.assertEqual([self.call('z72_code_image',5,n,1) for n in (1,3,10,11,13,14)],
+                         [0x797,0x799,0x7a0,0xed0,0xed2,0x151c])
+        self.assertEqual([self.call('z72_code_image',4,n,c) for n,c in ((1,0),(12,1),(13,1))],[0x73d,0x78a,0x78b])
+
+    def test_custom_anchor_outside_its_group_falls_back(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        self.write(0x116e0130+40*28,0x26c)  # label exists, but in f, not d
+        self.move(13,5,0x26c)
+        self.init()
+        self.assertEqual(self.rows(5),{})
+        self.assertEqual(self.rows(1)[13],37)
+
     def test_child_back_patch_preserves_internal_callbacks_and_original_events(self):
         header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x200
         self.write(header,0x1000,0,0,0,maps,0x10001)

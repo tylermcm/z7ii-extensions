@@ -10,10 +10,10 @@
 static const struct z72_placement placements[]={
     P(iso_double_click,F,Z72_ANCHOR_END,0),
     P(portrait_display,SETUP,0x724,0),
-    P(custom_disp,D,Z72_ANCHOR_END,3),
+    P(custom_disp,D,Z72_ANCHOR_END,2),
     P(focal_length,DISP,Z72_ANCHOR_END,1),
     P(histogram_horizon,DISP,Z72_ANCHOR_END,0),
-    P(new_horizon,D,Z72_ANCHOR_END,4),
+    P(new_horizon,D,0x707,0), /* after d12 Framing grid display (Nikon: after Grid type) */
     P(wifi_settings,SETUP,0x75b,2),
     P(ftp_upload,SETUP,0x75b,0),
     P(browser_gallery,SETUP,0x75b,1),
@@ -21,11 +21,11 @@ static const struct z72_placement placements[]={
     P(firmware_info,SETUP,Z72_ANCHOR_END,0),
     P(diagnostics,SETUP,Z72_ANCHOR_END,1),
     P(pixel_shift,PHOTO,0x673,0),
-    P(pre_capture,D,Z72_ANCHOR_END,0),
-    P(photo_highlights,D,Z72_ANCHOR_END,1),
+    P(pre_capture,D,0x26c,0), /* after d2 Max. continuous release (Nikon d3) */
+    P(photo_highlights,D,Z72_ANCHOR_END,0),
     P(shutter_sound,SETUP,0x517,0),
     P(trap_focus,A,Z72_ANCHOR_END,0),
-    P(composition_reference,D,Z72_ANCHOR_END,2),
+    P(composition_reference,D,Z72_ANCHOR_END,1),
     P(tracking_reacquire,A,Z72_ANCHOR_END,1),
     P(custom_wide_af,PHOTO,0x22a,0),
     P(movie_raw,MOVIE,0x5f9,0),
@@ -211,4 +211,50 @@ void z72_placement_refresh(const struct z72_feature_setup *setup)
 z72_u32 z72_placement_feature_row(z72_u32 feature)
 {
     return locations[feature].row;
+}
+
+static int custom_host(z72_u32 host) { return host>=Z72_HOST_A && host<=Z72_HOST_F; }
+
+z72_u32 z72_placement_code(z72_u32 host,z72_u32 ordinal)
+{
+    /* Nikon-style code: stock items before the slot, then added items above it.
+     * Mid-group inserts take the next number and push later items down. */
+    const struct z72_placed_row p=z72_placement_row(host,ordinal);
+    if (!custom_host(host) || p.feature>=Z72_FEATURE_COUNT) return 0;
+    const struct location *l=&locations[p.feature];
+    z72_u32 number=l->boundary-groups[host-Z72_HOST_A].first+1;
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
+        if (locations[i].host==host && locations[i].row<l->row) ++number;
+    return number;
+}
+
+z72_u32 z72_placement_stock_code(z72_u32 host,z72_u32 stock_row)
+{
+    /* Displayed code of a stock Custom row after earlier mid-group inserts. */
+    if (!custom_host(host)) return 0;
+    const z72_u32 first=groups[host-Z72_HOST_A].first;
+    if (stock_row<first || stock_row>=groups[host-Z72_HOST_A].end) return 0;
+    z72_u32 number=stock_row-first+1;
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
+        if (locations[i].host==host && locations[i].boundary<=stock_row) ++number;
+    return number;
+}
+
+z72_u32 z72_placement_stock_row(z72_u32 host,z72_u32 stock_row)
+{
+    /* Display index of a stock row on the shared (or single) native page. */
+    z72_u32 at=stock_row;
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
+        if (same_page(locations[i].host,host) && locations[i].boundary<=stock_row) ++at;
+    return at;
+}
+
+z72_u32 z72_placement_group_first(z72_u32 host)
+{
+    return custom_host(host) ? groups[host-Z72_HOST_A].first : 0;
+}
+
+z72_u32 z72_placement_group_end(z72_u32 host)
+{
+    return custom_host(host) ? groups[host-Z72_HOST_A].end : 0;
 }

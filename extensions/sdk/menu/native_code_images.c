@@ -194,7 +194,11 @@ void z72_code_images_install(struct z72_icon_resource *atlas)
 u32 z72_code_image(u32 host,u32 n,u32 changed)
 {
     changed=!!changed;
-    if (host==Z72_HOST_A && n==13) return changed ? 0x78b : 0x749;
+    /* Native images, as C 1.70's Custom paint selects them per item. */
+    if (host==Z72_HOST_A && n>=1 && n<=13) return (changed ? 0x77e : 0x73c)+n;
+    if (host==Z72_HOST_D && n>=1 && n<=10) return (changed ? 0x796 : 0x754)+n;
+    if (host==Z72_HOST_D && n>=11 && n<=13) return (changed ? 0xec5 : 0xec1)+n;
+    if (host==Z72_HOST_D && n==14) return 0x151bu+changed;
     if (host==Z72_HOST_A && n==14) return 0xb2eu+changed;
     if (host==Z72_HOST_F && n>=13 && n<=20) return (changed ? 0x7b5 : 0x773)+n-13;
     if ((host==Z72_HOST_A || host==Z72_HOST_D) && n>=15 && n<=29)

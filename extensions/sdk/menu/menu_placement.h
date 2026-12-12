@@ -11,6 +11,14 @@ void z72_placement_init(void);
 void z72_placement_submenu(const z72_u32 *header);
 z72_u32 z72_placement_feature_row(z72_u32 feature);
 z72_u32 z72_placement_count(z72_u32 host);
+/* Custom Settings numbering (a/d/f hosts): code of an added row, displayed code
+ * of a stock row after mid-group inserts, display index of a stock row, and the
+ * stock group bounds [first,end) in the shared list. */
+z72_u32 z72_placement_code(z72_u32 host,z72_u32 ordinal);
+z72_u32 z72_placement_stock_code(z72_u32 host,z72_u32 stock_row);
+z72_u32 z72_placement_stock_row(z72_u32 host,z72_u32 stock_row);
+z72_u32 z72_placement_group_first(z72_u32 host);
+z72_u32 z72_placement_group_end(z72_u32 host);
 struct z72_placed_row z72_placement_row(z72_u32 host,z72_u32 ordinal);
 void z72_placement_copy_stock(z72_u32 host,z72_u32 dest[][7],z72_u32 *maps,
                              const z72_u32 source[][7],const z72_u32 *source_maps,z72_u32 count);

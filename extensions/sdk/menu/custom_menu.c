@@ -32,16 +32,6 @@ void z72_custom_menu_probe(void)
     custom.ready=z72_code_images_prepare();
 }
 
-static u32 host_number(u32 host,u32 ordinal)
-{
-    /* Display order, not registry order, assigns the next free Nikon code. */
-    const struct z72_placed_row selected=z72_placement_row(host,ordinal);
-    u32 number=host==Z72_HOST_A ? 13 : host==Z72_HOST_D ? 15 : 13;
-    for (u32 j=0;j<z72_placement_count(host);++j)
-        if (z72_placement_row(host,j).row<selected.row) ++number;
-    return number;
-}
-
 static u32 selected_host(const u32 *page,u32 *row)
 {
     const unsigned short *focus=(const unsigned short *)((const unsigned char *)page+0x16);
@@ -54,8 +44,13 @@ static u32 selected_host(const u32 *page,u32 *row)
 static u32 group_for(u32 host) { return host==Z72_HOST_A ? 0 : host==Z72_HOST_D ? 3 : 5; }
 static void title(const u32 *page)
 {
+    /* Native arrows retitle only when the group changes, followed by the
+     * letter-icon refresh. Retitling on every paint left the letter hidden. */
     u32 row,host=selected_host(page,&row);
-    if (host<Z72_HOST_COUNT) Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group_for(host));
+    if (host==Z72_HOST_COUNT || group_for(host)==*(const volatile unsigned char *)0xb1825058u) return;
+    Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group_for(host));
+    Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
+    Z72_SWITCH_CALL(0x1061db49u,void,const u32 *)(page);
 }
 static u32 selection(const u32 *page)
 {
@@ -84,7 +79,7 @@ static u32 enter(const u32 *page)
     /* Keep native enablement; the a12-only cursor clamp does not apply to an
      * enabled appended row. No native group lookup is called with a new ID. */
     Z72_SWITCH_CALL(0x106ce85bu,void,const u32 *)(page);
-    title(page);
+    Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group_for(selected_host(page,&row)));
     return selection(page);
 }
 static u32 navigate(int delta)
@@ -116,6 +111,24 @@ static u32 paint(const u32 *page)
     title(page);
     u32 theme=Z72_SWITCH_CALL(0x1063619du,u32,u32)(page[3]) ? 0 : 1;
     for (u32 host=Z72_HOST_A;host<=Z72_HOST_F;++host) {
+        /* Mid-group inserts renumber the stock items below them, as Nikon's
+         * C 1.60 update did for d10/d11. Native paint chose the stock image;
+         * keep its changed (asterisk) state and swap only the number. */
+        for (u32 stock=z72_placement_group_first(host);stock<z72_placement_group_end(host);++stock) {
+            const u32 native=stock-z72_placement_group_first(host)+1;
+            const u32 shown=z72_placement_stock_code(host,stock);
+            if (shown==native) continue;
+            const u32 row=z72_placement_stock_row(host,stock),pool=page[9];
+            if (!Z72_SWITCH_CALL(0x1063464fu,u32,u32,u32,u32)(pool,row,3)) continue;
+            const u32 widget=Z72_SWITCH_CALL(0x1063466du,u32,u32,u32,u32)(pool,row,3);
+            if (!widget) continue;
+            const u32 image=Z72_SWITCH_WORD(widget+8);
+            u32 changed=2;
+            if (image==z72_code_image(host,native,0)) changed=0;
+            else if (image==z72_code_image(host,native,1)) changed=1;
+            const u32 code=changed<2 ? z72_code_image(host,shown,changed) : 0;
+            if (code) Z72_SWITCH_CALL(0x106361cdu,void,u32,u32)(widget,code);
+        }
         u32 color=Z72_SWITCH_CALL(0x106ce8bfu,u32,u32,u32)(host==Z72_HOST_A ? 0x1d : host==Z72_HOST_D ? 0x20 : 0x22,theme);
         for (u32 i=0;i<z72_placement_count(host);++i) {
             struct z72_placed_row p=z72_placement_row(host,i);
@@ -123,7 +136,7 @@ static u32 paint(const u32 *page)
             z72_placement_refresh(s);
             u32 changed=s->changed ? s->changed() : s->value()==0xd2;
             if (p.feature==Z72_ID_z72_portrait_display) changed=!changed; /* native default On */
-            u32 code=z72_code_image(host,host_number(host,i),changed);
+            u32 code=z72_code_image(host,z72_placement_code(host,i),changed);
             u32 pool=page[9];
             if (!Z72_SWITCH_CALL(0x1063464fu,u32,u32,u32,u32)(pool,p.row,3)) continue;
             u32 widget=Z72_SWITCH_CALL(0x1063466du,u32,u32,u32,u32)(pool,p.row,3);
@@ -159,9 +172,17 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
     for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h) custom.added+=z72_placement_count(h);
     if (!custom.added) return 1;
     if (!custom.ready) return 0;
-    for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h)
+    for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h) {
         for (u32 i=0;i<z72_placement_count(h);++i)
-            if (!z72_code_image(h,host_number(h,i),0)) return 0;
+            if (!z72_code_image(h,z72_placement_code(h,i),0)) return 0;
+        /* Every renumbered stock item needs both of its native images and an
+         * image for its new number; otherwise keep the upstream layout. */
+        for (u32 r=z72_placement_group_first(h);r<z72_placement_group_end(h);++r) {
+            const u32 native=r-z72_placement_group_first(h)+1,shown=z72_placement_stock_code(h,r);
+            if (shown!=native && (!z72_code_image(h,native,0) || !z72_code_image(h,native,1) ||
+                                  !z72_code_image(h,shown,0) || !z72_code_image(h,shown,1))) return 0;
+        }
+    }
     z72_placement_copy_stock(Z72_HOST_A,custom.rows,custom.maps,
         (const u32 (*)[7])0x116e0130u,(const u32 *)0x1171e4e8u,STOCK);
     for (u32 row=0;row<STOCK+custom.added;++row) {

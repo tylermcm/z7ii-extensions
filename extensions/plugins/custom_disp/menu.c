@@ -50,6 +50,7 @@ static u32 nested_open(const u32 *header,const u32 *cb)
     return 1;
 }
 
+static u32 grid_code(void);
 static u32 grid_row(void)
 {
     u32 style=z72_lcd_grid_style(disp_components(preset));
@@ -79,7 +80,9 @@ static void refresh(void)
     for (u32 r=3;r<=5;++r) lists[EDITOR].rows[r][5]=boolean_status(value(EDITOR,r));
     for (u32 r=0;r<counts[INFORMATION];++r)
         lists[INFORMATION].rows[r][5]=boolean_status(value(INFORMATION,r));
-    static const char *const grid_values[]={"OFF","D12","2x2","3x3","4x4","GOLD"};
+    static char follow[4]={'D','1','2',0};
+    follow[1]=(char)('0'+grid_code()/10); follow[2]=(char)('0'+grid_code()%10);
+    const char *const grid_values[]={"OFF",follow,"2x2","3x3","4x4","GOLD"};
     u32 *grid=lists[EDITOR].rows[2];
     grid[4]=0x1001; grid[5]=0xd7;
     if (Z72_SWITCH_WORD(0xb20287b8u+12*GRID_VALUE_SLOT)) {
@@ -249,8 +252,31 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72
     return &choice;
 }
 
+/* Framing grid display is stock d12 (shared-list row 30); a mid-group insert
+ * above it renumbers it, so "Follow" names the code the list really shows. */
+enum { GRID_STOCK_ROW=30 };
+static u32 grid_code(void)
+{
+    u32 code=z72_placement_stock_code(Z72_HOST_D,GRID_STOCK_ROW);
+    return code>=10 && code<=29 ? code : 12;
+}
+
+static const unsigned short *follow_label(u32 language)
+{
+    static unsigned short text[3][16];
+    static const unsigned short *const prefix[]={u"Follow d",u"使用 D",u"使用 D"};
+    unsigned short *out=text[language];
+    u32 n=0;
+    for (const unsigned short *c=prefix[language];*c;++c) out[n++]=*c;
+    out[n++]=(unsigned short)(u'0'+grid_code()/10);
+    out[n++]=(unsigned short)(u'0'+grid_code()%10);
+    out[n]=0;
+    return out;
+}
+
 static const unsigned short *label(u32 language,u32 offset)
 {
+    if (offset==FOLLOW && language<3) return follow_label(language);
     static const unsigned short *const names[][LABEL_COUNT]={
         {u"Custom photo DISP pages",u"Custom pages",u"Display 1",u"Display 2",u"Display 3",u"Display 4",u"Display 5",
          u"Page enabled",u"Shooting info",u"Framing grid",u"Histogram",u"Virtual horizon",u"Photo highlights",u"Reset preset",
