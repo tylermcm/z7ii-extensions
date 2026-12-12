@@ -350,3 +350,54 @@ Freeze. Two separate things:
 Fast checks: 16 compiled ARM placement tests pass (3 new: title code entry,
 title copy terminator, 17-event Back patch). Upstream cargo: 3 passed, 1
 ignored. Evidence: `claude-02/`.
+
+## Stage 11: upstream v0.34.0 merge (2026-12-12)
+
+Merged JKWTCN v0.34.0 (ff115cf; v0.33.1, v0.33.2, v0.34.0) into this fork.
+Owner decision: the two features merged from our pull requests, Starlight view
+and Screen capture, are taken exactly as JKWTCN edited them (Starlight in the
+Photo Shooting Menu with the on-demand shared hook; Screen capture as an f2
+single-button role plus Setup > Screen capture format, SHOTFMT/SHOTKEY.CFG).
+The placement table may only move a row within the menu he chose, and only
+where our rule clearly applies.
+
+| New row | Placement | Why |
+| --- | --- | --- |
+| Enhanced face detection | Photo, after AF-area mode (0x22A), order 1: below Custom wide-area AF, above Vibration reduction | Nikon puts AF subject detection options right after AF-area mode in the Photo Shooting Menu (Z 8/Z 9) |
+| Starlight view | No entry: upstream Photo slot, after Silent photography | Nikon has it only as a Custom d item (after Apply settings to live view on the Z 8/Z 9); there is no Nikon Photo-menu spot, so his position stays |
+| Screen capture (format) | Setup, after Save/load menu settings (0x795) | No Nikon equivalent. The neighboring card-file utility row, instead of the module block at the top of Setup |
+
+The f2 Screen capture role lives on Nikon's own f2 pages (upstream f2 code);
+Reset custom settings clears it through its f2 action (target/save), like the
+other f2 roles. Setup and Photo items are not part of Reset custom settings.
+Custom d codes are unchanged (d13 Framing grid display, d14 Virtual horizon
+type, d19 Custom photo DISP pages).
+
+Merge conflicts: custom_disp (upstream page memory DISPPAGE.CFG, photo-LCD
+property gate, idle hooks and Silent photography icon kept together with our
+no-master-switch cycle, stock Displays and reset hook; page saves follow the
+custom-cycle test, not the retired master bit) and the README tables (upstream
+rows plus our "Virtual horizon type" label). Our settings files already use
+Z72_EXTENSION_SETTINGS, so they follow his FAT32 Z72EXT/ folder helper.
+
+Emulator note: since v0.33.2 the settings-folder probe asks the card file
+service (0x105BEDC5) about "?:\EXTENSIONS"; the assisted r5 host has no such
+service and module start never completes (upstream v0.33.2 and v0.34.0 release
+modules too; v0.33.1 loads). The private capture driver adds an entry shim
+for that call (exFAT answer). Camera behavior is unaffected.
+
+Checks: LLVM 20.1.2 via Zig 0.15.2, reproducible (rebuilt byte-identical),
+inline hook check passed. Z72APP.BIN 746,728 bytes, SHA-256
+95f3d2a50d3679ac4b7318522300dc8fa1f536fd51ad569eafafac742f40e971; Z72SLV.BIN
+114,456 bytes, SHA-256 8c055c961f77787b1896abf881514c9ee342f521e6ce77045d26c42c3db284a7
+(byte-identical to the v0.34.0 release slave). Compiled ARM tests: 12 framing
+guides, 16 placement (fixture keeps the v0.33.0 registry and gives the new
+features later IDs), 16 native options (DISPPAGE.CFG calls stubbed). Upstream
+cargo: 3 passed, 1 fixture test ignored. Emulator (assisted r5 host, LOADED
+11 / module 0 with the shim): Photo rows and Enhanced face detection round
+trip, Starlight view round trip, Setup Screen capture page (JPEG/BMP/Save) and
+return, full Custom list with unchanged codes, d13 (13 values), Custom DISP
+grid list (Follow d13). Opening f2 Custom controls faults in the emulator
+(PC 0x1010000C) for this build, the upstream v0.34.0 release module and the
+pre-merge native-options build alike, so the f2 Screen capture role is not
+shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
