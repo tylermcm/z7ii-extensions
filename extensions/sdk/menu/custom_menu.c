@@ -42,14 +42,24 @@ static u32 selected_host(const u32 *page,u32 *row)
     return Z72_HOST_COUNT;
 }
 static u32 group_for(u32 host) { return host==Z72_HOST_A ? 0 : host==Z72_HOST_D ? 3 : 5; }
-static void title(const u32 *page)
+/* Nikon's header group (letter + title) comes from 0x106bda18, a control-ID
+ * lookup in its fixed 62-entry table; module IDs are not in it and resolve to
+ * group 7 (blank letter, label 0). Every native caller is an event handler:
+ * enter, the two arrows and the touch event 0x2cc. The host replaces those
+ * for added rows and supplies the group of the row's logical host. Retitling
+ * from paint or from the selection callback is deliberately avoided: native
+ * never does that, and widget changes there raced the list redraw. */
+static u32 shown_group(const u32 *page)
 {
-    /* Native arrows retitle only when the group changes, followed by the
-     * letter-icon refresh. Retitling on every paint left the letter hidden. */
     u32 row,host=selected_host(page,&row);
-    if (host==Z72_HOST_COUNT || group_for(host)==*(const volatile unsigned char *)0xb1825058u) return;
-    Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group_for(host));
-    Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
+    return host==Z72_HOST_COUNT ? Z72_SWITCH_CALL(0x106bda19u,u32,const u32 *)(page) : group_for(host);
+}
+static void retitle(const u32 *page,int back_icon)
+{
+    const u32 group=shown_group(page);
+    if (group==*(const volatile unsigned char *)0xb1825058u) return;
+    Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group);
+    if (back_icon) Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
     Z72_SWITCH_CALL(0x1061db49u,void,const u32 *)(page);
 }
 static u32 selection(const u32 *page)
@@ -68,7 +78,6 @@ static u32 selection(const u32 *page)
         u32 id=host==Z72_HOST_A ? 0x1baf : host==Z72_HOST_D ? 0x1c01 : 0x1c38;
         Z72_SWITCH_CALL(0x10638983u,void,u32,u32)(overview,id);
     }
-    title(page);
     return 0;
 }
 static u32 enter(const u32 *page)
@@ -87,13 +96,8 @@ static u32 navigate(int delta)
     const u32 *page=(const u32 *)Z72_SWITCH_CALL(0x1063c2b3u,u32,void)();
     Z72_SWITCH_CALL(0x1063ac69u,void,const u32 *,int)(page,delta);
     if (page==(const u32 *)PAGE) {
-        u32 row,host=selected_host(page,&row);
-        u32 group=host==Z72_HOST_COUNT ? Z72_SWITCH_CALL(0x106bda19u,u32,const u32 *)(page) : group_for(host);
-        if (group!=*(const volatile unsigned char *)0xb1825058u) {
-            Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group);
-            Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
-            Z72_SWITCH_CALL(0x1061db49u,void,const u32 *)(page);
-        }
+        /* Native arrows: retitle on a group change, then save the cursor. */
+        retitle(page,1);
         selection(page);
     }
     Z72_SWITCH_CALL(0x10635a8bu,void,u32,u32,u32)(0x106355a1u,3,7);
@@ -103,12 +107,27 @@ static u32 up(u32 a,u32 b,u32 c,u32 d)
 { (void)a; (void)b; (void)c; (void)d; return navigate(-1); }
 static u32 down(u32 a,u32 b,u32 c,u32 d)
 { (void)a; (void)b; (void)c; (void)d; return navigate(1); }
+static u32 touch(u32 a,u32 b,u32 c,u32 d)
+{
+    /* Touch event 0x2cc (native 0x106cab1a): same as the native Custom-list
+     * branch, but with the logical group of an added row. Other pages and
+     * stock rows keep the native handler. */
+    const u32 *page=(const u32 *)Z72_SWITCH_CALL(0x1063c2b3u,u32,void)();
+    u32 row;
+    if (page!=(const u32 *)PAGE || selected_host(page,&row)==Z72_HOST_COUNT)
+        return Z72_SWITCH_CALL(0x106cab1bu,u32,u32,u32,u32,u32)(a,b,c,d);
+    if (shown_group(page)!=*(const volatile unsigned char *)0xb1825058u) {
+        retitle(page,0);
+        Z72_SWITCH_CALL(0x10635a8bu,void,u32,u32,u32)(0x106355a1u,3,7);
+    }
+    selection(page);
+    return 0;
+}
 
 static u32 paint(const u32 *page)
 {
     u32 result=Z72_SWITCH_CALL(0x106be119u,u32,const u32 *)(page);
     if (!page[9]) return result;
-    title(page);
     u32 theme=Z72_SWITCH_CALL(0x1063619du,u32,u32)(page[3]) ? 0 : 1;
     for (u32 host=Z72_HOST_A;host<=Z72_HOST_F;++host) {
         /* Mid-group inserts renumber the stock items below them, as Nikon's
@@ -197,6 +216,7 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                 for (u32 c=0;c<4;++c) dest[c]=events[e][c];
                 if (dest[1]==0x106c1289) dest[1]=(u32)up;
                 if (dest[1]==0x106c1307) dest[1]=(u32)down;
+                if (dest[1]==0x106cab1b) dest[1]=(u32)touch;
                 if (dest[0]==0x31a) break;
             }
             custom.maps[row]=(u32)custom.stock_events[stock];
@@ -229,6 +249,9 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                 u32 *event=custom.events[ordinal][e];
                 if (event[1]==0x1063aea9) event[1]=(u32)up;
                 if (event[1]==0x1063aeb5) event[1]=(u32)down;
+                /* Stock Custom rows map touch 0x2cc; the Setup template has
+                 * none. Reuse its Setup-only (already inert) 0x148 slot. */
+                if (event[0]==0x148 && !event[1]) { event[0]=0x2cc; event[1]=(u32)touch; event[3]=0x430; }
             }
             custom.maps[p.row]=(u32)custom.events[ordinal++];
         }
