@@ -81,3 +81,22 @@ Known scope: My Menu, Recent settings and Nikon's Reset custom settings are not
 extended by this placement mechanism. Existing per-feature persistence remains.
 The changed-setting star follows On/Off defaults for toggle rows (Auto rotate
 info defaults On); richer submenu state is not a full Nikon reset-state audit.
+
+## Stage 3: first four moves
+
+Policy-only changes: Pixel shift shooting after Photo label 0x673 (Focus shift),
+Silent shutter sound after Setup 0x517 (Beep options), Trap focus after the last
+a item (a13 on this model), Battery percentage display after Setup 0x3FE
+(Battery info). Their plugin group declarations, row IDs and label blocks stay
+unchanged. Full stage3.BIN builds with LLVM 20.1.2 and loads through r5 (11/0).
+Private proof-01/inventory.json records all installed rows, including Trap focus
+at Custom index 12, ID 0x3324, native flags 0x1801.
+
+Initial native-GUI captures: proof-01/pixel-shift-after-focus-shift.png and
+pixel-shift-submenu.png; shutter-sound-after-beep.png and
+shutter-sound-submenu.png. That run timed out at IRQ vector 0x10100008 after
+returning from the sound submenu; it is not a complete navigation pass. Separate
+captures continue for Custom Settings and Battery info. The initial driver also
+assumed one row per arrow; native disabled rows are skipped, so it now reads the
+actual focused index after each key. This is an emulator driver correction,
+not a source-menu workaround or a cursor write.
