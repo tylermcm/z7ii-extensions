@@ -255,7 +255,8 @@ path one stroke is about 20 OpenVG state calls plus the draw.
   picked in turn shows its label; leaving and re-entering the list keeps it;
   Golden ratio, 3x3, 2x2 show ON and Off shows OFF; power-on with
   GRIDDEV.CFG = Dynamic symmetry shows Dyn; Reset custom settings from SLR
-  shows OFF. Evidence:
+  saves Off and shows OFF (module reset only: Nikon's own Yes handler
+  faults in the assisted emulator and was skipped there). Evidence:
   `WonderLanternZ7/.private/builds/20261212-z7ii-d13label/`.
 
 ## 5. Needs the camera
