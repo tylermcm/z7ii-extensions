@@ -1,6 +1,6 @@
 # 水平仪类型 / Virtual horizon type
 
-在 **自定义设定菜单 → d15 水平仪类型** 中选择 Type A、Type B 或 Type C。回到取景后，按 **DISP** 切到显示水平仪的页面。使用[自定义照片 DISP 页面](custom-disp.md)时，在所用预设中启用「水平仪」。
+在 **自定义设定菜单 → d14 水平仪类型** 中选择 Type A、Type B 或 Type C。回到取景后，按 **DISP** 切到显示水平仪的页面。使用[自定义照片 DISP 页面](custom-disp.md)时，在所用预设中启用「水平仪」。
 
 | 样式 | 显示 |
 | --- | --- |
@@ -28,7 +28,7 @@
 
 ## English
 
-Choose **Type A**, **Type B**, or **Type C** in **Custom Settings menu → d15 Virtual horizon type**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
+Choose **Type A**, **Type B**, or **Type C** in **Custom Settings menu → d14 Virtual horizon type**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
 
 - **Type A** uses long outer lines to indicate roll and short center marks to indicate pitch. The short marks move up when you tilt the lens down and down when you tilt it up. Each indicator turns green when its axis is level.
 - **Type B** shows roll at the bottom and pitch at the right edge. Each scale turns green when its axis is level.
