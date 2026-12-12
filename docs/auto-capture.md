@@ -20,8 +20,9 @@
 
 1. 照片 AF 区域选择自动区域 AF 或宽区域 AF，主体检测选择人物或动物，或使用带鸟类、飞机、车辆检测的自定义宽区域 AF。自动拍摄读取的就是这些识别结果，其他 AF 区域模式没有识别帧，不会拍摄。
 2. 建议：开启静音拍摄或使用连拍模式、关闭照片拍摄后的图像查看，并把待机定时器设长一些。
-3. 在菜单中把「自动拍摄」设为 ON，然后回到取景画面。取景画面显示带「A」的状态图标。
-4. 回到取景画面 1 秒后，按任意按键、半按快门或按 AF-ON 立即关闭自动拍摄，正在进行的一组也会停止。打开菜单或播放时从不拍摄。
+3. 在菜单中选择「自动拍摄」>「开启」，用任意方式退出菜单。取景画面显示带「A」的状态图标。
+4. 自动拍摄像一个模式一样保持开启，直到在菜单中选择「关闭」或关机。按键、半按快门、AF-ON、菜单和播放都不会关闭它。
+5. 打开菜单、播放、图像查看、信息或 i 菜单，或者正在拍摄时，自动拍摄暂停，不会拍摄。按住半按快门或 AF-ON 时也暂停，方便手动拍摄。回到空闲的取景画面约 1 秒后恢复检测，并重新开始两帧确认和运动记录，因此从菜单返回不会误触发。
 
 设置保存在模块加载卡的 `EXTENSIONS/AUTOCAP.CFG`（FAT32 为 `Z72EXT/`）。开启状态不保存。自动拍摄开启期间陷阱对焦、预拍摄和像素变化拍摄暂停；快门由陷阱对焦的释放流程完成。
 
@@ -58,8 +59,9 @@ How to use it:
 
 1. Set photo AF-area mode to Auto-area AF or Wide-area AF with subject detection for people or animals, or use a custom wide-area preset with bird, aircraft or vehicle detection. Auto capture reads those recognition results; other AF-area modes have no recognition frames and never fire.
 2. Recommended: silent photography or a continuous release mode, image review off, and a long standby timer.
-3. Set **Auto capture** to ON in the menu and return to live view. A status icon (an A inside focus brackets) shows while it is on.
-4. One second after live view returns, any button, a half-press of the shutter-release button, or AF-ON turns Auto capture off at once and stops a burst in progress. It never fires while a menu or playback is open.
+3. In the menu choose **Auto capture** > **Enable** and leave the menu any way you like. A status icon (an A inside focus brackets) shows while it is on.
+4. Auto capture stays on like a mode until you choose **Disable** in the menu or turn the camera off. Buttons, a half-press, AF-ON, menus and playback do not turn it off.
+5. It pauses (no shots) while a menu, playback, image review, the info display or the i menu is open, and while a picture is being taken. Holding the shutter-release button halfway or AF-ON also pauses it, so you can shoot by hand. It starts watching again about 1 s after idle live view returns, with the two-frame confirmation and motion history started over, so coming back from a menu cannot cause a false trigger.
 
 These settings are saved in `EXTENSIONS/AUTOCAP.CFG` on the module card (`Z72EXT/` on FAT32). The ON state is not saved. While Auto capture is on, trap focus, pre-capture and pixel shift pause; releases go through trap focus's release path.
 
@@ -76,4 +78,18 @@ These settings are saved in `EXTENSIONS/AUTOCAP.CFG` on the module card (`Z72EXT
 
 When more than half of the target area changes at once, Auto capture treats it as camera movement or an exposure jump, not motion.
 
-Safety: the armed state lives in RAM only. Releases need photo live view with no menu, playback or image review, and the native capture phase idle. Disarming cancels the remaining shots of a burst; a shot already started still completes.
+Safety: the on state lives in RAM only, and only the menu turns it off (Disable, or a setting change that leaves no criterion). Releases need photo live view with no menu, playback or image review, and the native capture phase idle. Turning it off cancels the remaining shots of a burst; a shot already started still completes.
+
+Diagnostics (Setup > Export log, section `auto_capture`): frames, subject and motion frames, triggers, the current pause, pause counts by reason (view, held button, capture, frame gap), resumes, arms, disarms and the last disarm reason (1 menu, 4 settings).
+
+## 版本更新 / Version history
+
+### build 02
+
+- 开启后保持开启，只有菜单中的「关闭」才会关闭；按键、半按快门、AF-ON、菜单和播放改为暂停，返回空闲取景 1 秒后恢复。
+- Stays on until Disable in the menu. Buttons, half-press, AF-ON, menus and playback now pause it; watching resumes 1 s after idle live view returns.
+
+### build 01
+
+- 首个实机测试版本：所有触发条件实机通过，但任何按键都会关闭自动拍摄。
+- First camera test: every trigger criterion worked; any button turned Auto capture off.
