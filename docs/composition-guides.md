@@ -218,7 +218,17 @@ path one stroke is about 20 OpenVG state calls plus the draw.
   the stroke, so the path format (S_32, scale 1/16, move/line/cubic) and the
   call sequence are accepted by C 1.70. Nothing became visible there (menu
   frames are drawn on the temporary target 1 behind an opaque background).
-- Private evidence: `WonderLanternZ7/.private/builds/20261211-z7ii-grids/claude-01/`.
+- Upstream `cargo test --locked --offline --manifest-path tools/build-master/Cargo.toml`:
+  3 passed, 1 fixture test ignored. `tests/test_menu_placement.py` 13 pass,
+  `tests/test_native_options.py` 7 pass, `tests/test_framing_guides.py` 12 pass,
+  `tools/z72_guide_paths.py --check` current.
+- Final module (code of 6cb0acf), LLVM 20.1.2 via Zig 0.15.2: `Z72APP.BIN`
+  671,144 bytes, BSS 6,165,820, SHA-256
+  `dfc00f09de24257e0d6ed3a2f80fae492be81c7f1b822461ae679252dd558faa`.
+- Private evidence: `WonderLanternZ7/.private/builds/20261211-z7ii-grids/claude-01/`
+  (`final/d13`, `final/disp`, `final/sheets/*.png`, `geometry/` offline renders
+  of every value from the module's tables, `probe-08d` probe counters,
+  `survey/` OpenVG table and disassembly notes, test logs).
 
 ## 5. Needs the camera
 
