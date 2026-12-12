@@ -100,3 +100,19 @@ captures continue for Custom Settings and Battery info. The initial driver also
 assumed one row per arrow; native disabled rows are skipped, so it now reads the
 actual focused index after each key. This is an emulator driver correction,
 not a source-menu workaround or a cursor write.
+
+## Stage 4: native screenshots
+
+The native Custom Settings list is reachable. Fresh assisted runs both pass:
+`proof-trap-02/` has trap-focus-a13.png, trap-focus-submenu.png and
+trap-focus-return.png; `proof-battery-02/` has battery-after-battery-info.png,
+battery-submenu.png and battery-return.png. The first shows Nikon's a13 code
+in group-a red and the new row among native a/b rows; the second shows Battery
+info immediately above Battery percentage display. Both submenus open and return
+with native keys. MENU from Trap focus returns to the Custom Settings overview,
+consistent with the shared borrowed child slot. The list's header text in the
+Trap capture is the firmware label 0 (Unable to start live view / Please wait),
+under investigation against a stage-1 unmodified-list baseline; no claim of
+complete header/return parity yet. The stock a12 row is disabled by the assisted
+fixture and omitted from the visible active-row list, but is preserved in the
+installed header's stock rows (see inventory.json).
