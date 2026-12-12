@@ -49,6 +49,11 @@ struct z72_feature_setup {
     /* Publish right-column text and return its native slot, or zero to use value(). */
     z72_u32 (*value_text_slot)(void);
     z72_u32 (*changed)(void); /* Optional native Custom Settings asterisk predicate. */
+    /* Optional: label offset (within this feature's whole label block, setup
+     * labels then resource labels) of the root row's help text, shown by the
+     * ? key with the row's label as its title. It gets Nikon's help text style;
+     * other help labels are marked Z72_LABEL_STYLE_HELP. Zero: no help. */
+    z72_u32 help;
 };
 
 struct z72_icon_resource {

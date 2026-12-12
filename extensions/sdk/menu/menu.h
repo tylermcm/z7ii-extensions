@@ -2,6 +2,7 @@
 #ifndef Z72_MENU_H
 #define Z72_MENU_H
 #include "z72.h"
+#include "menu_help.h"
 
 /* C 1.70 platform binding for owned setup menu rows. */
 #define Z72_SETUP_MENU 0xb1853e64u
@@ -19,6 +20,7 @@ struct z72_menu_row {
     const char *label;
     z72_menu_callback callback;
     z72_u32 value;
+    z72_u32 help; /* Nonzero: the row declares help, keep the stock ? routes. */
 };
 struct z72_menu_storage {
     z72_u32 rows[Z72_MENU_ROWS+Z72_MENU_EXTRA_ROWS][7];
@@ -76,6 +78,7 @@ static inline z72_u32 z72_menu_prepare_groups(struct z72_menu_storage *storage,
     for(z72_u32 row=0;row<count;++row) {
         z72_u32 index=row<leading ? row : Z72_MENU_ROWS+row;
         z72_menu_prepare_row(storage,index,row,added[row].callback,added[row].value);
+        if(added[row].help) z72_menu_help_routes(storage->events[row],Z72_MENU_EVENTS);
         storage->rows[index][0]=Z72_MENU_SLOT+row;
         storage->rows[index][4]=0x1201; /* Native dynamic ASCII label. */
         if(added[row].label) z72_menu_set_label(row,added[row].label);

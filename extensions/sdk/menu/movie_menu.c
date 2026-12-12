@@ -5,6 +5,7 @@
 #include "movie_menu.h"
 #include "movie_options.h"
 #include "menu_placement.h"
+#include "menu_help.h"
 
 typedef z72_u32 u32;
 enum {
@@ -86,6 +87,7 @@ int z72_movie_menu_prepare(void)
                 event[3]=0x430u;
             }
         }
+        if (s->help) z72_menu_help_routes(movie.events[i],ROOT_EVENTS);
         movie.maps[row]=(u32)movie.events[i];
     }
     movie.current=z72_placement_bind(Z72_HOST_MOVIE,movie.rows,z72_movie_menu_open);

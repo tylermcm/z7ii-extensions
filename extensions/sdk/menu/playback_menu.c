@@ -3,6 +3,7 @@
 #include "feature_labels.h"
 #include "setup_switch.h"
 #include "menu_placement.h"
+#include "menu_help.h"
 
 typedef z72_u32 u32;
 enum { ROOT=0xb1853984u, PAGE=0xb2bb7524u, STOCK_ROWS=11u, AFTER_ROTATE_TALL=8u };
@@ -28,6 +29,7 @@ int z72_playback_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *f
         item[1]=item[2]=0xffff;
         item[3]=0;
         item[6]=p.id;
+        if (s->help) z72_menu_help_routes(playback_menu.events[i],Z72_MENU_EVENTS);
     }
     struct z72_menu_page page=z72_placement_bind(Z72_HOST_PLAYBACK,playback_menu.rows,open);
     if (!first->header) *first=page;

@@ -55,9 +55,39 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *cell,u32 row,z72_o
     open_choice=opener;
     return &choice;
 }
+/* Help text for the ? key, with Nikon-style explicit line breaks. */
+static const unsigned short *const help_text[][1]={
+    {
+        u"Brighten the photo live view display\n"
+        u"so you can frame more easily in the\n"
+        u"dark. Pictures are not affected.\n"
+        u"Shadows are brightened most;\n"
+        u"highlights change little.\n"
+        u"If the effect does not appear right\n"
+        u"away, open a menu and return to live\n"
+        u"view.",
+    },
+    {
+        u"提亮照片取景画面，便于在暗处构\n"
+        u"图。不影响拍摄的照片。\n"
+        u"阴影处提亮最明显，高光处变化较\n"
+        u"小。\n"
+        u"如果效果没有立即出现，请进入菜\n"
+        u"单后再返回取景。",
+    },
+    {
+        u"提亮照片取景畫面，便於在暗處構\n"
+        u"圖。不影響拍攝的照片。\n"
+        u"陰影處提亮最明顯，高光處變化較\n"
+        u"小。\n"
+        u"如果效果沒有立即出現，請進入選\n"
+        u"單後再返回取景。",
+    },
+};
+static const unsigned short *help(z72_u32 language,z72_u32 offset) { (void)offset; return help_text[language][0]; }
 static const struct z72_feature_setup starlight_menu={
     .group=Z72_PHOTO_GROUP,.labels={u"Starlight view",u"星光视图",u"星光檢視"},
-    .open=open,.value=status,.prepare=prepare
+    .label_count=2,.label=help,.open=open,.value=status,.prepare=prepare,.help=1
 };
 static const struct z72_diagnostics_source diagnostics={"starlight",starlight_diagnostics};
 

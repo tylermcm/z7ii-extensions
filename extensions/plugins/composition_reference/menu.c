@@ -33,8 +33,45 @@ static const unsigned short *const labels[][REFERENCE_LABELS]={
 };
 #undef VALUES
 
+/* Help text for the ? key, with Nikon-style explicit line breaks. */
+static const unsigned short *const help_text[][1]={
+    {
+        u"Shows a reference image over photo\n"
+        u"live view to help you line up the\n"
+        u"subject or frame edges. Pictures are\n"
+        u"recorded without it.\n"
+        u"Choose the image and its opacity\n"
+        u"here. To show or hide it, assign\n"
+        u"Composition reference to a button in\n"
+        u"f2 Custom controls, or turn on Enable\n"
+        u"at startup.",
+    },
+    {
+        u"在照片取景画面上叠加显示参考图\n"
+        u"片，帮助对齐主体或画面边缘。拍\n"
+        u"摄的照片中不包含参考图片。\n"
+        u"在此选择图片和不透明度。要显示\n"
+        u"或隐藏参考图片，请在f2自定义控\n"
+        u"制中为按钮指定构图辅助，或开启\n"
+        u"开机自动开启。",
+    },
+    {
+        u"在照片取景畫面上疊加顯示參考圖\n"
+        u"片，協助對準主體或畫面邊緣。拍\n"
+        u"攝的照片中不包含參考圖片。\n"
+        u"在此選擇圖片和不透明度。若要顯\n"
+        u"示或隱藏參考圖片，請在f2自訂控\n"
+        u"制中為按鍵指定構圖輔助，或開啟\n"
+        u"開機自動開啟。",
+    },
+};
+
 static const unsigned short *label(u32 language,u32 offset) { return labels[language][offset]; }
-static const unsigned short *resource(u32 language,u32 offset) { return label(language,offset+1); }
+/* The root row's help follows the shared table (feature label REFERENCE_LABELS). */
+static const unsigned short *resource(u32 language,u32 offset)
+{
+    return offset+1<REFERENCE_LABELS ? label(language,offset+1) : help_text[language][0];
+}
 
 static void bind_resources(u32 first,u32 first_icon)
 {
@@ -44,7 +81,7 @@ static void bind_resources(u32 first,u32 first_icon)
 }
 
 const struct z72_menu_resources composition_resources={
-    .labels=REFERENCE_LABELS-1,.label=resource,.bind=bind_resources
+    .labels=REFERENCE_LABELS,.label=resource,.bind=bind_resources
 };
 
 /* Nikon's picture when it has one, else the text slot. */
@@ -288,5 +325,6 @@ struct z72_f2_action composition_action={
 };
 
 const struct z72_feature_setup composition_menu={
-    .group=Z72_PHOTO_GROUP,.label=label,.open=open,.value=value,.bind_page=bind_page
+    .group=Z72_PHOTO_GROUP,.label=label,.open=open,.value=value,.bind_page=bind_page,
+    .help=REFERENCE_LABELS
 };

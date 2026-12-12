@@ -50,6 +50,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [浏览器相册](docs/browser-gallery.md)                     | 浏览 CFexpress／XQD 和 SD 照片，按卡槽、星级、保护状态和日期筛选，下载 JPG／NEF 原文件                                                        | 已实机验证  |
 | [构图辅助](docs/composition-reference.md)                 | 六格预览选图，支持从浏览器编辑上传，按键在照片取景中叠加参考图并可调整不透明度                                                                | 已实机验证  |
 | [菜单本地化](docs/menu-localization.md)                   | 扩展设置支持简体中文、繁体中文和英文标签                                                                                                      | 已实机验证  |
+| [菜单帮助](docs/menu-help.md)                             | 扩展菜单行按 ? 键显示原厂样式的帮助，支持简体中文、繁体中文和英文                                                                              | 待实机验证  |
 
 ## 已知问题
 

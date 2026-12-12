@@ -3,6 +3,7 @@
 #include "features.h"
 #include "menu_font.h"
 #include "native_code_images.h"
+#include "menu_help.h"
 
 typedef z72_u32 u32;
 enum { LANGUAGES=36, STYLE_TEMPLATE=0x2cb, LATIN_STYLE=4 };
@@ -19,6 +20,15 @@ static struct z72_menu_dynamic_text *dynamic_block(u32 i)
 {
     const struct z72_menu_resources *resources=z72_feature_registry[i]->resources;
     return resources ? resources->dynamic : 0;
+}
+
+/* Stock label whose style and attributes a feature label copies. */
+static u32 style_source(u32 feature,u32 n)
+{
+    const struct z72_feature_setup *setup=z72_feature_registry[feature]->setup;
+    u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
+    return selected==Z72_LABEL_STYLE_HELP || (setup && setup->help && n==setup->help) ?
+        Z72_HELP_STYLE_TEMPLATE : STYLE_TEMPLATE;
 }
 
 static u32 label_bytes(const unsigned short *text)
@@ -91,7 +101,8 @@ int z72_feature_labels_install(void)
         const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
         for (u32 n=0;n<z72_feature_label_count(i);++n) {
             u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-            style[style_id++]=selected ? selected : styles[STYLE_TEMPLATE];
+            if (selected==Z72_LABEL_STYLE_HELP) selected=0;
+            style[style_id++]=selected ? selected : styles[style_source(i,n)];
         }
     }
     for (;style_id<total;++style_id) style[style_id]=styles[STYLE_TEMPLATE];
@@ -109,7 +120,7 @@ int z72_feature_labels_install(void)
                 index[id]=(u32)text-(u32)texts[lang];
                 copy(text,label,length);
                 text+=length;
-                attr[id]=attrs[lang][STYLE_TEMPLATE];
+                attr[id]=attrs[lang][style_source(i,n)];
             }
         }
         const u32 end=(u32)text-(u32)texts[lang];

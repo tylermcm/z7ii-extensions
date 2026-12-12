@@ -30,6 +30,7 @@ HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
 GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
           4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
 LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af')  # v0.34.0
+HELP_FEATURE = 22  # declares root-row help (label offset 1)
 POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_text().splitlines()
              if line.startswith('    P('))
 
@@ -49,7 +50,8 @@ class PlacementTests(unittest.TestCase):
         for i in range(len(names)):
             group = next((g for g, members in GROUPS.items() if i in members), None)
             if group is not None:
-                registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare}};\n'
+                help = ',.help=1' if i == HELP_FEATURE else ''
+                registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare{help}}};\n'
                                 f'static const struct z72_feature f{i}={{.setup=&s{i}}};\n')
             else:
                 registry.append(f'static const struct z72_feature f{i}={{0}};\n')
@@ -235,6 +237,33 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.write(BUFFER+0x8000,0xb2bb7e14,999)
         self.call('z72_placement_status_parent',cell,BUFFER+0x8000,BUFFER+0x8004)
         self.assertEqual(self.read(BUFFER+0x8000,2),(HOSTS[0][4],row))
+
+    def help_routes(self, valid=True):
+        # Nikon's ? routes: Setup list map row 13, Airplane mode map rows 12 and 14.
+        self.write(0x1180b848+13*16, 0x252, 0x1063af3b, 0x1063af95, 0x430)
+        self.write(0x118111bc, 0x11850000)
+        self.write(0x11850000+12*16, 0x252, 0x1063af3b, 0x1063af95, 0x430)
+        self.write(0x11850000+14*16, 0x27f, 0x1063af39, 0x1063afcb, 6 if valid else 0x431)
+
+    def test_root_row_help_words_follow_declaration(self):
+        self.help_routes()
+        self.init()
+        for i in range(36+8): self.write(BUFFER+i*28, 0, 0xffff, 0xffff, 0, 0, 0, 0)
+        self.call('test_call',2,1,BUFFER,0)
+        rows = self.rows(1)
+        helped = self.read(BUFFER+rows[HELP_FEATURE]*28, 3)
+        self.assertGreater(helped[0], 0x9e4)
+        self.assertEqual(helped[1:], (helped[0]+1, helped[0]))
+        for feature, row in rows.items():
+            if feature != HELP_FEATURE:
+                self.assertEqual(self.read(BUFFER+row*28, 3)[1:], (0xffff, 0xffff))
+
+    def test_root_row_help_needs_stock_routes(self):
+        self.help_routes(valid=False)
+        self.init()
+        for i in range(36+8): self.write(BUFFER+i*28, 0, 0xffff, 0xffff, 0, 0, 0, 0)
+        self.call('test_call',2,1,BUFFER,0)
+        self.assertEqual(self.read(BUFFER+self.rows(1)[HELP_FEATURE]*28, 3)[1:], (0xffff, 0xffff))
 
     def test_custom_groups_share_one_stock_list_and_keep_group_order(self):
         self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)

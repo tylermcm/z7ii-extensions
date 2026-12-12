@@ -161,8 +161,53 @@ static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
     return (struct z72_menu_page){trap_views[0].header,trap_views[0].callbacks};
 }
 
+/* Help text for the ? key, with Nikon-style explicit line breaks. */
+static const unsigned short *const help_text[][1]={
+    {
+        u"The camera fires automatically when\n"
+        u"the subject comes into focus at the\n"
+        u"selected focus point.\n"
+        u"Use MF: place the focus point where\n"
+        u"the subject will be, hold the\n"
+        u"shutter-release button halfway or\n"
+        u"hold AF-ON, and turn the focus ring.\n"
+        u"With Continuous detection, no button\n"
+        u"needs to be held.\n"
+        u"Shots per trigger:\n"
+        u"The number of pictures taken each\n"
+        u"time.\n"
+        u"After a burst, trap focus waits until\n"
+        u"focus is lost and found again.",
+    },
+    {
+        u"当所选对焦点处的主体合焦时，照\n"
+        u"相机自动拍摄。\n"
+        u"使用MF：将对焦点放在主体将要出\n"
+        u"现的位置，半按快门释放按钮或按\n"
+        u"住AF-ON，然后转动对焦环。选择\n"
+        u"持续检测时无需按住按钮。\n"
+        u"每次拍摄张数：\n"
+        u"每次拍摄的照片张数。\n"
+        u"拍摄一组后，照相机会等到失焦并\n"
+        u"再次合焦后才再次拍摄。",
+    },
+    {
+        u"當所選對焦點處的主體合焦時，相\n"
+        u"機自動拍攝。\n"
+        u"使用MF：將對焦點放在主體將要出\n"
+        u"現的位置，半按快門或按住AF-ON，\n"
+        u"然後轉動對焦環。選擇持續偵測時\n"
+        u"無需按住按鍵。\n"
+        u"每次拍攝張數：\n"
+        u"每次拍攝的照片張數。\n"
+        u"拍攝一組後，相機會等到失焦並再\n"
+        u"次合焦後才再次拍攝。",
+    },
+};
+
 static const unsigned short *label(u32 language,u32 offset)
 {
+    if (offset==TEXT_END) return help_text[language][0];
     static const unsigned short *const labels[][TEXT_END]={
         {
             u"Trap focus",u"Start mode",u"Shots per trigger",u"Hold shutter button",
@@ -189,6 +234,6 @@ static const unsigned short *label(u32 language,u32 offset)
 static const unsigned short title_label[]={TEXT_TITLE};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),title_label,1};
 const struct z72_feature_setup trap_menu={
-    .group=Z72_PHOTO_GROUP,.label_count=TEXT_END,.label=label,.menu_font=&font,
-    .open=trap_open,.value=status,.bind_page=bind_page
+    .group=Z72_PHOTO_GROUP,.label_count=TEXT_END+1,.label=label,.menu_font=&font,
+    .open=trap_open,.value=status,.bind_page=bind_page,.help=TEXT_END
 };

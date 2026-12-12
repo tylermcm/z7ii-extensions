@@ -223,6 +223,63 @@ static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
     return (struct z72_menu_page){views[ROOT].header,callbacks};
 }
 
+/* Help text for the ? key, with Nikon-style explicit line breaks. */
+static const unsigned short *const help_text[][1]={
+    {
+        u"Take a series of NEF (RAW) pictures\n"
+        u"while the image sensor moves between\n"
+        u"shots, then merge them into one\n"
+        u"picture with more detail. Suited to\n"
+        u"still subjects such as landscapes and\n"
+        u"buildings.\n"
+        u"Mount the camera on a tripod and use\n"
+        u"FX image area and L size NEF (RAW).\n"
+        u"Choose a mode, number of shots, start\n"
+        u"delay and shot interval, then press\n"
+        u"the shutter-release button all the\n"
+        u"way once.\n"
+        u"On (continuous): shoot series until\n"
+        u"Off is chosen.\n"
+        u"On (single set): end after one\n"
+        u"series.\n"
+        u"Subject movement or changing light\n"
+        u"spoils the result. Merge the series\n"
+        u"with In-camera merge or in NX Studio.",
+    },
+    {
+        u"在拍摄之间移动图像传感器，连续\n"
+        u"拍摄一组NEF(RAW)照片，然后合成\n"
+        u"为一张细节更多的照片。适用于风\n"
+        u"景和建筑等静止的主体。\n"
+        u"请固定照相机，使用FX图像区域和\n"
+        u"L尺寸NEF(RAW)。选择模式、拍摄\n"
+        u"张数、开始拍摄延迟和拍摄间隔，\n"
+        u"然后完全按下一次快门释放按钮。\n"
+        u"开启(连续)：持续拍摄，直到选择\n"
+        u"关闭。\n"
+        u"开启(单组)：拍摄一组后结束。\n"
+        u"主体移动或光线变化会影响效果。\n"
+        u"可使用机内合成或在NX Studio中\n"
+        u"合成。",
+    },
+    {
+        u"在拍攝之間移動影像感應器，連續\n"
+        u"拍攝一組NEF(RAW)照片，然後合成\n"
+        u"為一張細節更多的照片。適用於風\n"
+        u"景等靜止的主體。\n"
+        u"請固定相機，使用FX影像區域和L\n"
+        u"尺寸NEF(RAW)。選擇模式、拍攝張\n"
+        u"數、開始拍攝延遲和拍攝間隔，然\n"
+        u"後完全按下一次快門。\n"
+        u"開啟(連續)：持續拍攝，直到選擇\n"
+        u"關閉。\n"
+        u"開啟(單組)：拍攝一組後結束。\n"
+        u"主體移動或光線變化會影響效果。\n"
+        u"可使用機內合成或在NX Studio中\n"
+        u"合成。",
+    },
+};
+
 #define STEP_LABELS u"6",u"7",u"8",u"9",u"10",u"11",u"12",u"13",u"14"
 static const unsigned short *label(u32 language,u32 index)
 {
@@ -267,6 +324,7 @@ static const unsigned short *label(u32 language,u32 index)
             u"標定 4/4 分析中",u"正在寫入標定記錄"
         }
     };
+    if (index==PIXEL_LABEL_COUNT) return help_text[language][0];
     return labels[language][index];
 }
 
@@ -279,6 +337,6 @@ static const struct z72_menu_font font={
 };
 
 const struct z72_feature_setup pixel_shift_menu={
-    .group=Z72_PHOTO_GROUP,.label_count=PIXEL_LABEL_COUNT,.label=label,.open=open,.value=status,
-    .bind_page=bind_page,.menu_font=&font
+    .group=Z72_PHOTO_GROUP,.label_count=PIXEL_LABEL_COUNT+1,.label=label,.open=open,.value=status,
+    .bind_page=bind_page,.menu_font=&font,.help=PIXEL_LABEL_COUNT
 };

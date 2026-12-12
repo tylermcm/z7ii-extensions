@@ -50,6 +50,7 @@ A native C extension framework for the Nikon Z 7II running C 1.70. The camera lo
 | [Browser gallery](docs/browser-gallery.md#english)                                | Browse CFexpress/XQD and SD photos, filter by card, rating, protection, or date, and download original JPG and NEF files                                                                                                                        | Hardware verified  |
 | [Composition reference](docs/composition-reference.md#english)                    | Choose from six thumbnails, edit and upload via a browser, and press a button for an adjustable-opacity overlay in photo live view                                                                                                              | Hardware verified  |
 | [Menu localization](docs/menu-localization.md)                                    | English, Simplified Chinese, and Traditional Chinese labels for the extension settings                                                                                                                                                          | Hardware verified  |
+| [Menu help](docs/menu-help.md)                                                    | The ? key shows Nikon-style help for extension rows, in English, Simplified Chinese, and Traditional Chinese                                                                                                                                    | Not yet hardware verified |
 
 ## Known issues
 
