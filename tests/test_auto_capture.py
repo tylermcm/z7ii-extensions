@@ -1,0 +1,277 @@
+# SPDX-License-Identifier: MIT
+"""Run the Auto capture decision code (extensions/plugins/auto_capture/auto_logic.h).
+
+The header has no camera addresses, so it is compiled for the host as a small
+shared library (clang on PATH, or Z72_ZIG pointing at Zig) and driven with
+synthetic 384 x 256 recognition frames and subject boxes.
+"""
+import ctypes
+import os
+import random
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+WIDTH, HEIGHT = 384, 256
+
+HARNESS = r'''
+#include "auto_logic.h"
+#define EXPORT __attribute__((visibility("default")))
+#ifdef _WIN32
+#undef EXPORT
+#define EXPORT __declspec(dllexport)
+#endif
+static struct ac_motion_state motion;
+static struct ac_trigger trigger;
+static struct ac_motion_sample last;
+EXPORT int t_valid(uint32_t v) { return ac_settings_valid(v); }
+EXPORT int t_criteria(uint32_t v) { return ac_has_criteria(v); }
+EXPORT uint32_t t_default(void) { return AC_DEFAULT; }
+EXPORT uint32_t t_fields(uint32_t v,unsigned which)
+{
+    switch (which) {
+    case 0: return ac_subject_size(v);
+    case 1: return ac_motion(v);
+    case 2: return ac_speed(v);
+    case 3: return ac_target(v);
+    case 4: return ac_shots(v);
+    default: return ac_wait(v);
+    }
+}
+EXPORT int t_subject(const uint16_t *boxes,unsigned count,unsigned size,unsigned target)
+{
+    return ac_subject_hit((const struct ac_box *)boxes,count,size,target);
+}
+EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); }
+EXPORT int t_motion(const uint8_t *image,uint32_t tick,unsigned target,unsigned direction,unsigned speed)
+{
+    uint16_t grid[AC_CELLS];
+    ac_grid(image,AC_WIDTH,grid);
+    last=ac_motion_measure(&motion,grid,tick,target);
+    return ac_motion_update(&motion,&last,tick,direction,speed);
+}
+EXPORT unsigned t_last(unsigned which) { return which==0 ? last.valid : which==1 ? last.cells : last.global; }
+EXPORT int t_trigger(int met,uint32_t tick,int busy,uint32_t wait) { return ac_trigger_step(&trigger,met,tick,busy,wait); }
+EXPORT int t_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subject_seen,uint32_t motion_tick,int motion_seen)
+{
+    return ac_criteria_met(settings,tick,subject_tick,subject_seen,motion_tick,motion_seen);
+}
+'''
+
+ANY, LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4, 5
+
+
+def compiler():
+    zig = os.environ.get('Z72_ZIG')
+    if zig:
+        return [zig, 'cc']
+    clang = shutil.which('clang')
+    return [clang] if clang else None
+
+
+def settings(subject=0, motion=0, speed=3, target=0, shots=2, wait=2):
+    return subject | motion << 3 | (speed - 1) << 6 | target << 9 | shots << 11 | wait << 14
+
+
+def frame(squares=(), background=60, value=200):
+    image = bytearray([background]) * (WIDTH * HEIGHT)
+    for x, y, side in squares:
+        x0, y0 = max(0, int(x)), max(0, int(y))
+        x1, y1 = min(WIDTH, int(x + side)), min(HEIGHT, int(y + side))
+        for row in range(y0, y1):
+            image[row * WIDTH + x0:row * WIDTH + x1] = bytes([value]) * (x1 - x0)
+    return bytes(image)
+
+
+class AutoCaptureLogicTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cc = compiler()
+        if not cc:
+            raise unittest.SkipTest('needs clang on PATH or Z72_ZIG')
+        cls.temp = tempfile.TemporaryDirectory(prefix='z72-auto-capture-')
+        source = Path(cls.temp.name) / 'harness.c'
+        source.write_text(HARNESS, encoding='ascii')
+        library = Path(cls.temp.name) / ('harness.dll' if os.name == 'nt' else 'harness.so')
+        subprocess.run([*cc, '-shared', '-O2', '-std=c11', '-Wall', '-Werror', '-Wno-unused-const-variable',
+                        '-I', str(ROOT / 'extensions/sdk/core'), '-I', str(ROOT / 'extensions/plugins/auto_capture'),
+                        str(source), '-o', str(library)], check=True)
+        cls.lib = ctypes.CDLL(str(library))
+        for name in ('t_default', 't_fields'):
+            getattr(cls.lib, name).restype = ctypes.c_uint32
+
+    @classmethod
+    def tearDownClass(cls):
+        handle = cls.lib._handle
+        del cls.lib
+        if os.name == 'nt':
+            ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(handle))
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.lib.t_reset()
+
+    # Settings word
+
+    def test_default_settings(self):
+        value = self.lib.t_default()
+        self.assertTrue(self.lib.t_valid(value))
+        self.assertTrue(self.lib.t_criteria(value))
+        fields = [self.lib.t_fields(value, i) for i in range(6)]
+        self.assertEqual(fields, [1, 0, 3, 0, 3, 5000])
+
+    def test_rejects_out_of_range_settings(self):
+        self.assertTrue(self.lib.t_valid(settings(5, DOWN, 5, 2, 6, 6)))
+        for bad in (1 << 17, 6, 6 << 3, 5 << 6, 3 << 9, 7 << 11, 7 << 14):
+            self.assertFalse(self.lib.t_valid(bad), hex(bad))
+        self.assertFalse(self.lib.t_criteria(settings()))
+        self.assertEqual(self.lib.t_fields(settings(wait=6), 5), 300000)
+        self.assertEqual(self.lib.t_fields(settings(shots=6), 4), 20)
+
+    # Subject detection
+
+    def subject(self, boxes, size, target=0):
+        array = (ctypes.c_uint16 * (4 * max(1, len(boxes))))(*[v for box in boxes for v in box])
+        return self.lib.t_subject(array, len(boxes), size, target)
+
+    def test_subject_size_levels(self):
+        box = [(192, 128, 64, 40)]          # 2560 px, 2.6 % of the frame
+        self.assertTrue(self.subject(box, 1))
+        self.assertFalse(self.subject(box, 2))
+        self.assertTrue(self.subject([(192, 128, 176, 112)], 5))   # 20.05 %
+        self.assertFalse(self.subject([(192, 128, 170, 112)], 5))
+        self.assertFalse(self.subject(box, 0))
+        self.assertFalse(self.subject([], 1))
+
+    def test_subject_target_area(self):
+        corner = [(40, 30, 64, 64)]
+        self.assertTrue(self.subject(corner, 1, 0))
+        self.assertFalse(self.subject(corner, 1, 1))
+        self.assertFalse(self.subject(corner, 1, 2))
+        both = [(40, 30, 64, 64), (190, 130, 64, 64)]
+        self.assertTrue(self.subject(both, 1, 2))
+        self.assertTrue(self.subject([(100, 70, 64, 64)], 1, 1))
+        self.assertFalse(self.subject([(100, 70, 64, 64)], 1, 2))
+
+    def test_subject_ignores_broken_boxes(self):
+        self.assertFalse(self.subject([(192, 128, 1, 4000)], 1))
+        self.assertFalse(self.subject([(500, 128, 80, 80)], 1))
+        many = [(10, 10, 0, 0)] * 4 + [(192, 128, 80, 80)]
+        self.assertFalse(self.subject(many, 1))     # only the first four records are read
+
+    # Motion
+
+    def run_motion(self, positions, direction, speed, fps=20, side=40, target=0, start=1000):
+        fired = []
+        for i, (x, y) in enumerate(positions):
+            fired.append(self.lib.t_motion(frame([(x, y, side)]), start + i * 1000 // fps, target, direction, speed))
+        return fired
+
+    def sweep(self, speed_px, dx=1, dy=0, frames=12, fps=20, x=60, y=100):
+        step = speed_px / fps
+        return [(x + dx * step * i, y + dy * step * i) for i in range(frames)]
+
+    def test_fast_subject_moving_right(self):
+        path = self.sweep(400)   # just under 1 s across the frame
+        self.assertTrue(any(self.run_motion(path, RIGHT, 5)))
+        self.lib.t_reset()
+        self.assertFalse(any(self.run_motion(path, LEFT, 1)))
+        self.lib.t_reset()
+        self.assertFalse(any(self.run_motion(path, UP, 1)))
+        self.lib.t_reset()
+        self.assertTrue(any(self.run_motion(path, ANY, 5)))
+
+    def test_motion_speed_threshold(self):
+        slow = self.sweep(100, x=40)    # 3.8 s across: speed 1 and 2, not 3
+        for speed, expected in ((1, True), (2, True), (3, False), (5, False)):
+            self.lib.t_reset()
+            self.assertEqual(any(self.run_motion(slow, RIGHT, speed)), expected, speed)
+
+    def test_motion_down_and_left(self):
+        down = self.sweep(300, dx=0, dy=1, x=170, y=10, frames=10)
+        self.assertTrue(any(self.run_motion(down, DOWN, 4)))
+        self.lib.t_reset()
+        self.assertFalse(any(self.run_motion(down, RIGHT, 1)))
+        self.lib.t_reset()
+        left = self.sweep(300, dx=-1, x=300)
+        self.assertTrue(any(self.run_motion(left, LEFT, 4)))
+
+    def test_still_scene_and_exposure_change(self):
+        still = frame([(100, 100, 40)])
+        for i in range(10):
+            self.assertFalse(self.lib.t_motion(still, 1000 + 50 * i, 0, ANY, 1))
+        self.assertEqual(self.lib.t_last(1), 0)
+        brighter = frame([(100, 100, 40)], background=90, value=230)
+        self.assertFalse(self.lib.t_motion(brighter, 1500, 0, ANY, 1))
+        self.assertEqual(self.lib.t_last(1), 0)      # uniform change is compensated
+
+    def test_whole_frame_change_is_camera_movement(self):
+        rng = random.Random(7)
+        tiles = [[rng.choice((30, 220)) for _ in range(WIDTH // 8 + 4)] for _ in range(HEIGHT // 8)]
+
+        def scene(offset):
+            return bytes(tiles[y // 8][(x + offset) // 8] for y in range(HEIGHT) for x in range(WIDTH))
+        self.lib.t_motion(scene(0), 1000, 0, ANY, 1)
+        self.assertFalse(self.lib.t_motion(scene(12), 1050, 0, ANY, 1))   # the camera panned
+        self.assertEqual(self.lib.t_last(2), 1)
+        self.assertEqual(self.lib.t_last(0), 0)
+
+    def test_motion_outside_target_area_is_ignored(self):
+        path = self.sweep(400, y=10, frames=12)     # along the top edge
+        self.assertTrue(any(self.run_motion(path, RIGHT, 5, target=0)))
+        self.lib.t_reset()
+        self.assertFalse(any(self.run_motion(path, RIGHT, 1, target=1)))
+
+    def test_frame_gap_restarts_motion(self):
+        path = self.sweep(400, frames=4)
+        fired = self.run_motion(path, RIGHT, 5)
+        self.assertFalse(any(fired))     # 150 ms of history is needed first
+        fired = self.run_motion(self.sweep(400, frames=3, x=200), RIGHT, 5, start=5000)
+        self.assertFalse(any(fired))
+
+    # Trigger state
+
+    def test_trigger_needs_two_frames_and_honors_wait(self):
+        t = self.lib.t_trigger
+        self.assertFalse(t(1, 1000, 0, 2000))
+        self.assertTrue(t(1, 1050, 0, 2000))          # second consecutive frame fires
+        self.assertFalse(t(1, 1100, 0, 2000))         # request not started yet
+        self.assertFalse(t(1, 1200, 1, 2000))         # burst running
+        self.assertFalse(t(1, 1900, 1, 2000))
+        self.assertFalse(t(1, 2000, 0, 2000))         # burst done: wait 2 s
+        self.assertFalse(t(1, 3990, 0, 2000))
+        self.assertFalse(t(1, 4000, 0, 2000))         # watching again, first frame
+        self.assertTrue(t(1, 4050, 0, 2000))
+
+    def test_trigger_resets_on_miss_or_gap(self):
+        t = self.lib.t_trigger
+        self.assertFalse(t(1, 1000, 0, 0))
+        self.assertFalse(t(0, 1050, 0, 0))
+        self.assertFalse(t(1, 1100, 0, 0))
+        self.assertFalse(t(1, 1600, 0, 0))            # 500 ms gap starts over
+        self.assertTrue(t(1, 1650, 0, 0))
+
+    def test_burst_that_never_starts_times_out(self):
+        t = self.lib.t_trigger
+        t(1, 1000, 0, 0)
+        self.assertTrue(t(1, 1050, 0, 0))
+        self.assertFalse(t(1, 1500, 0, 0))
+        self.assertFalse(t(1, 2049, 0, 0))
+        self.assertFalse(t(1, 2050, 0, 0))            # gave up, first frame again
+        self.assertTrue(t(1, 2100, 0, 0))
+
+    def test_criteria_combination(self):
+        both = settings(subject=2, motion=ANY)
+        self.assertTrue(self.lib.t_met(both, 1000, 950, 1, 900, 1))
+        self.assertFalse(self.lib.t_met(both, 1000, 950, 1, 800, 1))   # motion result too old
+        self.assertFalse(self.lib.t_met(both, 1000, 950, 0, 950, 1))
+        self.assertTrue(self.lib.t_met(settings(subject=2), 1000, 990, 1, 0, 0))
+        self.assertTrue(self.lib.t_met(settings(motion=LEFT), 1000, 0, 0, 990, 1))
+        self.assertFalse(self.lib.t_met(settings(), 1000, 990, 1, 990, 1))
+
+
+if __name__ == '__main__':
+    unittest.main()
