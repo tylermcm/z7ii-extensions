@@ -25,4 +25,7 @@ void z72_photo_status_update(z72_u32 output_before);
 void z72_photo_status_invalidate(void);
 /* A feature holding the half-press or AF-ON: repaint while it is held. */
 void z72_photo_status_focus_hold(int on);
+struct z72_diagnostic_log;
+/* Status-row overlap probe (which native objects cover the icons at AF start). */
+void z72_photo_status_report(struct z72_diagnostic_log *log);
 #endif
