@@ -2,6 +2,7 @@
 #include "photo_menu.h"
 #include "feature_labels.h"
 #include "setup_switch.h"
+#include "menu_placement.h"
 
 typedef z72_u32 u32;
 enum {
@@ -21,8 +22,7 @@ static void copy(void *dst,const void *src,u32 bytes)
 
 int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *first)
 {
-    struct z72_menu_row added[Z72_FEATURE_COUNT];
-    photo.added=z72_features_menu_rows(Z72_PHOTO_GROUP,added);
+    photo.added=z72_placement_count(Z72_HOST_PHOTO);
     if (!photo.added) return 1;
 
     const u32 *h=(const u32 *)HEADER;
@@ -35,26 +35,25 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
     if (rows[STOCK_ROWS-1][0]!=0x669u || maps[STOCK_ROWS-1]!=LAST_MAP ||
         Z72_SWITCH_WORD(LAST_MAP+(EVENTS-1)*16u)!=0x31au) return 0;
 
-    /* Append after Silent photography to preserve all stock row indices. */
-    copy(photo.rows,rows,STOCK_ROWS*sizeof(*rows));
-    copy(photo.maps,maps,STOCK_ROWS*sizeof(*maps));
+    z72_placement_copy_stock(Z72_HOST_PHOTO,photo.rows,photo.maps,rows,maps,STOCK_ROWS);
     for (u32 i=0;i<photo.added;++i) {
-        const u32 row=STOCK_ROWS+i;
+        struct z72_placed_row p=z72_placement_row(Z72_HOST_PHOTO,i);
+        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        const u32 row=p.row;
         copy(photo.rows[row],rows[STOCK_ROWS-1],sizeof(*rows));
-        photo.rows[row][5]=added[i].value;
-        photo.rows[row][6]=FIRST_ID+i;
+        photo.rows[row][5]=s->value();
+        photo.rows[row][6]=p.id;
         photo.maps[row]=(u32)photo.events[i];
         copy(photo.events[i],(const void *)LAST_MAP,sizeof(photo.events[i]));
         for (u32 n=0;n<EVENTS;++n) {
             u32 *event=photo.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {
-                event[1]=(u32)added[i].callback;
+                event[1]=(u32)s->open;
                 event[3]=0x430;
             }
         }
     }
-    struct z72_menu_page entry=z72_features_menu_bind(Z72_PHOTO_GROUP,photo.rows,STOCK_ROWS,
-                                                    Z72_FIRST_FEATURE_LABEL,open);
+    struct z72_menu_page entry=z72_placement_bind(Z72_HOST_PHOTO,photo.rows,open);
     if (!first->header) *first=entry;
     return 1;
 }
@@ -70,14 +69,5 @@ void z72_photo_menu_publish(void)
 
 void z72_photo_menu_refresh_status(const struct z72_feature_setup *setup)
 {
-    u32 row=STOCK_ROWS;
-    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *s=z72_feature_registry[i]->setup;
-        if (!s || s->group!=Z72_PHOTO_GROUP) continue;
-        if (s==setup) {
-            setup_set_row_status(PAGE,&photo.rows[row][5],row,s->value());
-            return;
-        }
-        ++row;
-    }
+    z72_placement_refresh(setup);
 }

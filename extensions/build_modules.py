@@ -36,6 +36,7 @@ CORE = (
     "menu/menu_font.c",
     "menu/movie_menu.c",
     "menu/photo_menu.c",
+    "menu/menu_placement.c",
     "menu/photo_af.c",
     "menu/photo_af_dial.c",
     "display/photo_af_hud.c",
@@ -147,7 +148,8 @@ def build(*, defines=()):
         directory = Path(temp)
         build_wireless(directory)
         (directory / "feature_registry.h").write_text(
-            f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n", encoding="ascii")
+            f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n" +
+            "".join(f"#define Z72_ID_{name} {i}u\n" for i,name in enumerate(FEATURES)), encoding="ascii")
         declarations = "".join(f'extern __attribute__((visibility("hidden"))) '
                                f'const struct z72_feature {name};\n' for name in FEATURES)
         entries = ", ".join(f"&{name}" for name in FEATURES)

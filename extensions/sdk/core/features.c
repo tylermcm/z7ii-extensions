@@ -4,6 +4,7 @@
 #include "setup_switch.h"
 #include "movie_options.h"
 #include "feature_labels.h"
+#include "menu_placement.h"
 
 int z72_features_prepare_hooks(void)
 {
@@ -84,37 +85,26 @@ z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *ro
     return count;
 }
 
-struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 rows[][7],z72_u32 first,
-                                                        z72_u32 text,z72_open_setup_choice open)
+struct z72_menu_page z72_feature_menu_bind_one(z72_u32 i,z72_u32 row[7],z72_u32 index,
+                                              z72_open_setup_choice open)
 {
-    struct z72_menu_page initial={0};
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
-        const z72_u32 label=text;
-        text+=z72_feature_label_count(i);
-        if (!setup || setup->group!=group) continue;
-        struct z72_menu_page view;
-        if (setup->bind_page) {
-            view=setup->bind_page(label,open);
-        } else if (setup->options) {
-            view=z72_movie_options_bind(i,setup->options,label,&rows[first][5],first);
-        } else {
-            const struct setup_switch_menu *choice=setup->prepare(label,&rows[first][5],first,open);
-            view=(struct z72_menu_page){choice->header,choice->callbacks};
-        }
-        if (!initial.header) initial=view;
-        z72_u32 *row=rows[first++];
-        row[0]=label;
-        row[4]=0x1001;
-        if (setup->value_text_slot) {
-            z72_u32 slot=setup->value_text_slot();
-            if (slot) {
-                row[4]=0x1009u;
-                row[5]=slot;
-            }
-        }
+    const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
+    z72_u32 label=Z72_FIRST_FEATURE_LABEL;
+    for (z72_u32 j=0;j<i;++j) label+=z72_feature_label_count(j);
+    struct z72_menu_page view;
+    if (setup->bind_page) view=setup->bind_page(label,open);
+    else if (setup->options) view=z72_movie_options_bind(i,setup->options,label,&row[5],index);
+    else {
+        const struct setup_switch_menu *choice=setup->prepare(label,&row[5],index,open);
+        view=(struct z72_menu_page){choice->header,choice->callbacks};
     }
-    return initial;
+    row[0]=label;
+    row[4]=0x1001;
+    if (setup->value_text_slot) {
+        z72_u32 slot=setup->value_text_slot();
+        if (slot) { row[4]=0x1009u; row[5]=slot; }
+    }
+    return view;
 }
 
 void z72_features_after_live(void)

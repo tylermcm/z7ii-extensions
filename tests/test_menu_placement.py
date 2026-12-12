@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: MIT
+"""Execute the compiled placement planner/binder on ARM. No firmware fixture.
+
+Run with Python + Unicorn and clang/lld on PATH (or Z72_ZIG pointing at Zig).
+The synthetic stock metadata deliberately omits vendor instructions and images.
+"""
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB
+from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_SP
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'extensions'))
+import build_modules
+from tools import module
+
+BASE, STACK, STOP, BUFFER = 0x2000000, 0x4000000, 0x5000000, 0x6000000
+HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
+         (0xb18556dc, 0x11820628, 0x11872874, 36, 0xb2bb7e14),
+         (0xb1852724, 0x11766f68, 0x1178a3ac, 29, 0xb2bb9d88),
+         (0xb1853984, 0x117bae48, 0x117c3464, 11, 0xb2bb7524)]
+# Features with root rows, grouped exactly as upstream v0.33.0.
+GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
+          4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
+
+class PlacementTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        d = Path(cls.temp.name)
+        names = list(build_modules.FEATURES)
+        (d/'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 40u\n' + ''.join(
+            f'#define Z72_ID_{name} {i}u\n' for i, name in enumerate(names)))
+        registry = []
+        for i in range(40):
+            group = next((g for g, members in GROUPS.items() if i in members), None)
+            if group is not None:
+                registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare}};\n'
+                                f'static const struct z72_feature f{i}={{.setup=&s{i}}};\n')
+            else:
+                registry.append(f'static const struct z72_feature f{i}={{0}};\n')
+        (d/'fixture.c').write_text('''#include "features.h"
+#include "setup_switch.h"
+#include "movie_options.h"
+#include "menu_placement.h"
+static struct setup_switch_menu choice;
+static z72_u32 value(void) { return 0xd2; }
+static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
+    (void)cell; (void)row; (void)open; choice.header[0]=label; return &choice;
+}
+void extension_settings_finish_startup(void) {}
+struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_options *options,z72_u32 label,z72_u32 *cell,z72_u32 row) {
+    (void)i; (void)options; (void)label; (void)cell; (void)row; return (struct z72_menu_page){0};
+}
+''' + ''.join(registry) + 'const struct z72_feature *const z72_feature_registry[]={' +
+            ','.join(f'&f{i}' for i in range(40)) + '''};
+z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
+    (void)c;
+    if (!op) { z72_placement_init(); return 0; }
+    if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
+    if (op==2) { z72_placement_bind(a,(z72_u32 (*)[7])b,0); return 0; }
+    if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
+    return 1;
+}
+z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
+''')
+        original = subprocess.run
+        zig = os.environ.get('Z72_ZIG')
+        def run(args, *a, **kw):
+            if zig and str(args[0]) in ('clang', 'ld.lld.exe', 'ld.lld'):
+                args = [zig, 'clang' if args[0]=='clang' else 'ld.lld', *args[1:]]
+                if args[1]=='clang': args += ['-isystem', str(Path(zig).parent/'lib/include')]
+            return original(args, *a, **kw)
+        try:
+            subprocess.run = run
+            cls.image, cls.report = module.build(ROOT/'extensions/sdk/menu/menu_placement.c',
+                ROOT/'extensions/sdk/core/features.c', d/'fixture.c', sdk_dir=build_modules.SDK,
+                include_dirs=(*build_modules.SDK_INCLUDE_DIRS, d))
+        finally:
+            subprocess.run = original
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+        self.uc.mem_map(BASE, 0x100000)
+        self.uc.mem_map(STACK, 0x10000)
+        self.uc.mem_map(STOP, 0x1000)
+        self.uc.mem_map(BUFFER, 0x10000)
+        self.uc.mem_map(0x11700000, 0x200000)
+        self.uc.mem_map(0xb1800000, 0x100000)
+        self.uc.mem_map(0xb2bb0000, 0x20000)
+        header = struct.unpack_from('<4s15I', self.image)
+        code = bytearray(self.image[64:64+header[4]])
+        for pos in range(64+header[4], len(self.image), 4):
+            off, = struct.unpack_from('<I', self.image, pos)
+            v, = struct.unpack_from('<I', code, off)
+            struct.pack_into('<I', code, off, v+BASE)
+        self.uc.mem_write(BASE, bytes(code))
+        for h, rows, maps, count, page in HOSTS:
+            self.write(h+12, rows, maps, 0x80000+count)
+            for i in range(count):
+                self.write(rows+i*28, 0x900+i, 0xffff, 0xffff, 0, 0x1001, 0xd1, 0x100+i)
+        self.write(HOSTS[1][1]+34*28, 0x673)
+        self.write(HOSTS[0][1]+22*28, 0x517)
+        self.write(HOSTS[0][1]+35*28, 0x3fe)
+        self.write(HOSTS[2][1]+6*28, 0x5f9)
+        self.write(HOSTS[3][1]+7*28, 0x178)
+        # Tests start with the complete upstream policy, then mutate table entries
+        # in guest memory to exercise the very same compiled code as later moves.
+        self.table = BASE+self.report['symbols']['placements']
+        self.original_policy = self.uc.mem_read(self.table, 25*16)
+        for pos in range(25):
+            feature, host, anchor, order = struct.unpack_from('<4I', self.original_policy, pos*16)
+            group = next(g for g, members in GROUPS.items() if feature in members)
+            host = {0:0,5:0,4:1,1:2,6:2,3:3,2:3}[group]
+            anchor = {0:0,5:0xffff,4:0xffff,1:0x5f9,6:0xffff,3:0,2:0x178}[group]
+            self.write(self.table+pos*16, feature, host, anchor, GROUPS[group].index(feature))
+
+    def write(self, address, *words):
+        self.uc.mem_write(address, struct.pack('<'+'I'*len(words), *words))
+
+    def read(self, address, count=1):
+        return struct.unpack('<'+'I'*count, self.uc.mem_read(address, count*4))
+
+    def call(self, name, *args):
+        for reg, value in zip([UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3], args):
+            self.uc.reg_write(reg, value)
+        self.uc.reg_write(UC_ARM_REG_SP, STACK+0xf000)
+        self.uc.reg_write(UC_ARM_REG_LR, STOP|1)
+        self.uc.emu_start((BASE+self.report['symbols'][name])|1, STOP, count=1000000)
+        return self.uc.reg_read(UC_ARM_REG_R0)
+
+    def init(self): self.call('test_call', 0, 0, 0, 0)
+    def rows(self, host):
+        n = self.call('z72_placement_count', host)
+        return dict((r>>16, r&0xffff) for r in [self.call('test_call', 1, host, j, 0) for j in range(n)])
+    def move(self, feature, host, anchor, order=0):
+        for i in range(25):
+            if self.read(self.table+i*16)[0]==feature:
+                self.write(self.table+i*16, feature, host, anchor, order)
+                return
+        self.fail('No policy entry')
+
+    def test_upstream_positions_and_ids(self):
+        self.init()
+        expected = [{**dict(zip(GROUPS[0],range(10))),20:52,21:53},
+                    dict(zip(GROUPS[4],range(36,44))), {3:7,4:8,6:31}, {8:0,7:9}]
+        for host, rows in enumerate(expected): self.assertEqual(self.rows(host), rows)
+        locations = BASE+self.report['symbols']['locations']
+        self.assertEqual(self.read(locations+38*24+16)[0], 0x2ff6)
+        self.assertEqual(self.read(locations+22*24+16)[0], 0x3323)
+
+    def test_several_blocks_and_explicit_order(self):
+        self.move(38,0,0x3fe)
+        self.move(22,0,0x517)
+        self.move(12,1,0x673)
+        self.move(19,0,0x517,2)
+        self.init()
+        self.assertEqual(self.rows(0)[22]+1,self.rows(0)[19])
+        self.assertLess(self.rows(0)[19],self.rows(0)[38])
+        self.assertEqual(self.rows(1)[12],35)
+        allrows = list(self.rows(0).values())
+        self.assertEqual(len(allrows),len(set(allrows)))
+
+    def test_missing_cross_host_anchor_falls_back_without_losing_row(self):
+        self.move(22,0,0xdead)
+        self.init()
+        self.assertNotIn(22,self.rows(0))
+        self.assertEqual(self.rows(1)[22],39)
+        self.assertEqual(sum(len(self.rows(h)) for h in range(4)),25)
+
+    def test_duplicate_anchor_falls_back(self):
+        self.move(22,0,0x517)
+        self.write(HOSTS[0][1]+23*28,0x517)
+        self.init()
+        self.assertEqual(self.rows(1)[22],39)
+
+    def test_unavailable_custom_host_falls_back(self):
+        self.move(23,4,0xffff)
+        self.init()
+        self.assertEqual(self.rows(1)[23],40)
+
+    def test_copy_keeps_every_stock_row_and_map(self):
+        self.move(38,0,0x3fe)
+        self.move(22,0,0x517)
+        self.init()
+        _, source, maps, count, _ = HOSTS[0]
+        for i in range(count): self.write(maps+i*4,0x123000+i)
+        # Fifth and sixth AAPCS args on stack for direct copy invocation.
+        self.uc.reg_write(UC_ARM_REG_SP,STACK+0xf000)
+        self.write(STACK+0xf000,maps,count)
+        self.call('z72_placement_copy_stock',0,BUFFER,BUFFER+0x4000,source)
+        added = set(self.rows(0).values())
+        stock = [i for i in range(count+len(added)) if i not in added]
+        for i,dest in enumerate(stock):
+            self.assertEqual(self.read(BUFFER+dest*28,7),self.read(source+i*28,7))
+            self.assertEqual(self.read(BUFFER+0x4000+dest*4)[0],0x123000+i)
+
+    def test_binding_refresh_and_direct_cell_follow_destination(self):
+        self.move(22,0,0x517)
+        self.init()
+        self.call('test_call',2,0,BUFFER,0)
+        row = self.rows(0)[22]
+        cell = BUFFER+row*28+20
+        self.assertGreater(self.read(BUFFER+row*28)[0],0x9e4)
+        self.call('test_call',3,22,0,0)
+        self.assertEqual(self.read(cell)[0],0xd2)
+        self.write(BUFFER+0x8000,0xb2bb7e14,999)
+        self.call('z72_placement_status_parent',cell,BUFFER+0x8000,BUFFER+0x8004)
+        self.assertEqual(self.read(BUFFER+0x8000,2),(HOSTS[0][4],row))
+
+if __name__=='__main__': unittest.main(verbosity=2)

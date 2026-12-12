@@ -17,6 +17,7 @@
 #include "graphics.h"
 #include "photo_status.h"
 #include "wireless.h"
+#include "menu_placement.h"
 
 static struct z72_menu_storage menu;
 
@@ -71,29 +72,7 @@ z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks)
 
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup)
 {
-    z72_u32 row=0;
-    if (setup->group==Z72_SETUP_BOTTOM_GROUP) {
-        row=Z72_MENU_ROWS;
-        for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-            const struct z72_feature_setup *entry=z72_feature_registry[i]->setup;
-            if (entry && entry->group==Z72_SETUP_GROUP) ++row;
-        }
-    }
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *entry=z72_feature_registry[i]->setup;
-        if (!entry || entry->group!=setup->group) continue;
-        if (entry==setup) {
-            z72_u32 *item=menu.rows[row];
-            z72_u32 value;
-            if ((item[4]&8u) && setup->value_text_slot) {
-                value=setup->value_text_slot();
-                if (!value) return;
-            } else value=setup->value();
-            setup_set_row_status(SETUP_PAGE,&item[5],row,value);
-            return;
-        }
-        ++row;
-    }
+    z72_placement_refresh(setup);
 }
 
 static int has_live_keys,has_live_idle;
@@ -157,18 +136,28 @@ z72_u32 z72_main(const struct z72_api *api)
         Z72_LIVE_IDLE_OTHER_SLOT!=(z72_u32)Z72_LIVE_IDLE_NATIVE)) return 1;
     extension_settings_init();
     z72_features_load_settings();
-    struct z72_menu_row rows[Z72_FEATURE_COUNT];
-    const z72_u32 leading=z72_features_menu_rows(Z72_SETUP_GROUP,rows);
-    const z72_u32 count=leading+z72_features_menu_rows(Z72_SETUP_BOTTOM_GROUP,rows+leading);
+    z72_placement_init();
+    const z72_u32 count=z72_placement_count(Z72_HOST_SETUP);
+    const z72_u32 *setup=(const z72_u32 *)Z72_SETUP_MENU;
+    if (count && (setup[3]!=0x117d2e48u || setup[4]!=0x11810d08u || setup[5]!=0x8002au ||
+        Z72_SWITCH_WORD(0x1180b848u+(Z72_MENU_EVENTS-1)*16)!=0x31au)) return 1;
+    z72_placement_copy_stock(Z72_HOST_SETUP,menu.rows,menu.maps,
+        (const z72_u32 (*)[7])0x117d2e48u,(const z72_u32 *)0x11810d08u,Z72_MENU_ROWS);
+    for (z72_u32 i=0;i<count;++i) {
+        struct z72_placed_row p=z72_placement_row(Z72_HOST_SETUP,i);
+        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        z72_menu_prepare_row(&menu,p.row,i,s->open,s->value());
+        menu.rows[p.row][6]=p.id;
+    }
     struct z72_menu_page initial={0};
-    if (setup_switch_slot_busy() || (count && z72_menu_prepare_groups(&menu,rows,leading,count)) ||
+    if (setup_switch_slot_busy() ||
         !z72_movie_menu_prepare() || !z72_playback_menu_prepare(z72_setup_menu_open,&initial) ||
         !z72_photo_menu_prepare(z72_setup_menu_open,&initial) || !z72_playback_i_prepare() ||
         !z72_photo_af_prepare() || !z72_i_menu_prepare() || !z72_f2_prepare(&initial) || !z72_feature_labels_install()) return 1;
-    if (count>leading)
-        initial=z72_features_menu_bind(Z72_SETUP_BOTTOM_GROUP,menu.rows,Z72_MENU_ROWS+leading,Z72_FIRST_FEATURE_LABEL,z72_setup_menu_open);
-    if (leading)
-        initial=z72_features_menu_bind(Z72_SETUP_GROUP,menu.rows,0,Z72_FIRST_FEATURE_LABEL,z72_setup_menu_open);
+    if (count) {
+        struct z72_menu_page p=z72_placement_bind(Z72_HOST_SETUP,menu.rows,z72_setup_menu_open);
+        if (p.header) initial=p;
+    }
     choice_header=initial.header;
     if (initial.header) setup_switch_publish_slot(initial.header,initial.callbacks);
     if (count) z72_menu_publish_rows(&menu,count);
