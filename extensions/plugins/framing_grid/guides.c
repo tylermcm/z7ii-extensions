@@ -395,7 +395,12 @@ void grid_guides_update(void)
     else if (erased>0 && verified && !kicked) kick();
 }
 
-void grid_guides_reset(void)
+/* Reset custom settings: a guide goes back to Off; line grids are left as Nikon resets them.
+ * Phases follow features.h: snapshot, apply, restore on a later failure, commit. */
+int grid_guides_reset(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
 {
-    if (grid_is_guide(grid_style())) grid_save(GRID_OFF);
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=grid_style(); return 1; }
+    if (phase==Z72_RESET_RESTORE) return grid_style()==state[0] || grid_save(state[0]);
+    return !grid_is_guide(grid_style()) || grid_save(GRID_OFF);
 }

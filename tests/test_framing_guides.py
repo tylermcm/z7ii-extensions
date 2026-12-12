@@ -75,7 +75,7 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
     if (op==4) return grid_guide_draw((volatile z72_u32 *)a);
     if (op==5) { grid_guides_update(); return 0; }
     if (op==6) return grid_style();
-    if (op==7) { grid_guides_reset(); return grid_style(); }
+    if (op==7) { z72_u32 st[Z72_RESET_WORDS]={0}; grid_guides_reset(Z72_RESET_SNAPSHOT,st); grid_guides_reset(Z72_RESET_APPLY,st); return grid_style(); }
     (void)c;
     return 1;
 }
