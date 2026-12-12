@@ -6,11 +6,12 @@
 #include "menu_placement.h"
 #include "native_code_images.h"
 #include "setup_switch.h"
+#include "menu_child.h"
 typedef z72_u32 u32;
 enum { HEADER=0xb1850564u, PAGE=0xb2bbad00u, STOCK=61, CALLBACKS=0x10968954u };
 static struct {
     u32 rows[STOCK+Z72_FEATURE_COUNT][7],maps[STOCK+Z72_FEATURE_COUNT];
-    u32 events[Z72_FEATURE_COUNT][Z72_MENU_EVENTS][4],callbacks[5],added,ready;
+    u32 events[Z72_FEATURE_COUNT][Z72_MENU_EVENTS][4],stock_events[STOCK][34][4],callbacks[5],added,ready;
 } custom;
 
 int z72_custom_menu_available(void) { return custom.ready; }
@@ -26,7 +27,8 @@ void z72_custom_menu_probe(void)
         rows[11][0]!=0x52c || rows[11][6]!=0x1cc1 ||
         rows[32][0]!=0x708 || rows[32][6]!=0x1ccd ||
         rows[51][0]!=0x7f9 || rows[51][6]!=0x1e89 ||
-        Z72_SWITCH_WORD(CALLBACKS)!=0x106bdbe9 || Z72_SWITCH_WORD(CALLBACKS+16)!=0x106be119) return;
+        Z72_SWITCH_WORD(CALLBACKS)!=0x106bdbe9 || Z72_SWITCH_WORD(CALLBACKS+4)!=0x106bdcc9 ||
+        Z72_SWITCH_WORD(CALLBACKS+16)!=0x106be119) return;
     custom.ready=z72_code_images_prepare();
 }
 
@@ -40,24 +42,72 @@ static u32 host_number(u32 host,u32 ordinal)
     return number;
 }
 
-static void title(const u32 *page)
+static u32 selected_host(const u32 *page,u32 *row)
 {
     const unsigned short *focus=(const unsigned short *)((const unsigned char *)page+0x16);
-    u32 selected=focus[0]+focus[1];
+    *row=focus[0]+focus[1];
     for (u32 host=Z72_HOST_A;host<=Z72_HOST_F;++host)
-        for (u32 i=0;i<z72_placement_count(host);++i) if (z72_placement_row(host,i).row==selected) {
-            u32 group=host==Z72_HOST_A ? 0 : host==Z72_HOST_D ? 3 : 5;
-            Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group);
-            return;
-        }
+        for (u32 i=0;i<z72_placement_count(host);++i)
+            if (z72_placement_row(host,i).row==*row) return host;
+    return Z72_HOST_COUNT;
 }
-
+static u32 group_for(u32 host) { return host==Z72_HOST_A ? 0 : host==Z72_HOST_D ? 3 : 5; }
+static void title(const u32 *page)
+{
+    u32 row,host=selected_host(page,&row);
+    if (host<Z72_HOST_COUNT) Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group_for(host));
+}
+static u32 selection(const u32 *page)
+{
+    u32 row,host=selected_host(page,&row);
+    if (host==Z72_HOST_COUNT) return Z72_SWITCH_CALL(0x106bdcc9u,u32,const u32 *)(page);
+    /* Nikon's control-ID lookup cannot know module IDs. Save the same relative
+     * group cursor as native selection, without its invalid group-7 lookup. */
+    const u32 first_id=host==Z72_HOST_A ? 0x1bb0 : host==Z72_HOST_D ? 0x1c02 : 0x1d61;
+    u32 first=0;
+    while (first<STOCK+custom.added && custom.rows[first][6]!=first_id) ++first;
+    if (first==STOCK+custom.added) return 0;
+    Z72_SWITCH_CALL(0x1061ab79u,void,u32,u32)(group_for(host),row-first);
+    if (Z72_SWITCH_CALL(0x1063bf77u,u32,void)()!=1) {
+        u32 overview=Z72_SWITCH_CALL(0x1061daafu,u32,u32,u32)(2,0x155);
+        u32 id=host==Z72_HOST_A ? 0x1baf : host==Z72_HOST_D ? 0x1c01 : 0x1c38;
+        Z72_SWITCH_CALL(0x10638983u,void,u32,u32)(overview,id);
+    }
+    title(page);
+    return 0;
+}
 static u32 enter(const u32 *page)
 {
-    u32 result=Z72_SWITCH_CALL(0x106bdbe9u,u32,const u32 *)(page);
+    u32 row;
+    if (selected_host(page,&row)==Z72_HOST_COUNT)
+        return Z72_SWITCH_CALL(0x106bdbe9u,u32,const u32 *)(page);
+    /* Keep native enablement; the a12-only cursor clamp does not apply to an
+     * enabled appended row. No native group lookup is called with a new ID. */
+    Z72_SWITCH_CALL(0x106ce85bu,void,const u32 *)(page);
     title(page);
-    return result;
+    return selection(page);
 }
+static u32 navigate(int delta)
+{
+    const u32 *page=(const u32 *)Z72_SWITCH_CALL(0x1063c2b3u,u32,void)();
+    Z72_SWITCH_CALL(0x1063ac69u,void,const u32 *,int)(page,delta);
+    if (page==(const u32 *)PAGE) {
+        u32 row,host=selected_host(page,&row);
+        u32 group=host==Z72_HOST_COUNT ? Z72_SWITCH_CALL(0x106bda19u,u32,const u32 *)(page) : group_for(host);
+        if (group!=*(const volatile unsigned char *)0xb1825058u) {
+            Z72_SWITCH_CALL(0x106bda8bu,void,const u32 *,u32)(page,group);
+            Z72_SWITCH_CALL(0x106bdb69u,void,const u32 *,u32)(page,0);
+            Z72_SWITCH_CALL(0x1061db49u,void,const u32 *)(page);
+        }
+        selection(page);
+    }
+    Z72_SWITCH_CALL(0x10635a8bu,void,u32,u32,u32)(0x106355a1u,3,7);
+    return 0;
+}
+static u32 up(u32 a,u32 b,u32 c,u32 d)
+{ (void)a; (void)b; (void)c; (void)d; return navigate(-1); }
+static u32 down(u32 a,u32 b,u32 c,u32 d)
+{ (void)a; (void)b; (void)c; (void)d; return navigate(1); }
 
 static u32 paint(const u32 *page)
 {
@@ -85,8 +135,25 @@ static u32 paint(const u32 *page)
     return result;
 }
 
+static struct z72_menu_back_patch children[Z72_FEATURE_COUNT];
+static u32 return_to_custom(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    Z72_SWITCH_CALL(0x1063ab75u,void,u32,u32)(2,0x157);
+    return 0;
+}
+static u32 open_custom_child(const u32 *header,const u32 *callbacks)
+{
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) if (!children[i].header || children[i].header==header) {
+        if (!z72_menu_patch_back(&children[i],header,return_to_custom)) return 1;
+        return z72_setup_menu_open(header,callbacks);
+    }
+    return 1;
+}
+
 int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *first)
 {
+    (void)open;
     custom.added=0;
     for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h) custom.added+=z72_placement_count(h);
     if (!custom.added) return 1;
@@ -96,6 +163,24 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
             if (!z72_code_image(h,host_number(h,i),0)) return 0;
     z72_placement_copy_stock(Z72_HOST_A,custom.rows,custom.maps,
         (const u32 (*)[7])0x116e0130u,(const u32 *)0x1171e4e8u,STOCK);
+    for (u32 row=0;row<STOCK+custom.added;++row) {
+        /* Leave added slots for their own maps below. Find stock rows by ID. */
+        const u32 id=custom.rows[row][6];
+        for (u32 stock=0;stock<STOCK;++stock) {
+            const u32 *source=(const u32 *)0x116e0130u+stock*7;
+            if (source[6]!=id) continue;
+            const u32 (*events)[4]=(const u32 (*)[4])custom.maps[row];
+            for (u32 e=0;e<34;++e) {
+                u32 *dest=custom.stock_events[stock][e];
+                for (u32 c=0;c<4;++c) dest[c]=events[e][c];
+                if (dest[1]==0x106c1289) dest[1]=(u32)up;
+                if (dest[1]==0x106c1307) dest[1]=(u32)down;
+                if (dest[0]==0x31a) break;
+            }
+            custom.maps[row]=(u32)custom.stock_events[stock];
+            break;
+        }
+    }
     u32 ordinal=0;
     /* z72_menu_prepare_row uses the vetted Setup map, as Playback does. */
     for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h) {
@@ -118,14 +203,20 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                     dest[1]=dest[2]=0; dest[3]=dest[3]==0x431 ? 0x431 : 0x430;
                 }
             }
+            for (u32 e=0;e<Z72_MENU_EVENTS;++e) {
+                u32 *event=custom.events[ordinal][e];
+                if (event[1]==0x1063aea9) event[1]=(u32)up;
+                if (event[1]==0x1063aeb5) event[1]=(u32)down;
+            }
             custom.maps[p.row]=(u32)custom.events[ordinal++];
         }
-        struct z72_menu_page p=z72_placement_bind(h,custom.rows,open);
+        struct z72_menu_page p=z72_placement_bind(h,custom.rows,open_custom_child);
         if (!first->header) *first=p;
         for (u32 i=0;i<z72_placement_count(h);++i) custom.rows[z72_placement_row(h,i).row][4]|=0x800;
     }
     for (u32 i=0;i<5;++i) custom.callbacks[i]=Z72_SWITCH_WORD(CALLBACKS+i*4);
     custom.callbacks[0]=(u32)enter;
+    custom.callbacks[1]=(u32)selection;
     custom.callbacks[4]=(u32)paint;
     return 1;
 }

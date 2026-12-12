@@ -50,6 +50,8 @@ class PlacementTests(unittest.TestCase):
 #include "setup_switch.h"
 #include "movie_options.h"
 #include "menu_placement.h"
+#include "menu_child.h"
+static struct z72_menu_back_patch patch;
 static struct setup_switch_menu choice;
 static z72_u32 value(void) { return 0xd2; }
 static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
@@ -69,6 +71,7 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
     if (op==2) { z72_placement_bind(a,(z72_u32 (*)[7])b,0); return 0; }
     if (op==4) { custom_available=a; return 0; }
+    if (op==5) return z72_menu_patch_back(&patch,(const z72_u32 *)a,(z72_menu_callback)b);
     if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
     return 1;
 }
@@ -236,6 +239,24 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.assertEqual(self.call('z72_code_image',4,13,0),0x749)
         self.assertEqual(self.call('z72_code_image',6,13,0),0x773)
         self.assertGreaterEqual(self.call('z72_code_image',5,15,1),0x15e4)
+
+    def test_child_back_patch_preserves_internal_callbacks_and_original_events(self):
+        header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x200
+        self.write(header,0x1000,0,0,0,maps,0x10001)
+        self.write(maps,events)
+        for i in range(16): self.write(events+i*16,0x200+i,0x100001,0x100003,0x430)
+        self.write(events,0x256,0,0,0x431)
+        self.write(events+16,0x271,0x100005,0,0x430)
+        self.write(events+15*16,0x31a,0,0,0)
+        original=bytes(self.uc.mem_read(events,256))
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        patched_maps=self.read(header+16)[0]
+        patched=self.read(patched_maps)[0]
+        self.assertEqual(self.read(patched,4),(0x256,0x100007,0,0x430))
+        self.assertEqual(self.read(patched+16,4),(0x271,0x100005,0,0x430))
+        self.assertEqual(bytes(self.uc.mem_read(events,256)),original)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        self.assertEqual(self.read(header+16)[0],patched_maps)
 
     @staticmethod
     def png(raw, level=6, strategy=zlib.Z_DEFAULT_STRATEGY):

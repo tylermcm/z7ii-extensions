@@ -126,3 +126,30 @@ settings follow Connect to PC (0x75B), in that order. Filtered playback criteria
 follows Dual-format recording PB slot (0x7B9); video bitrate follows Movie
 quality (0x3E1). All are table-only changes, full batch1.BIN build passed.
 Capture job batch1-01 records each moved row and the complete installed inventory.
+
+## Stage 5 batch 2: appended Custom Settings
+
+Trap focus a13 is followed by Reacquire after occlusion a14. New d items:
+d15 Pre-capture, d16 Photo shooting highlights, d17 Composition reference,
+d18 Custom photo DISP pages, d19 Virtual horizon style. Double-press ISO shortcut
+is f13. All stock codes stay unchanged. This deliberately follows the requested
+append-only Custom hosts, rather than renumbering existing d items mid-group.
+
+The unchanged-list baseline custom-baseline/key-17-down.png proved its header
+renders correctly. Initial page-callback wrapping alone did not fix new IDs:
+C 1.70's dedicated arrow handlers also perform control-ID group lookup and write
+a relative group cursor (0x1061AB78). The host now uses native movement
+(0x1063AC68), handles group/cursor bookkeeping for new IDs explicitly, and leaves
+stock selection bookkeeping native. Copied stock maps redirect only the two arrow
+handlers; other event records remain unchanged. This avoids native's unknown
+(group 7) cursor write. Added IDs remain unique and unchanged.
+
+Child root Back maps are copied privately and only generic leave events redirect
+to the native Custom list (page 0x157). Internal submenu callbacks are preserved.
+Eleven compiled ARM tests pass, including the Back-map isolation/idempotence
+check. batch2c.BIN builds; batch2c-01 is the native rendering/return verification.
+The earlier batch2-01 captures demonstrate code images, but still have the old
+header defect and should not be used as final approval images.
+
+Batch 1 capture batch1-01 completed successfully with every moved ordinary-menu
+row, the network block in order, and Beep options / Silent shutter sound together.
