@@ -102,6 +102,14 @@ def label_table(source, name='help_text'):
     return tables
 
 
+def text_enum(source):
+    body = source[source.index('enum {', source.index('typedef')):]
+    body = body[:body.index('};')]
+    body = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
+    names = [n.strip().split('=')[0].strip() for n in body[len('enum {'):].split(',') if n.strip()]
+    return {name: i for i, name in enumerate(names)}
+
+
 def help_sources():
     return sorted(p for p in (ROOT / 'extensions/plugins').glob('*/*.c')
                   if 'help_text[][' in p.read_text(encoding='utf-8'))
@@ -184,7 +192,7 @@ class MenuHelpRouteTests(unittest.TestCase):
 class MenuHelpTextTests(unittest.TestCase):
     def test_features_declare_help(self):
         names = [p.parent.name for p in help_sources()]
-        for name in ('trap_focus', 'pre_capture', 'pixel_shift',
+        for name in ('auto_capture', 'trap_focus', 'pre_capture', 'pixel_shift',
                      'composition_reference', 'starlight_view'):
             self.assertIn(name, names)
         for path in help_sources():
@@ -211,6 +219,30 @@ class MenuHelpTextTests(unittest.TestCase):
                         if language == 'en':
                             for british in ('colour', 'centre', 'analyse'):
                                 self.assertNotIn(british, text)
+
+    def test_auto_capture_rows_all_have_help(self):
+        source = (ROOT / 'extensions/plugins/auto_capture/menu.c').read_text(encoding='utf-8')
+        enum = text_enum(source)
+        rows = ['TEXT_TITLE', 'TEXT_SUBJECT', 'TEXT_MOTION', 'TEXT_SPEED', 'TEXT_TARGET',
+                'TEXT_SHOTS', 'TEXT_WAIT', 'TEXT_FOCUS']
+        helps = ['TEXT_HELP_AUTO', 'TEXT_HELP_SUBJECT', 'TEXT_HELP_MOTION', 'TEXT_HELP_SPEED',
+                 'TEXT_HELP_TARGET', 'TEXT_HELP_SHOTS', 'TEXT_HELP_WAIT', 'TEXT_HELP_FOCUS']
+        # Row n's title and help are at the same distance from the first of each.
+        self.assertEqual([enum[r] - enum['TEXT_TITLE'] for r in rows], list(range(8)))
+        self.assertEqual([enum[h] - enum['TEXT_HELP_AUTO'] for h in helps], list(range(8)))
+        self.assertEqual(enum['TEXT_END'], enum['TEXT_HELP_FOCUS'] + 1)
+        self.assertIn('first+TEXT_HELP_AUTO+topic,first+TEXT_TITLE+topic', source)
+        self.assertIn('.help=TEXT_HELP_AUTO', source)
+        for name in helps[1:]:
+            self.assertRegex(source, r'\[%s\]=Z72_LABEL_STYLE_HELP' % name)
+        en = label_table(source)[0]
+        self.assertEqual(len(en), 8)
+        overview = en[0].replace('\n', ' ')
+        for phrase in ('automatically', 'tripod', 'Auto-area AF', 'Wide-area AF', 'Enable', 'AF-C',
+                       'MF', 'half-press', 'AF-ON', 'Disable', 'If not in focus'):
+            self.assertIn(phrase, overview)
+        self.assertIn('Skip the burst:', en[7])
+        self.assertIn('Fire anyway:', en[7])
 
 
 if __name__ == '__main__':

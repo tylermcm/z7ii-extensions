@@ -5,6 +5,7 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
+#include "menu_help.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
@@ -18,6 +19,9 @@ enum {
     TEXT_SHOTS_1,TEXT_SHOTS_2,TEXT_SHOTS_3,TEXT_SHOTS_4,TEXT_SHOTS_5,TEXT_SHOTS_10,TEXT_SHOTS_20,
     TEXT_WAIT_0,TEXT_WAIT_2,TEXT_WAIT_5,TEXT_WAIT_10,TEXT_WAIT_30,TEXT_WAIT_60,TEXT_WAIT_300,
     TEXT_FOCUS_SKIP,TEXT_FOCUS_FIRE,
+    /* Help for the root rows, in row order (help_text). */
+    TEXT_HELP_AUTO,TEXT_HELP_SUBJECT,TEXT_HELP_MOTION,TEXT_HELP_SPEED,TEXT_HELP_TARGET,
+    TEXT_HELP_SHOTS,TEXT_HELP_WAIT,TEXT_HELP_FOCUS,
     TEXT_END
 };
 enum { ROOT_VIEW, ENABLE_VIEW, SUBJECT_VIEW, MOTION_VIEW, SPEED_VIEW, TARGET_VIEW, SHOTS_VIEW, WAIT_VIEW, FOCUS_VIEW, AUTO_VIEWS };
@@ -192,6 +196,10 @@ static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
                     event[1]=view ? (z72_u32)auto_back : 0; event[2]=0; event[3]=view ? 0x430 : 0x431;
                 }
             }
+            /* Root rows show their own help; a choice page shows its row's. */
+            unsigned topic=view ? view-1 : row;
+            z72_menu_row_help(item,auto_views[view].events[row],ROTATION_EVENTS,
+                              first+TEXT_HELP_AUTO+topic,first+TEXT_TITLE+topic);
             auto_views[view].maps[row]=(z72_u32)auto_views[view].events[row];
         }
         for (unsigned i=0;i<5;++i) auto_views[view].callbacks[i]=WORD(0x10969c14u+4*i);
@@ -200,8 +208,181 @@ static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
     return (struct z72_menu_page){auto_views[0].header,auto_views[0].callbacks};
 }
 
+/* Help text for the ? key, with Nikon-style explicit line breaks. */
+static const unsigned short *const help_text[][AUTO_MENU_ROWS]={
+    {
+        u"Take pictures automatically when a\n"
+        u"detected subject or motion (or both)\n"
+        u"appears in the target area. Every\n"
+        u"criterion that is on must be met.\n"
+        u"Mount the camera on a tripod, choose\n"
+        u"Auto-area AF or Wide-area AF with\n"
+        u"subject detection, and set focus mode\n"
+        u"to AF-C yourself. Set the criteria in\n"
+        u"this menu, then select Enable.\n"
+        u"In AF-C the camera focuses first,\n"
+        u"then fires, and keeps focusing\n"
+        u"between shots. In MF it fires only\n"
+        u"when the subject reaches the set\n"
+        u"focus distance.\n"
+        u"Auto capture pauses for menus,\n"
+        u"playback, a half-press or AF-ON. Only\n"
+        u"Disable or turning the camera off\n"
+        u"ends it.\n"
+        u"If not in focus: skip the burst or\n"
+        u"fire anyway.\n"
+        u"Changes in light or movement in the\n"
+        u"background may trigger unwanted\n"
+        u"shots.",
+        u"Fire when a subject detected by the\n"
+        u"current AF-area mode fills at least\n"
+        u"the chosen part of the frame. Higher\n"
+        u"values need larger subjects: 1 (2.5%)\n"
+        u"to 5 (20%).\n"
+        u"Requires Auto-area AF or Wide-area AF\n"
+        u"with subject detection.\n"
+        u"OFF: subjects are ignored.",
+        u"Fire when something moves in the\n"
+        u"chosen direction within the target\n"
+        u"area.\n"
+        u"Any direction: movement in any\n"
+        u"direction counts.\n"
+        u"OFF: motion is ignored.\n"
+        u"If Subject detection is also on, both\n"
+        u"criteria must be met.",
+        u"Choose how fast the subject must\n"
+        u"move. Higher values respond only to\n"
+        u"faster movement: 1 (about 5 s to\n"
+        u"cross the frame) to 5 (about 1 s).\n"
+        u"Used only when Motion is on.",
+        u"Choose the part of the frame where\n"
+        u"the subject or motion must appear:\n"
+        u"the full frame, or only the center\n"
+        u"half or center third.\n"
+        u"A smaller area ignores movement near\n"
+        u"the edges.",
+        u"Choose how many pictures are taken\n"
+        u"each time the criteria are met.\n"
+        u"Pictures are taken in the current\n"
+        u"release mode.",
+        u"Choose how long the camera waits\n"
+        u"after a burst before it can fire\n"
+        u"again. If the criteria are still met\n"
+        u"after the wait, it shoots again.",
+        u"The camera focuses before each burst.\n"
+        u"If focus is not achieved within about\n"
+        u"0.5 s:\n"
+        u"Skip the burst:\n"
+        u"No pictures are taken; the camera\n"
+        u"tries again after 1 s.\n"
+        u"Fire anyway:\n"
+        u"The burst is taken without focus.",
+    },
+    {
+        u"当目标区域中出现检测到的主体或\n"
+        u"运动时，照相机自动拍摄。所有已\n"
+        u"开启的条件都须满足。\n"
+        u"固定照相机，选择自动区域AF或带\n"
+        u"主体检测的宽区域AF，并自行将对\n"
+        u"焦模式设为AF-C。在本菜单中设定\n"
+        u"条件，然后选择“启用”。\n"
+        u"AF-C时照相机先对焦再拍摄，并在\n"
+        u"拍摄之间持续对焦。MF时仅当主体\n"
+        u"到达所设对焦距离时才拍摄。\n"
+        u"使用菜单、播放、半按快门或\n"
+        u"AF-ON时暂停。只有选择“禁用”\n"
+        u"或关闭照相机才会结束。\n"
+        u"未合焦时：选择不拍摄或仍然拍摄。\n"
+        u"光线变化或背景中的移动可能会引\n"
+        u"起误拍。",
+        u"当前AF区域模式检测到的主体占画\n"
+        u"面的比例达到所选值时拍摄。数值\n"
+        u"越大，主体须越大：1(2.5%)至\n"
+        u"5(20%)。\n"
+        u"需要自动区域AF或带主体检测的宽\n"
+        u"区域AF。\n"
+        u"关闭：不检测主体。",
+        u"目标区域中有物体向所选方向移动\n"
+        u"时拍摄。\n"
+        u"任意方向：任何方向的移动都计入。\n"
+        u"关闭：不检测运动。\n"
+        u"主体检测也开启时，两项条件都须\n"
+        u"满足。",
+        u"选择主体须达到的移动速度。数值\n"
+        u"越大，仅对越快的移动作出反应：\n"
+        u"1(约5秒移过画面)至5(约1秒)。\n"
+        u"仅在开启运动时使用。",
+        u"选择主体或运动须出现的画面区域：\n"
+        u"全画面，或仅中央1/2或中央1/3。\n"
+        u"选择较小的区域时，画面边缘的移\n"
+        u"动不计入。",
+        u"选择每次满足条件时拍摄的照片张\n"
+        u"数。以当前的释放模式拍摄。",
+        u"选择一组拍摄后照相机再次拍摄前\n"
+        u"等待的时间。等待结束后条件仍满\n"
+        u"足时再次拍摄。",
+        u"照相机在每组拍摄前先对焦。约\n"
+        u"0.5秒内未合焦时：\n"
+        u"不拍摄：\n"
+        u"不拍摄照片，1秒后再次检测。\n"
+        u"仍然拍摄：\n"
+        u"未合焦也进行拍摄。",
+    },
+    {
+        u"當目標區域中出現偵測到的主體或\n"
+        u"移動時，相機自動拍攝。所有已開\n"
+        u"啟的條件都須滿足。\n"
+        u"固定相機，選擇自動區域AF或帶主\n"
+        u"體偵測的寬區域AF，並自行將對焦\n"
+        u"模式設為AF-C。在本選單中設定條\n"
+        u"件，然後選擇「啟動」。\n"
+        u"AF-C時相機先對焦再拍攝，並在拍\n"
+        u"攝之間持續對焦。MF時僅當主體到\n"
+        u"達所設對焦距離時才拍攝。\n"
+        u"使用選單、播放、半按快門或\n"
+        u"AF-ON時暫停。只有選擇「停用」\n"
+        u"或關閉相機才會結束。\n"
+        u"未合焦時：選擇不拍攝或仍然拍攝。\n"
+        u"光線變化或背景中的移動可能會引\n"
+        u"起誤拍。",
+        u"目前AF區域模式偵測到的主體在畫\n"
+        u"面中的比例達到所選值時拍攝。數\n"
+        u"值大時，主體須較大：1(2.5%)至\n"
+        u"5(20%)。\n"
+        u"需要自動區域AF或帶主體偵測的寬\n"
+        u"區域AF。\n"
+        u"關閉：不偵測主體。",
+        u"目標區域中有物體向所選方向移動\n"
+        u"時拍攝。\n"
+        u"任意方向：任何方向的移動都計入。\n"
+        u"關閉：不偵測移動。\n"
+        u"主體偵測也開啟時，兩項條件都須\n"
+        u"滿足。",
+        u"選擇主體須達到的移動速度。數值\n"
+        u"大時，僅對較快的移動作出反應：\n"
+        u"1(約5秒移過畫面)至5(約1秒)。\n"
+        u"僅在開啟移動時使用。",
+        u"選擇主體或移動須出現的畫面區域：\n"
+        u"全畫面，或僅中央1/2或中央1/3。\n"
+        u"選擇較小的區域時，畫面邊緣的移\n"
+        u"動不計入。",
+        u"選擇每次滿足條件時拍攝的照片張\n"
+        u"數。以相機目前的釋放模式拍攝。",
+        u"選擇一組拍攝後相機再次拍攝前等\n"
+        u"待的時間。等待結束後條件仍滿足\n"
+        u"時再次拍攝。",
+        u"相機在每組拍攝前先對焦。約0.5\n"
+        u"秒內未合焦時：\n"
+        u"不拍攝：\n"
+        u"不拍攝照片，1秒後再次偵測。\n"
+        u"仍然拍攝：\n"
+        u"未合焦也進行拍攝。",
+    },
+};
+
 static const unsigned short *label(u32 language,u32 offset)
 {
+    if (offset>=TEXT_HELP_AUTO) return help_text[language][offset-TEXT_HELP_AUTO];
     static const unsigned short *const labels[][TEXT_END]={
         {
             u"Auto capture",u"Subject detection",u"Motion",u"Motion speed",
@@ -243,7 +424,14 @@ static const unsigned short *label(u32 language,u32 offset)
     return labels[language][offset];
 }
 
+static const unsigned char label_styles[TEXT_END]={
+    [TEXT_HELP_SUBJECT]=Z72_LABEL_STYLE_HELP,[TEXT_HELP_MOTION]=Z72_LABEL_STYLE_HELP,
+    [TEXT_HELP_SPEED]=Z72_LABEL_STYLE_HELP,[TEXT_HELP_TARGET]=Z72_LABEL_STYLE_HELP,
+    [TEXT_HELP_SHOTS]=Z72_LABEL_STYLE_HELP,[TEXT_HELP_WAIT]=Z72_LABEL_STYLE_HELP,
+    [TEXT_HELP_FOCUS]=Z72_LABEL_STYLE_HELP,
+};
+
 const struct z72_feature_setup auto_menu={
-    .group=Z72_PHOTO_GROUP,.label_count=TEXT_END,.label=label,
-    .open=auto_open,.value=status,.bind_page=bind_page
+    .group=Z72_PHOTO_GROUP,.label_count=TEXT_END,.label=label,.label_styles=label_styles,
+    .open=auto_open,.value=status,.bind_page=bind_page,.help=TEXT_HELP_AUTO
 };

@@ -27,6 +27,8 @@
 
 设置保存在模块加载卡的 `EXTENSIONS/AUTOCAP.CFG`（FAT32 为 `Z72EXT/`）。开启状态不保存。自动拍摄开启期间陷阱对焦、预拍摄和像素变化拍摄暂停；快门由陷阱对焦的释放流程完成。
 
+在任一自动拍摄菜单行或选项页按帮助（?）按钮，可查看该行的原厂样式帮助（[菜单帮助](menu-help.md)）。
+
 ## 设计
 
 | Z 9 条件           | 本相机                                         | 实现                                                                                   |
@@ -66,6 +68,8 @@ How to use it:
 5. It pauses (no shots) while a menu, playback, image review, the info display or the i menu is open, and while a picture is being taken. Holding the shutter-release button halfway or AF-ON also pauses it, so you can shoot by hand. It starts watching again about 1 s after idle live view returns, with the two-frame confirmation and motion history started over, so coming back from a menu cannot cause a false trigger.
 
 These settings are saved in `EXTENSIONS/AUTOCAP.CFG` on the module card (`Z72EXT/` on FAT32). The ON state is not saved. While Auto capture is on, trap focus, pre-capture and pixel shift pause; releases go through trap focus's release path.
+
+Press the help (?) button on any Auto capture row or choice page for that row's help in Nikon's help style ([Menu help](menu-help.md)).
 
 ## Design
 

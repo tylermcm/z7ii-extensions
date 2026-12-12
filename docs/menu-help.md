@@ -6,15 +6,16 @@ On the Nikon Z 7II C 1.70, press the help (?) button on a highlighted extension 
 
 | Row / 菜单行 | Menu / 菜单 |
 | --- | --- |
+| Auto capture (all eight rows) / 自动拍摄（全部八行） | Photo Shooting Menu / 照片拍摄菜单 |
 | Trap focus / 陷阱对焦 | Photo Shooting Menu / 照片拍摄菜单 |
 | Pre-capture / 预拍摄 | Photo Shooting Menu / 照片拍摄菜单 |
 | Pixel shift shooting / 像素变化拍摄 | Photo Shooting Menu / 照片拍摄菜单 |
 | Composition reference / 构图辅助 | Photo Shooting Menu / 照片拍摄菜单 |
 | Starlight view / 星光视图 | Photo Shooting Menu / 照片拍摄菜单 |
 
-Help for features that come from other Nikon cameras (pre-capture, pixel shift shooting, starlight view) covers the same points as Nikon's help for those cameras, written for how the feature works on the Z 7II.
+Help for features that come from other Nikon cameras (auto capture, pre-capture, pixel shift shooting, starlight view) covers the same points as Nikon's help for those cameras, written for how the feature works on the Z 7II.
 
-源自其他尼康相机的功能（预拍摄、像素变化拍摄、星光视图）的帮助涵盖与尼康相应说明相同的要点，内容按其在 Z 7II 上的实际行为编写。
+源自其他尼康相机的功能（自动拍摄、预拍摄、像素变化拍摄、星光视图）的帮助涵盖与尼康相应说明相同的要点，内容按其在 Z 7II 上的实际行为编写。
 
 ## How it works / 实现方式
 
