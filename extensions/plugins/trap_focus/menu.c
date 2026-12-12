@@ -43,7 +43,8 @@ static void set_text_status(u32 *row,u32 slot,const char *value)
 
 static void refresh_root(void)
 {
-    static const char *const starts[]={"SW1","AF-ON","SW1/AF-ON","AUTO"};
+    /* The value column fits four 20 px cells; the choice page keeps the full wording. */
+    static const char *const starts[]={"SW1","AFON","ANY","AUTO"};
     static const char *const counts[]={"1","2","3","4","5","10","20"};
     u32 value=trap_options();
     trap_views[0].rows[0][5]=status();

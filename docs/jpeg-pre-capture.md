@@ -7,7 +7,7 @@ In photo mode on the Nikon Z 7II C 1.70, scroll past **Silent photography** at t
 | Setting / 设置                     | Options / 选项                                                        | Default / 默认            |
 | ---------------------------------- | --------------------------------------------------------------------- | ------------------------- |
 | Pre-capture switch / 预拍摄开关    | On, Off / 开启、关闭                                                  | Off / 关闭                |
-| Pre-capture time / 预拍摄时间      | 0.3 s, 0.5 s, 0.7 s, 1.0 s                                            | 1.0 s                     |
+| Pre-capture time / 预拍摄时间      | 0.3 s, 0.5 s, 0.7 s, 1 s                                              | 1 s                       |
 | Start pre-capture / 预拍摄启动方式 | Half-press, AF-ON, or either / 仅半按快门、仅 AF-ON、半按快门或 AF-ON | Either / 半按快门或 AF-ON |
 | Pre-capture type / 预拍摄类型     | RAW+JPEG, JPEG                                                       | JPEG                      |
 

@@ -89,13 +89,14 @@ static void text_status(u32 row,u32 slot,const char *text)
 
 static void refresh_root(void)
 {
-    static const char *const times[]={"0.3 s","0.5 s","0.7 s","1.0 s"};
-    static const char *const starts[]={"SW1","AF-ON","SW1/AF-ON"};
+    /* The value column fits four 20 px cells; the choice pages keep the full wording. */
+    static const char *const times[]={"0.3s","0.5s","0.7s","1 s"};
+    static const char *const starts[]={"SW1","AFON","ANY"};
     views[ROOT].rows[0][5]=status();
     text_status(1,TIME_SLOT,times[options&3u]);
     text_status(2,START_SLOT,starts[(options>>2)&3u]);
     u32 type=(options>>PRE_TYPE_SHIFT)&1u;
-    text_status(3,TYPE_SLOT,type==PRE_TYPE_JPEG ? "JPEG" : "RAW+JPEG");
+    text_status(3,TYPE_SLOT,type==PRE_TYPE_JPEG ? "JPEG" : "RAW+");
 }
 
 void pre_capture_refresh_menu(void)
@@ -209,11 +210,11 @@ static const unsigned short *label(u32 language,u32 index)
 {
     static const unsigned short *const labels[][LABEL_COUNT]={
         {u"Pre-capture",u"Pre-capture switch",u"Pre-capture time",u"Start mode",u"File type",u"ON",u"OFF",
-         u"0.3 s",u"0.5 s",u"0.7 s",u"1.0 s",u"Half-press only",u"AF-ON only",u"Half-press or AF-ON",u"RAW+JPEG",u"JPEG"},
+         u"0.3 s",u"0.5 s",u"0.7 s",u"1 s",u"Half-press only",u"AF-ON only",u"Half-press or AF-ON",u"RAW+JPEG",u"JPEG"},
         {u"预拍摄",u"预拍摄开关",u"预拍摄时间",u"预拍摄启动方式",u"预拍摄类型",u"开启",u"关闭",
-         u"0.3 s",u"0.5 s",u"0.7 s",u"1.0 s",u"仅半按快门",u"仅 AF-ON",u"半按快门或 AF-ON",u"RAW+JPEG",u"JPEG"},
+         u"0.3 s",u"0.5 s",u"0.7 s",u"1 s",u"仅半按快门",u"仅 AF-ON",u"半按快门或 AF-ON",u"RAW+JPEG",u"JPEG"},
         {u"預拍攝",u"預拍攝開關",u"預拍攝時間",u"預拍攝啟動方式",u"預拍攝類型",u"開啟",u"關閉",
-         u"0.3 s",u"0.5 s",u"0.7 s",u"1.0 s",u"僅半按快門",u"僅 AF-ON",u"半按快門或 AF-ON",u"RAW+JPEG",u"JPEG"}
+         u"0.3 s",u"0.5 s",u"0.7 s",u"1 s",u"僅半按快門",u"僅 AF-ON",u"半按快門或 AF-ON",u"RAW+JPEG",u"JPEG"}
     };
     return labels[language][index];
 }
