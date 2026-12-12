@@ -139,8 +139,22 @@ values; the page scrolls (7 visible, as Nikon's own long lists):
 - The value is saved in `EXTENSIONS/GRIDDEV.CFG` as before (old files load
   unchanged; 5 and 7 stay invalid). Line grids turn Nikon's d12 switch on;
   Off and the guides turn it off, so a guide never sits on top of Nikon's
-  4x4. The guides do not depend on that switch at start-up. Consequence: the
-  Custom Settings list shows the row value OFF while a guide is selected.
+  4x4. The guides do not depend on that switch at start-up.
+- The Custom Settings list shows the selected guide in the d13 row's value
+  column (Nikon's own value would read OFF, its stored switch): SUL, SUR,
+  SLL, SLR (golden spiral corner), Tr\\ / Tr/ (golden triangles, descending /
+  ascending diagonal), Dyn (dynamic symmetry). Three characters, measured in
+  the emulator at 54-56 px against Nikon's OFF at 56 px in the 80 px value
+  box (four characters fill the box edge to edge). Off and line grids keep
+  Nikon's value (OFF / ON). How: the module points the row at its own
+  dynamic text slot 288 whenever the d13 value is saved and at start-up
+  (Nikon builds the list widgets from the row words when the list is shown
+  again), and puts the slot back into the row's value widget after Nikon's
+  list paint, which sets the stock value by control ID 0x1c12
+  (`sdk/menu/stock_value.h`, `z72_menu_resources.stock_value`). Nikon's
+  changed-item star follows its stored switch, so a guide shows no star.
+  Not covered: My Menu (not checked whether it shows values; it would show
+  Nikon's OFF).
 - Custom DISP pages (Display 1-4 > Framing grid) gain 6x6 (value 6 in their
   3-bit field; Follow keeps 5). They cannot store a guide; a page set to
   Follow d13 shows the d13 guide, a page with its own grid shows none.
@@ -230,6 +244,20 @@ path one stroke is about 20 OpenVG state calls plus the draw.
   of every value from the module's tables, `probe-08d` probe counters,
   `survey/` OpenVG table and disassembly notes, test logs).
 
+### d13 row value (2026-12-12)
+
+- `tests/test_framing_grid_value.py` (8 compiled ARM/Unicorn tests): labels
+  per guide, none for Off/line grids, row words to slot and back to stock,
+  paint after Nikon only for a row built for the slot, page without the row
+  or widgets, unallocated slot keeps Nikon's row, every saved change (pick,
+  Reset custom settings) refreshes the rows, failed card write does not.
+- Emulator (in-memory settings card in the private driver): each guide
+  picked in turn shows its label; leaving and re-entering the list keeps it;
+  Golden ratio, 3x3, 2x2 show ON and Off shows OFF; power-on with
+  GRIDDEV.CFG = Dynamic symmetry shows Dyn; Reset custom settings from SLR
+  shows OFF. Evidence:
+  `WonderLanternZ7/.private/builds/20261212-z7ii-d13label/`.
+
 ## 5. Needs the camera
 
 - Guides visible on the rear monitor in photo live view, correct way up, under
@@ -237,6 +265,8 @@ path one stroke is about 20 OpenVG state calls plus the draw.
 - Partial redraws (exposure changes, AF point moves) keep the guide intact;
   after a capture the guide returns (anchor check) without flicker loops.
 - Switching guide/Off in d13 and Custom DISP pages with own grid vs Follow.
+- d13 row value column with each guide (SUL ... Dyn), after power cycle and
+  Reset custom settings; d13 in My Menu.
 - With the composition reference shown: guide above the reference.
 - 6x6 lines on LCD and EVF (hardware line count 5 is new on this body).
 - Live view smoothness with a guide (cost of a stroke per cleared rectangle).

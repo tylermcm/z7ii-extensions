@@ -109,10 +109,12 @@ static void bind(u32 text,u32 icon) { (void)icon; first_text=text; }
 
 /* Custom Settings d13 value. A guide keeps Nikon's line grid (d12 switch)
  * Off, so Nikon's own value would read OFF; show the guide instead. Off and
- * line grids keep Nikon's value. No wider than Nikon's short values. */
+ * line grids keep Nikon's value. Three characters: in the value column's
+ * dynamic text these measure 54-56 px, Nikon's OFF 56 px; four characters
+ * fill the 80 px box edge to edge. Spiral corner, triangle diagonal. */
 const char *grid_menu_value(void)
 {
-    static const char *const values[MAX_ROWS-LINE_ROWS]={"SpUL","SpUR","SpLL","SpLR","TriD","TriA","Dyn"};
+    static const char *const values[MAX_ROWS-LINE_ROWS]={"SUL","SUR","SLL","SLR","Tr\\","Tr/","Dyn"};
     const u32 style=grid_style();
     if (!grid_is_guide(style)) return 0;
     for (u32 r=LINE_ROWS;r<MAX_ROWS;++r)

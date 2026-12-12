@@ -29,7 +29,7 @@ SLOTS, SLOT_TEXT = 0xb20287b4, 0xb2a03000
 FIND_ROW, HAS_WIDGET, WIDGET_AT, SET_WIDGET, SET_TEXT = 0x10638957, 0x1063464f, 0x1063466d, 0x106361cd, 0x10636a07
 D13_CONTROL, D13_ROW, VALUE_SLOT, NIKON_OFF = 0x1c12, 33, 288, 0xd1
 STOCK_D13 = (0x707, 0x101, 0x707, 1, 0x1801, 0, D13_CONTROL)
-GUIDES = {11: 'SpUL', 10: 'SpUR', 9: 'SpLL', 8: 'SpLR', 12: 'TriD', 13: 'TriA', 14: 'Dyn'}
+GUIDES = {11: 'SUL', 10: 'SUR', 9: 'SLL', 8: 'SLR', 12: 'Tr\\', 13: 'Tr/', 14: 'Dyn'}
 
 FIXTURE = r'''#include "features.h"
 #include "extension_settings.h"
@@ -164,12 +164,12 @@ class FramingGridValueTests(unittest.TestCase):
         for style, name in GUIDES.items():
             self.assertEqual(self.op(0, style), 1)
             self.assertEqual(self.value_text(), name, style)
-            self.assertTrue(len(name) <= 4 and name.isascii())
+            self.assertTrue(len(name) <= 3 and name.isascii())   # Nikon's OFF width
 
     def test_opening_list_points_row_at_slot_and_back_to_stock(self):
         self.op(0, 12); self.open_list()
         self.assertEqual(self.row(), STOCK_D13[:4] + (0x1809, VALUE_SLOT, D13_CONTROL))
-        self.assertEqual(self.slot_texts, [('TriD', VALUE_SLOT, 2)])
+        self.assertEqual(self.slot_texts, [('Tr\\', VALUE_SLOT, 2)])
         self.assertEqual(self.row(index=D13_ROW+1)[4:6], (0x1801, 0xd7))   # other rows untouched
         self.op(0, 3); self.open_list()                     # 4x4 line grid: Nikon's row again
         self.assertEqual(self.row(), STOCK_D13)
@@ -218,7 +218,7 @@ class FramingGridValueTests(unittest.TestCase):
 
     def test_reset_custom_settings_returns_to_nikon_value(self):
         self.op(0, 9); self.open_list()
-        self.assertEqual(self.value_text(), 'SpLL')
+        self.assertEqual(self.value_text(), 'SLL')
         self.assertEqual(self.op(4), 0)                     # guide -> Off
         self.open_list()
         self.assertIsNone(self.value_text())
