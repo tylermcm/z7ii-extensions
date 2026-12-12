@@ -40,7 +40,7 @@ static u32 nested_open(const u32 *header,const u32 *cb)
 {
     if (Z72_SWITCH_WORD(ROTATION_PAGE+0x28)!=(u32)lists[ROOT].header) return 1;
     for (u32 i=0;i<2;++i) if (!nested[i].header || nested[i].header==header) {
-        if (!z72_menu_patch_back(&nested[i],header,nested_back)) return 1;
+        if (!z72_menu_patch_nested_back(&nested[i],header,nested_back)) return 1;
         const unsigned short *focus=(const unsigned short *)(ROTATION_PAGE+0x16);
         cursor[ROOT]=focus[0]+focus[1];
         u32 result=z72_setup_menu_show_child(lists[ROOT].header,header,cb);

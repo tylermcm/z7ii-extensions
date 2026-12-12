@@ -234,3 +234,24 @@ My Menu / Recent settings were not audited.
 The header group letter vanished after an added row because the host retitled
 the header on every paint; it now retitles only on a group change, with the
 native letter refresh, like Nikon's arrow handlers.
+
+## Stage 8: Exposure graph and Focal length display inside Custom DISP pages
+
+Completes the hand-over WIP (2595e5a, kept). Nikon offers the histogram only
+as an indicator inside its custom shooting displays (Z8 d19/d20), and no body
+has a focal-length item, so neither keeps a standalone row. Both are now
+rows of the Custom photo DISP pages list (d19), after Display 1-5 (Nikon
+names: Display 1-4 customizable, Display 5 the information display):
+Exposure graph (Histogram / Waveform, global) and Focal length display (On /
+Off, global master; each Display page keeps its own Focal length and
+Histogram switches). Placement host `DISP` is table-led like the others; the
+DISP list binds the rows only if at most two are placed there, otherwise the
+list keeps its six stock rows.
+
+Nested pages open on the same borrowed slot from the DISP list. Their leave
+events (all four, as the DISP list's own sub-pages bind them) return one
+level to the DISP list with the cursor on the row that opened them
+(`z72_menu_patch_nested_back`). The Custom-list children keep the original
+rule (only native leave events). Changed-star predicates: Custom DISP pages
+compares all its saved words with defaults; Virtual horizon style is changed
+when not Type C.
