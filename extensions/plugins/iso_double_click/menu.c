@@ -52,6 +52,11 @@ static const struct setup_switch_menu *iso_menu_prepare(z72_u32 text,z72_u32 *st
     return &choice;
 }
 
+static void iso_reset_custom(void)
+{
+    if (iso_enabled()) iso_set_enabled(0);
+}
+
 static z72_u32 iso_menu_value(void)
 {
     return iso_enabled() ? 0xd2u : 0xd1u;
@@ -65,7 +70,7 @@ static const struct z72_feature_setup iso_setup={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_iso_double_click={
-    .load_settings=iso_settings_load,
+    .load_settings=iso_settings_load,.reset_custom=iso_reset_custom,
     .observe_input=iso_double_click_input,
     .update_live=iso_double_click_update,
     .setup=&iso_setup,

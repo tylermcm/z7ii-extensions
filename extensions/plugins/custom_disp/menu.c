@@ -10,13 +10,13 @@
 typedef z72_u32 u32;
 enum view { ROOT, EDITOR, INFORMATION, GRID, CHOICE };
 enum label { TITLE, MASTER, STANDARD, MINIMAL, COMPOSITION, EXPOSURE, PARAMETER,
-             ENABLED, INFO, FRAMING, HISTOGRAM, HORIZON, HIGHLIGHTS, RESET,
+             ENABLED, INFO, FRAMING, HISTOGRAM, HORIZON, HIGHLIGHTS,
              SHUTTER, APERTURE, ISO, MODE, RELEASE, FOCUS, OTHER, FOCAL,
              GRID_OFF_LABEL, FOLLOW, TWO, THIRDS, FOUR, GOLDEN, LABEL_COUNT };
 enum { ROW_ID=0x36c0, GRID_VALUE_SLOT=295 };
 static const unsigned char grid_styles[]={Z72_LCD_GRID_OFF,Z72_LCD_GRID_FOLLOW,Z72_LCD_GRID_TWO,
     Z72_LCD_GRID_THIRDS,Z72_LCD_GRID_FOUR,Z72_LCD_GRID_GOLDEN};
-static const unsigned char counts[]={6,7,8,6};
+static const unsigned char counts[]={6,6,8,6};
 static const unsigned short overlay_bits[]={DISP_HISTOGRAM,DISP_HORIZON,DISP_HIGHLIGHTS};
 
 struct list {
@@ -155,7 +155,6 @@ static u32 select_row(u32 row)
     if (current==EDITOR) {
         if (row==1) { cursor[INFORMATION]=0; return show(INFORMATION); }
         if (row==2) return show(GRID);
-        if (row==6) return disp_reset_components(preset) ? show(EDITOR) : 1;
     }
     choice_parent=current;
     return show(CHOICE);
@@ -219,7 +218,7 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72
             for (u32 i=0;i<7;++i) item[i]=((const u32 *)setup[3])[i];
             item[0]=label+first_row[v]+r;
             item[1]=item[2]=0xffff;
-            item[4]=v==GRID || (v==EDITOR && r==6) ? 0x1000 : 0x1001;
+            item[4]=v==GRID ? 0x1000 : 0x1001;
             item[5]=0xffff; item[6]=ROW_ID+16*v+r;
             list->maps[r]=(u32)list->events[r];
             for (u32 i=0;i<ROTATION_EVENTS;++i)
@@ -279,15 +278,15 @@ static const unsigned short *label(u32 language,u32 offset)
     if (offset==FOLLOW && language<3) return follow_label(language);
     static const unsigned short *const names[][LABEL_COUNT]={
         {u"Custom photo DISP pages",u"Custom pages",u"Display 1",u"Display 2",u"Display 3",u"Display 4",u"Display 5",
-         u"Page enabled",u"Shooting info",u"Framing grid",u"Histogram",u"Virtual horizon",u"Photo highlights",u"Reset preset",
+         u"Page enabled",u"Shooting info",u"Framing grid",u"Histogram",u"Virtual horizon",u"Photo highlights",
          u"Shutter speed",u"Aperture",u"ISO sensitivity",u"Shooting mode",u"Release mode",u"Focus information",u"Other information",u"Focal length display",
          u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",u"Golden ratio"},
         {u"自定义照片 DISP 页面",u"自定义页面",u"标准",u"极简",u"构图",u"曝光",u"参数信息页",
-         u"页面启用",u"拍摄信息",u"取景网格",u"直方图",u"水平仪",u"照片加亮",u"恢复预设",
+         u"页面启用",u"拍摄信息",u"取景网格",u"直方图",u"水平仪",u"照片加亮",
          u"快门速度",u"光圈",u"ISO 感光度",u"拍摄模式",u"释放模式",u"对焦信息",u"其他信息",u"焦距显示",
          u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",u"黄金分割"},
         {u"自訂照片 DISP 頁面",u"自訂頁面",u"標準",u"精簡",u"構圖",u"曝光",u"參數資訊頁",
-         u"頁面啟用",u"拍攝資訊",u"取景網格",u"直方圖",u"水平儀",u"照片加亮",u"恢復預設",
+         u"頁面啟用",u"拍攝資訊",u"取景網格",u"直方圖",u"水平儀",u"照片加亮",
          u"快門速度",u"光圈",u"ISO 感光度",u"拍攝模式",u"釋放模式",u"對焦資訊",u"其他資訊",u"焦距顯示",
          u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",u"黃金分割"}
     };

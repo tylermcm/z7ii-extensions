@@ -13,6 +13,8 @@ void trap_load(void)
 
 z72_u32 trap_options(void) { return __atomic_load_n(&settings,__ATOMIC_ACQUIRE); }
 
+void trap_reset_custom(void) { trap_save(TRAP_DEFAULT); }
+
 int trap_save(z72_u32 value)
 {
     if ((value&TRAP_ENABLED) && !trap_available()) return 0;

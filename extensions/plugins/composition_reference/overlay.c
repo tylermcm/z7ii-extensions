@@ -347,6 +347,6 @@ static void composition_present(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_composition_reference={
     .setup=&composition_menu,.resources=&composition_resources,.f2=&composition_action,
-    .load_settings=composition_load_settings,.observe_input=composition_input,
+    .load_settings=composition_load_settings,.reset_custom=composition_reset_custom,.observe_input=composition_input,
     .update_live=composition_update,.after_live=composition_present,.draw_content=composition_draw
 };

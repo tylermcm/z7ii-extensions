@@ -250,6 +250,6 @@ static int ready(void)
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_histogram_horizon={
-    .setup=&histogram_menu,.load_settings=histogram_load_settings,
+    .setup=&histogram_menu,.load_settings=histogram_load_settings,.reset_custom=histogram_reset_custom,
     .prepare_hooks=ready,.update_live=before_live,.after_live=after_live,
 };

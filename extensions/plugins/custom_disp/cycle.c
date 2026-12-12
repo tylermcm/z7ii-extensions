@@ -361,5 +361,5 @@ static void disp_install(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_disp={
     .setup=&disp_menu,.prepare_hooks=disp_ready,.install_hooks=disp_install,
-    .load_settings=disp_load,.consume_live_key=disp_key,.update_live=disp_update,.after_live=disp_horizon_white_balance
+    .load_settings=disp_load,.reset_custom=disp_reset_custom,.consume_live_key=disp_key,.update_live=disp_update,.after_live=disp_horizon_white_balance
 };

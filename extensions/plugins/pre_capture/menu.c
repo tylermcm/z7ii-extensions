@@ -52,6 +52,16 @@ static int save_options(u32 next)
     return 1;
 }
 
+/* Reset custom settings: switch off and restore the default options. While a
+ * buffer is configured only the switch changes, as the menu allows then. */
+void pre_capture_reset_custom(void)
+{
+    const int on=(options&PRE_SWITCH_ON)!=0;
+    const u32 next=pre_capture_config_busy() ? options&~(u32)PRE_SWITCH_ON : PRE_DEFAULT_OPTIONS;
+    if (!save_options(next)) return;
+    if (on) pre_capture_request_switch(0);
+}
+
 static u32 status(void) { return pre_capture_switch_on() ? 0xd2u : 0xd1u; }
 
 static void text_status(u32 row,u32 slot,const char *text)

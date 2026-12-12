@@ -26,6 +26,13 @@ int composition_save(u32 next)
     return 1;
 }
 
+/* Reset custom settings: no boot overlay, default slot and opacity. f2
+ * button roles are cleared generically before this runs. */
+void composition_reset_custom(void)
+{
+    if (composition_save(REFERENCE_DEFAULT)) composition_set_boot(0);
+}
+
 void composition_load_settings(void)
 {
     int word=extension_settings_select(&config);

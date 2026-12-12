@@ -35,6 +35,14 @@ static u32 selected_row(void)
 
 static u32 changed(void) { return horizon_style()!=HORIZON_TYPE_C; }
 
+/* Reset custom settings: the camera's own horizon. The Custom list repaints
+ * its value and code from the predicates when it is shown again. */
+static void reset(void)
+{
+    if (horizon_style()!=HORIZON_TYPE_C && extension_settings_save(&config,HORIZON_TYPE_C))
+        horizon_set_style(HORIZON_TYPE_C);
+}
+
 static u32 status(void) { return 0xd7u; }
 
 static u32 status_text_slot(void)
@@ -140,5 +148,5 @@ static const struct z72_feature_setup setup={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_new_horizon={
-    .setup=&setup,.load_settings=restore,
+    .setup=&setup,.load_settings=restore,.reset_custom=reset,
 };

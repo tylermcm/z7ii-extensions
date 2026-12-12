@@ -111,6 +111,8 @@ FEATURES = {
     "z72_usb_af": ("usb_af/areas.c", "usb_af/ptp.c"),
     "z72_battery_percent": ("battery_percent/menu.c", "battery_percent/display.c"),
     "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
+    # Runs every reset_custom above from Nikon's Reset custom settings (Yes).
+    "z72_custom_reset": ("custom_reset/reset.c",),
 }
 AUXILIARY = {
     "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),

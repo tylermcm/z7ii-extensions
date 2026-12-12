@@ -47,6 +47,12 @@ static u32 save(u32 value)
     return 0;
 }
 
+void reacquire_reset_custom(void)
+{
+    if (reacquire_enabled_epoch() && extension_settings_save(&config,0))
+        __atomic_add_fetch(&epoch,1u,__ATOMIC_RELEASE);
+}
+
 static u32 on(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;

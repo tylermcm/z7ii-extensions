@@ -45,7 +45,13 @@ static int save(u32 index,u32 value)
 
 int disp_save_flags(u32 value) { return save(0,value); }
 int disp_save_components(u32 page,u32 value) { return save(1+page,value); }
-int disp_reset_components(u32 page) { return save(1+page,defaults[1+page]); }
+/* Nikon's Reset custom settings resets every Display (no per-page reset row). */
+void disp_reset_custom(void)
+{
+    if (!disp_customized() || !extension_settings_save_record(&file,defaults,WORDS,valid)) return;
+    for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[i],defaults[i],__ATOMIC_RELEASE);
+    disp_settings_changed();
+}
 
 u32 disp_customized(void)
 {

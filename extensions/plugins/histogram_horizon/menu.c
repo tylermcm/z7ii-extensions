@@ -32,6 +32,12 @@ void histogram_load_settings(void)
 
 static u32 status(void) { return 0xd7u; }
 
+void histogram_reset_custom(void)
+{
+    if (histogram_mode()!=EXPOSURE_HISTOGRAM && extension_settings_save(&config,EXPOSURE_HISTOGRAM))
+        __atomic_store_n(&mode,EXPOSURE_HISTOGRAM,__ATOMIC_RELEASE);
+}
+
 static void init(const u32 *page)
 {
     setup_switch_page_init(page,first_label,FIRST_ROW+histogram_mode());

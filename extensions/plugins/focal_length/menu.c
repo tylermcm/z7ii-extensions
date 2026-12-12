@@ -43,6 +43,14 @@ static u32 save(u32 value)
     return 0;
 }
 
+static void reset(void)
+{
+    /* Unbound rows have no status cell to update. */
+    if (focal_enabled()) return;
+    if (parent_status) save(1);
+    else if (extension_settings_save(&config,1)) __atomic_store_n(&enabled,1u,__ATOMIC_RELEASE);
+}
+
 static u32 on(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
@@ -73,6 +81,6 @@ static const struct z72_feature_setup setup={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_focal_length={
-    .setup=&setup,.prepare_hooks=focal_ready,.load_settings=restore,
+    .setup=&setup,.prepare_hooks=focal_ready,.load_settings=restore,.reset_custom=reset,
     .update_live=focal_before_live,.after_live=focal_after_live
 };

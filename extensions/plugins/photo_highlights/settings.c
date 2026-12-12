@@ -24,8 +24,10 @@ int zebra_save(z72_u32 pattern,z72_u32 threshold)
     return 1;
 }
 
+static void reset(void) { zebra_save(0,1); } /* Off, 248: the load default 4. */
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_highlights={
     .setup=&zebra_setup,.prepare_hooks=zebra_menu_ready,.load_settings=restore,.install_hooks=zebra_install,
     .after_live=zebra_live,.before_display_packet=zebra_packet_update,.consume_secondary_packet=zebra_packet_cancel,
-    .after_secondary_packet=zebra_packet_complete
+    .after_secondary_packet=zebra_packet_complete,.reset_custom=reset
 };

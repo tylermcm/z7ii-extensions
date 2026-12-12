@@ -108,6 +108,7 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
+    void (*reset_custom)(void); /* Nikon's Reset custom settings (Yes), before Nikon's handler. */
 };
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const
@@ -125,6 +126,7 @@ void z72_features_load_settings(void);
 void z72_features_observe_input(z72_u32 packet);
 void z72_features_update_live(void);
 void z72_features_after_live(void);
+void z72_custom_reset_run(void);
 z72_u32 z72_feature_label_count(z72_u32 index);
 const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72_u32 offset);
 z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows);

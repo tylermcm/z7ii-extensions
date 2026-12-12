@@ -49,6 +49,7 @@ static inline u32 composition_opacity(u32 options)
 
 u32 composition_options(void);
 void composition_load_settings(void);
+void composition_reset_custom(void);
 int composition_save(u32 options);
 /* Staging storage is reused by the startup and menu tasks, never by graphics. */
 const struct composition_file *composition_read(u32 slot);
