@@ -18,6 +18,7 @@
 #include "photo_status.h"
 #include "wireless.h"
 #include "menu_placement.h"
+#include "custom_menu.h"
 
 static struct z72_menu_storage menu;
 
@@ -136,6 +137,7 @@ z72_u32 z72_main(const struct z72_api *api)
         Z72_LIVE_IDLE_OTHER_SLOT!=(z72_u32)Z72_LIVE_IDLE_NATIVE)) return 1;
     extension_settings_init();
     z72_features_load_settings();
+    z72_custom_menu_probe();
     z72_placement_init();
     const z72_u32 count=z72_placement_count(Z72_HOST_SETUP);
     const z72_u32 *setup=(const z72_u32 *)Z72_SETUP_MENU;
@@ -152,7 +154,8 @@ z72_u32 z72_main(const struct z72_api *api)
     struct z72_menu_page initial={0};
     if (setup_switch_slot_busy() ||
         !z72_movie_menu_prepare() || !z72_playback_menu_prepare(z72_setup_menu_open,&initial) ||
-        !z72_photo_menu_prepare(z72_setup_menu_open,&initial) || !z72_playback_i_prepare() ||
+        !z72_photo_menu_prepare(z72_setup_menu_open,&initial) ||
+        !z72_custom_menu_prepare(z72_setup_menu_open,&initial) || !z72_playback_i_prepare() ||
         !z72_photo_af_prepare() || !z72_i_menu_prepare() || !z72_f2_prepare(&initial) || !z72_feature_labels_install()) return 1;
     if (count) {
         struct z72_menu_page p=z72_placement_bind(Z72_HOST_SETUP,menu.rows,z72_setup_menu_open);
@@ -165,6 +168,7 @@ z72_u32 z72_main(const struct z72_api *api)
     z72_playback_i_publish();
     z72_movie_menu_publish();
     z72_photo_menu_publish();
+    z72_custom_menu_publish();
     z72_movie_ui_install();
     z72_photo_capture_hooks_install();
     z72_features_install_hooks();

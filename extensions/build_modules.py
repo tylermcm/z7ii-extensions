@@ -37,6 +37,8 @@ CORE = (
     "menu/movie_menu.c",
     "menu/photo_menu.c",
     "menu/menu_placement.c",
+    "menu/custom_menu.c",
+    "menu/native_code_images.c",
     "menu/photo_af.c",
     "menu/photo_af_dial.c",
     "display/photo_af_hud.c",

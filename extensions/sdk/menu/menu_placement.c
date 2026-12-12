@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT. Independent owner fork, not an upstream release. */
 #include "menu_placement.h"
 #include "setup_switch.h"
+#include "custom_menu.h"
 
 /* The only placement policy. Zero means before the first stock row; END means
  * after the last. A missing/ambiguous label keeps that feature's upstream slot,
@@ -41,6 +42,9 @@ static const struct native_host hosts[Z72_HOST_COUNT]={
     {0xb18556dc,0x11820628,0x11872874,36,0xb2bb7e14},
     {0xb1852724,0x11766f68,0x1178a3ac,29,0xb2bb9d88},
     {0xb1853984,0x117bae48,0x117c3464,11,0xb2bb7524},
+    {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
+    {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
+    {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
 };
 static struct location {
     z72_u32 host,boundary,order,row,id,*cell;
@@ -72,6 +76,11 @@ static void upstream(z72_u32 i,z72_u32 ordinal)
     }
 }
 
+static int same_page(z72_u32 a,z72_u32 b)
+{
+    return a==b || (a>=Z72_HOST_A && a<Z72_HOST_COUNT && b>=Z72_HOST_A && b<Z72_HOST_COUNT);
+}
+
 static int before(z72_u32 a,z72_u32 b)
 {
     const struct location *x=&locations[a],*y=&locations[b];
@@ -94,12 +103,14 @@ void z72_placement_init(void)
             const struct z72_placement *target=&placements[p];
             if (target->feature!=i || target->host>=Z72_HOST_COUNT) continue;
             const struct native_host *h=&hosts[target->host];
-            if (!h->header) continue;
+            if (!h->header || (target->host>=Z72_HOST_A && !z72_custom_menu_available())) continue;
             const z72_u32 *header=(const z72_u32 *)h->header;
             if (header[3]!=h->rows || header[4]!=h->maps || (header[5]&0xffff)!=h->count) continue;
             z72_u32 found=0,boundary=0;
             if (!target->anchor || target->anchor==Z72_ANCHOR_END) {
                 found=1; boundary=target->anchor ? h->count : 0;
+                if (target->host>=Z72_HOST_A && target->anchor==Z72_ANCHOR_END)
+                    boundary=target->host==Z72_HOST_A ? 12 : target->host==Z72_HOST_D ? 33 : 52;
             } else {
                 const z72_u32 (*rows)[7]=(const z72_u32 (*)[7])h->rows;
                 for (z72_u32 r=0;r<h->count;++r)
@@ -112,7 +123,7 @@ void z72_placement_init(void)
         struct location *l=&locations[i];
         l->row=l->boundary;
         for (z72_u32 j=0;j<Z72_FEATURE_COUNT;++j)
-            if (locations[j].host==l->host && before(j,i)) ++l->row;
+            if (same_page(locations[j].host,l->host) && before(j,i)) ++l->row;
     }
 }
 
@@ -138,7 +149,7 @@ void z72_placement_copy_stock(z72_u32 host,z72_u32 dest[][7],z72_u32 *maps,
     for (z72_u32 r=0;r<count;++r) {
         z72_u32 at=r;
         for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
-            if (locations[i].host==host && locations[i].boundary<=r) ++at;
+            if (same_page(locations[i].host,host) && locations[i].boundary<=r) ++at;
         for (z72_u32 c=0;c<7;++c) dest[at][c]=source[r][c];
         maps[at]=source_maps[r];
     }
@@ -174,4 +185,9 @@ void z72_placement_refresh(const struct z72_feature_setup *setup)
         setup_set_row_status(hosts[l->host].page,l->cell,l->row,value);
         return;
     }
+}
+
+z72_u32 z72_placement_feature_row(z72_u32 feature)
+{
+    return locations[feature].row;
 }

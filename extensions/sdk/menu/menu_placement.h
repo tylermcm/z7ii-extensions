@@ -8,6 +8,7 @@ enum z72_menu_host { Z72_HOST_SETUP, Z72_HOST_PHOTO, Z72_HOST_MOVIE, Z72_HOST_PL
 struct z72_placement { z72_u32 feature,host,anchor,order; };
 struct z72_placed_row { z72_u32 feature,row,id; };
 void z72_placement_init(void);
+z72_u32 z72_placement_feature_row(z72_u32 feature);
 z72_u32 z72_placement_count(z72_u32 host);
 struct z72_placed_row z72_placement_row(z72_u32 host,z72_u32 ordinal);
 void z72_placement_copy_stock(z72_u32 host,z72_u32 dest[][7],z72_u32 *maps,

@@ -5,10 +5,11 @@
 #include "movie_options.h"
 #include "feature_labels.h"
 #include "menu_placement.h"
+#include "native_code_images.h"
 
 int z72_features_prepare_hooks(void)
 {
-    z72_u32 label=Z72_FIRST_FEATURE_LABEL,icon=Z72_FACTORY_ICON_COUNT;
+    z72_u32 label=Z72_FIRST_FEATURE_LABEL,icon=Z72_FACTORY_ICON_COUNT+Z72_CODE_IMAGES;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
         if (feature->resources) {

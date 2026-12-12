@@ -2,6 +2,7 @@
 #include "feature_labels.h"
 #include "features.h"
 #include "menu_font.h"
+#include "native_code_images.h"
 
 typedef z72_u32 u32;
 enum { LANGUAGES=36, STYLE_TEMPLATE=0x2cb, LATIN_STYLE=4 };
@@ -53,7 +54,7 @@ int z72_feature_labels_install(void)
     u32 table_bytes=sizeof(struct menu_text_tables)+offset_bytes+(1u+LANGUAGES)*total;
     table_bytes=(table_bytes+1u)&~1u; /* UTF-16 text follows the attribute tables. */
     /* Share the menu service lifetime/allocation with the native icon atlas. */
-    u32 icons=0;
+    u32 icons=Z72_CODE_IMAGES;
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
         if (r) icons+=r->icons;
@@ -129,6 +130,8 @@ int z72_feature_labels_install(void)
         struct z72_icon_resource *atlas=(void *)((unsigned char *)tables+atlas_offset);
         u32 id=Z72_FACTORY_ICON_COUNT;
         copy(atlas,(const void *)native_atlas,id*sizeof(*atlas));
+        z72_code_images_install(atlas);
+        id+=Z72_CODE_IMAGES;
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
             const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
             if (r && r->icons) {

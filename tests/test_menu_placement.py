@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
+import random
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_SP
 
@@ -53,6 +55,8 @@ static z72_u32 value(void) { return 0xd2; }
 static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
     (void)cell; (void)row; (void)open; choice.header[0]=label; return &choice;
 }
+static int custom_available;
+int z72_custom_menu_available(void) { return custom_available; }
 void extension_settings_finish_startup(void) {}
 struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_options *options,z72_u32 label,z72_u32 *cell,z72_u32 row) {
     (void)i; (void)options; (void)label; (void)cell; (void)row; return (struct z72_menu_page){0};
@@ -64,6 +68,7 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     if (!op) { z72_placement_init(); return 0; }
     if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
     if (op==2) { z72_placement_bind(a,(z72_u32 (*)[7])b,0); return 0; }
+    if (op==4) { custom_available=a; return 0; }
     if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
     return 1;
 }
@@ -79,7 +84,7 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         try:
             subprocess.run = run
             cls.image, cls.report = module.build(ROOT/'extensions/sdk/menu/menu_placement.c',
-                ROOT/'extensions/sdk/core/features.c', d/'fixture.c', sdk_dir=build_modules.SDK,
+                ROOT/'extensions/sdk/core/features.c', ROOT/'extensions/sdk/menu/native_code_images.c', ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
                 include_dirs=(*build_modules.SDK_INCLUDE_DIRS, d))
         finally:
             subprocess.run = original
@@ -94,7 +99,7 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.uc.mem_map(STACK, 0x10000)
         self.uc.mem_map(STOP, 0x1000)
         self.uc.mem_map(BUFFER, 0x10000)
-        self.uc.mem_map(0x11700000, 0x200000)
+        self.uc.mem_map(0x11600000, 0x300000)
         self.uc.mem_map(0xb1800000, 0x100000)
         self.uc.mem_map(0xb2bb0000, 0x20000)
         header = struct.unpack_from('<4s15I', self.image)
@@ -135,7 +140,7 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
             self.uc.reg_write(reg, value)
         self.uc.reg_write(UC_ARM_REG_SP, STACK+0xf000)
         self.uc.reg_write(UC_ARM_REG_LR, STOP|1)
-        self.uc.emu_start((BASE+self.report['symbols'][name])|1, STOP, count=1000000)
+        self.uc.emu_start((BASE+self.report['symbols'][name])|1, STOP, count=10000000)
         return self.uc.reg_read(UC_ARM_REG_R0)
 
     def init(self): self.call('test_call', 0, 0, 0, 0)
@@ -216,5 +221,49 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.write(BUFFER+0x8000,0xb2bb7e14,999)
         self.call('z72_placement_status_parent',cell,BUFFER+0x8000,BUFFER+0x8004)
         self.assertEqual(self.read(BUFFER+0x8000,2),(HOSTS[0][4],row))
+
+    def test_custom_groups_share_one_stock_list_and_keep_group_order(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        self.move(23,4,0xffff)
+        self.move(13,5,0xffff)
+        self.move(0,6,0xffff)
+        self.init()
+        self.assertEqual(self.rows(4),{23:12})
+        self.assertEqual(self.rows(5),{13:34})
+        self.assertEqual(self.rows(6),{0:54})
+        self.assertNotIn(23,self.rows(1))
+        self.assertEqual(self.call('z72_code_image',4,13,0),0x749)
+        self.assertEqual(self.call('z72_code_image',6,13,0),0x773)
+        self.assertGreaterEqual(self.call('z72_code_image',5,15,1),0x15e4)
+
+    @staticmethod
+    def png(raw, level=6, strategy=zlib.Z_DEFAULT_STRATEGY):
+        def chunk(kind,data):
+            return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+        compressor=zlib.compressobj(level,zlib.DEFLATED,15,8,strategy)
+        data=compressor.compress(raw)+compressor.flush()
+        return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',36,36,8,0,0,0,0))+chunk(b'IDAT',data)+chunk(b'IEND',b'')
+
+    def test_mask_codec_matches_zlib_for_stored_fixed_and_dynamic_blocks(self):
+        rng=random.Random(7)
+        for level,strategy in [(0,0),(6,zlib.Z_FIXED),(9,zlib.Z_DEFAULT_STRATEGY)]:
+            pixels=bytes(rng.randrange(256) if i%4 else 0 for i in range(1296))
+            raw=b''.join(b'\0'+pixels[y*36:(y+1)*36] for y in range(36))
+            png=self.png(raw,level,strategy)
+            self.uc.mem_write(BUFFER,png)
+            self.assertEqual(self.call('z72_code_decode',BUFFER,len(png),BUFFER+0x4000),1)
+            self.assertEqual(bytes(self.uc.mem_read(BUFFER+0x4000,1296)),pixels)
+            self.call('z72_code_encode',BUFFER+0x4000,BUFFER+0x5000)
+            encoded=bytes(self.uc.mem_read(BUFFER+0x5000,1400))
+            self.assertEqual(zlib.decompress(encoded[41:1384]),raw)
+
+    def test_mask_codec_rejects_bad_crc_truncation_and_oversized_stream(self):
+        valid=self.png((b'\0'+bytes(36))*36)
+        corrupt=bytearray(valid);corrupt[29]^=1
+        oversized=self.png(bytes(1333))
+        for png in [valid[:40],bytes(corrupt),oversized]:
+            self.uc.mem_write(BUFFER,png)
+            self.assertEqual(self.call('z72_code_decode',BUFFER,len(png),BUFFER+0x4000),0)
 
 if __name__=='__main__': unittest.main(verbosity=2)
