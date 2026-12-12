@@ -46,3 +46,10 @@ static int save(u32 index,u32 value)
 int disp_save_flags(u32 value) { return save(0,value); }
 int disp_save_components(u32 page,u32 value) { return save(1+page,value); }
 int disp_reset_components(u32 page) { return save(1+page,defaults[1+page]); }
+
+u32 disp_customized(void)
+{
+    for (u32 i=0;i<WORDS;++i)
+        if (__atomic_load_n(&settings[i],__ATOMIC_ACQUIRE)!=defaults[i]) return 1;
+    return 0;
+}

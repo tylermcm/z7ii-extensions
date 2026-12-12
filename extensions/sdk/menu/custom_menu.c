@@ -120,7 +120,8 @@ static u32 paint(const u32 *page)
         for (u32 i=0;i<z72_placement_count(host);++i) {
             struct z72_placed_row p=z72_placement_row(host,i);
             const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
-            u32 changed=s->value()==0xd2;
+            z72_placement_refresh(s);
+            u32 changed=s->changed ? s->changed() : s->value()==0xd2;
             if (p.feature==Z72_ID_z72_portrait_display) changed=!changed; /* native default On */
             u32 code=z72_code_image(host,host_number(host,i),changed);
             u32 pool=page[9];

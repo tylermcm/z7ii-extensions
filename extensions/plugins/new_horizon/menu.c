@@ -33,6 +33,8 @@ static u32 selected_row(void)
     return style==HORIZON_TYPE_B ? 1u : 2u;
 }
 
+static u32 changed(void) { return horizon_style()!=HORIZON_TYPE_C; }
+
 static u32 status(void) { return 0xd7u; }
 
 static u32 status_text_slot(void)
@@ -134,7 +136,7 @@ static const struct z72_menu_font font={title_glyphs,sizeof(title_glyphs)/sizeof
 
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,.menu_font=&font,
-    .open=open,.value=status,.bind_page=bind_page,.value_text_slot=status_text_slot,
+    .open=open,.value=status,.bind_page=bind_page,.value_text_slot=status_text_slot,.changed=changed,
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_new_horizon={

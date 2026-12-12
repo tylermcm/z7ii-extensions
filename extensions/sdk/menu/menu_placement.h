@@ -3,11 +3,12 @@
 #define Z72_MENU_PLACEMENT_H
 #include "features.h"
 enum z72_menu_host { Z72_HOST_SETUP, Z72_HOST_PHOTO, Z72_HOST_MOVIE, Z72_HOST_PLAYBACK,
-                     Z72_HOST_A, Z72_HOST_D, Z72_HOST_F, Z72_HOST_COUNT };
+                     Z72_HOST_A, Z72_HOST_D, Z72_HOST_F, Z72_HOST_DISP, Z72_HOST_COUNT };
 #define Z72_ANCHOR_END 0xffffu
 struct z72_placement { z72_u32 feature,host,anchor,order; };
 struct z72_placed_row { z72_u32 feature,row,id; };
 void z72_placement_init(void);
+void z72_placement_submenu(const z72_u32 *header);
 z72_u32 z72_placement_feature_row(z72_u32 feature);
 z72_u32 z72_placement_count(z72_u32 host);
 struct z72_placed_row z72_placement_row(z72_u32 host,z72_u32 ordinal);

@@ -4,6 +4,8 @@
 #include "lcd_presets.h"
 #include "menu_font.h"
 #include "glyphs.h"
+#include "menu_placement.h"
+#include "menu_child.h"
 
 typedef z72_u32 u32;
 enum view { ROOT, EDITOR, INFORMATION, GRID, CHOICE };
@@ -25,6 +27,28 @@ static struct setup_switch_menu choice;
 static z72_open_setup_choice opener;
 static u32 callbacks[5],layout[4],cursor[4],preset,first_label,*parent_status,parent_row;
 static enum view current,choice_parent;
+static struct z72_menu_back_patch nested[2];
+static const u32 *nested_header;
+static u32 nested_back(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    u32 result=z72_setup_menu_show_child(nested_header,lists[ROOT].header,callbacks);
+    if (!result) nested_header=0;
+    return result;
+}
+static u32 nested_open(const u32 *header,const u32 *cb)
+{
+    if (Z72_SWITCH_WORD(ROTATION_PAGE+0x28)!=(u32)lists[ROOT].header) return 1;
+    for (u32 i=0;i<2;++i) if (!nested[i].header || nested[i].header==header) {
+        if (!z72_menu_patch_back(&nested[i],header,nested_back)) return 1;
+        const unsigned short *focus=(const unsigned short *)(ROTATION_PAGE+0x16);
+        cursor[ROOT]=focus[0]+focus[1];
+        u32 result=z72_setup_menu_show_child(lists[ROOT].header,header,cb);
+        if (!result) nested_header=header;
+        return result;
+    }
+    return 1;
+}
 
 static u32 grid_row(void)
 {
@@ -81,7 +105,7 @@ static u32 show(enum view target)
 static void list_init(const u32 *page)
 {
     u32 row=current==GRID ? grid_row() : cursor[current];
-    u32 id=ROW_ID+16*current+row;
+    u32 id=lists[current].rows[row][6];
     if (Z72_SWITCH_CALL(0x1063bf77u,u32,void)()!=1)
         Z72_SWITCH_CALL(0x10638983u,void,const u32 *,u32)(page,id);
     Z72_SWITCH_CALL(0x1063ac0du,void,const u32 *,u32,u32)(page,id,1);
@@ -200,6 +224,27 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72
             bind_events(list->events[r],r,v);
         }
     }
+    const u32 extra=z72_placement_count(Z72_HOST_DISP);
+    if (extra<=2) {
+        for (u32 i=0;i<extra;++i) {
+            struct z72_placed_row p=z72_placement_row(Z72_HOST_DISP,i);
+            const struct z72_feature_setup *child=z72_feature_registry[p.feature]->setup;
+            for (u32 c=0;c<7;++c) lists[ROOT].rows[p.row][c]=lists[ROOT].rows[0][c];
+            lists[ROOT].rows[p.row][5]=child->value();
+            lists[ROOT].rows[p.row][6]=p.id;
+            for (u32 e=0;e<ROTATION_EVENTS;++e) {
+                u32 *dest=lists[ROOT].events[p.row][e];
+                for (u32 c=0;c<4;++c) dest[c]=choice.events[0][e][c];
+                if (dest[0]==0x257 || dest[0]==0x25c || dest[0]==0x27d || dest[0]==0x252) {
+                    dest[1]=(u32)child->open; dest[2]=0; dest[3]=0x430;
+                }
+            }
+            lists[ROOT].maps[p.row]=(u32)lists[ROOT].events[p.row];
+        }
+        lists[ROOT].header[5]=((6+extra)<<16)|(6+extra);
+        z72_placement_submenu(lists[ROOT].header);
+        z72_placement_bind(Z72_HOST_DISP,lists[ROOT].rows,nested_open);
+    }
     for (u32 r=0;r<2;++r) bind_events(choice.events[r],r,CHOICE);
     return &choice;
 }
@@ -207,7 +252,7 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *parent,u32 row,z72
 static const unsigned short *label(u32 language,u32 offset)
 {
     static const unsigned short *const names[][LABEL_COUNT]={
-        {u"Custom photo DISP pages",u"Custom pages",u"Standard",u"Minimal",u"Composition",u"Exposure",u"Information display",
+        {u"Custom photo DISP pages",u"Custom pages",u"Display 1",u"Display 2",u"Display 3",u"Display 4",u"Display 5",
          u"Page enabled",u"Shooting info",u"Framing grid",u"Histogram",u"Virtual horizon",u"Photo highlights",u"Reset preset",
          u"Shutter speed",u"Aperture",u"ISO sensitivity",u"Shooting mode",u"Release mode",u"Focus information",u"Other information",u"Focal length display",
          u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",u"Golden ratio"},
@@ -227,5 +272,5 @@ static const unsigned short font_labels[]={HORIZON,GOLDEN};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,2};
 const struct z72_feature_setup disp_menu={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,.open=open,.value=status,
-    .prepare=prepare,.menu_font=&font
+    .prepare=prepare,.menu_font=&font,.changed=disp_customized
 };

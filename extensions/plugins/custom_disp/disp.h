@@ -14,4 +14,5 @@ int disp_reset_components(z72_u32 page);
 void disp_settings_changed(void);
 extern const struct z72_feature_setup disp_menu;
 void disp_load(void);
+z72_u32 disp_customized(void);
 #endif

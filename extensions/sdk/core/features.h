@@ -43,6 +43,7 @@ struct z72_feature_setup {
                                                 z72_open_setup_choice open);
     /* Publish right-column text and return its native slot, or zero to use value(). */
     z72_u32 (*value_text_slot)(void);
+    z72_u32 (*changed)(void); /* Optional native Custom Settings asterisk predicate. */
 };
 
 struct z72_icon_resource {
