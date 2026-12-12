@@ -9,7 +9,7 @@ typedef z72_u32 u32;
 static u32 selected_style;
 static u32 startup_refresh,output_before;
 
-static int valid(u32 style) { return style<GRID_STYLE_COUNT; }
+static int valid(u32 style) { return grid_is_lines(style) || grid_is_guide(style); }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("GRIDDEV",0x31445247u,valid);
 
 u32 grid_style(void) { return __atomic_load_n(&selected_style,__ATOMIC_ACQUIRE); }
@@ -41,7 +41,7 @@ static z72_u32 grid_transform(void *descriptor,z72_u32 style)
 {
     unsigned char *p=descriptor;
     unsigned short *v=descriptor;
-    if(style==GRID_OFF || style>GRID_TWO) return 0;
+    if(style==GRID_OFF || !grid_is_lines(style)) return 0;
     if(style==GRID_FOUR && p[0x12]==3 && p[0x1e]==3) return 0;
     z72_u32 x=v[0x14/2], y=v[0x22/2];
     z72_u32 right=v[0x18/2], bottom=v[0x26/2];
@@ -55,6 +55,11 @@ static z72_u32 grid_transform(void *descriptor,z72_u32 style)
         first_x=((width+4)/8)*2;
         first_y=((height+4)/8)*2;
         step_x=first_x; step_y=first_y; lines=3;
+    } else if(style==GRID_SIX) {
+        /* Sixths: five lines, rounded to even pixels like 4x4. */
+        first_x=((width+6)/12)*2;
+        first_y=((height+6)/12)*2;
+        step_x=first_x; step_y=first_y; lines=5;
     } else if(style==GRID_TWO) {
         /* Round the midpoint to the nearest even pixel, as for other styles. */
         first_x=((width+2)/4)*2;
