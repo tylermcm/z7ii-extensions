@@ -2,6 +2,7 @@
 #include "photo_status.h"
 #include "features.h"
 #include "photo_capture_state.h"
+#include "diagnostics.h"
 
 #define WORD Z72_DISPLAY_WORD
 #define BYTE Z72_DISPLAY_BYTE
@@ -31,6 +32,98 @@ enum { PHOTO_LCD_PAGE=0x3b15u, REPAINT_PASSES=8u };
  * touching our objects, so they stay valid but unpainted. Repaint for a few
  * GUI passes after the page or a custom DISP preset changes. */
 void z72_photo_status_invalidate(void) { invalidated=1; }
+
+/* Kept for callers; build 04/05 repainted on AF and made the icon flash. */
+static volatile z72_u32 focus_held;
+void z72_photo_status_focus_hold(int on) { focus_held=on!=0; }
+
+/* Probe: which live-pool objects overlap the status row when AF starts.
+ * Snapshot 0 with AF idle, 1 on the first pass with AF active, 2 ten passes
+ * later. Read-only; reported through the diagnostics export. */
+enum { PROBE_SHOTS=3, PROBE_ITEMS=12, PROBE_LATE=10, PROBE_SHUTTER_HALF=0xb18698e4u, PROBE_AF_ON=0xb18698f4u };
+struct probe_item { z72_u32 slot,id,root,visible,icon,top_left,bottom_right,painter,dirty; };
+struct probe_shot { z72_u32 taken,layout,focus,count,total,ours_visible,ours_dirty; struct probe_item items[PROBE_ITEMS]; };
+static struct probe_shot probe[PROBE_SHOTS];
+static z72_u32 probe_passes,probe_events;
+
+static int ram_range(z72_u32 address,z72_u32 bytes);
+static void probe_take(struct probe_shot *shot,z72_u32 layout,z72_u32 pool,z72_u32 slots,z72_u32 focus)
+{
+    z72_u32 x0=layouts[layout].x,y0=layouts[layout].y;
+    z72_u32 x1=x0+Z72_PHOTO_STATUS_WIDTH,y1=y0+Z72_PHOTO_STATUS_SIZE;
+    z72_u32 total=HALF(pool+4),count=0,hits=0;
+    if (total>4096) total=4096;
+    shot->ours_visible=shot->ours_dirty=0;
+    for (z72_u32 slot=0;slot<total;++slot) {
+        z72_u32 object=WORD(slots+4*slot);
+        if (!ram_range(object,0xa0)) continue;
+        z72_u32 tl=WORD(object+0x10),br=WORD(object+0x14);
+        z72_u32 ox0=tl&0xffffu,oy0=tl>>16,ox1=br&0xffffu,oy1=br>>16;
+        if (ox1<=ox0 || oy1<=oy0 || ox0>=x1 || ox1<=x0 || oy0>=y1 || oy1<=y0) continue;
+        if (slot>=STATUS_SLOT && slot<STATUS_SLOT+STATUS_LAYOUTS*Z72_PHOTO_STATUS_COUNT) {
+            shot->ours_visible|=(WORD(object+0x28)!=0)<<(slot-STATUS_SLOT);
+            shot->ours_dirty|=(WORD(object+0x44)!=0)<<(slot-STATUS_SLOT);
+            continue;
+        }
+        ++hits;
+        if (count<PROBE_ITEMS) shot->items[count++]=(struct probe_item){slot,WORD(object),WORD(object+0x48),
+            WORD(object+0x28),WORD(object+8),tl,br,WORD(object+0x4c),WORD(object+0x44)};
+    }
+    shot->layout=layout; shot->focus=focus; shot->count=count; shot->total=hits; shot->taken=1;
+}
+
+static void probe_step(z72_u32 layout,z72_u32 pool,z72_u32 slots,int shown)
+{
+    z72_u32 focus=(WORD(PROBE_SHUTTER_HALF)?1u:0u)|(WORD(PROBE_AF_ON)?2u:0u)|(focus_held?4u:0u);
+    if (!shown) { probe_passes=0; return; }
+    if (!focus) {
+        if (probe_passes) ++probe_events;
+        probe_passes=0;
+        if (!probe[0].taken || probe[0].layout!=layout) probe_take(&probe[0],layout,pool,slots,0);
+        return;
+    }
+    ++probe_passes;
+    if (probe_passes==1) probe_take(&probe[1],layout,pool,slots,focus);
+    else if (probe_passes==PROBE_LATE) probe_take(&probe[2],layout,pool,slots,focus);
+}
+
+static void probe_key(char *out,z72_u32 shot,z72_u32 item,const char *name)
+{
+    char *p=out;
+    *p++='p'; *p++=(char)('0'+shot);
+    if (item!=~0u) { *p++='_'; if (item>=10) *p++=(char)('0'+item/10); *p++=(char)('0'+item%10); }
+    *p++='_';
+    while (*name) *p++=*name++;
+    *p=0;
+}
+
+void z72_photo_status_report(struct z72_diagnostic_log *log)
+{
+    char key[32];
+    z72_diagnostics_u32(log,"status_probe_af_starts",probe_events);
+    for (z72_u32 s=0;s<PROBE_SHOTS;++s) {
+        const struct probe_shot *shot=&probe[s];
+        probe_key(key,s,~0u,"taken"); z72_diagnostics_u32(log,key,shot->taken);
+        if (!shot->taken) continue;
+        probe_key(key,s,~0u,"layout"); z72_diagnostics_u32(log,key,shot->layout);
+        probe_key(key,s,~0u,"focus"); z72_diagnostics_u32(log,key,shot->focus);
+        probe_key(key,s,~0u,"overlaps"); z72_diagnostics_u32(log,key,shot->total);
+        probe_key(key,s,~0u,"ours_visible"); z72_diagnostics_u32(log,key,shot->ours_visible);
+        probe_key(key,s,~0u,"ours_dirty"); z72_diagnostics_u32(log,key,shot->ours_dirty);
+        for (z72_u32 i=0;i<shot->count;++i) {
+            const struct probe_item *it=&shot->items[i];
+            probe_key(key,s,i,"slot"); z72_diagnostics_u32(log,key,it->slot);
+            probe_key(key,s,i,"id"); z72_diagnostics_u32(log,key,it->id);
+            probe_key(key,s,i,"root"); z72_diagnostics_u32(log,key,it->root);
+            probe_key(key,s,i,"visible"); z72_diagnostics_u32(log,key,it->visible);
+            probe_key(key,s,i,"icon"); z72_diagnostics_u32(log,key,it->icon);
+            probe_key(key,s,i,"tl"); z72_diagnostics_u32(log,key,it->top_left);
+            probe_key(key,s,i,"br"); z72_diagnostics_u32(log,key,it->bottom_right);
+            probe_key(key,s,i,"painter"); z72_diagnostics_u32(log,key,it->painter);
+            probe_key(key,s,i,"dirty"); z72_diagnostics_u32(log,key,it->dirty);
+        }
+    }
+}
 
 static z72_u32 live_status_output(void)
 {
@@ -152,6 +245,12 @@ void z72_photo_status_update(z72_u32 output_before)
             dirty=update_row(STATUS_LCD_FALLBACK,pool,slots,0,0);
             dirty|=update_row(STATUS_LCD,pool,slots,icons,repaint);
         }
+    }
+    {
+        z72_u32 layout=evf ? STATUS_EVF : STATUS_LCD;
+        if (!evf && (orientation==Z72_LCD_LANDSCAPE || orientation==Z72_LCD_INVERTED) && stock_status_visible())
+            layout=STATUS_LCD_FALLBACK;
+        probe_step(layout,pool,slots,icons[0]!=0);
     }
     last_output=output;
     last_orientation=orientation;

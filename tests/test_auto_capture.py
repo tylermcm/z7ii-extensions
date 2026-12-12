@@ -425,6 +425,39 @@ class AutoCaptureLogicTests(unittest.TestCase):
         self.assertEqual({name: c for name, c in calls.items() if c},
                          {'menu.c': ['AUTO_DISARM_MENU'], 'settings.c': ['AUTO_DISARM_SETTINGS']})
 
+    def test_focus_hold_drives_af_on(self):
+        """AF starts through AF-ON too, so it works with half-press AF turned off."""
+        trap = (ROOT / 'extensions/plugins/trap_focus/capture.c').read_text(encoding='utf-8')
+        self.assertIn('AFON_DOWN=0x1022d0a7u', trap)
+        self.assertIn('AFON_UP=0x1022d08fu', trap)
+        hold = trap[trap.index('static void trap_set_hold'):]
+        hold = hold[:hold.index('\n}\n')]
+        self.assertIn('trap_press_afon();', hold)
+        self.assertIn('trap_release_focus();', hold)
+        ours = trap[trap.index('int trap_half_ours(void)'):]
+        self.assertIn('trap_afon_owned', ours[:ours.index('}')])
+        capture = (ROOT / 'extensions/plugins/auto_capture/capture.c').read_text(encoding='utf-8')
+        blocker = capture[capture.index('static unsigned blocker(void)'):]
+        self.assertLess(blocker.index('trap_half_ours()'), blocker.index('WORD(AF_ON)'))
+
+    def test_status_icons_repaint_only_on_page_change(self):
+        """Builds 04/05 repainted while AF ran and made the icon flash: repaint
+        only after a DISP page change, output or orientation change."""
+        status = (ROOT / 'extensions/sdk/display/photo_status.c').read_text(encoding='utf-8')
+        update = status[status.index('void z72_photo_status_update'):]
+        trigger = update[update.index('if (page!=last_page'):update.index('repaint_passes=REPAINT_PASSES;')]
+        self.assertNotIn('focus', trigger)
+        self.assertNotIn('check_icon', status)
+        self.assertIn('void z72_photo_status_report(', status)
+
+    def test_armed_watching_does_not_own_capture(self):
+        """Screenshots refuse while a feature owns capture: only focusing or shooting owns it."""
+        capture = (ROOT / 'extensions/plugins/auto_capture/capture.c').read_text(encoding='utf-8')
+        owns = capture[capture.index('static int auto_owns_capture(void)'):]
+        owns = owns[:owns.index('\n}\n')]
+        self.assertIn('trap_burst_busy()', owns)
+        self.assertIn('trigger.phase==AC_FOCUS', owns)
+        self.assertNotIn('return auto_armed();', owns)
 
 if __name__ == '__main__':
     unittest.main()

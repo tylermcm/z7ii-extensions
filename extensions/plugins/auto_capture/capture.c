@@ -7,6 +7,7 @@
 #include "photo_menu.h"
 #include "diagnostics.h"
 #include "status_icons.h"
+#include "photo_status.h"
 #include "../trap_focus/trap.h"
 #include "../people_af/people_af_frame.h"
 
@@ -29,6 +30,7 @@ static u32 armed_session,observer_ready;
 static u32 frames,subject_frames,motion_frames,global_frames,triggers,refused,arms,disarms,disarm_reason;
 static u32 paused_now,resumes,last_pause,pauses[AC_PAUSE_REASONS];
 static u32 focus_waits,focus_ok,focus_timeouts,skipped_unfocused,fired_unfocused,focus_dropped;
+static u32 focus_frames,focus_afon_frames;
 
 /* Recognition task only. */
 static struct ac_motion_state motion;
@@ -83,7 +85,8 @@ static int capture_idle(void) { return BYTE(0xb23f6a80u)==2 && !BYTE(0xb23f6a81u
 static unsigned blocker(void)
 {
     if (!z72_f2_photo_context()) return AC_PAUSE_VIEW;
-    /* Our own focus half-press and burst are not the user's. */
+    /* Our own focus half-press, AF-ON and burst are not the user's: calling
+     * the native callbacks leaves the physical button words alone. */
     if (trap_burst_busy() || trap_half_ours()) return AC_PAUSE_NONE;
     if (WORD(SHUTTER_HALF) || WORD(AF_ON)) return AC_PAUSE_HOLD;
     return capture_idle() ? AC_PAUSE_NONE : AC_PAUSE_CAPTURE;
@@ -114,7 +117,7 @@ static void auto_observe(u32 job)
     }
     STORE(paused_now,state==AC_PAUSED || state==AC_PAUSE_STARTED);
     if (state==AC_PAUSE_STARTED) {
-        /* Never hold a half-press into a menu or playback. */
+        /* Never hold a half-press or AF-ON into a menu or playback. */
         if (ac_trigger_pause(&trigger)) INC(focus_dropped);
         trap_hold_half(0);
     }
@@ -155,6 +158,11 @@ static void auto_observe(u32 job)
     struct ac_focus focus={trap_focus_report(&when)==TRAP_FOCUS_READY,when};
     unsigned action=ac_trigger_step(&trigger,met,tick,trap_burst_busy(),ac_wait(options),
                                     &focus,ac_fire_unfocused(options));
+    if (trigger.phase==AC_FOCUS) {
+        /* AF-ON down reached the camera (a nonzero gate or a user hold skips it). */
+        INC(focus_frames);
+        if (trap_afon_ours()) INC(focus_afon_frames);
+    }
     if (LOAD(armed_session)!=session) action=action==AC_ACT_NONE ? AC_ACT_NONE : AC_ACT_RELEASE;
     switch (action) {
     case AC_ACT_FOCUS:
@@ -183,7 +191,14 @@ static void auto_observe(u32 job)
     }
 }
 
-static int auto_owns_capture(void) { return auto_armed(); }
+/* Own the shutter only while focusing, shooting or holding focus, so armed
+ * and watching does not block screenshots; pre-capture and pixel shift are
+ * user-started and already pause auto capture. */
+static int auto_owns_capture(void)
+{
+    return auto_armed() && (trap_burst_busy() || trap_half_ours() ||
+                            trigger.phase==AC_FOCUS || trigger.phase==AC_BUSY);
+}
 
 static void auto_install(void)
 {
@@ -210,6 +225,8 @@ static void collect(struct z72_diagnostic_log *log)
 {
     z72_diagnostics_u32(log,"available",auto_available());
     z72_diagnostics_u32(log,"armed",auto_armed());
+    z72_diagnostics_u32(log,"owns_capture",auto_owns_capture());
+    z72_photo_status_report(log);
     z72_diagnostics_u32(log,"settings",auto_options());
     z72_diagnostics_u32(log,"frames",LOAD(frames));
     z72_diagnostics_u32(log,"subject_frames",LOAD(subject_frames));
@@ -230,6 +247,8 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"skipped_unfocused",LOAD(skipped_unfocused));
     z72_diagnostics_u32(log,"fired_unfocused",LOAD(fired_unfocused));
     z72_diagnostics_u32(log,"focus_dropped",LOAD(focus_dropped));
+    z72_diagnostics_u32(log,"focus_frames",LOAD(focus_frames));
+    z72_diagnostics_u32(log,"focus_afon_frames",LOAD(focus_afon_frames));
     z72_diagnostics_u32(log,"arms",LOAD(arms));
     z72_diagnostics_u32(log,"disarms",LOAD(disarms));
     z72_diagnostics_u32(log,"disarm_reason",LOAD(disarm_reason));

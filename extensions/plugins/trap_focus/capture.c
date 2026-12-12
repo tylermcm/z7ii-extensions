@@ -3,6 +3,7 @@
 #include "photo_menu.h"
 #include "shutter_input.h"
 #include "status_icons.h"
+#include "photo_status.h"
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_trap_focus;
 #define WORD(a) (*(volatile z72_u32 *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -13,6 +14,9 @@ static z72_u32 tick(void) { return CALL(0x1062e59du,z72_u32,void)(); }
 enum {
     RELEASE_SUBSCRIBERS=0xb1869908u, RELEASE_NATIVE=0x103ed471u,
     HALF_DOWN=0x1022aa83u, HALF_UP=0x1022a9edu, FULL_DOWN=0x1022aa5du, FULL_UP=0x1022aa25u,
+    /* GPIO callback 1022aaae posts these for AF-ON (input bits 4 and 5): both
+     * broadcast input event 0x22, 1 down and 0 up, unless 0xb23f7ee0 gates it. */
+    AFON_DOWN=0x1022d0a7u, AFON_UP=0x1022d08fu, AFON_GATE=0xb23f7ee0u,
     AF_RESULT_SLOT=0xb1861434u, AF_RESULT_NATIVE=0x1022bb69u, AF_RESULT_EVENT=0x04270011u,
     AF_REPORT_RESULT=0, AF_REPORT_UNCONFIRMED=0xb4, AF_RESULT_IN_FOCUS=2,
     FOCUS_UNKNOWN=0, FOCUS_LOST, FOCUS_READY,
@@ -28,6 +32,9 @@ static z72_u32 trap_release_started, trap_release_pending, trap_half_owned, trap
 /* Auto capture asks to keep the half-press between and around its bursts so
  * the camera focuses first. Input task only; menus or playback drop it. */
 static z72_u32 trap_half_hold;
+/* With the half-press it also holds AF-ON, so AF starts even when Custom
+ * Setting a "AF activation" is AF-ON only (half-press AF off). */
+static z72_u32 trap_afon_owned;
 /* Latest decoded AF report for other features: (tick << 2) | FOCUS_*. */
 static z72_u32 trap_focus_seen;
 static z72_u32 trap_shutter_half(void) { return WORD(0xb18698e4u); }
@@ -81,6 +88,38 @@ static void trap_release_half(void)
     trap_half_owned=0;
 }
 
+static void trap_note_focus(void)
+{
+    z72_photo_status_focus_hold(trap_half_owned || trap_afon_owned);
+}
+
+static void trap_press_afon(void)
+{
+    if (trap_af_on() || trap_afon_owned || WORD(AFON_GATE)) return;
+    CALL(AFON_DOWN,void,void)();
+    trap_afon_owned=1;
+    trap_note_focus();
+}
+
+/* Keep it while the user physically holds AF-ON: their release sends AF-ON up. */
+static void trap_release_afon(void)
+{
+    if (!trap_afon_owned) return;
+    if (!trap_af_on()) {
+        if (WORD(AFON_GATE)) return;
+        CALL(AFON_UP,void,void)();
+    }
+    trap_afon_owned=0;
+    trap_note_focus();
+}
+
+static void trap_release_focus(void)
+{
+    trap_release_half();
+    trap_release_afon();
+    trap_note_focus();
+}
+
 /* State transitions and shutter calls run on the native input task. */
 static void trap_maintain_input(void *unused)
 {
@@ -108,13 +147,13 @@ static void trap_maintain_input(void *unused)
         return;
     }
     if (!trap_remaining) {
-        if (!trap_half_hold) trap_release_half();
-        STORE(trap_maintenance,trap_half_owned || trap_half_hold);
+        if (!trap_half_hold) trap_release_focus();
+        STORE(trap_maintenance,trap_half_owned || trap_half_hold || trap_afon_owned);
         return;
     }
     if (now-trap_batch_started>=BATCH_IDLE_TIMEOUT_MS) {
         trap_remaining=0;
-        trap_release_half();
+        trap_release_focus();
         return;
     }
     if (!trap_photo_view() || !trap_capture_idle() || WORD(0xb23f7e70u) ||
@@ -159,6 +198,14 @@ static int trap_shutter_event(z72_u32 callback)
         return 1;
     } else if (callback==HALF_DOWN && trap_half_owned) {
         trap_half_owned=0;
+        return 1;
+    } else if (callback==AFON_UP && trap_half_hold) {
+        /* The user lets go of AF-ON while ours is wanted: keep AF running. */
+        if (!trap_af_on()) trap_afon_owned=1;
+        return 1;
+    } else if (callback==AFON_DOWN && trap_afon_owned) {
+        /* Already down: the user's press takes it over. */
+        trap_afon_owned=0;
         return 1;
     }
     return 0;
@@ -256,17 +303,21 @@ static void trap_set_hold(const z72_u32 *on)
 {
     if (*on && LOAD(trap_ready) && trap_photo_view()) {
         trap_half_hold=1;
+        /* AF-ON first: with half-press AF off it is what focuses; the
+         * half-press is still needed for the release path. */
+        trap_press_afon();
         if (!trap_shutter_half() && !trap_half_owned && !WORD(0xb23f7e70u)) {
             CALL(HALF_DOWN,void,void)();
             trap_half_owned=1;
         }
+        trap_note_focus();
         STORE(trap_maintenance,1);
         return;
     }
     trap_half_hold=0;
     if (!trap_remaining) {
-        trap_release_half();
-        STORE(trap_maintenance,trap_half_owned);
+        trap_release_focus();
+        STORE(trap_maintenance,trap_half_owned || trap_afon_owned);
     }
 }
 
@@ -275,7 +326,12 @@ void trap_hold_half(int on)
     if (trap_available()) trap_post(trap_set_hold,on!=0);
 }
 
-int trap_half_ours(void) { return LOAD(trap_half_owned)!=0 || LOAD(trap_half_hold)!=0; }
+int trap_half_ours(void)
+{
+    return LOAD(trap_half_owned)!=0 || LOAD(trap_half_hold)!=0 || LOAD(trap_afon_owned)!=0;
+}
+
+int trap_afon_ours(void) { return LOAD(trap_afon_owned)!=0; }
 
 int trap_focus_report(z72_u32 *when)
 {
