@@ -126,7 +126,7 @@ static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
 
 static const unsigned short *label(u32 language,u32 offset)
 {
-    static const unsigned short *const title[]={u"Virtual horizon style",u"水平仪样式",u"水平儀樣式"};
+    static const unsigned short *const title[]={u"Virtual horizon type",u"水平仪类型",u"水平儀類型"};
     static const unsigned short *const labels[]={u"Type A",u"Type B",u"Type C"};
     return offset==TITLE ? title[language] : labels[offset-TYPE_A];
 }
