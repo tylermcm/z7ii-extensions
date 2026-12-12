@@ -25,6 +25,11 @@ static z72_u32 trap_full_owned,trap_submitting_full;
 static z72_u32 trap_armed_settings, trap_need_loss, trap_remaining, trap_batch_started;
 static z72_u32 trap_focus_lost, trap_focus_lost_since;
 static z72_u32 trap_release_started, trap_release_pending, trap_half_owned, trap_accepted, trap_maintenance;
+/* Auto capture asks to keep the half-press between and around its bursts so
+ * the camera focuses first. Input task only; menus or playback drop it. */
+static z72_u32 trap_half_hold;
+/* Latest decoded AF report for other features: (tick << 2) | FOCUS_*. */
+static z72_u32 trap_focus_seen;
 static z72_u32 trap_shutter_half(void) { return WORD(0xb18698e4u); }
 static z72_u32 trap_shutter_full(void) { return WORD(0xb18698e8u); }
 /* The GPIO callback 1022aaae records SW1, SW2 and AF-ON before posting edges. */
@@ -86,6 +91,7 @@ static void trap_maintain_input(void *unused)
         trap_armed_settings=options;
         trap_focus_lost=trap_need_loss=trap_remaining=0;
     }
+    if (!trap_photo_context()) trap_half_hold=0;
     if (!trap_remaining && !trap_detection_enabled(options)) trap_focus_lost=trap_need_loss=0;
 
     if (trap_release_pending) {
@@ -102,8 +108,8 @@ static void trap_maintain_input(void *unused)
         return;
     }
     if (!trap_remaining) {
-        trap_release_half();
-        STORE(trap_maintenance,trap_half_owned);
+        if (!trap_half_hold) trap_release_half();
+        STORE(trap_maintenance,trap_half_owned || trap_half_hold);
         return;
     }
     if (now-trap_batch_started>=BATCH_IDLE_TIMEOUT_MS) {
@@ -148,7 +154,7 @@ static int trap_shutter_event(z72_u32 callback)
     } else if (callback==FULL_UP && LOAD(trap_full_owned)) {
         if (!trap_shutter_full()) STORE(trap_full_owned,0);
         return 1;
-    } else if (callback==HALF_UP && (trap_remaining || trap_release_pending)) {
+    } else if (callback==HALF_UP && (trap_remaining || trap_release_pending || trap_half_hold)) {
         if (!trap_shutter_half()) trap_half_owned=1;
         return 1;
     } else if (callback==HALF_DOWN && trap_half_owned) {
@@ -191,7 +197,7 @@ static void trap_native_focus_result(z72_u32 event,const unsigned char *report)
 {
     CALL(AF_RESULT_NATIVE,void,z72_u32,const unsigned char *)(event,report);
     z72_u32 options=trap_options();
-    if (event!=AF_RESULT_EVENT || !report || !(options&TRAP_ENABLED) || !LOAD(trap_ready)) return;
+    if (event!=AF_RESULT_EVENT || !report || !LOAD(trap_ready)) return;
     z72_u32 unconfirmed=*(const z72_u32 *)(report+AF_REPORT_UNCONFIRMED);
 
     /* CONTAF 10220028 maps its measured states 1/3 to report code 2.
@@ -201,6 +207,8 @@ static void trap_native_focus_result(z72_u32 event,const unsigned char *report)
     if (native_result==AF_RESULT_IN_FOCUS && !unconfirmed) result=FOCUS_READY;
     else if (native_result<=AF_RESULT_IN_FOCUS && unconfirmed==1) result=FOCUS_LOST;
     if (result==FOCUS_UNKNOWN) return;
+    STORE(trap_focus_seen,(tick()<<2)|result);
+    if (!(options&TRAP_ENABLED)) return;
     const struct trap_focus_sample sample={tick(),result,options};
     CALL(0x10228d3bu,void,void (*)(const struct trap_focus_sample *),const void *,z72_u32)
         (trap_consider_focus,&sample,sizeof(sample));
@@ -242,7 +250,39 @@ void trap_cancel_burst(void)
     if (trap_available()) trap_post(trap_end_burst,0);
 }
 
-int trap_burst_busy(void) { return LOAD(trap_maintenance)!=0; }
+int trap_burst_busy(void) { return LOAD(trap_remaining)!=0 || LOAD(trap_release_pending)!=0; }
+
+static void trap_set_hold(const z72_u32 *on)
+{
+    if (*on && LOAD(trap_ready) && trap_photo_view()) {
+        trap_half_hold=1;
+        if (!trap_shutter_half() && !trap_half_owned && !WORD(0xb23f7e70u)) {
+            CALL(HALF_DOWN,void,void)();
+            trap_half_owned=1;
+        }
+        STORE(trap_maintenance,1);
+        return;
+    }
+    trap_half_hold=0;
+    if (!trap_remaining) {
+        trap_release_half();
+        STORE(trap_maintenance,trap_half_owned);
+    }
+}
+
+void trap_hold_half(int on)
+{
+    if (trap_available()) trap_post(trap_set_hold,on!=0);
+}
+
+int trap_half_ours(void) { return LOAD(trap_half_owned)!=0 || LOAD(trap_half_hold)!=0; }
+
+int trap_focus_report(z72_u32 *when)
+{
+    z72_u32 seen=LOAD(trap_focus_seen);
+    *when=seen>>2;
+    return seen&3u;
+}
 
 static void trap_timer(void *arg)
 {

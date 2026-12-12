@@ -10,17 +10,18 @@ typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
 #define CALL Z72_SWITCH_CALL
 enum {
-    TEXT_TITLE,TEXT_SUBJECT,TEXT_MOTION,TEXT_SPEED,TEXT_TARGET,TEXT_SHOTS,TEXT_WAIT,
+    TEXT_TITLE,TEXT_SUBJECT,TEXT_MOTION,TEXT_SPEED,TEXT_TARGET,TEXT_SHOTS,TEXT_WAIT,TEXT_FOCUS,
     TEXT_SUBJECT_OFF,TEXT_SUBJECT_1,TEXT_SUBJECT_2,TEXT_SUBJECT_3,TEXT_SUBJECT_4,TEXT_SUBJECT_5,
     TEXT_MOTION_OFF,TEXT_MOTION_ANY,TEXT_MOTION_LEFT,TEXT_MOTION_RIGHT,TEXT_MOTION_UP,TEXT_MOTION_DOWN,
     TEXT_SPEED_1,TEXT_SPEED_2,TEXT_SPEED_3,TEXT_SPEED_4,TEXT_SPEED_5,
     TEXT_TARGET_FULL,TEXT_TARGET_HALF,TEXT_TARGET_THIRD,
     TEXT_SHOTS_1,TEXT_SHOTS_2,TEXT_SHOTS_3,TEXT_SHOTS_4,TEXT_SHOTS_5,TEXT_SHOTS_10,TEXT_SHOTS_20,
     TEXT_WAIT_0,TEXT_WAIT_2,TEXT_WAIT_5,TEXT_WAIT_10,TEXT_WAIT_30,TEXT_WAIT_60,TEXT_WAIT_300,
+    TEXT_FOCUS_SKIP,TEXT_FOCUS_FIRE,
     TEXT_END
 };
-enum { ROOT_VIEW, ENABLE_VIEW, SUBJECT_VIEW, MOTION_VIEW, SPEED_VIEW, TARGET_VIEW, SHOTS_VIEW, WAIT_VIEW, AUTO_VIEWS };
-enum { AUTO_MENU_ID=0x3780, AUTO_MENU_ROWS=7, MOTION_SLOT=281, TARGET_SLOT, WAIT_SLOT };
+enum { ROOT_VIEW, ENABLE_VIEW, SUBJECT_VIEW, MOTION_VIEW, SPEED_VIEW, TARGET_VIEW, SHOTS_VIEW, WAIT_VIEW, FOCUS_VIEW, AUTO_VIEWS };
+enum { AUTO_MENU_ID=0x3780, AUTO_MENU_ROWS=8, MOTION_SLOT=281, TARGET_SLOT, WAIT_SLOT, FOCUS_SLOT };
 static z72_open_setup_choice open_page;
 
 static struct {
@@ -30,21 +31,24 @@ static struct {
 static z72_u32 auto_view,auto_root_row,auto_root_layout[4];
 static const unsigned char auto_counts[AUTO_VIEWS]={
     AUTO_MENU_ROWS,2,AC_SIZE_CHOICES,AC_MOTION_CHOICES,AC_SPEED_CHOICES,AC_TARGET_CHOICES,
-    AC_SHOT_CHOICES,AC_WAIT_CHOICES
+    AC_SHOT_CHOICES,AC_WAIT_CHOICES,2
 };
 /* Choice views 2-7: settings field and first label. */
 static const unsigned char auto_shifts[AUTO_VIEWS]={
-    0,0,AC_SUBJECT_SHIFT,AC_MOTION_SHIFT,AC_SPEED_SHIFT,AC_TARGET_SHIFT,AC_SHOTS_SHIFT,AC_WAIT_SHIFT
+    0,0,AC_SUBJECT_SHIFT,AC_MOTION_SHIFT,AC_SPEED_SHIFT,AC_TARGET_SHIFT,AC_SHOTS_SHIFT,AC_WAIT_SHIFT,
+    AC_UNFOCUSED_SHIFT
 };
 static const unsigned char auto_masks[AUTO_VIEWS]={
-    0,0,AC_SUBJECT_MASK,AC_MOTION_MASK,AC_SPEED_MASK,AC_TARGET_MASK,AC_SHOTS_MASK,AC_WAIT_MASK
+    0,0,AC_SUBJECT_MASK,AC_MOTION_MASK,AC_SPEED_MASK,AC_TARGET_MASK,AC_SHOTS_MASK,AC_WAIT_MASK,
+    AC_UNFOCUSED_MASK
 };
 static const unsigned char auto_first_choice[AUTO_VIEWS]={
-    TEXT_TITLE,0,TEXT_SUBJECT_OFF,TEXT_MOTION_OFF,TEXT_SPEED_1,TEXT_TARGET_FULL,TEXT_SHOTS_1,TEXT_WAIT_0
+    TEXT_TITLE,0,TEXT_SUBJECT_OFF,TEXT_MOTION_OFF,TEXT_SPEED_1,TEXT_TARGET_FULL,TEXT_SHOTS_1,TEXT_WAIT_0,
+    TEXT_FOCUS_SKIP
 };
-/* Native list layouts by visible row count: 3, 4, 5, 6 and 7 rows. */
+/* Native list layouts by visible row count: 2, 3, 5, 6 and 7 rows. */
 static const z72_u32 auto_layouts[AUTO_VIEWS]={
-    0,0,0x1187c550u,0x1187c550u,0x1187c540u,0x1187c510u,0x1187c560u,0x1187c560u
+    0,0,0x1187c550u,0x1187c550u,0x1187c540u,0x1187c510u,0x1187c560u,0x1187c560u,0x1187c500u
 };
 
 static u32 status(void) { return auto_armed() ? Z72_VALUE_ON : Z72_VALUE_OFF; }
@@ -68,6 +72,7 @@ static void refresh_root(void)
     static const char *const motions[]={"OFF","ANY","<-","->","UP","DOWN"};
     static const char *const targets[]={"FULL","1/2","1/3"};
     static const char *const waits[]={"0s","2s","5s","10s","30s","1m","5m"};
+    static const char *const unfocused[]={"SKIP","FIRE"};
     static const unsigned short wait_images[]={0,Z72_VALUE_2S,Z72_VALUE_5S,Z72_VALUE_10S,0,0,0};
     u32 value=auto_options();
     u32 (*rows)[7]=auto_views[ROOT_VIEW].rows;
@@ -84,6 +89,7 @@ static void refresh_root(void)
     u32 wait=ac_field(value,AC_WAIT_SHIFT,AC_WAIT_MASK);
     if (wait_images[wait]) z72_value_image(rows[6],wait_images[wait]);
     else set_text_status(rows[6],WAIT_SLOT,waits[wait]);
+    set_text_status(rows[7],FOCUS_SLOT,unfocused[ac_fire_unfocused(value)]);
 }
 
 static u32 auto_show(z72_u32 view)
@@ -141,6 +147,7 @@ AUTO_MENU_ACTION(3)
 AUTO_MENU_ACTION(4)
 AUTO_MENU_ACTION(5)
 AUTO_MENU_ACTION(6)
+AUTO_MENU_ACTION(7)
 #undef AUTO_MENU_ACTION
 
 static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
@@ -150,7 +157,7 @@ static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
     open_page=opener;
     const z72_u32 *events=(const z72_u32 *)WORD(stock[4]);
     const z72_menu_callback actions[AUTO_MENU_ROWS]={auto_pick_0,auto_pick_1,auto_pick_2,auto_pick_3,
-        auto_pick_4,auto_pick_5,auto_pick_6};
+        auto_pick_4,auto_pick_5,auto_pick_6,auto_pick_7};
     auto_root_layout[0]=auto_counts[ROOT_VIEW];
     for (unsigned i=1;i<4;++i) auto_root_layout[i]=((const z72_u32 *)setup[1])[i];
     for (unsigned view=0;view<AUTO_VIEWS;++view) {
@@ -198,7 +205,7 @@ static const unsigned short *label(u32 language,u32 offset)
     static const unsigned short *const labels[][TEXT_END]={
         {
             u"Auto capture",u"Subject detection",u"Motion",u"Motion speed",
-            u"Target area",u"Shots per trigger",u"Wait after shooting",
+            u"Target area",u"Shots per trigger",u"Wait after shooting",u"If not in focus",
             u"OFF",u"1 (2.5% of frame)",u"2 (5% of frame)",u"3 (10% of frame)",u"4 (15% of frame)",u"5 (20% of frame)",
             u"OFF",u"Any direction",u"Moving left",u"Moving right",u"Moving up",u"Moving down",
             u"1 (5 s across frame)",u"2 (4 s across frame)",u"3 (3 s across frame)",u"4 (2 s across frame)",
@@ -206,10 +213,11 @@ static const unsigned short *label(u32 language,u32 offset)
             u"Full frame",u"Center 1/2",u"Center 1/3",
             u"1",u"2",u"3",u"4",u"5",u"10",u"20",
             u"0 s",u"2 s",u"5 s",u"10 s",u"30 s",u"1 min",u"5 min",
+            u"Skip the burst",u"Fire anyway",
         },
         {
             u"自动拍摄",u"主体检测",u"运动",u"运动速度",
-            u"目标区域",u"每次拍摄张数",u"拍摄后等待",
+            u"目标区域",u"每次拍摄张数",u"拍摄后等待",u"未合焦时",
             u"关闭",u"1 (画面的2.5%)",u"2 (画面的5%)",u"3 (画面的10%)",u"4 (画面的15%)",u"5 (画面的20%)",
             u"关闭",u"任意方向",u"向左移动",u"向右移动",u"向上移动",u"向下移动",
             u"1 (5秒穿过画面)",u"2 (4秒穿过画面)",u"3 (3秒穿过画面)",u"4 (2秒穿过画面)",
@@ -217,10 +225,11 @@ static const unsigned short *label(u32 language,u32 offset)
             u"全画面",u"中央1/2",u"中央1/3",
             u"1",u"2",u"3",u"4",u"5",u"10",u"20",
             u"0秒",u"2秒",u"5秒",u"10秒",u"30秒",u"1分钟",u"5分钟",
+            u"不拍摄",u"仍然拍摄",
         },
         {
             u"自動拍攝",u"主體偵測",u"移動",u"移動速度",
-            u"目標區域",u"每次拍攝張數",u"拍攝後等待",
+            u"目標區域",u"每次拍攝張數",u"拍攝後等待",u"未合焦時",
             u"關閉",u"1 (畫面的2.5%)",u"2 (畫面的5%)",u"3 (畫面的10%)",u"4 (畫面的15%)",u"5 (畫面的20%)",
             u"關閉",u"任意方向",u"向左移動",u"向右移動",u"向上移動",u"向下移動",
             u"1 (5秒穿過畫面)",u"2 (4秒穿過畫面)",u"3 (3秒穿過畫面)",u"4 (2秒穿過畫面)",
@@ -228,6 +237,7 @@ static const unsigned short *label(u32 language,u32 offset)
             u"全畫面",u"中央1/2",u"中央1/3",
             u"1",u"2",u"3",u"4",u"5",u"10",u"20",
             u"0秒",u"2秒",u"5秒",u"10秒",u"30秒",u"1分鐘",u"5分鐘",
+            u"不拍攝",u"仍然拍攝",
         },
     };
     return labels[language][offset];

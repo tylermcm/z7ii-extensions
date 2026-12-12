@@ -37,7 +37,8 @@ enum {
     AC_TARGET_SHIFT=9, AC_TARGET_MASK=3,    /* enum ac_target */
     AC_SHOTS_SHIFT=11, AC_SHOTS_MASK=7,     /* index into ac_shot_counts */
     AC_WAIT_SHIFT=14, AC_WAIT_MASK=7,       /* index into ac_wait_ms */
-    AC_SETTINGS_BITS=17,
+    AC_UNFOCUSED_SHIFT=17, AC_UNFOCUSED_MASK=1, /* not in focus: 0 skip, 1 fire */
+    AC_SETTINGS_BITS=18,
     AC_SIZE_CHOICES=6, AC_SPEED_CHOICES=5, AC_SHOT_CHOICES=7, AC_WAIT_CHOICES=7,
     AC_DEFAULT=(1u<<AC_SUBJECT_SHIFT)|(2u<<AC_SPEED_SHIFT)|(2u<<AC_SHOTS_SHIFT)|(2u<<AC_WAIT_SHIFT)
 };
@@ -57,6 +58,7 @@ static inline unsigned ac_speed(uint32_t v) { return ac_field(v,AC_SPEED_SHIFT,A
 static inline unsigned ac_target(uint32_t v) { return ac_field(v,AC_TARGET_SHIFT,AC_TARGET_MASK); }
 static inline unsigned ac_shots(uint32_t v) { return ac_shot_counts[ac_field(v,AC_SHOTS_SHIFT,AC_SHOTS_MASK)]; }
 static inline uint32_t ac_wait(uint32_t v) { return ac_wait_ms[ac_field(v,AC_WAIT_SHIFT,AC_WAIT_MASK)]; }
+static inline int ac_fire_unfocused(uint32_t v) { return ac_field(v,AC_UNFOCUSED_SHIFT,AC_UNFOCUSED_MASK); }
 
 static inline int ac_settings_valid(uint32_t v)
 {
@@ -195,36 +197,83 @@ static inline int ac_motion_update(struct ac_motion_state *s,const struct ac_mot
     }
 }
 
-enum { AC_WATCH, AC_BUSY, AC_WAIT };
-struct ac_trigger { uint32_t phase,confirm,last_tick,phase_tick,seen_busy; };
+/* Focus first, like the Z 9: the first frame that meets the criteria takes the
+ * half-press so the camera focuses on the subject; the burst starts once the
+ * criteria have held for AC_CONFIRM frames and the camera reports focus. */
+enum { AC_WATCH, AC_FOCUS, AC_BUSY, AC_WAIT };
+enum { AC_ACT_NONE, AC_ACT_FOCUS, AC_ACT_RELEASE, AC_ACT_FIRE, AC_ACT_FIRE_UNFOCUSED, AC_ACT_SKIP };
+enum { AC_FOCUS_MS=500, AC_SKIP_MS=1000, AC_FOCUS_TICK_MASK=0x3fffffff };
+struct ac_trigger { uint32_t phase,confirm,last_tick,phase_tick,seen_busy,wait; };
+/* An in-focus report: its tick (ms, modulo 2^30) and whether one exists. */
+struct ac_focus { uint32_t ready,tick; };
 
-static inline void ac_trigger_reset(struct ac_trigger *t) { *t=(struct ac_trigger){AC_WATCH,0,0,0,0}; }
+static inline void ac_trigger_reset(struct ac_trigger *t) { *t=(struct ac_trigger){AC_WATCH,0,0,0,0,0}; }
 
-/* One call per recognition frame. Returns 1 when a burst should start. After a
- * burst the criteria are ignored for the wait time, then watched again. */
-static inline int ac_trigger_step(struct ac_trigger *t,int met,uint32_t tick,int burst_busy,uint32_t wait_ms)
+static inline int ac_focus_since(const struct ac_focus *f,uint32_t start)
 {
-    if (t->phase==AC_BUSY) {
-        if (burst_busy) { t->seen_busy=1; return 0; }
-        if (!t->seen_busy && tick-t->phase_tick<AC_REQUEST_MS) return 0;
-        t->phase=AC_WAIT;
-        t->phase_tick=tick;
-        t->confirm=0;
-    }
-    if (t->phase==AC_WAIT) {
-        if (tick-t->phase_tick<wait_ms) return 0;
-        t->phase=AC_WATCH;
-        t->confirm=0;
-    }
-    if (!met) { t->confirm=0; return 0; }
-    if (t->confirm && tick-t->last_tick>AC_FRAME_GAP_MS) t->confirm=0;
-    ++t->confirm;
-    t->last_tick=tick;
-    if (t->confirm<AC_CONFIRM) return 0;
+    return f->ready && ((f->tick-(start&AC_FOCUS_TICK_MASK))&AC_FOCUS_TICK_MASK)<AC_FOCUS_TICK_MASK/2u;
+}
+
+static inline unsigned ac_fire(struct ac_trigger *t,uint32_t tick,unsigned action)
+{
     t->confirm=0;
     t->phase=AC_BUSY;
     t->phase_tick=tick;
     t->seen_busy=0;
+    return action;
+}
+
+/* One call per recognition frame; returns what the caller does with the
+ * half-press and the release. After a burst: release, wait, watch again. */
+static inline unsigned ac_trigger_step(struct ac_trigger *t,int met,uint32_t tick,int burst_busy,uint32_t wait_ms,
+                                       const struct ac_focus *focus,int fire_unfocused)
+{
+    if (t->phase==AC_BUSY) {
+        if (burst_busy) { t->seen_busy=1; return AC_ACT_NONE; }
+        if (!t->seen_busy && tick-t->phase_tick<AC_REQUEST_MS) return AC_ACT_NONE;
+        t->phase=AC_WAIT;
+        t->phase_tick=tick;
+        t->wait=wait_ms;
+        t->confirm=0;
+        return AC_ACT_RELEASE;
+    }
+    if (t->phase==AC_WAIT) {
+        if (tick-t->phase_tick<t->wait) return AC_ACT_NONE;
+        t->phase=AC_WATCH;
+        t->confirm=0;
+    }
+    if (t->phase==AC_FOCUS) {
+        if (!met || tick-t->last_tick>AC_FRAME_GAP_MS) {
+            t->phase=AC_WATCH;
+            t->confirm=0;
+            return AC_ACT_RELEASE;
+        }
+        ++t->confirm;
+        t->last_tick=tick;
+        if (t->confirm>=AC_CONFIRM && ac_focus_since(focus,t->phase_tick)) return ac_fire(t,tick,AC_ACT_FIRE);
+        if (tick-t->phase_tick<AC_FOCUS_MS) return AC_ACT_NONE;
+        if (fire_unfocused && t->confirm>=AC_CONFIRM) return ac_fire(t,tick,AC_ACT_FIRE_UNFOCUSED);
+        t->phase=AC_WAIT;
+        t->phase_tick=tick;
+        t->wait=AC_SKIP_MS;
+        t->confirm=0;
+        return AC_ACT_SKIP;
+    }
+    if (!met) { t->confirm=0; return AC_ACT_NONE; }
+    t->confirm=1;
+    t->last_tick=tick;
+    t->phase=AC_FOCUS;
+    t->phase_tick=tick;
+    return AC_ACT_FOCUS;
+}
+
+/* A pause while focusing gives the half-press back and starts over. A burst
+ * or wait keeps its timing. Returns nonzero when the half-press must go. */
+static inline int ac_trigger_pause(struct ac_trigger *t)
+{
+    t->confirm=0;
+    if (t->phase!=AC_FOCUS) return 0;
+    t->phase=AC_WATCH;
     return 1;
 }
 

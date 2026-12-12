@@ -28,6 +28,8 @@ HARNESS = r'''
 static struct ac_motion_state motion;
 static struct ac_trigger trigger;
 static struct ac_pause pause;
+static struct ac_focus focus;
+static int unfocused,dropped;
 static struct ac_motion_sample last;
 EXPORT int t_valid(uint32_t v) { return ac_settings_valid(v); }
 EXPORT int t_criteria(uint32_t v) { return ac_has_criteria(v); }
@@ -47,14 +49,20 @@ EXPORT int t_subject(const uint16_t *boxes,unsigned count,unsigned size,unsigned
 {
     return ac_subject_hit((const struct ac_box *)boxes,count,size,target);
 }
-EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); ac_pause_reset(&pause); }
-/* One armed recognition frame as capture.c handles it: pause, resume, decide. */
-EXPORT int t_frame(unsigned blocker,int met,uint32_t tick,int busy,uint32_t wait)
+EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); ac_pause_reset(&pause); focus=(struct ac_focus){0,0}; unfocused=0; dropped=0; }
+EXPORT void t_focus(int ready,uint32_t tick) { focus=(struct ac_focus){(uint32_t)ready,tick&AC_FOCUS_TICK_MASK}; }
+EXPORT void t_unfocused(int fire) { unfocused=fire; }
+EXPORT int t_dropped(void) { return dropped; }
+/* One armed recognition frame as capture.c handles it: pause, resume, decide.
+ * ready: the camera reports focus on this frame. */
+EXPORT int t_frame(unsigned blocker,int met,uint32_t tick,int busy,uint32_t wait,int ready)
 {
+    if (ready) t_focus(1,tick);
     unsigned state=ac_pause_step(&pause,blocker,tick);
+    if (state==AC_PAUSE_STARTED) dropped+=ac_trigger_pause(&trigger);
     if (state==AC_PAUSED || state==AC_PAUSE_STARTED) return -(int)state;
     if (state==AC_RESUMED) { ac_motion_reset(&motion); ac_trigger_rearm(&trigger); }
-    return ac_trigger_step(&trigger,met,tick,busy,wait);
+    return (int)ac_trigger_step(&trigger,met,tick,busy,wait,&focus,unfocused);
 }
 EXPORT unsigned t_pause(unsigned blocker,uint32_t tick) { return ac_pause_step(&pause,blocker,tick); }
 EXPORT unsigned t_pause_reason(void) { return pause.reason; }
@@ -66,7 +74,7 @@ EXPORT int t_motion(const uint8_t *image,uint32_t tick,unsigned target,unsigned 
     return ac_motion_update(&motion,&last,tick,direction,speed);
 }
 EXPORT unsigned t_last(unsigned which) { return which==0 ? last.valid : which==1 ? last.cells : last.global; }
-EXPORT int t_trigger(int met,uint32_t tick,int busy,uint32_t wait) { return ac_trigger_step(&trigger,met,tick,busy,wait); }
+EXPORT int t_trigger(int met,uint32_t tick,int busy,uint32_t wait) { return (int)ac_trigger_step(&trigger,met,tick,busy,wait,&focus,unfocused); }
 EXPORT int t_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subject_seen,uint32_t motion_tick,int motion_seen)
 {
     return ac_criteria_met(settings,tick,subject_tick,subject_seen,motion_tick,motion_seen);
@@ -76,6 +84,7 @@ EXPORT int t_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subje
 ANY, LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4, 5
 NONE, VIEW, HOLD, CAPTURE, GAP = 0, 1, 2, 3, 4
 WATCHING, PAUSED, PAUSE_STARTED, RESUMED = 0, 1, 2, 3
+ACT_NONE, ACT_FOCUS, ACT_RELEASE, ACT_FIRE, ACT_FIRE_UNFOCUSED, ACT_SKIP = 0, 1, 2, 3, 4, 5
 
 
 def compiler():
@@ -138,8 +147,8 @@ class AutoCaptureLogicTests(unittest.TestCase):
         self.assertEqual(fields, [1, 0, 3, 0, 3, 5000])
 
     def test_rejects_out_of_range_settings(self):
-        self.assertTrue(self.lib.t_valid(settings(5, DOWN, 5, 2, 6, 6)))
-        for bad in (1 << 17, 6, 6 << 3, 5 << 6, 3 << 9, 7 << 11, 7 << 14):
+        self.assertTrue(self.lib.t_valid(settings(5, DOWN, 5, 2, 6, 6) | 1 << 17))
+        for bad in (1 << 18, 6, 6 << 3, 5 << 6, 3 << 9, 7 << 11, 7 << 14):
             self.assertFalse(self.lib.t_valid(bad), hex(bad))
         self.assertFalse(self.lib.t_criteria(settings()))
         self.assertEqual(self.lib.t_fields(settings(wait=6), 5), 300000)
@@ -248,34 +257,74 @@ class AutoCaptureLogicTests(unittest.TestCase):
 
     # Trigger state
 
-    def test_trigger_needs_two_frames_and_honors_wait(self):
-        t = self.lib.t_trigger
-        self.assertFalse(t(1, 1000, 0, 2000))
-        self.assertTrue(t(1, 1050, 0, 2000))          # second consecutive frame fires
-        self.assertFalse(t(1, 1100, 0, 2000))         # request not started yet
-        self.assertFalse(t(1, 1200, 1, 2000))         # burst running
-        self.assertFalse(t(1, 1900, 1, 2000))
-        self.assertFalse(t(1, 2000, 0, 2000))         # burst done: wait 2 s
-        self.assertFalse(t(1, 3990, 0, 2000))
-        self.assertFalse(t(1, 4000, 0, 2000))         # watching again, first frame
-        self.assertTrue(t(1, 4050, 0, 2000))
+    def test_focus_then_fire_and_wait(self):
+        t, f = self.lib.t_trigger, self.lib.t_focus
+        self.assertEqual(t(1, 1000, 0, 2000), ACT_FOCUS)       # first frame takes the half-press
+        self.assertEqual(t(1, 1050, 0, 2000), ACT_NONE)        # no focus report yet
+        f(1, 1080)
+        self.assertEqual(t(1, 1100, 0, 2000), ACT_FIRE)
+        self.assertEqual(t(1, 1150, 1, 2000), ACT_NONE)        # burst running, half-press held
+        self.assertEqual(t(1, 1200, 0, 2000), ACT_RELEASE)     # burst done: release, then wait 2 s
+        self.assertEqual(t(1, 3199, 0, 2000), ACT_NONE)
+        self.assertEqual(t(1, 3200, 0, 2000), ACT_FOCUS)       # the 1080 report is too old now
+        self.assertEqual(t(1, 3250, 0, 2000), ACT_NONE)
+        f(1, 3260)
+        self.assertEqual(t(1, 3300, 0, 2000), ACT_FIRE)
 
-    def test_trigger_resets_on_miss_or_gap(self):
+    def test_needs_two_frames_even_when_already_in_focus(self):
         t = self.lib.t_trigger
-        self.assertFalse(t(1, 1000, 0, 0))
-        self.assertFalse(t(0, 1050, 0, 0))
-        self.assertFalse(t(1, 1100, 0, 0))
-        self.assertFalse(t(1, 1600, 0, 0))            # 500 ms gap starts over
-        self.assertTrue(t(1, 1650, 0, 0))
+        self.lib.t_focus(1, 1000)
+        self.assertEqual(t(1, 1000, 0, 0), ACT_FOCUS)
+        self.assertEqual(t(1, 1050, 0, 0), ACT_FIRE)
+
+    def test_no_focus_skips_by_default(self):
+        t = self.lib.t_trigger
+        self.lib.t_focus(1, 900)                                 # before the half-press: does not count
+        self.assertEqual(t(1, 1000, 0, 5000), ACT_FOCUS)
+        for tick in range(1050, 1500, 50):
+            self.assertEqual(t(1, tick, 0, 5000), ACT_NONE)
+        self.assertEqual(t(1, 1500, 0, 5000), ACT_SKIP)        # 500 ms limit: release, no burst
+        self.assertEqual(t(1, 2450, 0, 5000), ACT_NONE)        # 1 s pause after a skip, not the 5 s wait
+        self.assertEqual(t(1, 2500, 0, 5000), ACT_FOCUS)
+
+    def test_fire_anyway_after_the_limit(self):
+        t = self.lib.t_trigger
+        self.lib.t_unfocused(1)
+        self.assertEqual(t(1, 1000, 0, 0), ACT_FOCUS)
+        for tick in range(1050, 1500, 50):
+            self.assertEqual(t(1, tick, 0, 0), ACT_NONE)
+        self.assertEqual(t(1, 1500, 0, 0), ACT_FIRE_UNFOCUSED)
+
+    def test_lost_focus_report_does_not_count(self):
+        t, f = self.lib.t_trigger, self.lib.t_focus
+        t(1, 1000, 0, 0)
+        f(0, 1020)
+        self.assertEqual(t(1, 1050, 0, 0), ACT_NONE)
+
+    def test_criteria_drop_or_gap_releases_the_half_press(self):
+        t = self.lib.t_trigger
+        self.assertEqual(t(1, 1000, 0, 0), ACT_FOCUS)
+        self.assertEqual(t(0, 1050, 0, 0), ACT_RELEASE)
+        self.assertEqual(t(0, 1100, 0, 0), ACT_NONE)
+        self.assertEqual(t(1, 1150, 0, 0), ACT_FOCUS)
+        self.assertEqual(t(1, 1600, 0, 0), ACT_RELEASE)        # 450 ms without frames
 
     def test_burst_that_never_starts_times_out(self):
         t = self.lib.t_trigger
+        self.lib.t_focus(1, 1000)
         t(1, 1000, 0, 0)
-        self.assertTrue(t(1, 1050, 0, 0))
-        self.assertFalse(t(1, 1500, 0, 0))
-        self.assertFalse(t(1, 2049, 0, 0))
-        self.assertFalse(t(1, 2050, 0, 0))            # gave up, first frame again
-        self.assertTrue(t(1, 2100, 0, 0))
+        self.assertEqual(t(1, 1050, 0, 0), ACT_FIRE)
+        self.assertEqual(t(1, 1500, 0, 0), ACT_NONE)
+        self.assertEqual(t(1, 2049, 0, 0), ACT_NONE)
+        self.assertEqual(t(1, 2050, 0, 0), ACT_RELEASE)        # gave up
+        self.assertEqual(t(1, 2100, 0, 0), ACT_FOCUS)
+
+    def test_focus_tick_wraps(self):
+        t, f = self.lib.t_trigger, self.lib.t_focus
+        start = (1 << 30) - 20
+        self.assertEqual(t(1, start, 0, 0), ACT_FOCUS)
+        f(1, start + 30)                                         # wraps to 10 in the 30-bit report
+        self.assertEqual(t(1, start + 50, 0, 0), ACT_FIRE)
 
     def test_criteria_combination(self):
         both = settings(subject=2, motion=ANY)
@@ -292,7 +341,7 @@ class AutoCaptureLogicTests(unittest.TestCase):
     def watch(self, start=0):
         """Arm, then one second of idle live view at 20 fps."""
         for tick in range(start, start + 1001, 50):
-            self.lib.t_frame(NONE, 0, tick, 0, 0)
+            self.lib.t_frame(NONE, 0, tick, 0, 0, 0)
 
     def idle(self, start, end, blocker=NONE):
         """Recognition frames every 50 ms from start to end (inclusive); the states seen."""
@@ -332,12 +381,24 @@ class AutoCaptureLogicTests(unittest.TestCase):
 
     def test_resume_resets_confirmation(self):
         self.watch()
-        self.assertEqual(self.lib.t_frame(NONE, 1, 1050, 0, 0), 0)        # first of two frames
-        self.assertLess(self.lib.t_frame(HOLD, 1, 1100, 0, 0), 0)          # half-press: paused
+        self.assertEqual(self.lib.t_frame(NONE, 1, 1050, 0, 0, 1), ACT_FOCUS)   # first of two frames
+        self.assertLess(self.lib.t_frame(HOLD, 1, 1100, 0, 0, 1), 0)            # user half-press: paused
+        self.assertEqual(self.lib.t_dropped(), 1)                                # our half-press let go
         for tick in range(1150, 2101, 50):
-            self.assertLess(self.lib.t_frame(NONE, 1, tick, 0, 0), 0)
-        self.assertEqual(self.lib.t_frame(NONE, 1, 2150, 0, 0), 0)        # resumed: counts as first again
-        self.assertEqual(self.lib.t_frame(NONE, 1, 2200, 0, 0), 1)
+            self.assertLess(self.lib.t_frame(NONE, 1, tick, 0, 0, 1), 0)
+        self.assertEqual(self.lib.t_frame(NONE, 1, 2150, 0, 0, 1), ACT_FOCUS)   # starts over
+        self.assertEqual(self.lib.t_frame(NONE, 1, 2200, 0, 0, 1), ACT_FIRE)
+
+    def test_pause_during_burst_keeps_its_timing(self):
+        self.watch()
+        self.lib.t_frame(NONE, 1, 1050, 0, 3000, 1)
+        self.assertEqual(self.lib.t_frame(NONE, 1, 1100, 0, 3000, 1), ACT_FIRE)
+        self.lib.t_frame(NONE, 1, 1150, 1, 3000, 1)
+        self.assertLess(self.lib.t_frame(VIEW, 1, 1200, 1, 3000, 1), 0)        # image review
+        self.assertEqual(self.lib.t_dropped(), 0)
+        for tick in range(1250, 2201, 50):
+            self.lib.t_frame(NONE, 1, tick, 0, 3000, 1)
+        self.assertEqual(self.lib.t_frame(NONE, 1, 2250, 0, 3000, 1), ACT_RELEASE)
 
     def test_stays_armed_across_shots_and_pauses(self):
         """Bursts, a menu visit and a held shutter button never end the session."""
@@ -346,8 +407,8 @@ class AutoCaptureLogicTests(unittest.TestCase):
         for blocker in (NONE, VIEW, NONE, HOLD, NONE, GAP, NONE):
             for _ in range(60):
                 tick += 50
-                result = self.lib.t_frame(VIEW if blocker == GAP else blocker, 1, tick, 0, 0)
-                fired += result == 1
+                result = self.lib.t_frame(VIEW if blocker == GAP else blocker, 1, tick, 0, 0, 1)
+                fired += result == ACT_FIRE
             if blocker == GAP:
                 tick += 5000
         self.assertGreaterEqual(fired, 4)

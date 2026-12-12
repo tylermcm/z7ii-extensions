@@ -28,6 +28,7 @@ enum {
 static u32 armed_session,observer_ready;
 static u32 frames,subject_frames,motion_frames,global_frames,triggers,refused,arms,disarms,disarm_reason;
 static u32 paused_now,resumes,last_pause,pauses[AC_PAUSE_REASONS];
+static u32 focus_waits,focus_ok,focus_timeouts,skipped_unfocused,fired_unfocused,focus_dropped;
 
 /* Recognition task only. */
 static struct ac_motion_state motion;
@@ -56,6 +57,7 @@ void auto_disarm(u32 reason)
             STORE(disarm_reason,reason);
             INC(disarms);
             trap_cancel_burst();
+            trap_hold_half(0);
             z72_photo_menu_refresh_status(&auto_menu);
             return;
         }
@@ -81,7 +83,8 @@ static int capture_idle(void) { return BYTE(0xb23f6a80u)==2 && !BYTE(0xb23f6a81u
 static unsigned blocker(void)
 {
     if (!z72_f2_photo_context()) return AC_PAUSE_VIEW;
-    if (trap_burst_busy()) return AC_PAUSE_NONE;
+    /* Our own focus half-press and burst are not the user's. */
+    if (trap_burst_busy() || trap_half_ours()) return AC_PAUSE_NONE;
     if (WORD(SHUTTER_HALF) || WORD(AF_ON)) return AC_PAUSE_HOLD;
     return capture_idle() ? AC_PAUSE_NONE : AC_PAUSE_CAPTURE;
 }
@@ -110,6 +113,11 @@ static void auto_observe(u32 job)
         STORE(last_pause,why);
     }
     STORE(paused_now,state==AC_PAUSED || state==AC_PAUSE_STARTED);
+    if (state==AC_PAUSE_STARTED) {
+        /* Never hold a half-press into a menu or playback. */
+        if (ac_trigger_pause(&trigger)) INC(focus_dropped);
+        trap_hold_half(0);
+    }
     if (state==AC_PAUSED || state==AC_PAUSE_STARTED) return;
     if (state==AC_RESUMED) {
         /* Back from a menu or a held button: no stale motion or confirmation. */
@@ -143,9 +151,36 @@ static void auto_observe(u32 job)
         }
     }
     int met=ac_criteria_met(options,tick,subject_tick,subject_seen,motion_tick,motion_seen);
-    if (!ac_trigger_step(&trigger,met,tick,trap_burst_busy(),ac_wait(options))) return;
-    if (LOAD(armed_session)==session && trap_request_burst(ac_shots(options))) INC(triggers);
-    else INC(refused);
+    z72_u32 when;
+    struct ac_focus focus={trap_focus_report(&when)==TRAP_FOCUS_READY,when};
+    unsigned action=ac_trigger_step(&trigger,met,tick,trap_burst_busy(),ac_wait(options),
+                                    &focus,ac_fire_unfocused(options));
+    if (LOAD(armed_session)!=session) action=action==AC_ACT_NONE ? AC_ACT_NONE : AC_ACT_RELEASE;
+    switch (action) {
+    case AC_ACT_FOCUS:
+        INC(focus_waits);
+        trap_hold_half(1);
+        break;
+    case AC_ACT_SKIP:
+        INC(focus_timeouts);
+        INC(skipped_unfocused);
+        trap_hold_half(0);
+        break;
+    case AC_ACT_RELEASE:
+        trap_hold_half(0);
+        break;
+    case AC_ACT_FIRE_UNFOCUSED:
+        INC(focus_timeouts);
+        INC(fired_unfocused);
+        /* fall through */
+    case AC_ACT_FIRE:
+        if (action==AC_ACT_FIRE) INC(focus_ok);
+        if (trap_request_burst(ac_shots(options))) INC(triggers);
+        else INC(refused);
+        break;
+    default:
+        break;
+    }
 }
 
 static int auto_owns_capture(void) { return auto_armed(); }
@@ -189,6 +224,12 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"pauses_capture",LOAD(pauses[AC_PAUSE_CAPTURE]));
     z72_diagnostics_u32(log,"pauses_gap",LOAD(pauses[AC_PAUSE_GAP]));
     z72_diagnostics_u32(log,"resumes",LOAD(resumes));
+    z72_diagnostics_u32(log,"focus_waits",LOAD(focus_waits));
+    z72_diagnostics_u32(log,"focus_ok",LOAD(focus_ok));
+    z72_diagnostics_u32(log,"focus_timeouts",LOAD(focus_timeouts));
+    z72_diagnostics_u32(log,"skipped_unfocused",LOAD(skipped_unfocused));
+    z72_diagnostics_u32(log,"fired_unfocused",LOAD(fired_unfocused));
+    z72_diagnostics_u32(log,"focus_dropped",LOAD(focus_dropped));
     z72_diagnostics_u32(log,"arms",LOAD(arms));
     z72_diagnostics_u32(log,"disarms",LOAD(disarms));
     z72_diagnostics_u32(log,"disarm_reason",LOAD(disarm_reason));

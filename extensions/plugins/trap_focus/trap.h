@@ -16,5 +16,13 @@ int trap_available(void);
 int trap_request_burst(z72_u32 shots);
 void trap_cancel_burst(void);
 int trap_burst_busy(void);
+/* Hold the half-press for Auto capture's focus-first release; off releases it
+ * once no burst is running. Ours is nonzero while trap owns the half-press. */
+void trap_hold_half(int on);
+int trap_half_ours(void);
+/* Latest AF report: 1 not in focus, 2 in focus, 0 none yet; *when is its
+ * tick in ms, modulo 2^30. */
+enum { TRAP_FOCUS_NONE, TRAP_FOCUS_LOST, TRAP_FOCUS_READY };
+int trap_focus_report(z72_u32 *when);
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup trap_menu;
 #endif
