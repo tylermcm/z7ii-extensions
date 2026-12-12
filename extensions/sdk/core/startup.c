@@ -151,7 +151,7 @@ z72_u32 z72_main(const struct z72_api *api)
         const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
         z72_menu_prepare_row(&menu,p.row,i,s->open,s->value());
         menu.rows[p.row][6]=p.id;
-        if (s->help) z72_menu_help_routes(menu.events[i],Z72_MENU_EVENTS);
+        if (s->help) z72_menu_help_routes(menu.events[i],Z72_MENU_EVENTS,Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
     }
     struct z72_menu_page initial={0};
     if (setup_switch_slot_busy() ||

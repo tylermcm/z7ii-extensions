@@ -27,10 +27,11 @@ HARNESS = r'''
 #undef EXPORT
 #define EXPORT __declspec(dllexport)
 #endif
-EXPORT z72_u32 t_set(z72_u32 *row,z72_u32 *events,z72_u32 count,z72_u32 body,z72_u32 title)
+EXPORT z72_u32 t_set(z72_u32 *row,z72_u32 *events,z72_u32 count,z72_u32 capacity,
+                     z72_u32 body,z72_u32 title)
 {
     static const struct z72_menu_help_route routes[Z72_HELP_ROUTES]=Z72_MENU_HELP_ROUTES;
-    return z72_menu_help_set(row,(z72_u32 (*)[4])events,count,body,title,routes);
+    return z72_menu_help_set(row,(z72_u32 (*)[4])events,count,capacity,body,title,routes);
 }
 '''
 
@@ -139,11 +140,14 @@ class MenuHelpRouteTests(unittest.TestCase):
             ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(handle))
         cls.temp.cleanup()
 
-    def run_set(self, events, body, title, row=None):
-        row = (ctypes.c_uint32 * 7)(*(row or (0x1000, 0xffff, 0xffff, 0, 0x1001, 0xd7, 0x3780)))
+    def run_set(self, events, body, title, room=0, count=None):
+        """room: spare entries after the copied map, as host storage has."""
+        row = (ctypes.c_uint32 * 7)(0x1000, 0xffff, 0xffff, 0, 0x1001, 0xd7, 0x3780)
+        events = list(events) + [(0xdead, 0xdead, 0xdead, 0xdead)] * room
         flat = [v for e in events for v in e]
         table = (ctypes.c_uint32 * len(flat))(*flat)
-        restored = self.lib.t_set(row, table, len(events), body, title)
+        count = len(events) - room if count is None else count
+        restored = self.lib.t_set(row, table, count, len(events), body, title)
         return restored, list(row), [tuple(table[i:i + 4]) for i in range(0, len(flat), 4)]
 
     def module_map(self):
@@ -153,12 +157,12 @@ class MenuHelpRouteTests(unittest.TestCase):
                 (0x31a, 0, 0, 0x430)]
 
     def test_rows_without_help_keep_words_and_routes(self):
-        events = self.module_map()
+        events = self.list_map()
         for body in (0, 0xffff):
-            restored, row, after = self.run_set(events, body, 0xa00)
+            restored, row, after = self.run_set(events, body, 0xa00, room=1)
             self.assertEqual(restored, 0)
             self.assertEqual(row[1:3], [0xffff, 0xffff])
-            self.assertEqual(after, events)
+            self.assertEqual(after[:3], events)
 
     def test_help_sets_words_and_restores_both_stock_routes(self):
         events = self.module_map()
@@ -170,23 +174,43 @@ class MenuHelpRouteTests(unittest.TestCase):
         for i in (0, 1, 2, 4, 6):
             self.assertEqual(after[i], events[i])
 
-    def test_list_map_gets_only_the_route_it_has(self):
-        # Top-level lists (Setup template) have 0x252 only; nothing is added.
-        events = [(0x257, 0x2001, 0, 0x430), (0x252, 0, 0, 0x430), (0x31a, 0, 0, 0x430)]
-        restored, _, after = self.run_set(events, 0xa10, 0xa00)
+    def list_map(self):
+        # A top-level row copied from a stock row without help (Silent
+        # photography, Firmware version): 0x252 with a cleared handler, no 0x27f.
+        return [(0x257, 0x2001, 0, 0x430), (0x252, 0, 0, 0x430), (0x31a, 0, 0, 0x430)]
+
+    def test_list_map_gets_help_page_route_before_end(self):
+        # Stock rows with help end with 0x27f -> page 6, then 0x31a.
+        restored, _, after = self.run_set(self.list_map(), 0xa10, 0xa00, room=1)
+        self.assertEqual(restored, 2)
+        self.assertEqual(after, [self.list_map()[0], LIST_ROUTE, PAGE_ROUTE, (0x31a, 0, 0, 0x430)])
+
+    def test_no_room_adds_no_route(self):
+        restored, row, after = self.run_set(self.list_map(), 0xa10, 0xa00)
         self.assertEqual(restored, 1)
-        self.assertEqual(after, [events[0], LIST_ROUTE, events[2]])
+        self.assertEqual(row[1:3], [0xa10, 0xa00])
+        self.assertEqual(after, [self.list_map()[0], LIST_ROUTE, (0x31a, 0, 0, 0x430)])
+
+    def test_existing_page_route_is_not_added_twice(self):
+        events = self.module_map()
+        restored, _, after = self.run_set(events, 0xa10, 0xa00, room=1)
+        self.assertEqual(restored, 2)
+        self.assertEqual([e[0] for e in after].count(0x27f), 1)
+        self.assertEqual(after[-1], (0xdead,) * 4)
 
     def test_stops_at_map_end(self):
         events = [(0x31a, 0, 0, 0x430), (0x252, 0, 0, 0x430), (0x27f, 0, 0, 0x431)]
-        restored, _, after = self.run_set(events, 0xa10, 0xa00)
-        self.assertEqual(restored, 0)
-        self.assertEqual(after, events)
+        restored, _, after = self.run_set(events, 0xa10, 0xa00, count=1)
+        self.assertEqual(restored, 1)
+        self.assertEqual(after[:2], [PAGE_ROUTE, (0x31a, 0, 0, 0x430)])
+        self.assertEqual(after[2], events[2])
 
     def test_count_limits_the_scan(self):
+        # No end marker within count: the map is not trusted, nothing is added.
         events = [(0x257, 0x2001, 0, 0x430), (0x252, 0, 0, 0x430)]
-        restored, _, after = self.run_set(events[:1], 0xa10, 0xa00)
+        restored, _, after = self.run_set(events, 0xa10, 0xa00, room=2, count=1)
         self.assertEqual(restored, 0)
+        self.assertEqual(after[:2], events)
 
 
 class MenuHelpTextTests(unittest.TestCase):

@@ -14,7 +14,7 @@ typedef z72_u32 u32;
 enum { HEADER=0xb1850564u, PAGE=0xb2bbad00u, STOCK=61, CALLBACKS=0x10968954u };
 static struct {
     u32 rows[STOCK+Z72_FEATURE_COUNT][7],maps[STOCK+Z72_FEATURE_COUNT];
-    u32 events[Z72_FEATURE_COUNT][Z72_MENU_EVENTS][4],stock_events[STOCK][34][4],callbacks[5],added,ready;
+    u32 events[Z72_FEATURE_COUNT][Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS][4],stock_events[STOCK][34][4],callbacks[5],added,ready;
 } custom;
 
 /* Page titles. Nikon's Custom child pages draw their item code from the code
@@ -321,7 +321,7 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                  * none. Reuse its Setup-only (already inert) 0x148 slot. */
                 if (event[0]==0x148 && !event[1]) { event[0]=0x2cc; event[1]=(u32)touch; event[3]=0x430; }
             }
-            if (s->help) z72_menu_help_routes(custom.events[ordinal],Z72_MENU_EVENTS);
+            if (s->help) z72_menu_help_routes(custom.events[ordinal],Z72_MENU_EVENTS,Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
             custom.maps[p.row]=(u32)custom.events[ordinal++];
         }
         struct z72_menu_page p=z72_placement_bind(h,custom.rows,open_custom_child);

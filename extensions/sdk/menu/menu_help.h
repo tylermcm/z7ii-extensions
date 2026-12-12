@@ -11,14 +11,18 @@
  * focused row of the current page and draws them with its own renderer, so
  * a module row only needs label IDs and the stock key route in its event map:
  *
- *  - top-level lists (Setup, Photo, Custom, Playback, Movie): event 0x252
- *    calls 0x1063af3b, which asks the application task to open help;
- *  - child lists (independent pages copied from Airplane mode): event 0x27f
- *    has a no-op handler and destination page 6, the help page itself.
+ *  - event 0x27f has a no-op handler and destination page 6, the help page
+ *    itself. Every stock row with help has it just before the 0x31a end
+ *    marker; rows without help (such as Silent photography or Firmware
+ *    version, the templates module rows copy) do not;
+ *  - top-level lists (Setup, Photo, Custom, Playback, Movie) also have event
+ *    0x252, which calls 0x1063af3b to pass the ? key through the application
+ *    task. Without the row's own 0x27f entry nothing opens.
  *
  * Help bodies are ordinary feature labels with explicit line breaks, in the
  * Nikon help text style (Z72_LABEL_STYLE_HELP). Rows without help keep their
- * words and routes unchanged. */
+ * words and routes unchanged. A map copied from a row without help needs room
+ * for Z72_HELP_EXTRA_EVENTS more entries. */
 enum {
     Z72_HELP_NONE=0xffffu,
     Z72_HELP_LIST_EVENT=0x252u,
@@ -26,6 +30,7 @@ enum {
     Z72_HELP_PAGE=6u,
     Z72_HELP_END_EVENT=0x31au,
     Z72_HELP_ROUTES=2u,
+    Z72_HELP_EXTRA_EVENTS=1u, /* The 0x27f entry a template map may lack. */
     /* label_styles value: use the stock help text style for this label. */
     Z72_LABEL_STYLE_HELP=0xffu,
     Z72_HELP_STYLE_TEMPLATE=0x56eu /* "Set the camera clock..." */
@@ -38,25 +43,40 @@ struct z72_menu_help_route { z72_u32 event,handler,enabled,destination; };
     {Z72_HELP_LIST_EVENT,0x1063af3bu,0x1063af95u,0x430u}, \
     {Z72_HELP_PAGE_EVENT,0x1063af39u,0x1063afcbu,Z72_HELP_PAGE} }
 
-/* Pure part: set the help words and restore the help routes the map already
- * lists (a map without such an event gets none added). body==0 leaves both the
- * row and the map untouched. Returns the number of routes restored. */
+static inline void z72_menu_help_route_put(z72_u32 event[4],const struct z72_menu_help_route *route)
+{
+    event[0]=route->event;
+    event[1]=route->handler;
+    event[2]=route->enabled;
+    event[3]=route->destination;
+}
+
+/* Pure part: set the help words, restore the help routes the map lists, and
+ * add the help page route (0x27f) before the end marker if it is missing and
+ * capacity (entries the map storage holds) leaves room, as on stock rows with
+ * help. count limits the scan for the end marker. body==0 leaves both the row
+ * and the map untouched. Returns the number of routes restored or added. */
 static inline z72_u32 z72_menu_help_set(z72_u32 row[7],z72_u32 (*events)[4],z72_u32 count,
-                                        z72_u32 body,z72_u32 title,
+                                        z72_u32 capacity,z72_u32 body,z72_u32 title,
                                         const struct z72_menu_help_route *routes)
 {
     if (!body || body>=Z72_HELP_NONE) return 0;
     row[1]=body;
     row[2]=title;
-    z72_u32 restored=0;
-    for (z72_u32 i=0;events && i<count && events[i][0]!=Z72_HELP_END_EVENT;++i)
+    z72_u32 restored=0,page=0,end=0;
+    for (;events && end<count && events[end][0]!=Z72_HELP_END_EVENT;++end)
         for (z72_u32 r=0;r<Z72_HELP_ROUTES;++r)
-            if (events[i][0]==routes[r].event) {
-                events[i][1]=routes[r].handler;
-                events[i][2]=routes[r].enabled;
-                events[i][3]=routes[r].destination;
+            if (events[end][0]==routes[r].event) {
+                z72_menu_help_route_put(events[end],&routes[r]);
+                page|=routes[r].event==Z72_HELP_PAGE_EVENT;
                 ++restored;
             }
+    if (events && !page && end<count && end+1<capacity) {
+        for (z72_u32 c=0;c<4;++c) events[end+1][c]=events[end][c];
+        for (z72_u32 r=0;r<Z72_HELP_ROUTES;++r)
+            if (routes[r].event==Z72_HELP_PAGE_EVENT) z72_menu_help_route_put(events[end],&routes[r]);
+        ++restored;
+    }
     return restored;
 }
 
@@ -79,18 +99,19 @@ static inline int z72_menu_help_ready(void)
 /* Give one module row Nikon's help. body/title are absolute label IDs;
  * body==0 means no help. Does nothing if the firmware routes differ. */
 static inline void z72_menu_row_help(z72_u32 row[7],z72_u32 (*events)[4],z72_u32 count,
-                                     z72_u32 body,z72_u32 title)
+                                     z72_u32 capacity,z72_u32 body,z72_u32 title)
 {
     static const struct z72_menu_help_route routes[Z72_HELP_ROUTES]=Z72_MENU_HELP_ROUTES;
-    if (body && z72_menu_help_ready()) z72_menu_help_set(row,events,count,body,title,routes);
+    if (body && z72_menu_help_ready()) z72_menu_help_set(row,events,count,capacity,body,title,routes);
 }
 
-/* Routes only, for host lists whose row words are set by the feature binder. */
-static inline void z72_menu_help_routes(z72_u32 (*events)[4],z72_u32 count)
+/* Routes only, for host lists whose row words are set by the feature binder.
+ * count: entries copied from the template map; capacity: entries stored. */
+static inline void z72_menu_help_routes(z72_u32 (*events)[4],z72_u32 count,z72_u32 capacity)
 {
     static const struct z72_menu_help_route routes[Z72_HELP_ROUTES]=Z72_MENU_HELP_ROUTES;
     z72_u32 row[7];
-    if (z72_menu_help_ready()) z72_menu_help_set(row,events,count,1u,1u,routes);
+    if (z72_menu_help_ready()) z72_menu_help_set(row,events,count,capacity,1u,1u,routes);
 }
 #endif
 #endif

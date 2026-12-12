@@ -198,7 +198,7 @@ static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
             }
             /* Root rows show their own help; a choice page shows its row's. */
             unsigned topic=view ? view-1 : row;
-            z72_menu_row_help(item,auto_views[view].events[row],ROTATION_EVENTS,
+            z72_menu_row_help(item,auto_views[view].events[row],ROTATION_EVENTS,ROTATION_EVENTS,
                               first+TEXT_HELP_AUTO+topic,first+TEXT_TITLE+topic);
             auto_views[view].maps[row]=(z72_u32)auto_views[view].events[row];
         }

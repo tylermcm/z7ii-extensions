@@ -17,7 +17,7 @@ enum {
 /* Entire root, event maps and the shared type-2 submenu slot live until power-off. */
 static struct {
     u32 rows[STOCK_ROWS+Z72_FEATURE_COUNT][7],maps[STOCK_ROWS+Z72_FEATURE_COUNT];
-    u32 events[Z72_FEATURE_COUNT][ROOT_EVENTS][4];
+    u32 events[Z72_FEATURE_COUNT][ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS][4];
     u32 added;
     struct z72_menu_page current;
 } movie;
@@ -79,7 +79,7 @@ int z72_movie_menu_prepare(void)
         item[1]=item[2]=0xffff;
         item[5]=s->value();
         item[6]=p.id;
-        copy(movie.events[i],(const void *)maps[INSERT_ROW-1],sizeof(movie.events[i]));
+        copy(movie.events[i],(const void *)maps[INSERT_ROW-1],ROOT_EVENTS*sizeof(movie.events[i][0]));
         for (u32 n=0;n<ROOT_EVENTS;++n) {
             u32 *event=movie.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {
@@ -87,7 +87,7 @@ int z72_movie_menu_prepare(void)
                 event[3]=0x430u;
             }
         }
-        if (s->help) z72_menu_help_routes(movie.events[i],ROOT_EVENTS);
+        if (s->help) z72_menu_help_routes(movie.events[i],ROOT_EVENTS,ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS);
         movie.maps[row]=(u32)movie.events[i];
     }
     movie.current=z72_placement_bind(Z72_HOST_MOVIE,movie.rows,z72_movie_menu_open);

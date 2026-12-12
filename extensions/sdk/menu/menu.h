@@ -25,7 +25,7 @@ struct z72_menu_row {
 struct z72_menu_storage {
     z72_u32 rows[Z72_MENU_ROWS+Z72_MENU_EXTRA_ROWS][7];
     z72_u32 maps[Z72_MENU_ROWS+Z72_MENU_EXTRA_ROWS];
-    z72_u32 events[Z72_MENU_EXTRA_ROWS][Z72_MENU_EVENTS][4];
+    z72_u32 events[Z72_MENU_EXTRA_ROWS][Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS][4];
 };
 
 static inline void z72_menu_set_label(z72_u32 row,const char *label)
@@ -78,7 +78,8 @@ static inline z72_u32 z72_menu_prepare_groups(struct z72_menu_storage *storage,
     for(z72_u32 row=0;row<count;++row) {
         z72_u32 index=row<leading ? row : Z72_MENU_ROWS+row;
         z72_menu_prepare_row(storage,index,row,added[row].callback,added[row].value);
-        if(added[row].help) z72_menu_help_routes(storage->events[row],Z72_MENU_EVENTS);
+        if(added[row].help) z72_menu_help_routes(storage->events[row],Z72_MENU_EVENTS,
+                                                Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
         storage->rows[index][0]=Z72_MENU_SLOT+row;
         storage->rows[index][4]=0x1201; /* Native dynamic ASCII label. */
         if(added[row].label) z72_menu_set_label(row,added[row].label);

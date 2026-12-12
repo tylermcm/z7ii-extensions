@@ -29,7 +29,7 @@ int z72_playback_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *f
         item[1]=item[2]=0xffff;
         item[3]=0;
         item[6]=p.id;
-        if (s->help) z72_menu_help_routes(playback_menu.events[i],Z72_MENU_EVENTS);
+        if (s->help) z72_menu_help_routes(playback_menu.events[i],Z72_MENU_EVENTS,Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
     }
     struct z72_menu_page page=z72_placement_bind(Z72_HOST_PLAYBACK,playback_menu.rows,open);
     if (!first->header) *first=page;

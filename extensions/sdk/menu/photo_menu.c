@@ -13,7 +13,7 @@ enum {
 
 static struct {
     u32 rows[STOCK_ROWS+Z72_FEATURE_COUNT][7],maps[STOCK_ROWS+Z72_FEATURE_COUNT];
-    u32 events[Z72_FEATURE_COUNT][EVENTS][4],added;
+    u32 events[Z72_FEATURE_COUNT][EVENTS+Z72_HELP_EXTRA_EVENTS][4],added;
 } photo;
 
 static void copy(void *dst,const void *src,u32 bytes)
@@ -45,7 +45,7 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
         photo.rows[row][5]=s->value();
         photo.rows[row][6]=p.id;
         photo.maps[row]=(u32)photo.events[i];
-        copy(photo.events[i],(const void *)LAST_MAP,sizeof(photo.events[i]));
+        copy(photo.events[i],(const void *)LAST_MAP,EVENTS*sizeof(photo.events[i][0]));
         for (u32 n=0;n<EVENTS;++n) {
             u32 *event=photo.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {
@@ -53,7 +53,7 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
                 event[3]=0x430;
             }
         }
-        if (s->help) z72_menu_help_routes(photo.events[i],EVENTS);
+        if (s->help) z72_menu_help_routes(photo.events[i],EVENTS,EVENTS+Z72_HELP_EXTRA_EVENTS);
     }
     struct z72_menu_page entry=z72_placement_bind(Z72_HOST_PHOTO,photo.rows,open);
     if (!first->header) *first=entry;
