@@ -58,3 +58,49 @@ The confirmation header sits directly before the shared Custom list header
 | 7 | Partly (pre-existing) / "+ AF-ON" skipped | "AF-area mode" is already an f2 role on all eight buttons. "AF-area mode + AF-ON" is not added: Z 7II module roles are active only while the native assignment is None (`f2_menu.c` `active_action`), so a role that keeps Nikon's AF-ON needs a new f2 activation path, the native AF-ON property value per button and press/release area restore, none of which this repository has evidence for; QEMU does not deliver f2 button presses. Needs research plus camera. |
 
 Shared-code edits kept small for merging: `features.h` gains one field at the end of `struct z72_feature` (`reset_custom`); `menu_placement.c` changes only the DISP host row count (6 -> 5) and makes the DISP boundary use it. No header/renumber logic and no placement-table entry changed.
+
+## Step 3: fast checks (2026-12-11)
+
+Final module (code of 53b3890..f28bf2b; later commits are tests/docs only), LLVM
+20.1.2 via Zig 0.15.2, rebuilt byte-identical: `claude-01/Z72APP.BIN`, 666,268
+bytes, SHA-256 `97c8185d0b53d54c77d19d0f8131a7e9bd0098fc369bb69f9f2c60aa000cf20c`.
+The unchanged base reproduces the placement build 09ace0b3... exactly.
+
+- New `tests/test_native_options.py`: 7 compiled ARM/Unicorn tests pass (Yes
+  wrapper order and argument pass-through, ROM map untouched, f2 roles cleared on
+  their own buttons only, unknown header or changed native Yes handler keeps
+  Nikon's reset, DISP defaults = camera screens, old master-off record loads as
+  defaults, master-on record kept then reset, one changed Display leaves the
+  others stock).
+- Placement tests: 13 pass. Upstream cargo tests: 3 passed, 1 fixture test ignored.
+- Assisted r5 emulator (LOADED 11, module 0 in every run), private evidence under
+  `WonderLanternZ7/.private/builds/20261211-z7ii-native-options/claude-01/final/`,
+  contact sheets `sheet-1-setup-horizon`, `sheet-2-custom-disp`, `sheet-3-reset`:
+  - `setup/`: Shutter sound directly after Beep options, no Silent shutter sound
+    row; its page lists Type, Continuous release, Volume, Preview current sound;
+    Back returns to the row.
+  - `horizon/`: d14 Virtual horizon type after Framing grid display; page title
+    Virtual horizon type with Type A/B/C.
+  - `editor/`, `info/`, `display5/`: DISP root is Display 1-5, Exposure graph,
+    Focal length display (no master row); Display 1 editor has six rows (no Reset
+    preset); Shooting info has the eight items; Display 5 opens its On/Off page
+    and Back returns to it.
+  - `reset-yes/`, `reset-no/`: the confirmation header's map points at the module
+    copy, the other 13 Yes events and the No map are stock; OK on Yes stops first
+    in the module wrapper, then in Nikon's 0x106C690B (same dispatcher return
+    address); OK on No reaches only Nikon's 0x106C6960. After Yes, Nikon's reset
+    does not return to the menu task in the emulator; the unmodified baseline
+    behaves the same (`reset-baseline-01`), so that is the fixture, not the hook.
+    Settings writes are refused in the emulator, so the reset values themselves
+    are covered by the ARM tests, not by QEMU.
+  - The first frame after opening the DISP root showed the focused row as "D";
+    the next capture of the same list renders "Display 1" fully (mid-redraw frame,
+    as noted in placement stage 9). One No run failed at emulator boot before the
+    module loaded and was re-run.
+
+Not established: anything on the camera. Needs the camera: Displays at default
+really are Nikon's own four screens and Display 5 in the cycle, changing one
+Display hands DISP to the module with the others still stock; Reset custom
+settings resets the module items (and saves them) and Nikon finishes its reset;
+Chinese Display names and the renamed rows render; old DISP settings files load
+as described. Chinese captures were not taken (no language switch in the driver).
