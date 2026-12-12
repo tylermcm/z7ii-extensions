@@ -255,3 +255,41 @@ level to the DISP list with the cursor on the row that opened them
 rule (only native leave events). Changed-star predicates: Custom DISP pages
 compares all its saved words with defaults; Virtual horizon style is changed
 when not Type C.
+
+## Stage 9: emulator verification and final build (2026-12-11)
+
+Final module (b751f6a), LLVM 20.1.2 via Zig 0.15.2, reproducible (rebuilt
+byte-identical): `claude-01/Z72APP.BIN`, 665,216 bytes, SHA-256
+09ace0b3507142580acac07750e1d5909711e308fe3dda1e6bb9a6d355402e95.
+Assisted r5 host accepts it (LOADED 11, module 0) in every run.
+
+Evidence under `claude-01/final/` (contact sheets `sheet-1..4`):
+- `ordinary/`: every moved Setup/Photo/Movie/Playback row beside its anchor
+  plus the full installed inventory; Setup has no standalone Exposure graph,
+  Focal length, Virtual horizon, DISP or ISO rows (recorded checks pass).
+- `custom-list/`: a13/a14, d1-d19 (inserted d3/d14, renumbered stock
+  d4-d16, appended d17-d19), e1, f12/f13 with their code images
+  (`code-images.json` holds every visible widget image ID).
+- `rt-*`: one submenu round trip per emulator run. Back (left) returns to
+  the list on the same row for inserted d3/d14 and stock d15, and to the DISP
+  list on the same row for Exposure graph / Focal length display. MENU from
+  any Custom submenu, stock Focus peaking included, goes to the Custom
+  overview, so that is native behaviour.
+
+Fast checks: 13 compiled ARM placement tests pass (2 new: mid-group
+renumbering with native images and group-scoped anchors; anchor outside its
+group falls back). Upstream cargo tests: 3 passed, 1 fixture test ignored.
+
+Not established by the emulator: physical camera behaviour, timing, saving.
+The driver screenshots right after the menu task handles a key, so some
+frames show a list mid-redraw (a truncated or code-less row, a missing
+value); these move between runs and builds and are not treated as
+defects. In both this build and the earlier batch2c build, continuing to
+navigate the Custom list after a submenu round trip sometimes stops the
+menu task from coming back for the next key (driver timeout); a stock
+Playback round trip did not. Not resolved; needs the camera. Known gaps:
+stock submenu headers keep firmware codes (Focus peaking page says d13);
+module submenu headers show no code; My Menu / Recent settings unaudited;
+the header group letter can be hidden after the cursor arrives at an added
+row within the same group in some captures (title helper interaction, see
+stage 7).
