@@ -21,6 +21,7 @@ static const struct z72_placement placements[]={
     P(firmware_info,SETUP,Z72_ANCHOR_END,0),
     P(diagnostics,SETUP,Z72_ANCHOR_END,1),
     P(pixel_shift,PHOTO,0x673,0),
+    P(auto_capture,PHOTO,0x673,1), /* after Pixel shift shooting, last Photo item on the Z 8/Z 9 */
     P(pre_capture,D,0x26c,0), /* after d2 Max. continuous release (Nikon d3) */
     P(photo_highlights,D,Z72_ANCHOR_END,0),
     P(shutter_sound,SETUP,0x517,0),

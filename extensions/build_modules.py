@@ -120,6 +120,8 @@ FEATURES = {
     "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
     # Runs every reset_custom above from Nikon's Reset custom settings (Yes).
     "z72_custom_reset": ("custom_reset/reset.c",),
+    # Fires through the trap focus release engine; watches subject AF recognition jobs.
+    "z72_auto_capture": ("auto_capture/capture.c", "auto_capture/settings.c", "auto_capture/menu.c"),
 }
 AUXILIARY = {
     "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),
