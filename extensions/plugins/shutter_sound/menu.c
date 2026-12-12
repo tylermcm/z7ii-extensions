@@ -4,6 +4,7 @@
 #include "setup_switch.h"
 #include "menu_font.h"
 #include "glyphs.h"
+#include "value_images.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
@@ -17,7 +18,7 @@ enum {
 
 enum { SOUND_ROW_ID=0x2ec0u,
        ROOT_VIEW=0, FILE_VIEW, BURST_VIEW, VOLUME_VIEW, VIEW_COUNT,
-       SOUND_MENU_ROWS=SOUND_CLIP_COUNT+1, VALUE_ACTION=0xd7u, VOLUME_TEXT_SLOT=289u };
+       SOUND_MENU_ROWS=SOUND_CLIP_COUNT+1, VALUE_ACTION=0xd7u };
 
 static struct {
     z72_u32 header[6],title[24],rows[SOUND_MENU_ROWS][7],maps[SOUND_MENU_ROWS];
@@ -30,16 +31,9 @@ static u32 status(void) { return sound_setting(SOUND_FILE) ? 0xd2u : 0xd1u; }
 
 static void refresh_volume_status(void)
 {
-    u32 *row=sound_views[ROOT_VIEW].rows[SOUND_VOLUME];
-    if (!WORD(0xb20287b8u+12*VOLUME_TEXT_SLOT)) {
-        row[4]=0x1001u;
-        row[5]=VALUE_ACTION;
-        return;
-    }
-    char digits[]={(char)('0'+sound_setting(SOUND_VOLUME)),0};
-    NATIVE(0x10636a07u,void,const char *,u32,u32)(digits,VOLUME_TEXT_SLOT,2);
-    row[4]=0x1009u; /* Native right-column text widget. */
-    row[5]=VOLUME_TEXT_SLOT;
+    /* Nikon's own digit picture, as on its numbered settings. */
+    u32 digit=z72_value_digit(sound_setting(SOUND_VOLUME));
+    z72_value_image(sound_views[ROOT_VIEW].rows[SOUND_VOLUME],digit ? digit : VALUE_ACTION);
 }
 
 static void sound_page_init(const z72_u32 *page)

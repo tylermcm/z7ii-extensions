@@ -29,7 +29,6 @@ MEASURED = {chr(c): ADVANCE for c in range(0x20, 0x7f)}
 # Values built at run time rather than from string literals.
 DYNAMIC = {
     'ftp_upload/menu.c': ['0/4', '4/4'],   # selected transfer types
-    'shutter_sound/menu.c': ['1', '5'],    # volume digit
 }
 
 HELPERS = ('text_status', 'set_text_status', 'right_text')

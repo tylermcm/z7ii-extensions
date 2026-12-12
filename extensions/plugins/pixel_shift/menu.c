@@ -4,6 +4,7 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "menu_glyphs.h"
+#include "value_images.h"
 #include "../pixel_merge/entry.h"
 
 typedef z72_u32 u32;
@@ -39,8 +40,13 @@ static u32 status(void) { return pixel_setting(PIXEL_MODE)==PIXEL_OFF ? 0xd1u : 
 
 static u32 row_id(u32 page,u32 row) { return ROW_ID+page*8+row; }
 
-static void text_status(u32 *row,u32 slot,const char *text)
+/* Nikon's picture when it has one, else the text slot. */
+static void text_status(u32 *row,u32 slot,u32 image,const char *text)
 {
+    if (image) {
+        z72_value_image(row,image);
+        return;
+    }
     if (!WORD(0xb20287b8u+12u*slot)) {
         row[4]=0x1001u;
         row[5]=0xd7u;
@@ -55,18 +61,24 @@ static void refresh_page(u32 page)
 {
     if (page==ROOT) {
         static const char *const counts[]={"4","8","16","32"};
+        static const unsigned short count_images[]={0x121,0x138,0xfc,0};
         static const char *const times[]={"0 s","1 s","2 s","3 s","5 s","10 s","OFF"};
-        u32 delay=pixel_setting(PIXEL_DELAY);
+        static const unsigned short time_images[]={
+            0,Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
+        };
+        u32 count=pixel_setting(PIXEL_COUNT),delay=pixel_setting(PIXEL_DELAY),gap=pixel_setting(PIXEL_GAP);
         views[ROOT].rows[0][5]=status();
-        text_status(views[ROOT].rows[1],COUNT_SLOT,counts[pixel_setting(PIXEL_COUNT)]);
-        text_status(views[ROOT].rows[2],DELAY_SLOT,delay ? times[delay] : "OFF");
-        text_status(views[ROOT].rows[3],GAP_SLOT,times[pixel_setting(PIXEL_GAP)]);
+        text_status(views[ROOT].rows[1],COUNT_SLOT,count_images[count],counts[count]);
+        text_status(views[ROOT].rows[2],DELAY_SLOT,delay ? time_images[delay] : Z72_VALUE_OFF,times[delay]);
+        text_status(views[ROOT].rows[3],GAP_SLOT,time_images[gap],times[gap]);
     } else if (page==CALIBRATION) {
         static const char *const steps[]={"6","7","8","9","10","11","12","13","14"};
+        static const unsigned short step_images[]={0x131,0x136,0x138,0x13e,Z72_VALUE_10,0,0,Z72_VALUE_13,0};
         unsigned result=pixel_calibration_status();
+        u32 x=PIXEL_X_MIN-6u+pixel_setting(PIXEL_X),y=PIXEL_Y_MIN-6u+pixel_setting(PIXEL_Y);
         views[CALIBRATION].title[0]=pixel_text_id(result ? PIXEL_CAL_ARMED_TEXT+result-1u : PIXEL_CAL_TITLE);
-        text_status(views[CALIBRATION].rows[0],X_SLOT,steps[PIXEL_X_MIN-6u+pixel_setting(PIXEL_X)]);
-        text_status(views[CALIBRATION].rows[1],Y_SLOT,steps[PIXEL_Y_MIN-6u+pixel_setting(PIXEL_Y)]);
+        text_status(views[CALIBRATION].rows[0],X_SLOT,step_images[x],steps[x]);
+        text_status(views[CALIBRATION].rows[1],Y_SLOT,step_images[y],steps[y]);
     }
 }
 

@@ -4,6 +4,7 @@
 #include "setup_switch.h"
 #include "menu_font.h"
 #include "glyphs.h"
+#include "value_images.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
@@ -11,7 +12,7 @@ typedef z72_u32 u32;
 enum { TEXT_TITLE,TEXT_START,TEXT_COUNT,TEXT_SHUTTER,TEXT_AF_ON,
        TEXT_EITHER,TEXT_CONTINUOUS,TEXT_ONE,TEXT_TWO,TEXT_THREE,TEXT_FOUR,TEXT_FIVE,
        TEXT_TEN,TEXT_TWENTY,TEXT_END };
-enum { ENABLE_VIEW=1,START_VIEW,COUNT_VIEW,START_SLOT=287,COUNT_SLOT=288 };
+enum { ENABLE_VIEW=1,START_VIEW,COUNT_VIEW,START_SLOT=287 };
 enum { TRAP_MENU_ID=0x2e00, TRAP_MENU_ROWS=7, TRAP_MENU_VIEWS=4 };
 static z72_open_setup_choice open_page;
 
@@ -43,13 +44,16 @@ static void set_text_status(u32 *row,u32 slot,const char *value)
 
 static void refresh_root(void)
 {
-    /* The value column fits four 20 px cells; the choice page keeps the full wording. */
-    static const char *const starts[]={"SW1","AFON","ANY","AUTO"};
-    static const char *const counts[]={"1","2","3","4","5","10","20"};
-    u32 value=trap_options();
+    /* Values with a Nikon picture use it; the rest use the text slot, whose
+     * value column fits four 20 px cells. The choice page keeps the full wording. */
+    static const char *const starts[]={"SW1","AFON","ANY"};
+    u32 value=trap_options(),start=(value>>TRAP_START_SHIFT)&TRAP_START_MASK;
+    u32 shots=value>>TRAP_SHOTS_SHIFT; /* 1-5, 10, 20 shots */
     trap_views[0].rows[0][5]=status();
-    set_text_status(trap_views[0].rows[1],START_SLOT,starts[(value>>TRAP_START_SHIFT)&TRAP_START_MASK]);
-    set_text_status(trap_views[0].rows[2],COUNT_SLOT,counts[value>>TRAP_SHOTS_SHIFT]);
+    if (start==TRAP_CONTINUOUS) z72_value_image(trap_views[0].rows[1],Z72_VALUE_AUTO);
+    else set_text_status(trap_views[0].rows[1],START_SLOT,starts[start]);
+    z72_value_image(trap_views[0].rows[2],shots<5u ? z72_value_digit(shots+1u) :
+                                          shots==5u ? Z72_VALUE_10 : Z72_VALUE_20);
 }
 
 static u32 trap_show(z72_u32 view)

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "reference.h"
 #include "setup_switch.h"
+#include "value_images.h"
 
 #define WORD Z72_SWITCH_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
@@ -46,24 +47,26 @@ const struct z72_menu_resources composition_resources={
     .labels=REFERENCE_LABELS-1,.label=resource,.bind=bind_resources
 };
 
-static void text_status(u32 row,u32 slot,const char *text)
+/* Nikon's picture when it has one, else the text slot. */
+static void text_status(u32 row,u32 slot,u32 image,const char *text)
 {
     u32 *item=lists[ROOT].rows[row];
-    if (WORD(0xb20287b8u+12*slot)) {
+    if (image) z72_value_image(item,image);
+    else if (text && WORD(0xb20287b8u+12*slot)) {
         CALL(0x10636a07u,void,const char *,u32,u32)(text,slot,2);
         item[4]=0x1009;
         item[5]=slot;
-    }
+    } else z72_value_image(item,Z72_VALUE_NONE);
 }
 
 static void refresh_root(void)
 {
-    static const char *const slots[]={"1","2","3","4","5","6"};
     static const char *const ratings[]={"10%","25%","50%","75%","100%","20%",
                                         "30%","40%","60%","70%","80%","90%"};
-    u32 options=composition_options();
-    text_status(0,IMAGE_TEXT_SLOT,slots[composition_slot(options)]);
-    text_status(1,OPACITY_TEXT_SLOT,ratings[composition_opacity(options)]);
+    u32 options=composition_options(),opacity=composition_opacity(options);
+    text_status(0,IMAGE_TEXT_SLOT,z72_value_digit(composition_slot(options)+1u),0);
+    text_status(1,OPACITY_TEXT_SLOT,opacity==2u ? Z72_VALUE_50_PERCENT :
+                                    opacity==4u ? Z72_VALUE_100_PERCENT : 0,ratings[opacity]);
     lists[ROOT].rows[2][5]=options&REFERENCE_BOOT ? 0xd2u : 0xd1u;
 }
 

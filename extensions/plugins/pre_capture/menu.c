@@ -3,6 +3,7 @@
 #include "extension_settings.h"
 #include "photo_menu.h"
 #include "setup_switch.h"
+#include "value_images.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
@@ -13,7 +14,7 @@ enum {
     TITLE, SWITCH_TITLE, TIME_TITLE, START_TITLE, TYPE_TITLE, ON, OFF, TIME_03, TIME_05,
     TIME_07, TIME_10, HALF_PRESS, AF_ON, EITHER, RAW_JPEG, JPEG, LABEL_COUNT
 };
-enum { ROW_ID=0x2e80u, TIME_SLOT=296u, START_SLOT, TYPE_SLOT };
+enum { ROW_ID=0x2e80u, TIME_SLOT=296u, START_SLOT };
 static const unsigned char counts[]={4,2,4,3,2};
 static const unsigned char first_label[]={SWITCH_TITLE,ON,TIME_03,HALF_PRESS,RAW_JPEG};
 static const unsigned char shifts[]={0,0,0,2,PRE_TYPE_SHIFT};
@@ -89,14 +90,17 @@ static void text_status(u32 row,u32 slot,const char *text)
 
 static void refresh_root(void)
 {
-    /* The value column fits four 20 px cells; the choice pages keep the full wording. */
-    static const char *const times[]={"0.3s","0.5s","0.7s","1s"};
+    /* Values with a Nikon picture use it; the rest use the text slot, whose
+     * value column fits four 20 px cells. The choice pages keep the full wording. */
+    static const char *const times[]={"0.3s",0,"0.7s",0};
+    static const unsigned short time_images[]={0,Z72_VALUE_HALF_SECOND,0,Z72_VALUE_1S};
     static const char *const starts[]={"SW1","AFON","ANY"};
+    u32 time=options&3u,type=(options>>PRE_TYPE_SHIFT)&1u;
     views[ROOT].rows[0][5]=status();
-    text_status(1,TIME_SLOT,times[options&3u]);
+    if (time_images[time]) z72_value_image(views[ROOT].rows[1],time_images[time]);
+    else text_status(1,TIME_SLOT,times[time]);
     text_status(2,START_SLOT,starts[(options>>2)&3u]);
-    u32 type=(options>>PRE_TYPE_SHIFT)&1u;
-    text_status(3,TYPE_SLOT,type==PRE_TYPE_JPEG ? "JPEG" : "RAW+");
+    z72_value_image(views[ROOT].rows[3],type==PRE_TYPE_JPEG ? Z72_VALUE_JPEG : Z72_VALUE_RAW_JPEG);
 }
 
 void pre_capture_refresh_menu(void)
