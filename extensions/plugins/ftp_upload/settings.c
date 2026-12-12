@@ -131,20 +131,6 @@ const char *ftp_profile_name(u32 profile)
     return profile<FTP_CONFIGS ? names[profile] : "";
 }
 
-#define PROFILE_PATH_BYTES sizeof("A:\\EXTENSIONS\\FTPDEVP1.CFG")
-
-static int profile_path(char path[PROFILE_PATH_BYTES],u32 profile,const char *suffix)
-{
-    static const char prefix[]="A:\\EXTENSIONS\\";
-    char drive=extension_settings_module_drive();
-    if (!drive || profile>=FTP_CONFIGS) return 0;
-    ftp_copy_field(path,prefix);
-    ftp_copy_field(path+sizeof(prefix)-1,ftp_profile_name(profile));
-    ftp_copy_field(path+PROFILE_PATH_BYTES-4,suffix);
-    path[0]=drive;
-    return 1;
-}
-
 static int read_valid_profile(struct ftp_config *config,const char *path)
 {
     return read_config(config,path)==FTP_CONFIG_VALID && ftp_address_valid(config->address);
@@ -157,14 +143,15 @@ int ftp_read_profile(struct ftp_config *config,u32 profile)
         {"A:\\Z72FTP2.CFG","A:\\Z72FTP2.BAK"},
         {"A:\\Z72FTP3.CFG","A:\\Z72FTP3.BAK"}
     };
-    char path[PROFILE_PATH_BYTES];
-    if (!profile_path(path,profile,"CFG")) return 0;
+    const char drive=extension_settings_module_drive();
+    if (!drive || profile>=FTP_CONFIGS) return 0;
+    char path[Z72_SETTINGS_PATH_BYTES];
+    extension_settings_path(path,ftp_profile_name(profile),"CFG");
     if (read_valid_profile(config,path)) return 1;
-    profile_path(path,profile,"BAK");
+    extension_settings_path(path,ftp_profile_name(profile),"BAK");
     if (read_valid_profile(config,path)) return 1;
 
     /* Root files are a read-only fallback on the module's card. */
-    const char drive=path[0];
     for (u32 i=0;i<2;++i) {
         ftp_copy_field(path,legacy[profile][i]);
         path[0]=drive;
@@ -175,10 +162,13 @@ int ftp_read_profile(struct ftp_config *config,u32 profile)
 
 int ftp_write_profile(const struct ftp_config *config,u32 profile)
 {
-    char path[PROFILE_PATH_BYTES],temp[PROFILE_PATH_BYTES],backup[PROFILE_PATH_BYTES];
-    if (!profile_path(path,profile,"CFG") || !extension_settings_directory_ready(path[0]) ||
-        !profile_path(temp,profile,"TMP") || !profile_path(backup,profile,"BAK") ||
-        !config->user[0]) return 0;
+    if (profile>=FTP_CONFIGS || !config->user[0] ||
+        !extension_settings_directory_ready(extension_settings_module_drive())) return 0;
+    char path[Z72_SETTINGS_PATH_BYTES],temp[Z72_SETTINGS_PATH_BYTES],backup[Z72_SETTINGS_PATH_BYTES];
+    const char *name=ftp_profile_name(profile);
+    extension_settings_path(path,name,"CFG");
+    extension_settings_path(temp,name,"TMP");
+    extension_settings_path(backup,name,"BAK");
     _Alignas(64) char data[256];
     const char *fields[]={config->address,config->user,config->password,config->folder};
     const u32 sizes[]={sizeof(config->address),sizeof(config->user),sizeof(config->password),sizeof(config->folder)};

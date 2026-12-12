@@ -8,19 +8,56 @@
 
 建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-当前 v0.33.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机和车辆 AF 使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+当前 v0.34.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机、车辆 AF 和增强人脸识别使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
 We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-The v0.33.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, or Vehicle AF, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The v0.34.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, Vehicle AF, or Enhanced face detection, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.34.0
+
+- 「增强人脸识别」现支持「宽区域 AF（L－人物）」和主体识别设为「人物」的 C1／C2。人头和眼睛补检受当前对焦框限制，移动或调整对焦框后会丢弃旧结果。 [增强人脸识别](docs/enhanced-face-detection.md)
+- **Enhanced face detection** now supports **Wide-area AF (L-people)** and C1/C2 with **Subject detection** set to **People**. Supplemental head and eye candidates are limited to the active focus area. Moving or resizing the area discards results from the previous area. [Enhanced face detection](docs/enhanced-face-detection.md#english)
+- 新增「屏幕截图」。在 f2 自定义控制中分配按键，单按可保存菜单、实时取景或回放信息。在设定菜单可选择 JPEG、BMP，或同时保存两种格式。默认仅保存 JPEG。JPEG 使用原厂照片编号，可在机内回放和放大。 [屏幕截图](docs/screen-capture.md)
+- Added **Screen capture**. Assign a button in f2 Custom controls and press it once to save a menu, live view, or playback information. Choose JPEG, BMP, or both in the Setup Menu. JPEG is selected by default, uses the camera’s photo numbering, and supports in-camera playback and zoom. [Screen capture](docs/screen-capture.md#english)
+- 新增「星光视图」，可在照片拍摄菜单开启，在暗光下提亮照片实时取景的暗部。 [星光视图](docs/starlight-view.md)
+- Added **Starlight view** in the Photo Shooting Menu to lift shadows in low-light photo live view. [Starlight view](docs/starlight-view.md#english)
+- 赞美 [tylermcm](https://github.com/tylermcm) 贡献「屏幕截图」和「星光视图」。 [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13) · [PR #12](https://github.com/JKWTCN/z7ii-extensions/pull/12)
+- Thanks to [tylermcm](https://github.com/tylermcm) for contributing Screen capture and Starlight view. [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13) · [PR #12](https://github.com/JKWTCN/z7ii-extensions/pull/12)
+
+## v0.33.2
+
+- 修复 FX 4K 视频慢门再次开录时快门可能回到 1/30 秒、片头先暗后亮的问题。开录时沿用取景时选定的慢门曝光。[视频慢门](docs/movie-slow-shutter.md#v0332)
+- 缩短片头第一张画面的停留时间，改善 MP4／AAC 封装兼容性。若遇到异常，请在停录后、下次开录前[导出日志](docs/firmware-version.md#导出日志--export-log)。
+- 修复从 FAT32 SD 卡加载模块后无法保存设置或导出日志的问题。已在 Z 7II 上通过实机复测。FAT32 使用 `Z72EXT/`，exFAT 仍使用 `EXTENSIONS/`。[配置目录与迁移](docs/quick-start.md#配置目录)
+- 修复照片后屏自定义 DISP 开启水平仪时，切换到「静音拍摄」后静音图标消失的问题。静音图标跟随当前预设的「其他信息」开关。 [自定义 DISP 页面](docs/custom-disp.md#v0332)
+- 新增照片拍摄菜单「增强人脸识别」。首次使用为 ON。支持在人像自动区域 AF 中补充人头和眼睛候选，可在菜单关闭。[增强人脸识别](docs/enhanced-face-detection.md)
+- FX 4K recording now keeps the slow shutter speed selected in live view. This fixes a return to 1/30 s on subsequent takes and a dark start followed by a jump in brightness. [Movie slow shutter](docs/movie-slow-shutter.md#v0332)
+- Reduced the initial frame hold and improved MP4/AAC compatibility. If a problem occurs, [export the log](docs/firmware-version.md#导出日志--export-log) after stopping and before the next take.
+- Fixed an issue that prevented the camera from saving settings or exporting logs when it loaded the module from a FAT32 SD card. Verified on a Z 7II. FAT32 cards now use `Z72EXT/`. The exFAT folder remains `EXTENSIONS/`. [Settings and migration](docs/quick-start.md#settings-folder)
+- Fixed a missing Silent photography icon on custom photo DISP pages when the virtual horizon was enabled. The icon follows the current preset’s Other information setting. [Custom DISP pages](docs/custom-disp.md#v0332)
+- Added **Enhanced face detection** to the Photo Shooting Menu. It starts ON on first use and can supplement head and eye candidates in Auto-area AF (people).  [Enhanced face detection](docs/enhanced-face-detection.md#english)
+
+## v0.33.1
+
+- 修复 C1/C2 放大区域框换色时，取景画面可能出现彩线的问题。已通过 Z 7 II 实机验证。「导出日志」保留了区域框诊断信息。[自定义宽区域 AF](docs/custom-wide-area-af.md#v0331) · [导出日志](docs/firmware-version.md#导出日志--export-log)
+- 修复进入实时取景后，照片 f2 自定义控制可能导致「视频慢门 (M)」无法切换到 ON 的问题。[视频慢门](docs/movie-slow-shutter.md#v0331)
+- 修复波形图与 Open Gate 的冲突。现在可以按任意顺序启用两者，同时保留 Open Gate 录像时的编码元数据重读功能。[曝光图表](docs/histogram-horizon.md#v0331) · [Open Gate 视频](docs/movie-open-gate.md#v0331)
+- 修复照片后屏息屏唤醒后自定义 DISP 可能回到第一页的问题。已在 Z 7 II 上确认唤醒后仍显示极简页。[自定义 DISP 页面](docs/custom-disp.md#v0331)
+- 主核组合模块构建时自动检查 Inline Hook 冲突，发现入口或跳板重叠、直接读取被改写的指令等问题时报告地址和源码位置并停止构建。[构建检查](docs/inline-hook-checks.md)
+- Fixed colored lines that could appear in live view when an enlarged C1/C2 focus-area box changed color. Verified on a Z 7 II. **Export log** includes diagnostics for the focus-area box. [Custom wide-area AF](docs/custom-wide-area-af.md#english) · [Export log](docs/firmware-version.md#导出日志--export-log)
+- Fixed an issue where photo f2 Custom controls could prevent **Extended shutter speeds (mode M)** from switching on after entering live view. [Movie slow shutter](docs/movie-slow-shutter.md#v0331)
+- Fixed a conflict between Waveform and Open Gate. Either can now be enabled first, and Open Gate can still retry reads of invalid encoder metadata during recording. [Exposure graph](docs/histogram-horizon.md#v0331) · [Open Gate](docs/movie-open-gate.md#v0331)
+- Fixed an issue that could reset Custom DISP to the first page when the rear monitor woke up in photo mode. Verified on a Z 7 II with the Minimal page selected. [Custom DISP pages](docs/custom-disp.md#v0331)
+- Main module builds now check for inline hook conflicts. Overlapping sites or branch islands and direct reads of patched instructions stop the build with the affected addresses and source locations. [Build checks](docs/inline-hook-checks.md#english)
 
 ## v0.33.0
 

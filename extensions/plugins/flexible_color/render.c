@@ -1,12 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 #include "flexible.h"
-#include "display_state.h"
 #include "extension_settings.h"
-#include "flexible_live_color.h"
 #include "np3_calibration.h"
+#include "color_publisher.h"
 
 #define CLOUD_PC_PHOTO_DESCRIPTOR 0xb29a33d0u
-#define SHOOTING_MODE 0xb25519b8u
 static void cloud_start_in_photo_view(void);
 static void cloud_refresh_selection(void);
 static void cloud_before_capture(void);
@@ -26,11 +24,6 @@ static enum z72_style_chroma_mode cloud_active_chroma(void);
 #define CLOUD_ROOT_WORDS 53u
 #define CLOUD_PUBLISH_TARGETS 0xb18095c4u
 
-/* Both workers and the two running-update upload helpers call this entry.
- * The island shares the unused code-cache padding with the f2 island. */
-static const struct z72_inline_site cloud_publish_site={
-    .site=0x102e49feu,.original=0x41f0e92du,.continuation=0x4604460du,.island=0x100fffc8u
-};
 /* Hook the running update inside the writer shared by photo and movie. */
 static const struct z72_inline_site cloud_update_site={
     .site=0x10268cc0u,.original=0xfc01f057u,.continuation=0x1144f8d6u,.island=0x100fffb8u
@@ -110,26 +103,14 @@ static u32 cloud_publish_target(u32 bank)
     return WORD(CLOUD_PUBLISH_TARGETS+4u*(bank+1u));
 }
 
-/* Replay the checked PUSH.W in module text and continue at the next Thumb
- * instruction. The publisher's original entry can now branch to the hook. */
-__attribute__((naked,noinline,aligned(4)))
-static u32 cloud_publish_original(u32,const u32 *,u32,u32);
-
-static u32 cloud_publish_original(u32 handle __attribute__((unused)),
-                                  const u32 *root __attribute__((unused)),
-                                  u32 a __attribute__((unused)),u32 b __attribute__((unused)))
-{
-    __asm__ volatile("push.w {r4-r8,lr}\n ldr.w pc,[pc,#0]\n .word 0x102e4a03");
-}
-
 static u32 cloud_publish(u32 handle,const u32 *root,u32 a,u32 b)
 {
     if(!__atomic_load_n(&cloud_publisher_active,__ATOMIC_ACQUIRE) || !cloud_pipeline_photo())
-        return cloud_publish_original(handle,root,a,b);
+        return z72_color_publisher_forward(handle,root,a,b);
     FN(0x103d5919u,void,u32 *)(cloud_style_mutex);
     if(!cloud_pipeline_photo()) {
         FN(0x103d58fbu,void,u32 *)(cloud_style_mutex);
-        return cloud_publish_original(handle,root,a,b);
+        return z72_color_publisher_forward(handle,root,a,b);
     }
     u32 target=2;
     if((handle==cloud_publish_target(0) || handle==cloud_publish_target(1)) &&
@@ -145,7 +126,7 @@ static u32 cloud_publish(u32 handle,const u32 *root,u32 a,u32 b)
                 root,cloud_active_style(),cloud_style_enabled,cloud_active_chroma());
     }
     const u32 *forward=prepared==1 ? cloud_style->transaction.root : root;
-    u32 result=cloud_publish_original(handle,forward,a,b);
+    u32 result=z72_color_publisher_forward(handle,forward,a,b);
     if(!result && prepared>=0) {
         z72_style_commit(&cloud_style->states[target],&cloud_style->transaction);
         if(!target) cloud_live_published(root,&cloud_style->transaction);
@@ -167,9 +148,7 @@ static u32 cloud_running_update(u32 bank,const void *request)
 
 static u32 cloud_pipeline_prepare(void)
 {
-    if(CLOUD_CAPTURE_POLICY>2 || z72_np3_hash((const void *)cloud_publish_site.site,1372)!=0x4e0c5884u ||
-       z72_np3_hash((const void *)0x103d58d0u,140)!=0x555f2eddu ||
-       z72_np3_hash((const void *)0x103d1e5cu,58)!=0x3099b367u)
+    if(CLOUD_CAPTURE_POLICY>2 || !z72_color_publisher_prepare())
         return 1;
     for(u32 i=0;i<sizeof(cloud_capture_slots)/sizeof(cloud_capture_slots[0]);++i)
         if(WORD(cloud_capture_slots[i])!=CLOUD_CAPTURE_ACTION) return 1;
@@ -191,7 +170,6 @@ static u32 cloud_rendered;
 static u32 cloud_rendered_stock_id;
 static u32 cloud_live_applied;
 static u32 cloud_live_ready;
-static struct z72_live_color cloud_color_action;
 static u32 cloud_boot_profile,cloud_boot_requests;
 static u32 cloud_boot_first_generated,cloud_boot_updates;
 u32 cloud_confirmed,cloud_restore_pending,cloud_restore_last_attempt;
@@ -199,8 +177,7 @@ static u32 cloud_restore_refreshes;
 
 u32 cloud_photo_mode(void)
 {
-    u32 mode=*(volatile unsigned char *)0xb2018820u;
-    return !WORD(SHOOTING_MODE) && (mode<5u || mode>7u);
+    return z72_color_photo_mode();
 }
 
 u32 cloud_requested_profile(void)
@@ -286,7 +263,7 @@ static u32 cloud_generate_live_color(const u32 *source,const u32 *output)
        cloud_selected_profile()!=index ||
        !__atomic_compare_exchange_n(&cloud_boot_requests,&requests,requests+1,0,
                                     __ATOMIC_RELAXED,__ATOMIC_RELAXED))
-        return FN(Z72_LIVE_COLOR_GENERATE,u32,const u32 *,const u32 *)(source,output);
+        return z72_color_generate_native(source,output);
     /* The native caller owns this 24-byte record on its stack. Its +0x14
      * reaches the generators as the full-rebuild flag. Mode 3 skips CPXS
      * even with that flag set. Use full mode for this one local request. */
@@ -294,16 +271,10 @@ static u32 cloud_generate_live_color(const u32 *source,const u32 *output)
     z72_style_copy(input,source,sizeof(input));
     ((unsigned char *)input)[0x14]=1;
     ((unsigned char *)input)[0x15]=0;
-    u32 result=FN(Z72_LIVE_COLOR_GENERATE,u32,const u32 *,const u32 *)(input,output);
+    u32 result=z72_color_generate_native(input,output);
     if(!requests)
         __atomic_store_n(&cloud_boot_first_generated,1,__ATOMIC_RELEASE);
     return result;
-}
-
-static u32 cloud_live_color_action(void *context)
-{
-    u32 entry=cloud_pipeline_photo() ? (u32)cloud_color_action.code+3u : Z72_LIVE_COLOR_STOCK;
-    return FN(entry,u32,void *)(context);
 }
 
 static void cloud_live_published(const u32 *root,const struct z72_style_transaction *transaction)
@@ -338,7 +309,7 @@ static void cloud_publish_live(u32 previous,u32 index)
         FN(0x10361035u,void,void *,u32)(root,sizeof(root));
         if(z72_style_prepare(&cloud_style->states[0],&cloud_style->transaction,root,cloud_active_style(),
                               1,cloud_active_chroma())==1 && cloud_style->transaction.applied) {
-            FN(0x102e56c9u,void,u32,const u32 *)(handle,cloud_style->transaction.rgb_pointers);
+            z72_color_publisher_rgb(handle,cloud_style->transaction.rgb_pointers,cloud_style->states[0].matrix);
             for(u32 i=0;i<12;++i)
                 FN(0x1036bf89u,void,u32,u32,u32)(handle,i,cloud_style->transaction.cpxs_pointers[i]);
             /* Stock live action finishes with this target's commit. Do not
@@ -531,21 +502,10 @@ u32 cloud_picker_ready(void)
     return __atomic_load_n(&cloud_picker_installed,__ATOMIC_ACQUIRE);
 }
 
-static u32 cloud_photo_live_ready(void)
-{
-    /* The shooting app may still be selected while the menu or playback task owns the screen. */
-    u32 menu=CLOUD_BYTE(0xb1824f0cu),playback=CLOUD_BYTE(0xb1828174u);
-    u32 op=CLOUD_BYTE(0xb202be70u);
-    return cloud_photo_mode() && !CLOUD_BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu &&
-           !WORD(0xb181dabcu) && (menu<1 || menu>3) && (playback<1 || playback>3) &&
-           (op==0 || op==2 || op==5) && !CLOUD_BYTE(0xb202be70u+0x1a6) &&
-           (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u) && WORD(CLOUD_LIVE_CONTROLLER+4);
-}
-
 int cloud_install_hook(const struct z72_inline_site *site,u32 target,int entry)
 {
     for(u32 attempt=0;attempt<4;++attempt) {
-        while(!cloud_photo_live_ready()) FN(0x103dc539u,void,u32)(50);
+        while(!z72_color_photo_ready()) FN(0x103dc539u,void,u32)(50);
         if(!cloud_menu_ready()) return 0;
         enum z72_inline_result result=entry ? z72_inline_entry_install(site,target) : z72_inline_call_install(site,target);
         if(result!=Z72_INLINE_BUSY) return result==Z72_INLINE_READY;
@@ -558,7 +518,17 @@ static int cloud_install_publisher(void)
 {
     const u32 update=(u32)cloud_running_update;
     if(!cloud_install_hook(&cloud_update_site,update,0)) return 0;
-    if(cloud_install_hook(&cloud_publish_site,(u32)cloud_publish,1)) return 1;
+    for(u32 attempt=0;attempt<4;++attempt) {
+        while(!z72_color_photo_ready()) FN(0x103dc539u,void,u32)(50);
+        if(!cloud_menu_ready()) break;
+        enum z72_inline_result result=z72_color_publisher_install(0);
+        if(result==Z72_INLINE_READY) {
+            z72_color_publisher_bind(cloud_publish);
+            return 1;
+        }
+        if(result!=Z72_INLINE_BUSY) break;
+        FN(0x103dc539u,void,u32)(50);
+    }
     z72_inline_call_restore(&cloud_update_site,update);
     return 0;
 }
@@ -566,7 +536,7 @@ static int cloud_install_publisher(void)
 static void cloud_init(void)
 {
     /* The task may first run after the camera changes modes again. */
-    while(!cloud_photo_live_ready())
+    while(!z72_color_photo_ready())
         FN(0x103dc539u,void,u32)(50);
     if(!cloud_menu_ready() || cloud_pipeline_prepare()) return;
     void *owner=cloud_allocate_storage();
@@ -579,11 +549,15 @@ static void cloud_init(void)
 
     cloud_pipeline_install();
     cloud_restore_pending=cloud_confirmed ? CLOUD_RESTORE_NEW : CLOUD_RESTORE_DONE;
-    if(cloud_confirmed && cloud_catalog->profiles[cloud_confirmed-1].profile.base==Z72_NP3_FLEXIBLE_BASE &&
-       !z72_live_color_prepare(&cloud_color_action,(u32)cloud_generate_live_color)) {
+    if(cloud_confirmed && cloud_catalog->profiles[cloud_confirmed-1].profile.base==Z72_NP3_FLEXIBLE_BASE) {
         __atomic_store_n(&cloud_boot_profile,cloud_confirmed,__ATOMIC_RELEASE);
-        for(u32 i=0;i<sizeof(z72_live_color_slots)/sizeof(z72_live_color_slots[0]);++i)
-            WORD(z72_live_color_slots[i])=(u32)cloud_live_color_action;
+        enum z72_inline_result result=Z72_INLINE_BUSY;
+        for(u32 attempt=0;attempt<4 && result==Z72_INLINE_BUSY;++attempt) {
+            result=z72_color_generator_install(cloud_generate_live_color,cloud_pipeline_photo);
+            if(result==Z72_INLINE_BUSY) FN(0x103dc539u,void,u32)(50);
+        }
+        if(result!=Z72_INLINE_READY)
+            __atomic_store_n(&cloud_boot_profile,0,__ATOMIC_RELEASE);
     }
     cloud_restore_at_startup();
     cloud_install_menu();
@@ -600,7 +574,7 @@ static void cloud_init_task(void *unused)
 /* Start the SD scan off the GUI task once native photo live view is active. */
 static void cloud_start_in_photo_view(void)
 {
-    if(__atomic_load_n(&cloud_init_started,__ATOMIC_ACQUIRE) || !cloud_photo_live_ready() ||
+    if(__atomic_load_n(&cloud_init_started,__ATOMIC_ACQUIRE) || !z72_color_photo_ready() ||
        !extension_settings_module_drive())
         return;
     static u32 task[8],descriptor[7];

@@ -689,6 +689,8 @@ void z72_f2_install(void)
                 confirm=af_menu_clear;
             }
             const u32 *native=(const u32 *)WORD(stock[4]+source*4);
+            /* A direct assignment on a native button uses the stock confirmation exit. */
+            u32 confirm_destination=action && !action->open && !added_button ? 0x431 : 0x430;
             for (u32 i=0;i<AF_MENU_EVENTS;++i) {
                 u32 *entry=af_menu_events[offset+row][i];
                 for (u32 col=0;col<4;++col) entry[col]=generic[i*4+col];
@@ -697,7 +699,10 @@ void z72_f2_install(void)
                 if (pick || ev==0x252 || ev==0x27f) {
                     entry[1]=entry[2]=0; entry[3]=0x430;
                     if (added_button || action) {
-                        if (pick) entry[1]=(u32)confirm;
+                        if (pick) {
+                            entry[1]=(u32)confirm;
+                            entry[3]=confirm_destination;
+                        }
                     } else {
                         /* Preserve the original confirmation and help routes for stock keys. */
                         u32 wanted=ev==0x25c ? 0x257 : ev;
@@ -716,7 +721,7 @@ void z72_f2_install(void)
                 }
             }
             if (confirm)
-                z72_f2_add_right(af_menu_events[offset+row],AF_MENU_EVENTS,(u32)confirm,0x430);
+                z72_f2_add_right(af_menu_events[offset+row],AF_MENU_EVENTS,(u32)confirm,confirm_destination);
             af_menus[button].maps[row]=(u32)af_menu_events[offset+row];
         }
         offset+=count+choices;

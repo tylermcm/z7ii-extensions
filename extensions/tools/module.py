@@ -87,22 +87,25 @@ def from_elf(data, *, slave=False):
 
 
 def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", include_dirs=(), defines=(),
-          target_cpu=None):
+          target_cpu=None, check_sources=None):
     if slave:
         include_dirs = (*include_dirs, ROOT / 'sdk/abi')
     with tempfile.TemporaryDirectory(prefix='z72-native-module-') as folder:
         elf = Path(folder) / 'module.elf'
         cpu = target_cpu or ('cortex-a7' if slave else 'cortex-a9')
+        compiler = ['clang', '--target=arm-none-eabi', '-mcpu=' + cpu, '-mthumb',
+                    '-mfloat-abi=soft', '-Os', '-fPIC', '-fvisibility=hidden',
+                    '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
+                    '-fno-asynchronous-unwind-tables', '-fno-stack-protector',
+                    '-Wall', '-Wextra', '-Werror', *[f'-I{path}' for path in include_dirs],
+                    *[f'-D{name}' for name in defines], '-I', sdk_dir, '-I', sdk_dir / 'abi']
+        sources = (source, *additional_sources)
+        if check_sources:
+            check_sources(compiler, sources)
         objects = []
-        for index, unit in enumerate((source, *additional_sources)):
+        for index, unit in enumerate(sources):
             obj = Path(folder) / f'module-{index}.o'
-            subprocess.run(['clang', '--target=arm-none-eabi', '-mcpu=' + cpu, '-mthumb',
-                            '-mfloat-abi=soft', '-Os', '-fPIC', '-fvisibility=hidden',
-                            '-ffreestanding', '-fno-builtin', '-fno-unwind-tables',
-                            '-fno-asynchronous-unwind-tables', '-fno-stack-protector',
-                            '-Wall', '-Wextra', '-Werror', *[f'-I{path}' for path in include_dirs],
-                            *[f'-D{name}' for name in defines], '-I', sdk_dir, '-I', sdk_dir / 'abi',
-                            '-c', unit, '-o', obj], check=True)
+            subprocess.run([*compiler, '-c', unit, '-o', obj], check=True)
             objects.append(obj)
         subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld', '-T', sdk_dir / 'module.ld',
                         '--emit-relocs', '--no-undefined', *objects, '-o', elf], check=True)

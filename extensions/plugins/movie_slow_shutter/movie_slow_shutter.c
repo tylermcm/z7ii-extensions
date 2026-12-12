@@ -57,7 +57,7 @@ static const struct movie_format hd={
 static const struct movie_format uhd={
     2u,0u,0x10u,3826u,2158u,5744u,
     3840u,2160u,3984u,2176u,128u,0x848700u,0xc6cc00u,
-    UHD_EXTRA_SPEEDS,2u,2u,160u
+    UHD_EXTRA_SPEEDS,1u,1u,160u
 };
 
 struct movie_rate {
@@ -144,19 +144,47 @@ static int sensor_mode_matches(const struct movie_rate *rate)
            BYTE(SENSOR+0x5au)==rate->setting && BYTE(SENSOR+0x5bu)==0u;
 }
 
-static int target_sensor(void)
+static int recording_source_matches(void)
 {
     const u32 num=WORD(FPS_NUM), den=WORD(FPS_DEN);
     const struct movie_format *format=clip_rate->format;
+    /* UHD submits the validated YUV descriptor at 10269F5E. The native
+     * input task can refill either RAW bank (102384D4) between clips.
+     * Only the HD early ISP path addresses RAW slots by index. */
     return (clip_rate->setting==5u ? den && den<=0xffffffffu/25u && num==25u*den :
             num==clip_rate->numerator && den==clip_rate->denominator) &&
-           sensor_mode_matches(clip_rate) && z72_raw_geometry_matches(format->raw_type,2u,
-               format->raw_width,format->raw_height,format->raw_stride);
+           z72_raw_layout_matches(format->raw_type,2u,format->raw_width,format->raw_height,format->raw_stride) &&
+           (format==&uhd || z72_raw_slots_match());
+}
+
+static int target_sensor(void)
+{
+    return sensor_mode_matches(clip_rate) && recording_source_matches();
 }
 
 static int target_recording(void)
 {
     return recording() && target_sensor() && manual_movie();
+}
+
+static void trace_startup_timeout(void)
+{
+    const struct movie_format *format=clip_rate->format;
+    TRACE(startup_recording,recording());
+    TRACE(startup_manual,manual_movie());
+    TRACE(startup_type,BYTE(CAPTURE_TYPE));
+    TRACE(startup_pending,WORD(PENDING_STOP));
+    TRACE(startup_layout,z72_raw_layout_matches(format->raw_type,2u,format->raw_width,
+                                                format->raw_height,format->raw_stride));
+    TRACE(startup_slots_match,z72_raw_slots_match());
+    TRACE(startup_num,WORD(FPS_NUM));
+    TRACE(startup_den,WORD(FPS_DEN));
+    TRACE(startup_mode,BYTE(SENSOR));
+    TRACE(startup_rate,BYTE(SENSOR+0x5au));
+    TRACE(startup_policy,BYTE(SENSOR+0x5bu));
+    TRACE(request_rate,BYTE(SENSOR_REQUEST+0x24u));
+    TRACE(request_policy,BYTE(SENSOR_REQUEST+0x38u));
+    TRACE(startup_timeout,1u);
 }
 
 static u32 slow_selection(void)
@@ -182,6 +210,16 @@ static u32 vfr_setup_failed;
 static void encoder_task(u32 events)
 {
     if ((events&1u) && !BYTE(RAW_ENCODER_PHASE)) {
+        __atomic_add_fetch(&trace.clip_number,1u,__ATOMIC_RELAXED);
+        TRACE(startup_posts,0u);
+        TRACE(startup_slots_match,0xffffffffu);
+        TRACE(startup_timeout,0u);
+        TRACE(preview_start,0u);
+        TRACE(first_input_ms,0u);
+        TRACE(first_period_us,0u);
+        TRACE(first_bundle,0u);
+        TRACE(start_repeats,0u);
+        TRACE(start_spread_ms,0u);
         TRACE(checkpoint,REC_START);
         TRACE(start_events,events);
         TRACE(arguments,WORD(ENCODER_ARGS+0x64u));
@@ -436,7 +474,16 @@ static int valid_preview_timing(const struct movie_rate *rate,u32 setting,u32 po
 
 static int carry_preview_shutter(const struct movie_rate *rate,u32 tv)
 {
-    return rate->format==&hd && tv!=NO_SLOW_TV && tv>=TV_4;
+    if (tv==NO_SLOW_TV) return 0;
+    if (rate->format==&hd)
+        return tv>=TV_4 && __atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)==rate;
+    /* The first native REC timing request can precede MOVS_RF startup. */
+    if (vfr_active()) return vfr.preview_start && clip_rate==rate &&
+        __atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
+    return __atomic_load_n(&capture,__ATOMIC_ACQUIRE)==CAPTURE_IDLE &&
+           !BYTE(RAW_ENCODER_PHASE) && WORD(ENCODER_SLOT)==(u32)encoder_task &&
+           __atomic_load_n(&enabled,__ATOMIC_ACQUIRE) && supported_settings()==rate;
 }
 
 static int same_tv(u32 unit,u32 tv)
@@ -464,7 +511,7 @@ static u32 live_timing(const volatile u32 *request)
     u32 copy[0x3cu/4u];
     int applying=0;
     const int owns_preview=rate && previous==rate;
-    const int start_path=!phase && !draining && owns_preview && rate==range &&
+    const int start_path=!phase && !draining && rate==range && (owns_preview || rate->format==&uhd) &&
         (u32)request==SENSOR_REQUEST && BYTE(CAPTURE_TYPE)==rate->format->raw_type &&
         !recorder_stopping() && native_recording_request_ready(rate) && manual_movie();
     const int tail_path=phase==APPLY && draining && BYTE(RAW_MOVIE_PHASE) && (u32)request==SENSOR_REQUEST &&
@@ -503,14 +550,14 @@ static u32 live_timing(const volatile u32 *request)
         const u32 setting=copy[0x24u/4u]&255u, policy=copy[0x38u/4u]&255u;
         if (stable && (preview_path ? valid_preview_timing(rate,setting,policy,draining) :
                        setting==rate->setting && !policy) &&
-            ((follow || preview || was_preview) ? valid_tv && (selected!=NO_SLOW_TV || pending_slow) :
+            ((follow || preview || was_preview || carried) ? valid_tv && (selected!=NO_SLOW_TV || pending_slow) :
              slow_tv(unit,tv,selected) || (phase && slow_tv(unit,tv,clip_tv)) ||
              (applying && same_tv(unit,tv))) &&
             __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==phase && supported_shutter(rate)==selected &&
             !powering_off() && (!preview_path || (preview_window() && preview_type(rate))) &&
             (!tail_path || BYTE(CAPTURE_TYPE)==rate->format->raw_type) &&
             (!carried || (!recorder_stopping() && BYTE(CAPTURE_TYPE)==rate->format->raw_type &&
-             __atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)==rate)) &&
+             carry_preview_shutter(rate,selected))) &&
             (!preview || preview_available(rate))) {
             if (preview && !owns_preview) {
                 const int still_slow=draining && active_unit==TV_UNIT && active_tv<=TV_20*8u;
@@ -670,7 +717,7 @@ static int stock_recording_timing(void)
 
 static int carried_recording_timing(void)
 {
-    if (__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)!=clip_rate || !valid_event_target(clip_rate)) return 0;
+    if (!valid_event_target(clip_rate)) return 0;
     const u32 tv=supported_shutter(clip_rate);
     return carry_preview_shutter(clip_rate,tv) && sensor_shutter_matches(clip_rate,tv);
 }
@@ -688,11 +735,13 @@ static int encoder_ready(u32 retired,int variable)
 static int recording_graph_ready(u32 recorded,int variable)
 {
     /* The audio writer can drain between sparse batches after it has sent
-     * the first video bundle to the muxer. Keep stock timing until then. */
+     * the first video bundle to the muxer. */
     return __atomic_load_n(&output.graph_frames,__ATOMIC_ACQUIRE)>=(variable ? 3u : 1u) &&
            !__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE) && WORD(GRAPH_SLOT)==(u32)video_graph &&
            owns_codec() && codec_accepts_input() &&
-           (!variable || (WORD(RECORDED_MS)>recorded && WORD(VFR_AUDIO_VIDEO_COUNT)));
+           (!variable || (WORD(RECORDED_MS)>recorded &&
+            (vfr.preview_start && vfr.audio_mode ? __atomic_load_n(&vfr.video_written,__ATOMIC_ACQUIRE) :
+             WORD(VFR_AUDIO_VIDEO_COUNT))));
 }
 
 static int run_capture(void)
@@ -703,22 +752,31 @@ static int run_capture(void)
     timing.restored=timing.slow_started=0;
     timing.slow_status=0;
 
-    if (vfr_setup_failed) return CAPTURE_FAILED;
-
     const u32 armed=tick();
     u32 last_post=armed-250u;
     while (!powering_off() && !recorder_stopping() && !target_recording() && tick()-armed<3000u) {
         const u32 now=tick();
-        if (now-last_post>=250u && BYTE(CAPTURE_TYPE)==clip_rate->format->raw_type &&
-            __atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)==clip_rate && !sensor_mode_matches(clip_rate) &&
-            timing_installed && recording_request_ready(clip_rate)) {
+        /* Preview ownership can end before the sensor consumes the REC
+         * selector. Repost only the native request for this running clip. */
+        if (!vfr_setup_failed && now-last_post>=250u && BYTE(CAPTURE_TYPE)==clip_rate->format->raw_type &&
+            !sensor_mode_matches(clip_rate) && timing_installed && recording_request_ready(clip_rate) &&
+            (__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)==clip_rate ||
+             (variable && recording() && recording_source_matches() && manual_movie()))) {
             last_post=now;
+            __atomic_add_fetch(&trace.startup_posts,1u,__ATOMIC_RELAXED);
             CALL(0x103606e5u,u32,u32,u32)(SENSOR_EVENTS,TIMING_EVENT);
         }
         sleep_ms(20);
     }
     if (recorder_stopping()) return CAPTURE_FINISHED;
-    if (powering_off() || !target_recording()) return CAPTURE_FAILED;
+    /* On failed VFR setup the worker can now return a carried exposure
+     * to stock timing with the native recording task running. */
+    if (powering_off() || vfr_setup_failed) return CAPTURE_FAILED;
+    if (!target_recording()) {
+        trace_startup_timeout();
+        return CAPTURE_FAILED;
+    }
+    TRACE(startup_slots_match,z72_raw_slots_match());
     TRACE(checkpoint,REC_TARGET);
 
     if (!install_timing() || !install_graph()) return CAPTURE_FAILED;
@@ -727,16 +785,22 @@ static int run_capture(void)
     const u32 recorded_before=WORD(RECORDED_MS);
     __atomic_store_n(&output.enabled,1u,__ATOMIC_RELEASE);
 
-    /* In HD the first valid native input can already use the preview Tv. */
+    /* A mode initialization can supersede the first carried request. */
     const u32 started=tick();
+    const int preview_start=variable && vfr.preview_start;
+    /* At 1/4 s the first input takes about five exposure periods. */
+    const u32 startup_budget=preview_start ? 8000u : 3000u;
+    if (preview_start && vfr.audio_mode && !__atomic_load_n(&output.graph_frames,__ATOMIC_ACQUIRE) &&
+        allocate_repeats())
+        __atomic_store_n(&vfr.prefix_ready,1u,__ATOMIC_RELEASE);
     u32 retired=WORD(CODEC_RETIRED);
     last_post=started-250u;
-    while (!powering_off() && !recorder_stopping() && target_recording() && tick()-started<3000u) {
+    while (!powering_off() && !recorder_stopping() && target_recording() && tick()-started<startup_budget) {
         const u32 completed=WORD(CODEC_RETIRED);
         if (completed<retired) retired=completed;
         const int carried=carried_recording_timing();
         if ((carried || stock_recording_timing()) && encoder_ready(retired,variable)) break;
-        if (!carried && !stock_period(clip_rate,measured_period()) && tick()-last_post>=250u) {
+        if (!carried && (preview_start || !stock_period(clip_rate,measured_period())) && tick()-last_post>=250u) {
             last_post=tick();
             post_timing(clip_rate);
         }
@@ -786,6 +850,7 @@ static int run_capture(void)
     TRACE(carried,carried);
     TRACE(apply_recorded_ms,WORD(RECORDED_MS));
     TRACE(checkpoint,REC_TIMING_POST);
+    if (variable && carried) __atomic_store_n(&timing.slow_started,1u,__ATOMIC_RELEASE);
     __atomic_store_n(&timing.phase,APPLY,__ATOMIC_RELEASE);
     __atomic_store_n(&preview_rate,0,__ATOMIC_RELEASE);
     isp_early_begin();
@@ -837,13 +902,14 @@ static void worker(void *arg)
             TRACE(timing_status,__atomic_load_n(&timing.slow_status,__ATOMIC_ACQUIRE));
             /* Keep native timing and the graph through a normal stop. */
             const int carry=__atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==APPLY;
+            if (!carry && (!powering_off() || !vfr_active()))
+                __atomic_store_n(&output.enabled,0u,__ATOMIC_RELEASE);
             if (!carry && result!=CAPTURE_FINISHED && !powering_off() && !stopping() && recording() &&
-                __atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)==clip_rate) {
+                (__atomic_load_n(&preview_rate,__ATOMIC_ACQUIRE)==clip_rate ||
+                 (clip_rate->format==&uhd && clip_tv!=NO_SLOW_TV && !stock_period(clip_rate,measured_period())))) {
                 __atomic_store_n(&preview_rate,0,__ATOMIC_RELEASE);
                 post_timing(clip_rate);
             }
-            if (!carry && (!powering_off() || !vfr_active()))
-                __atomic_store_n(&output.enabled,0u,__ATOMIC_RELEASE);
             __atomic_store_n(&capture,CAPTURE_DRAINING,__ATOMIC_RELEASE);
             while (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE)) {
                 isp_early_poll();
@@ -904,7 +970,7 @@ static int slow_shutter_ready(void)
 {
     return WORD(0x11901f2cu)==SHOOTING_MODE && HALF(NATIVE_TIMING&~1u)==0xe92du &&
         HALF(0x103606e4u)==0x3020u && WORD(0x101011f4u)==0x4615b538u &&
-        HALF(0x101017d8u)==0xb538u && HALF(0x1010142eu)==0xb508u &&
+        z72_property_reader_ready() && HALF(0x1010142eu)==0xb508u &&
         HALF(0x106342deu)==0xb510u && shutter_hud_ready();
 }
 

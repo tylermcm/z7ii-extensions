@@ -1,14 +1,82 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
+#include "diagnostics.h"
+#include "inline_call.h"
 
 /* C 1.70 focus overlay's primary drawing method. This runs after the AF
  * display task has built the stock rectangles, before emitting draw commands. */
 #define WIDE_DISPLAY_RENDERER 0xb181a5d8u
 #define WIDE_DISPLAY_DRAW_SLOT (*(volatile z72_u32 *)(WIDE_DISPLAY_RENDERER+4u))
 #define WIDE_DISPLAY_DRAW_NATIVE 0x10767d11u
+#define WIDE_DISPLAY_REQUEST 0xb1fa3dc8u
 
 enum { WIDE_DISPLAY_BITMAP=1, WIDE_DISPLAY_WITH_SUBJECT=7,
-       WIDE_DISPLAY_PITCH_X=16, WIDE_DISPLAY_PITCH_Y=2, WIDE_DISPLAY_BORDER=2 };
+       WIDE_DISPLAY_PITCH_X=16, WIDE_DISPLAY_PITCH_Y=2, WIDE_DISPLAY_BORDER=2,
+       SLOT_BYTES=0x303fu<<7, BANK_SLOTS=5, PIXEL_BYTES=3 };
+
+/* Only the LCD/EVF allocation in 0x106dd554. HDMI has a separate call. */
+static const struct z72_inline_site bitmap_site={
+    .site=0x106dd5beu,.original=0xfa04f759u,.continuation=0xe0047821u,.island=0x100ffee8u
+};
+static u32 bitmap_hook;
+static int enlarged_request;
+static volatile u32 lcd_peak,evf_peak,large_draws,bank_switches,fallbacks;
+
+static void collect(struct z72_diagnostic_log *log)
+{
+    z72_diagnostics_u32(log,"bitmap_hook",bitmap_hook);
+    z72_diagnostics_u32(log,"lcd_peak_bytes",lcd_peak);
+    z72_diagnostics_u32(log,"evf_peak_bytes",evf_peak);
+    z72_diagnostics_u32(log,"large_draws",large_draws);
+    z72_diagnostics_u32(log,"bank_switches",bank_switches);
+    z72_diagnostics_u32(log,"fallbacks",fallbacks);
+}
+const struct z72_diagnostics_source wide_display_diagnostics={"wide_af_bitmap",collect};
+
+/* 0x106369ca spaces the ten LCD/EVF bitmaps by SLOT_BYTES. Format 5
+ * stores two color bytes and one alpha byte per pixel (0x1068fa44).
+ * Keep the logical color ID for the native descriptor and pointer table,
+ * but give an oversized frame the start of its five-slot bank. */
+__attribute__((used,noinline))
+static u32 wide_bitmap_address(u32 slot,unsigned char *request,unsigned short *bitmap,u32 display)
+{
+    if ((u32)request==WIDE_DISPLAY_REQUEST && enlarged_request && slot<2*BANK_SLOTS) {
+        u32 bytes=(u32)bitmap[1]*bitmap[2]*PIXEL_BYTES;
+        volatile u32 *peak=display==1 ? &lcd_peak : &evf_peak;
+        if (bytes>*peak) *peak=bytes;
+        if (bytes>SLOT_BYTES) {
+            ++large_draws;
+            /* A geometry change already flips banks and invalidates all
+             * cached colors. A color-only miss keeps the same bank. In
+             * that case repeat the stock flip and palette selection so
+             * the previous surface stays intact until presentation. */
+            const volatile u32 *valid=(const volatile u32 *)0xb1fa56c0u;
+            for (u32 i=0;i<2*BANK_SLOTS;++i) {
+                if (!valid[i]) continue;
+                CALL(0x106dd51fu,void,u32)(display);
+                CALL(0x106dd49fu,void,u32,unsigned char *)(display,request);
+                slot=Z72_DISPLAY_BYTE(0xb181a614u);
+                *(unsigned char *)bitmap=slot;
+                ++bank_switches;
+                break;
+            }
+            slot=slot<BANK_SLOTS ? 0 : BANK_SLOTS;
+        }
+    }
+    return CALL(0x106369cbu,u32,u32)(slot);
+}
+
+__attribute__((naked)) static void bitmap_address(void)
+{
+    /* At the stock BL, r5 is the request, sp+4 the padded bitmap, r7 the output. */
+    __asm__ volatile("mov r1,r5\n add r2,sp,#4\n mov r3,r7\n b.w wide_bitmap_address");
+}
+
+void wide_display_update(void)
+{
+    if (__atomic_load_n(&bitmap_hook,__ATOMIC_ACQUIRE)==Z72_INLINE_BUSY)
+        __atomic_store_n(&bitmap_hook,z72_inline_call_install(&bitmap_site,(u32)bitmap_address),__ATOMIC_RELEASE);
+}
 
 struct wide_display_rect {
     short x,y,width,height;
@@ -42,8 +110,9 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct wide_display_rect
                                  unsigned char *request,z72_u32 count,z72_u32 display)
 {
     wide_display_draw_fn draw=(wide_display_draw_fn)WIDE_DISPLAY_DRAW_NATIVE;
+    enlarged_request=0;
     if (renderer!=WIDE_DISPLAY_RENDERER || (z72_u32)rect!=0xb1fa3bc0u ||
-        (z72_u32)request!=0xb1fa3dc8u || (display!=1 && display!=4) ||
+        (z72_u32)request!=WIDE_DISPLAY_REQUEST || (display!=1 && display!=4) ||
         !((count==1 && request[0]==WIDE_DISPLAY_BITMAP) ||
           (count==2 && request[0]==WIDE_DISPLAY_WITH_SUBJECT)))
         return draw(renderer,rect,request,count,display);
@@ -79,6 +148,16 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct wide_display_rect
                              enlarged ? WIDE_DISPLAY_PITCH_X : 0);
     wide_display_resize_axis(&resized[0].y,&resized[0].height,height_steps,top,bottom,
                              enlarged ? WIDE_DISPLAY_PITCH_Y : 0);
+    if (enlarged) {
+        u32 pitch=(resized[0].width+WIDE_DISPLAY_PITCH_X-1)&-WIDE_DISPLAY_PITCH_X;
+        u32 capacity=__atomic_load_n(&bitmap_hook,__ATOMIC_ACQUIRE)==Z72_INLINE_READY ?
+            BANK_SLOTS*SLOT_BYTES : SLOT_BYTES;
+        if (pitch*resized[0].height*PIXEL_BYTES>capacity) {
+            ++fallbacks;
+            return draw(renderer,rect,request,count,display);
+        }
+        enlarged_request=1;
+    }
     if (count==2) resized[1]=rect[1];
     return draw(renderer,resized,request,count,display);
 }

@@ -73,9 +73,11 @@ struct z72_feature {
     void (*install_hooks)(void);
     void (*load_settings)(void);
     void (*observe_input)(z72_u32 packet); /* Input task, before the stock handler. */
+    void (*observe_raw_input)(z72_u32 packet); /* Physical packet before F2 remapping. */
     int (*consume_shutter)(z72_u32 callback); /* Physical edge claimed before observers and native dispatch. */
     void (*observe_shutter)(z72_u32 callback); /* Native shutter input task, before dispatch. */
     void (*before_display_packet)(enum z72_display_channel channel,void *message);
+    void (*observe_display_frame)(z72_u32 route,z72_u32 frame); /* Borrowed until native dispatch. */
     int (*consume_secondary_packet)(const void *message); /* Only a feature-owned request. */
     void (*after_secondary_packet)(z72_u32 command,z72_u32 result);
     void (*before_card_peer)(z72_u32 event,z72_u32 packet); /* Card task, before native dispatch/ACK. */

@@ -5,9 +5,9 @@ from pathlib import Path
 import tempfile
 
 if __package__:
-    from .tools import module, wifi_aux
+    from .tools import inline_hooks, module, wifi_aux
 else:
-    from tools import module, wifi_aux
+    from tools import inline_hooks, module, wifi_aux
 
 EXTENSIONS = Path(__file__).resolve().parent
 SDK = EXTENSIONS / "sdk"
@@ -25,7 +25,9 @@ CORE = (
     "core/inline_call.c",
     "core/shutter_input.c",
     "display/display_packets.c",
+    "display/color_publisher.c",
     "display/frame_producers.c",
+    "display/live_frame.c",
     "display/graphics.c",
     "display/lcd_orientation.c",
     "menu/playback_menu.c",
@@ -33,6 +35,7 @@ CORE = (
     "playback/playback.c",
     "menu/feature_labels.c",
     "menu/menu_input.c",
+    "menu/raw_input.c",
     "menu/menu_font.c",
     "menu/movie_menu.c",
     "menu/photo_menu.c",
@@ -73,6 +76,7 @@ FEATURES = {
     "z72_portrait_display": ("portrait_display/layout.c", "portrait_display/draw.c",
                              "portrait_display/input.c", "portrait_display/menu.c"),
     "z72_flexible_color": ("flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c"),
+    "z72_starlight_view": ("starlight_view/boost.c", "starlight_view/menu.c"),
     "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c"),
     "z72_pixel_shift": ("pixel_shift/capture.c", "pixel_shift/menu.c", "pixel_shift/nef.c", "pixel_shift/settings.c"),
     "z72_pre_capture": ("pre_capture/capture.c", "pre_capture/menu.c"),
@@ -84,6 +88,8 @@ FEATURES = {
                               "histogram_horizon/waveform.c", "histogram_horizon/menu.c"),
     "z72_new_horizon": ("new_horizon/display.c", "new_horizon/menu.c"),
     "z72_firmware_info": ("firmware_info/menu.c",),
+    "z72_screenshots": ("screenshots/capture.c", "screenshots/viewport.c",
+                        "screenshots/storage.c", "screenshots/menu.c", "screenshots/jpeg.c"),
     "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
     "z72_shutter_sound": ("shutter_sound/audio.c", "shutter_sound/settings.c", "shutter_sound/menu.c"),
     "z72_trap_focus": ("trap_focus/capture.c", "trap_focus/settings.c", "trap_focus/menu.c"),
@@ -102,6 +108,7 @@ FEATURES = {
     "z72_subject_tracking": ("subject_tracking/tracking.c",),
     # Reacquisition consumes the live session published by subject_tracking.
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
+    "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),
     # Bird AF also supplies a subject option for the custom wide-area presets.
@@ -125,6 +132,7 @@ SLAVE_MODELS = (
     ("BIRD", "bird_af/slave.c", "z72_bird_af_infer"),
     ("AIRCRAFT", "aircraft_af/detector.c", "z72_aircraft_af_infer"),
     ("VEHICLE", "vehicle_af/detect.c", "z72_vehicle_af_infer"),
+    ("PEOPLE", "people_af/slave.c", "z72_people_af_infer"),
 )
 
 def build_wireless(directory):
@@ -162,7 +170,8 @@ def build(*, defines=()):
                             f'const struct z72_feature *const z72_feature_registry[] = '
                             f'{{{entries}}};\n', encoding="ascii")
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=(*SDK_INCLUDE_DIRS, directory),
-                            defines=(f"Z72_MENU_EXTRA_ROWS={len(FEATURES)}", *defines))
+                            defines=(f"Z72_MENU_EXTRA_ROWS={len(FEATURES)}", *defines),
+                            check_sources=inline_hooks.check)
 
 
 def main():
@@ -172,7 +181,10 @@ def main():
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
-    image, report = build()
+    try:
+        image, report = build()
+    except inline_hooks.HookConflict as error:
+        parser.exit(1, f"error: {error}\n")
     if args.slave_output:
         slave, slave_report = build_slave()
     args.output.parent.mkdir(parents=True, exist_ok=True)

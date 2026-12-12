@@ -40,6 +40,11 @@ Once **OG 25** appears in rear-screen live view, use the movie-record button as 
 
 ## 版本更新 / Version history
 
+### v0.33.1
+
+- 修复先启用波形图时，Open Gate 无法重读异常编码元数据的问题。两项功能现在使用独立的跳板。已在 Z 7II 实机验证两种启用顺序。[曝光图表](histogram-horizon.md#v0331)
+- Fixed a conflict that could prevent Open Gate from retrying invalid encoder metadata reads when Waveform was enabled first. The two hooks now use separate branch islands. Both activation orders were verified on a Z 7II. [Exposure graph](histogram-horizon.md#v0331)
+
 ### v0.33.0
 
 - 保留 FX 3:2 读出，MP4 直接输出 ISP 的 2058 × 1372、25p 有效画面，去除右侧 12 列和底部 8 行补边。

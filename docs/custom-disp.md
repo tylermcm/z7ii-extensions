@@ -46,7 +46,7 @@ The global battery percentage setting also applies to movie LCD standby and reco
 | Shooting mode / 拍摄模式 | P, A, S, M, and related modes / P、A、S、M 等模式 |
 | Release mode / 释放模式 | Single-frame, continuous, and related release information / 单张、连拍等释放模式信息 |
 | Focus information / 对焦信息 | Native focus-mode information / 原厂对焦模式信息 |
-| Other information / 其他信息 | Shutter type, white balance, vibration reduction, remaining shot count, and other status widgets / 快门类型、白平衡、防抖、剩余可拍摄张数及其余状态控件 |
+| Other information / 其他信息 | Shutter type, Silent photography icon, white balance, vibration reduction, remaining shot count, and other status widgets / 快门类型、静音拍摄图标、白平衡、防抖、剩余可拍摄张数及其余状态控件 |
 | Focal length display / 焦距显示 | Live focal length reported by an electronic lens, when enabled under **Setup Menu → Focal length display** / 电子镜头报告的实时焦距，需开启「设定菜单 → 焦距显示」 |
 
 In **Framing grid**, choose Off, Follow d12, 2×2, 3×3, 4×4, or Golden ratio for each preset. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when d12 is off. A grid enabled in an older configuration becomes Follow d12. Highlight pattern and threshold come from Photo shooting highlights.
@@ -61,9 +61,19 @@ Rear-LCD live-view presets follow Auto rotate info. The viewfinder, movie mode, 
 
 后屏取景预设遵循「自动旋转信息显示」。取景器、视频、实体 MENU、回放及放大取景沿用原有显示规则。普通取景和已观察到的对焦操作所用的两组 LCD 显示掩码都遵循信息组选项；直方图布局临时扩展对应掩码，完成后恢复。
 
-Preferences are stored in `EXTENSIONS/DISPDEV.CFG` on the module card. DISP presses do not write the current page to the card. The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
+The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
 
-设置保存在加载卡的 `EXTENSIONS/DISPDEV.CFG`。按 DISP 切页不会写卡保存当前页面。「水平仪／水平儀」使用小型补充字库，避免缺字方框。
+「水平仪／水平儀」使用小型补充字库，避免缺字方框。
+
+## Remembering the selected page / 记住当前页面
+
+The rear monitor returns to the selected photo DISP page and its components when it wakes. After a power cycle, the camera restores the last saved page. If that page is disabled, it moves to the next enabled page in the cycle.
+
+照片后屏唤醒后会恢复息屏前的 DISP 页面及其组件。关机再开机时，相机会恢复上次保存的页面。如果该页已禁用，便按循环顺序显示下一个启用页。
+
+Page settings and component choices are stored in `EXTENSIONS/DISPDEV.CFG` on the card that loaded `Z72APP.BIN`. Once you stop switching pages for at least 0.4 seconds, the module saves the final selection to `EXTENSIONS/DISPPAGE.CFG` on the same card when the display is idle.
+
+页面开关和组件设置保存在加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/DISPDEV.CFG`。停止切页至少 0.4 秒后，模块会在显示空闲时把最后选中的页号保存到同卡的 `EXTENSIONS/DISPPAGE.CFG`。
 
 ## Verification / 验证
 
@@ -80,6 +90,16 @@ Local checks execute native visibility and input instructions, including 153 leg
 本地检查执行原厂可见性及按键指令，覆盖 153 个原有显示组合、240 个细分信息组合、两组 LCD 掩码、参数页往返及退出恢复；菜单和配置检查覆盖 48 次选择、旧记录、v8 保存、恢复预设和最后一页保护。原厂列表检查覆盖末项选择、滚动条范围、显示及两页间移动。语言检查覆盖 36 个语言表、864 条标签及 165 个字形轮廓。
 
 ## 版本更新 / Version history
+
+### v0.33.2
+
+- 修复照片后屏自定义 DISP 开启水平仪时，切换到「静音拍摄」后静音图标消失的问题。静音图标跟随当前预设的「其他信息」开关。
+- Fixed a missing Silent photography icon on custom photo DISP pages when the virtual horizon was enabled. The icon follows the current preset’s Other information setting.
+
+### v0.33.1
+
+- 修复照片后屏唤醒后自定义 DISP 可能回到第一页的问题。2026-12-11 在 Z 7 II 上确认，选择「极简」后，息屏再唤醒仍显示极简页。
+- Fixed an issue that could reset Custom DISP to the first page when the rear monitor woke up in photo mode. A Z 7 II test on December 11, 2026 confirmed that the Minimal page stayed selected after wake-up.
 
 ### v0.31.0
 

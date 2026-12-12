@@ -22,6 +22,8 @@ u32 wide_geometry_set(u32 width,u32 height);
 u32 wide_geometry_clear(void);
 u32 wide_display_ready(void);
 void wide_display_install(void);
+void wide_display_update(void);
+extern const struct z72_diagnostics_source wide_display_diagnostics;
 u32 wide_af_live_scale(void);
 u32 wide_size(unsigned index);
 u32 wide_subject(unsigned index);

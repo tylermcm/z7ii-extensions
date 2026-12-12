@@ -242,7 +242,7 @@ static u32 live_metadata_read(u32 ring,u32 dest,u32 bytes)
 static void install_live_metadata_hook(void)
 {
     static const struct z72_inline_site site={
-        .site=0x105a78c8u,.original=0x47ffe92du,.continuation=0x46894604u,.island=0x100fff58u
+        .site=0x105a78c8u,.original=0x47ffe92du,.continuation=0x46894604u,.island=0x100fff50u
     };
     if (load(&og_metadata_hook)!=Z72_INLINE_READY)
         store(&og_metadata_hook,z72_inline_entry_install(&site,(u32)live_metadata_read));

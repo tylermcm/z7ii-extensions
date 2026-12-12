@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-Nikon Z 7II C 1.70 安装加载宿主后，可通过设定菜单的「FTP 上传」将 CFexpress／XQD 或 SD 卡上的 JPEG、NEF、MOV 和 MP4 传到 FTP 服务器。v0.30.0 仍可读取加载卡根目录已有的 FTP 服务器配置。新保存的服务器配置写入该卡的 `EXTENSIONS/`。
+Nikon Z 7II C 1.70 安装加载宿主后，可通过设定菜单的「FTP 上传」将 CFexpress／XQD 或 SD 卡上的 JPEG、NEF、MOV 和 MP4 传到 FTP 服务器。模块仍可读取加载卡根目录的旧服务器配置。新保存的三组配置为 `FTPDEVP1.CFG` 至 `FTPDEVP3.CFG`，与 `FTPDEV.CFG` 一起保存在加载卡的[配置目录](quick-start.md#配置目录)中。FAT32 使用 `Z72EXT/`，exFAT 使用 `EXTENSIONS/`。
 
 FTP 上传、触屏双击选图和 4 MiB TCP 发送缓冲均已在 Z 7II C 1.70 上实机验证。
 
@@ -65,7 +65,7 @@ FTP 上传使用存储卡中的 `DCIM` 拍摄目录，单个文件须小于 4 Gi
 
 ## 4 MiB TCP 发送缓冲
 
-在「设定菜单 → FTP 上传 → 选项 → 使用 4 MiB 内存」选择开启。此选项默认关闭，保存在 `EXTENSIONS/FTPDEV.CFG` 中。相机进入热点（AP）或接入路由器（STA）后会申请这块内存，多张影像连续上传时可以复用。关闭该选项或断开 Wi‑Fi 后，模块会在 TCP 连接释放缓冲后归还内存。内存不足时会使用普通缓冲继续上传，可在「传输状态」选择「更新状态」查看实际的「TCP 发送容量」。
+在「设定菜单 → FTP 上传 → 选项 → 使用 4 MiB 内存」选择开启。此选项默认关闭，保存在 `FTPDEV.CFG` 中。相机进入热点（AP）或接入路由器（STA）后会申请这块内存，多张影像连续上传时可以复用。关闭该选项或断开 Wi‑Fi 后，模块会在 TCP 连接释放缓冲后归还内存。内存不足时会使用普通缓冲继续上传，可在「传输状态」选择「更新状态」查看实际的「TCP 发送容量」。
 
 在本次实机测试中，开启 4 MiB TCP 发送缓冲后，FTP 平均上传速度从约 **2.5 MiB/s** 提升到约 **4.5 MiB/s**，约为原来的 1.8 倍。下方 FileZilla Server 截图中，一次 NEF 传输的平均速度为 **4.63 MiB/s**。实际吞吐会随 Wi‑Fi 信号、存储卡和服务器环境变化。
 
@@ -90,11 +90,11 @@ FTP upload, touchscreen double-tap selection, and the 4 MiB TCP send buffer were
 1. Join the camera hotspot from the PC, or connect both devices to the same LAN using the camera's **Connect to PC → Network settings**. Run `ipconfig` on the PC and use the IPv4 address of the adapter on that LAN. You can connect before or after starting a manual upload. The camera waits for Wi‑Fi and lets you retry pending photos if the connection takes too long.
 2. In FileZilla Server, allow plain FTP in **Server → Configure → Server listeners** on TCP port `21` or the port you choose. Under **Protocol settings → FTP and FTP over TLS (FTPS) → Passive mode**, set a custom range such as `49160–49169`. Enable a password-protected user and map the virtual path `/` to a local upload folder with **Read + Write** access. Use IPv4 on a trusted LAN because plain FTP sends credentials and files without encryption. [FileZilla listeners](https://filezillapro.com/docs/server/advanced-options/setting-up-ftp-listeners-and-connection-security/) · [Passive mode](https://filezillapro.com/docs/server/advanced-options/filezilla-server-passive-mode/) · [Mount points](https://filezillapro.com/docs/server/advanced-options/how-to-edit-mount-points-virtual-native-paths/)
 3. In Windows **Settings → Network & internet → Wi‑Fi** (or **Ethernet**), set the connected network profile to **Private**. Run the [PowerShell example](#将-windows-网络设为专用并放行端口) as administrator. Set the adapter, local PC address, remote camera address, program path, control port and passive TCP range to match your setup. [Firewall rule reference](https://learn.microsoft.com/en-us/powershell/module/netsecurity/new-netfirewallrule?view=windowsserver2025-ps)
-4. On the camera, choose one of the three profiles under **FTP upload → Network settings**, then **Edit active profile**. Enter the server as `IPv4:port`, the user name, password and optional virtual destination folder, then save. Profiles are stored on the card that loads the module, including their passwords.
+4. On the camera, choose one of the three profiles under **FTP upload → Network settings**, then **Edit active profile**. Enter the server as `IPv4:port`, the user name, password and optional virtual destination folder, then save. Profiles and their passwords are stored in `FTPDEVP1.CFG` through `FTPDEVP3.CFG` in the module card’s [settings folder](quick-start.md#settings-folder). FAT32 uses `Z72EXT/` and exFAT uses `EXTENSIONS/`. The module can still read older profiles from the card root.
 5. In **Select photos**, you can select images from both card slots in the same grid. **Double-tap a thumbnail to quickly select or deselect it**. Use W (Q) to mark a file with the buttons and X (+) to zoom in. Marks are retained when you leave and reopen the picker. Press OK to add the selection to the upload queue. The playback i menu also offers **Mark/unmark for FTP**.
 6. Choose **Start upload**. **Transfer status** shows progress and lets you cancel or send queued files. **Options** lets you send an entire folder from either card, clear pending selections, choose whether to replace files with the same name, and send newly saved photos automatically. **JPEG only** omits the NEF from a RAW+JPEG pair and still allows standalone NEFs.
 
-To use the larger TCP send buffer, open **FTP upload → Options → Use 4 MiB buffer**. The option defaults to off and is saved in `EXTENSIONS/FTPDEV.CFG`. The module reuses the allocation across uploads while Wi-Fi is active and falls back to the ordinary buffer when memory is unavailable. Check **TCP send capacity** in **Transfer status** for the capacity in use.
+To use the larger TCP send buffer, open **FTP upload → Options → Use 4 MiB buffer**. The option defaults to off and is saved in `FTPDEV.CFG` in the same folder. The module reuses the allocation across uploads while Wi-Fi is active and falls back to the ordinary buffer when memory is unavailable. Check **TCP send capacity** in **Transfer status** for the capacity in use.
 
 In the hardware test, average FTP upload speed rose from about **2.5 MiB/s** to **4.5 MiB/s** with the 4 MiB buffer. The [FileZilla screenshot](images/z7ii-ftp-filezilla-4mib-speed.png) shows one NEF transfer averaging **4.63 MiB/s**. Throughput varies with the Wi-Fi signal, SD card, and server setup.
 

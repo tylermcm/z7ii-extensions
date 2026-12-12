@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "histogram.h"
 #include "display_state.h"
-#include "inline_call.h"
+#include "live_frame.h"
 #include "lcd_orientation.h"
 
 typedef z72_u32 u32;
@@ -13,15 +13,9 @@ enum {
     PAGE_TABLE=0xb2b74000u, SAMPLE_ROWS=64, SAMPLE_INTERVAL=100, SAMPLE_MAX_AGE=400
 };
 
-/* The native consumer has popped the source and still owns it at this call.
- * LCD and EVF pass the same planar descriptor in r5. */
-static const struct z72_inline_site frame_site={
-    .site=0x103e1deau,.original=0xfbc0f0f5u,.continuation=0xf20d983du,.island=0x100fff40u
-};
 static waveform_plot samples;
 static u32 sample_lock,sample_tick,sample_output,sample_orientation;
 static enum waveform_view sample_view;
-static int frame_installed;
 
 static int uncached_span(u32 address,u32 size)
 {
@@ -83,8 +77,7 @@ static void sample_frame(u32 frame,u32 output,u32 orientation,enum waveform_view
     sample_tick=now;
 }
 
-__attribute__((used,noinline))
-static u32 frame_ready(u32 route,const void *packet,u32 frame)
+void waveform_observe_frame(u32 route,u32 frame)
 {
     if (route==0 || route==2) {
         enum waveform_view view=histogram_waveform_view();
@@ -99,19 +92,11 @@ static u32 frame_ready(u32 route,const void *packet,u32 frame)
             __atomic_store_n(&sample_lock,0,__ATOMIC_RELEASE);
         }
     }
-    return CALL(0x104d756fu,u32,u32,const void *)(route,packet);
-}
-
-__attribute__((naked)) static u32 capture(u32 route,const void *packet)
-{
-    __asm__ volatile("mov r2,r5\n b frame_ready");
 }
 
 int waveform_install(void)
 {
-    if (!frame_installed)
-        frame_installed=z72_inline_call_install(&frame_site,(u32)capture)==Z72_INLINE_READY;
-    return frame_installed && waveform_painter_install();
+    return z72_live_frame_install()==Z72_INLINE_READY && waveform_painter_install();
 }
 
 int waveform_copy(waveform_plot plot,u32 output,u32 orientation,enum waveform_view view)

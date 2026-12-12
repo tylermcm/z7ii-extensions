@@ -15,6 +15,7 @@ int histogram_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WO
 z72_u32 histogram_mode(void);
 enum waveform_view histogram_waveform_view(void);
 int waveform_install(void);
+void waveform_observe_frame(z72_u32 route,z72_u32 frame);
 int waveform_painter_install(void);
 int waveform_copy(waveform_plot plot,z72_u32 output,z72_u32 orientation,enum waveform_view view);
 z72_u32 histogram_lcd_orientation(void);

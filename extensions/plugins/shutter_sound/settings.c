@@ -18,7 +18,7 @@ void sound_load_settings(void)
     int saved=extension_settings_select(&file);
     z72_u32 value=saved<0 ? (SOUND_VOLUME_MAX<<8)|(SOUND_BURST_RESTART<<4) : (z72_u32)saved;
     startup_clip=value&15u;
-    if (startup_clip && sound_load_clip(file.path[0],startup_clip,&startup_wav))
+    if (startup_clip && sound_load_clip(file.drive,startup_clip,&startup_wav))
         startup_ready_clip=startup_clip;
     __atomic_store_n(&settings,value,__ATOMIC_RELEASE);
 }
@@ -31,7 +31,7 @@ z72_u32 sound_setting(enum sound_setting field)
 
 int sound_save(enum sound_setting field,z72_u32 value)
 {
-    if (value>15u || (field==SOUND_FILE && value && !sound_load_clip(file.path[0],value,0))) return 0;
+    if (value>15u || (field==SOUND_FILE && value && !sound_load_clip(file.drive,value,0))) return 0;
     z72_u32 current=__atomic_load_n(&settings,__ATOMIC_ACQUIRE),shift=4u*field;
     z72_u32 updated=(current&~(15u<<shift))|(value<<shift);
     if (updated==current) return 1;

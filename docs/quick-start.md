@@ -62,9 +62,20 @@
 | Z72NPCAL.BIN              | 风味灵活颜色校准文件,如果不使用该功能,可不复制. |
 | SHUTTER1.WAV-SHUTTER5.WAV | 5 个自定义快门声样例                            |
 
-从 v0.30.0 开始，功能设置保存在实际加载模块的卡上的 `EXTENSIONS/` 中。原先只保存在 `Z72APP.CFG` 的选项请在机内重新设置。旧文件可以留作回退，双击 ISO 的 `EXTENSIONS/ISO.CFG` 可继续使用。
+开机后在「设定菜单 → 自定义固件版本」查看宿主版本、模块版本和本次加载模块的卡。
 
-开机后在 「设定菜单 → 自定义固件版本」就可以看到宿主版本和模块版本.
+### 配置目录
+
+从 v0.33.2 起，模块根据加载卡的文件系统选择配置目录。请在「自定义固件版本」中确认加载卡。`BIN: SD` 表示 SD 卡，`BIN: CFB` 表示 CFexpress／XQD 卡。首次保存设置或导出日志时才会自动建目录，无需手动创建。更改主插槽不会改变保存位置。
+
+| 文件系统 | 双击 ISO 设置示例 | 导出的诊断日志 |
+| --- | --- | --- |
+| FAT32 | `Z72EXT/ISO.CFG` | `Z72EXT/Z72DGnnn.LOG` |
+| exFAT | `EXTENSIONS/ISO.CFG` | `EXTENSIONS/Z72DGnnn.LOG` |
+
+功能文档中以 `EXTENSIONS/` 开头的路径，在 FAT32 卡上将目录名换成 `Z72EXT/`，文件名不变。若 FAT32 卡上已有 `EXTENSIONS/`，关机后用电脑将需要保留的 CFG 复制到同卡的 `Z72EXT/`。复制前先备份同名文件。exFAT 卡无需迁移。
+
+从 v0.30.0 以前的版本升级时，原先只保存在 `Z72APP.CFG` 的选项请在机内重新设置。旧文件可留作回退。
 
 ## English
 
@@ -127,6 +138,17 @@ After copying the files, the root of the memory card should look like this.
 | `Z72NPCAL.BIN` | Flexible Color calibration file. Optional if you do not use Flexible Color. |
 | `SHUTTER1.WAV–SHUTTER5.WAV` | Five sample custom shutter sounds. |
 
-Starting with v0.30.0, features save their settings under `EXTENSIONS/` on the card that loaded the module. Reapply any settings previously stored only in `Z72APP.CFG`. Keep that file for a rollback. The double-press ISO shortcut continues to use `EXTENSIONS/ISO.CFG`.
+Turn on the camera and open **Setup Menu → Custom firmware version** to check the host firmware, module version, and which card loaded the module.
 
-Turn on the camera and open **Setup Menu → Custom firmware version** to check the host firmware and module versions.
+### Settings folder
+
+Starting with v0.33.2, the settings folder depends on the file system of the card that loaded `Z72APP.BIN`. Check **Custom firmware version** to identify the card. `BIN: SD` indicates the SD card and `BIN: CFB` indicates the CFexpress/XQD card. The camera creates the folder automatically the first time you save a setting or export a log. Changing the primary slot does not change where the module saves files.
+
+| File system | Double-press ISO settings | Exported diagnostic logs |
+| --- | --- | --- |
+| FAT32 | `Z72EXT/ISO.CFG` | `Z72EXT/Z72DGnnn.LOG` |
+| exFAT | `EXTENSIONS/ISO.CFG` | `EXTENSIONS/Z72DGnnn.LOG` |
+
+For FAT32 cards, replace `EXTENSIONS/` with `Z72EXT/` in the feature guides. File names stay the same. If your FAT32 card already has an `EXTENSIONS/` folder, turn off the camera and use a computer to copy the CFG files you want to keep into `Z72EXT/` on the same card. Back up any files with matching names first. No migration is needed on exFAT.
+
+When upgrading from a version earlier than v0.30.0, reapply any settings previously stored only in `Z72APP.CFG`. Keep that file for rollback.

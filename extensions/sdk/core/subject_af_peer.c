@@ -11,10 +11,9 @@ typedef z72_u32 u32;
  * handoff rejects results older than 650 ms. Leave room for that handoff. */
 enum { PEER_WAIT_MS=500, PEER_POLL_MS=5 };
 enum peer_result { PEER_LOCAL,PEER_MISS,PEER_HIT,PEER_TIMEOUT,PEER_CANCELLED };
-/* The subject AF worker is the only request producer. */
 static struct z72_subject_af_mailbox *mailbox;
 static int host_r5;
-static u32 sequence,peer_version,bird_peer_ready;
+static u32 sequence,peer_version,bird_peer_ready,peer_busy;
 
 int z72_subject_af_bird_peer_ready(void)
 {
@@ -30,7 +29,8 @@ static struct z72_subject_af_mailbox *connect_peer(void)
     z72_slave_peer_invalidate(header,sizeof(*header));
     u32 version=header->version;
     if (header->protocol!=Z72_SUBJECT_AF_PEER_PROTOCOL ||
-        (version!=Z72_SUBJECT_AF_PEER_VERSION && version!=Z72_SUBJECT_AF_PEER_BIRD_V1) ||
+        (version!=Z72_SUBJECT_AF_PEER_VERSION && version!=Z72_SUBJECT_AF_PEER_V2 &&
+         version!=Z72_SUBJECT_AF_PEER_BIRD_V1) ||
         header->bytes!=sizeof(struct z72_subject_af_mailbox)) return 0;
     struct z72_subject_af_mailbox *candidate=z72_slave_peer_alias((u32)header->mailbox,sizeof(*candidate));
     u32 offset=(u32)candidate-(u32)header;
@@ -41,10 +41,12 @@ static struct z72_subject_af_mailbox *connect_peer(void)
 }
 
 static enum peer_result peer_detect(enum z72_subject_af_model model,const unsigned char *frame,
-                                   const struct z72_subject_af_roi *roi,u32 epoch,struct z72_subject_af_hit *hit)
+                                   const struct z72_subject_af_roi *roi,u32 epoch,int (*current)(u32),
+                                   struct z72_subject_af_hit *hit)
 {
     if (!mailbox) mailbox=connect_peer();
-    if (!mailbox || (peer_version==Z72_SUBJECT_AF_PEER_BIRD_V1 && model!=Z72_SUBJECT_AF_BIRD))
+    if (!mailbox || (peer_version==Z72_SUBJECT_AF_PEER_BIRD_V1 && model!=Z72_SUBJECT_AF_BIRD) ||
+        (peer_version<Z72_SUBJECT_AF_PEER_VERSION && model==Z72_SUBJECT_AF_PEOPLE))
         return PEER_LOCAL;
 
     volatile struct z72_subject_af_peer_reply *reply=&mailbox->reply;
@@ -63,7 +65,7 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
 
     for (;;) {
         z72_slave_peer_invalidate(reply,sizeof(*reply));
-        if (!z72_subject_af_current(epoch)) return PEER_CANCELLED;
+        if (!current(epoch)) return PEER_CANCELLED;
         if (z72_subject_af_tick()-start>=PEER_WAIT_MS) return PEER_TIMEOUT;
         if (reply->sequence==sequence) {
             __asm__ volatile("dmb sy" ::: "memory");
@@ -75,12 +77,22 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
     }
 }
 
+int z72_subject_af_peer_infer(enum z72_subject_af_model model,const unsigned char *frame,
+                              const struct z72_subject_af_roi *roi,u32 epoch,int (*current)(u32),
+                              struct z72_subject_af_hit *hit)
+{
+    if (!current(epoch)) return 0;
+    if (__atomic_exchange_n(&peer_busy,1,__ATOMIC_ACQUIRE)) return -1;
+    enum peer_result result=peer_detect(model,frame,roi,epoch,current,hit);
+    __atomic_store_n(&peer_busy,0,__ATOMIC_RELEASE);
+    return result==PEER_LOCAL ? -1 : result==PEER_HIT;
+}
+
 int z72_subject_af_run_detector(const struct z72_subject_af_detector *detector,const unsigned char *frame,
                                 const struct z72_subject_af_roi *roi,u32 epoch,struct z72_subject_af_hit *hit)
 {
     enum z72_subject_af_model model=detector->peer_model;
     if (!model) return detector->detect(frame,roi,epoch,hit);
-    enum peer_result result=peer_detect(model,frame,roi,epoch,hit);
-    if (result==PEER_LOCAL) return detector->detect(frame,roi,epoch,hit);
-    return result==PEER_HIT;
+    int result=z72_subject_af_peer_infer(model,frame,roi,epoch,z72_subject_af_current,hit);
+    return result<0 ? detector->detect(frame,roi,epoch,hit) : result;
 }

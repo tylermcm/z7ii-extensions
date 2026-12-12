@@ -49,11 +49,11 @@ static int subject_mode(u32 epoch)
             Z72_SUBJECT_AF_BACKING;
 }
 
-static int subject_roi_get(u32 area,struct z72_subject_af_roi *roi)
+int z72_subject_af_roi_get(u32 area,struct z72_subject_af_roi *roi)
 {
     *roi=(struct z72_subject_af_roi){0,0,FACE_WIDTH,FACE_HEIGHT};
     if (area==Z72_SUBJECT_AF_AUTO) return 1;
-    if (BYTE(WIDE_MODE)!=Z72_SUBJECT_AF_WIDE) return 0;
+    if (area!=Z72_SUBJECT_AF_WIDE || BYTE(WIDE_MODE)!=Z72_SUBJECT_AF_WIDE) return 0;
     /* Native Wide L focus rectangle, in the full AF grid. Two snapshots
      * reject a torn update from the multi selector or geometry editor. */
     u32 a=WORD(WIDE_RECT),b=WORD(WIDE_RECT+4u);
@@ -158,7 +158,7 @@ static void subject_capture(u32 image,u32 epoch,u32 tick,struct z72_subject_af_r
 int z72_subject_af_frame_current(const struct z72_subject_af_frame *frame,struct z72_subject_af_roi *roi)
 {
     return frame->tick && z72_subject_af_current(frame->epoch) &&
-        frame->focus==property(Z72_SUBJECT_AF_FOCUS) && subject_roi_get(frame->area,roi);
+        frame->focus==property(Z72_SUBJECT_AF_FOCUS) && z72_subject_af_roi_get(frame->area,roi);
 }
 
 int z72_subject_af_take_frame(const struct z72_subject_af_detector *detector,unsigned char *pixels,
@@ -251,7 +251,7 @@ static void subject_apply(u32 job,u32 epoch)
     u32 descriptor=WORD(frame+0x7cu);
     if (!descriptor || WORD(descriptor+0x44u)!=image) return;
     struct z72_subject_af_roi roi;
-    if (!subject_roi_get(area,&roi)) return;
+    if (!z72_subject_af_roi_get(area,&roi)) return;
     if (area==Z72_SUBJECT_AF_WIDE && !z72_subject_af_contains(&roi,HALF(job+0x19au),HALF(job+0x19cu))) return;
     u32 tick=z72_subject_af_tick(),source_tick=0;
     const struct z72_subject_af_detector *detector=detector_at(epoch);
@@ -297,7 +297,7 @@ static void subject_display(u32 event,u32 data)
         struct z72_subject_af_roi roi;
         struct z72_subject_af_hit hit;
         struct z72_subject_af_box box;
-        int valid=w>1 && w<=DISPLAY_MAX_EXTENT && h>1 && h<=DISPLAY_MAX_EXTENT && subject_roi_get(area,&roi) &&
+        int valid=w>1 && w<=DISPLAY_MAX_EXTENT && h>1 && h<=DISPLAY_MAX_EXTENT && z72_subject_af_roi_get(area,&roi) &&
             subject_read(detector_at(epoch),epoch,z72_subject_af_tick(),0,&roi,&hit,0) &&
             z72_subject_af_make_box(&hit,w,h,&box);
         if ((valid || WORD(data+0x348u)) && z72_subject_af_current(epoch) &&
@@ -344,6 +344,11 @@ int z72_subject_af_active(const struct z72_subject_af_detector *detector)
 {
     u32 epoch=LOAD(generation);
     return (epoch&AREA_MASK) && detector_at(epoch)==detector;
+}
+
+int z72_subject_af_custom_mode(void)
+{
+    return subject_mode(LOAD(generation));
 }
 
 void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area)

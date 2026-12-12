@@ -117,20 +117,30 @@ static inline z72_u32 z72_source_fps_num(void)
 }
 #endif
 
-static inline int z72_raw_geometry_matches(z72_u32 type,z72_u32 format,z72_u32 width,
-                                           z72_u32 height,z72_u32 stride)
+static inline int z72_raw_layout_matches(z72_u32 type,z72_u32 format,z72_u32 width,
+                                         z72_u32 height,z72_u32 stride)
 {
-    if (Z72_RAW_BYTE(CAPTURE_TYPE)!=type || Z72_RAW_WORD(PENDING_STOP) ||
-        Z72_RAW_WORD(GEOMETRY+0x2cu)!=2u || Z72_RAW_WORD(GEOMETRY+0x14u)!=format ||
-        Z72_RAW_WORD(GEOMETRY+0x18u)!=(width<<16) || Z72_RAW_WORD(GEOMETRY+0x1cu)!=(height<<16) ||
-        Z72_RAW_WORD(PREVIEW+8u)!=stride || Z72_RAW_BYTE(CONFIG)!=2u ||
-        Z72_RAW_HALF(CONFIG+0x1au)!=stride) return 0;
+    return Z72_RAW_BYTE(CAPTURE_TYPE)==type && !Z72_RAW_WORD(PENDING_STOP) &&
+        Z72_RAW_WORD(GEOMETRY+0x2cu)==2u && Z72_RAW_WORD(GEOMETRY+0x14u)==format &&
+        Z72_RAW_WORD(GEOMETRY+0x18u)==(width<<16) && Z72_RAW_WORD(GEOMETRY+0x1cu)==(height<<16) &&
+        Z72_RAW_WORD(PREVIEW+8u)==stride && Z72_RAW_BYTE(CONFIG)==2u &&
+        Z72_RAW_HALF(CONFIG+0x1au)==stride;
+}
+
+static inline int z72_raw_slots_match(void)
+{
     for (z72_u32 i=0;i<2u*RAW_SLOT_COUNT;++i) {
         z72_u32 expected=z72_raw_slot_address(i%RAW_SLOT_COUNT);
         if (Z72_RAW_WORD(PREVIEW+0x50u+4u*i)!=expected ||
             Z72_RAW_WORD(CONFIG+0x24u+4u*i)!=expected) return 0;
     }
     return 1;
+}
+
+static inline int z72_raw_geometry_matches(z72_u32 type,z72_u32 format,z72_u32 width,
+                                           z72_u32 height,z72_u32 stride)
+{
+    return z72_raw_layout_matches(type,format,width,height,stride) && z72_raw_slots_match();
 }
 
 static inline int z72_raw_profile_matches(void)

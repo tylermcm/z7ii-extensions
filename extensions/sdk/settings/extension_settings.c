@@ -4,18 +4,33 @@
 #include "host_version.h"
 
 /* Fixed at module entry, before any feature can open a settings file. */
-static char module_drive;
+static char directory[sizeof("?:\\EXTENSIONS")];
 static int startup_settings;
 static z72_u32 startup_cfg_ms;
 
+static void extension_settings_use_drive(char drive,int startup)
+{
+    startup_settings=startup;
+    directory[0]=0;
+    if (drive!='A' && drive!='B') return;
+
+    /* SD can be mounted on the other E6. Ask the file service that owns
+     * the drive. C 1.70 rejects a long component before directory lookup,
+     * so an empty exFAT card reports missing, not an invalid name. */
+    enum { INVALID_NAME=0x80001001u };
+    char path[]="?:\\EXTENSIONS";
+    path[0]=drive;
+    z72_u32 status=Z72_CARD_CALL(0x105bedc5u,z72_u32,const char *)(path);
+    const char *tail=status==INVALID_NAME ? ":\\Z72EXT" : path+1;
+    char *p=directory+1;
+    while ((*p++=*tail++)) {}
+    directory[0]=drive;
+}
+
 void extension_settings_init(void)
 {
-    switch (z72_host_load_slot()) {
-    case Z72_LOAD_SLOT_CFB: module_drive='A'; break;
-    case Z72_LOAD_SLOT_SD: module_drive='B'; break;
-    default: module_drive=0; break;
-    }
-    startup_settings=1;
+    int slot=z72_host_load_slot();
+    extension_settings_use_drive(slot==Z72_LOAD_SLOT_CFB ? 'A' : slot==Z72_LOAD_SLOT_SD ? 'B' : 0,1);
 }
 
 void extension_settings_finish_startup(void)
@@ -30,7 +45,20 @@ z72_u32 extension_settings_startup_ms(void)
 
 char extension_settings_module_drive(void)
 {
-    return module_drive;
+    return directory[0];
+}
+
+char *extension_settings_path(char path[Z72_SETTINGS_PATH_BYTES],const char *name,const char suffix[3])
+{
+    char *p=path;
+    for (const char *d=directory;*d;++d) *p++=*d;
+    *p++='\\';
+    char *filename=p;
+    while (p-filename<8 && *name && *name!='.') *p++=*name++;
+    *p++='.';
+    for (int i=0;i<3;++i) *p++=suffix[i];
+    *p=0;
+    return filename;
 }
 
 /* Include the magic and both copies of each word, rounded to cache lines. */
@@ -58,12 +86,17 @@ static z72_u32 read_record(const struct extension_settings_file *settings,const 
 z72_u32 extension_settings_load_record(struct extension_settings_file *settings,z72_u32 *words,
                                        z72_u32 capacity,extension_record_valid valid)
 {
-    settings->path[0]=settings->temp[0]=settings->backup[0]=module_drive;
-    if (!module_drive) return 0;
+    settings->drive=directory[0];
+    if (!settings->drive) return 0;
     const int startup=startup_settings;
     z72_u32 start=startup ? Z72_CARD_CALL(0x1062e59du,z72_u32,void)() : 0;
-    z72_u32 count=read_record(settings,settings->path,words,capacity,valid);
-    if (!count) count=read_record(settings,settings->backup,words,capacity,valid);
+    char path[Z72_SETTINGS_PATH_BYTES];
+    extension_settings_path(path,settings->stem,"CFG");
+    z72_u32 count=read_record(settings,path,words,capacity,valid);
+    if (!count) {
+        extension_settings_path(path,settings->stem,"BAK");
+        count=read_record(settings,path,words,capacity,valid);
+    }
     if (startup) startup_cfg_ms+=Z72_CARD_CALL(0x1062e59du,z72_u32,void)()-start;
     return count;
 }
@@ -76,21 +109,22 @@ int extension_settings_select(struct extension_settings_file *settings)
 
 int extension_settings_directory_ready(char drive)
 {
-    if (!drive) return 0;
-    char dir[]="B:\\EXTENSIONS";
-    dir[0]=drive;
+    if (!drive || drive!=directory[0]) return 0;
     z72_u32 (*exists)(const char *)=Z72_CARD_CALL(0x104d3ef1u,z72_u32,const char *);
-    return exists(dir) || Z72_CARD_CALL(0x104d3ea5u,z72_u32,const char *,z72_u32)(dir,0x10u)==FS_OK ||
-           exists(dir);
+    return exists(directory) || Z72_CARD_CALL(0x104d3ea5u,z72_u32,const char *,z72_u32)(directory,0x10u)==FS_OK ||
+           exists(directory);
 }
 
 int extension_settings_save_record(const struct extension_settings_file *settings,const z72_u32 *words,
                                    z72_u32 count,extension_record_valid valid)
 {
-    if (!module_drive || settings->path[0]!=module_drive || !count || count>RECORD_WORDS ||
+    if (!count || count>RECORD_WORDS ||
         !(valid ? valid(words,count) : count==1 && settings->valid(words[0])) ||
-        !extension_settings_directory_ready(module_drive)) return 0;
-    const char *path=settings->path,*temp=settings->temp,*backup=settings->backup;
+        !extension_settings_directory_ready(settings->drive)) return 0;
+    char path[Z72_SETTINGS_PATH_BYTES],temp[Z72_SETTINGS_PATH_BYTES],backup[Z72_SETTINGS_PATH_BYTES];
+    extension_settings_path(path,settings->stem,"CFG");
+    extension_settings_path(temp,settings->stem,"TMP");
+    extension_settings_path(backup,settings->stem,"BAK");
     _Alignas(64) z72_u32 data[RECORD_BUFFER_WORDS]={settings->magic};
     z72_u32 verify[RECORD_WORDS];
     for (z72_u32 i=0;i<count;++i) {

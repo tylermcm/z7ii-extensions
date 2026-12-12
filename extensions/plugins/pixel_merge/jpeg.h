@@ -96,13 +96,14 @@ static void merge_jpeg_codes(struct merge_jpeg_code *codes,const unsigned char *
             codes[table[index++]]=(struct merge_jpeg_code){(unsigned short)code++,(unsigned char)length};
 }
 
-static void merge_jpeg_header(struct merge_jpeg *jpeg,unsigned width,unsigned height,
-                              unsigned orientation,const struct merge_metadata *metadata)
+static void merge_jpeg_header_sampling(struct merge_jpeg *jpeg,unsigned width,unsigned height,
+                                       unsigned orientation,const struct merge_metadata *metadata,
+                                       unsigned vertical)
 {
     static const unsigned char prefix[]={
         0xff,0xd8,0xff,0xe1,(MERGE_HEADER_BYTES+8)>>8,(MERGE_HEADER_BYTES+8)&255,'E','x','i','f',0,0
     };
-    unsigned char frame[]={8,height>>8,height&255,width>>8,width&255,3,1,0x22,0,2,0x11,1,3,0x11,1};
+    unsigned char frame[]={8,height>>8,height&255,width>>8,width&255,3,1,0x20u|vertical,0,2,0x11,1,3,0x11,1};
     static const unsigned char scan[]={3,1,0,2,0x11,3,0x11,0,63,0};
     jpeg->width=width;
     jpeg->used=jpeg->rows=jpeg->bits=jpeg->available=0;
@@ -126,6 +127,12 @@ static void merge_jpeg_header(struct merge_jpeg *jpeg,unsigned width,unsigned he
         merge_jpeg_segment(jpeg,0xc4,merge_jpeg_ac[i],sizeof(merge_jpeg_ac[i]));
     }
     merge_jpeg_segment(jpeg,0xda,scan,sizeof(scan));
+}
+
+static inline void merge_jpeg_header(struct merge_jpeg *jpeg,unsigned width,unsigned height,
+                                     unsigned orientation,const struct merge_metadata *metadata)
+{
+    merge_jpeg_header_sampling(jpeg,width,height,orientation,metadata,2);
 }
 
 static inline void merge_jpeg_bits(struct merge_jpeg *jpeg,unsigned value,unsigned length)
@@ -217,7 +224,7 @@ static inline short merge_jpeg_luma(const unsigned char *pixel)
     return (short)(((77*pixel[0]+150*pixel[1]+29*pixel[2]+128)>>8)-128);
 }
 
-static void merge_jpeg_mcu(struct merge_jpeg *jpeg,const unsigned char *start,unsigned stride)
+static inline void merge_jpeg_mcu(struct merge_jpeg *jpeg,const unsigned char *start,unsigned stride)
 {
     short blocks[6][64];
     for (unsigned y=0;y<8;++y) {
@@ -247,7 +254,7 @@ static int merge_jpeg_flush(int file,struct merge_jpeg *jpeg)
     return 1;
 }
 
-static unsigned merge_jpeg_band(int file,struct merge_jpeg *jpeg,const unsigned short *band,
+static inline unsigned merge_jpeg_band(int file,struct merge_jpeg *jpeg,const unsigned short *band,
                                unsigned rows,int (*stop_requested)(void),z72_u32 *write_ms)
 {
     unsigned stride=jpeg->width*3;

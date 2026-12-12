@@ -72,30 +72,7 @@ static void merge_read_metadata(z72_u32 *file,z72_u32 root,struct merge_metadata
         merge_read_metadata_fields(file,metadata,META_EXPOSURE,META_FIELDS);
 }
 
-struct merge_tiff_ifd {
-    unsigned char *header;
-    unsigned start,next;
-    unsigned *values;
-};
-
-static void merge_tiff_tag(struct merge_tiff_ifd *ifd,unsigned tag,unsigned type,
-                           unsigned count,unsigned value)
-{
-    unsigned char *entry=ifd->header+ifd->next;
-    nx_put(entry,tag,2);
-    nx_put(entry+2,type,2);
-    nx_put(entry+4,count,4);
-    nx_put(entry+8,value,4);
-    ifd->next+=12;
-}
-
-static unsigned merge_tiff_data(struct merge_tiff_ifd *ifd,const unsigned char *data,unsigned size)
-{
-    unsigned at=*ifd->values;
-    for (unsigned i=0;i<size;++i) ifd->header[at+i]=data[i];
-    *ifd->values=at+((size+1u)&~1u);
-    return at;
-}
+#include "exif_ifd.h"
 
 static void merge_tiff_metadata_fields(struct merge_tiff_ifd *ifd,const struct merge_metadata *metadata,
                                        unsigned first,unsigned end)
@@ -110,11 +87,6 @@ static void merge_tiff_metadata_fields(struct merge_tiff_ifd *ifd,const struct m
         else for (unsigned j=0;j<size;++j) value|=(unsigned)field->data[j]<<(8*j);
         merge_tiff_tag(ifd,tag->tag,tag->type,tag->type==2 ? size : 1,value);
     }
-}
-
-static void merge_tiff_finish(const struct merge_tiff_ifd *ifd)
-{
-    nx_put(ifd->header+ifd->start,(ifd->next-ifd->start-2)/12,2);
 }
 
 static void merge_exif(struct merge_tiff_ifd *exif,const struct merge_metadata *metadata,

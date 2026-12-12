@@ -19,4 +19,8 @@ enum z72_inline_result z72_inline_call_restore(const struct z72_inline_site *sit
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *site,z72_u32 target);
 enum z72_inline_result z72_inline_entry_restore(const struct z72_inline_site *site,z72_u32 target);
 
+/* F2 owns the property callback. Other callers can validate the shared entry. */
+enum z72_inline_result z72_property_reader_hook_install(z72_u32 target);
+int z72_property_reader_ready(void);
+
 #endif

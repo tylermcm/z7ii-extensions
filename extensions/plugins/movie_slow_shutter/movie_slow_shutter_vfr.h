@@ -8,13 +8,14 @@ enum {
     VFR_AUDIO_STATE=0xb1811798u, VFR_AUDIO_STATS=0xb1f59998u,
     VFR_VIDEO_PACKETS=0xb1f59880u, VFR_AUDIO_PACKETS=0xb1f598a4u,
     VFR_AUDIO_VIDEO_COUNT=VFR_AUDIO_STATS+0xa4u,
-    VFR_VIDEO_SUBMITTED=0xb1f58f3cu,
+    VFR_VIDEO_SUBMITTED=0xb1f58f3cu, VFR_VIDEO_STARTED=0xb1f58f40u, VFR_PENDING_SAMPLES=0xb1d4d718u,
     VFR_MUX_WORK=0xb1f58dc8u, VFR_MUX_WORK_OFFSET=0x800u,
     VFR_MUX_POSITION=0x428u, VFR_MUX_FILE_LIMIT=0x4b8u,
     VFR_VOLUME_CONFIG=0xb2982518u, VFR_CLOSE_RESERVE=128u<<20,
     VFR_AAC_PACKET_UNITS=24u, VFR_AAC_UNIT_SAMPLES=1024u,
     VFR_MAX_FRAMES=54000u, VFR_MAX_MS=1802000u, VFR_LIMIT_MS=1799000u,
-    VFR_MAX_INTERVAL_MS=1500u
+    VFR_MAX_INTERVAL_MS=1500u, VFR_PRESENTATION_STEP=750u,
+    VFR_HEAD_INTERVALS=32u, VFR_BUNDLE_MS=750u
 };
 enum { VFR_STOP_NATIVE=1, VFR_STOP_DURATION, VFR_STOP_CAPACITY, VFR_STOP_MUX_LOST };
 typedef unsigned long long vfr_u64;
@@ -23,8 +24,9 @@ static struct {
     u32 active, start_ms, stop_ms;
     u32 frames, first_frame, failed, mux_written, audio_mode;
     u32 codec_fault, encoder_fault;
-    u32 mux_context;
+    u32 mux_context, preview_start, first_bundle, video_written;
     vfr_u64 storage_budget, storage_used;
+    u32 prefix_ready, extra_samples, last_bundle_ms;
 } vfr;
 struct vfr_tables {
     u32 timestamps[VFR_MAX_FRAMES];
@@ -44,12 +46,17 @@ static int vfr_input_closed(void)
     return __atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE)!=0 || stopping();
 }
 
+static int vfr_slow_input(void)
+{
+    return vfr.preview_start || __atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE);
+}
+
 __attribute__((used,noinline))
 static void vfr_aac_packet_budget(u32 *limit,u32 units)
 {
     CALL(0x104a4fb7u,void,u32 *)(limit);
     if (!vfr_active() || vfr.audio_mode!=2u || vfr_input_closed() ||
-        !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE) ||
+        !vfr_slow_input() ||
         !units || units>VFR_AAC_PACKET_UNITS) return;
 
     const u32 written=WORD(VFR_AUDIO_STATS+0xa8u), samples=units*VFR_AAC_UNIT_SAMPLES;
@@ -82,6 +89,24 @@ static void vfr_codec_task(u32 events)
     if (events&0x200u) __atomic_store_n(&vfr.codec_fault,1u,__ATOMIC_RELEASE);
     if (events&0xffffu)
         CALL(((u32)vfr_codec_code+2u+VFR_CODEC_ENTRY)|1u,void,u32)(events&0xffffu);
+    /* 104A1F58 collects completed pictures. Bound the wait between video
+     * chunks without changing the native 12/15-sample buffer capacity.
+     * The packer clears the count. Only its caller at 104A2754 stops the codec. */
+    if ((events&0x40u) && vfr_slow_input() &&
+        !__atomic_load_n(&vfr.codec_fault,__ATOMIC_ACQUIRE) && BYTE(CODEC_STATE)==2u && !vfr_input_closed()) {
+        const u32 pending=WORD(VFR_PENDING_SAMPLES), retired=WORD(CODEC_RETIRED), now=tick();
+        const int first=vfr.preview_start && !vfr.first_bundle && pending==retired;
+        if (!pending) vfr.last_bundle_ms=now;
+        else if (pending<HALF(0xb1d41c50u) &&
+                 (first || now-vfr.last_bundle_ms>=VFR_BUNDLE_MS)) {
+            if (first) {
+                vfr.first_bundle=pending;
+                TRACE(first_bundle,pending);
+            }
+            vfr.last_bundle_ms=now;
+            CALL(((u32)vfr_codec_code+2u+0x104a27e4u-VFR_CODEC_BASE)|1u,void,void)();
+        }
+    }
     if (events&0xffff0000u) CALL(VFR_CODEC_NATIVE,void,u32)(events&0xffff0000u);
 }
 
@@ -89,8 +114,7 @@ static void vfr_audio_task(u32 events)
 {
     __atomic_fetch_or(&trace.mux_writer_events,events&0x1800u,__ATOMIC_RELAXED);
     const u32 stop=__atomic_load_n(&vfr.stop_ms,__ATOMIC_ACQUIRE);
-    if (!vfr.audio_mode || !(events&0x120u) ||
-        (!stop && !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE))) {
+    if (!vfr.audio_mode || !(events&0x120u) || (!stop && !vfr_slow_input())) {
         CALL(VFR_AUDIO_NATIVE,void,u32)(events);
         return;
     }
@@ -115,11 +139,17 @@ static void vfr_audio_task(u32 events)
     CALL(VFR_AUDIO_NATIVE,void,u32)(events);
     const u32 after=WORD(VFR_AUDIO_VIDEO_COUNT);
     if (after>=count+extra) WORD(VFR_AUDIO_VIDEO_COUNT)=after-extra;
+    if (after>count+extra) __atomic_store_n(&vfr.video_written,1u,__ATOMIC_RELEASE);
 }
 
 static void vfr_encoder_task(u32 events)
 {
     if (events&0x1c00u) __atomic_store_n(&vfr.encoder_fault,1u,__ATOMIC_RELEASE);
+    /* One graph event can queue the entire prefix. On completion, let
+     * 10485320 latch the next start before 104860A2 clears the busy flag. */
+    if ((events&0x100u) && __atomic_load_n(&vfr.extra_samples,__ATOMIC_ACQUIRE) &&
+        BYTE(CODEC_STATE)==2u && WORD(VFR_VIDEO_SUBMITTED)>WORD(VFR_VIDEO_STARTED))
+        events|=RECORDER_DRAIN;
     if (events&2u) {
         u32 expected=0;
         const u32 now=tick();
@@ -201,6 +231,13 @@ static void vfr_rec_clock(u32 *limit_reached)
         __atomic_compare_exchange_n(&trace.stop_condition,&pending,reason,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED);
         *limit_reached=1u;
     }
+}
+
+static u32 vfr_div(u32 value,u32 divisor)
+{
+    u32 quotient;
+    __asm__(".arch_extension idiv\n\tudiv %0,%1,%2" : "=r"(quotient) : "r"(value),"r"(divisor));
+    return quotient;
 }
 
 static u32 vfr_be32(u32 address)
@@ -295,40 +332,77 @@ u32 z72_slow_shutter_mux(u32 context,u32 flags,u32 (*finish)(u32,u32))
     const u32 timeline_total=clean_stop && lead>VFR_MAX_INTERVAL_MS*ticks_per_ms &&
         lead<=(VFR_MAX_MS-VFR_LIMIT_MS)*ticks_per_ms && lead<=clock_total/500u ?
         clock_total : total;
+    /* Keep the whole audio track. Recover the initial delivery latency
+     * gradually over at most 32 real intervals, then follow the input clock.
+     * Only the first exposure can have extra encoded samples. */
+    const u32 extra=__atomic_load_n(&vfr.extra_samples,__ATOMIC_ACQUIRE);
+    const u32 prefix=extra<samples ? extra+1u : samples;
+    u32 head_ticks=0,head_intervals=0;
+    if (clean_stop && vfr.preview_start && !first && samples>1u) {
+        const u32 delay=vfr_tables->timestamps[0]-vfr.start_ms;
+        const u32 span=vfr_tables->timestamps[recorded-1u]-vfr_tables->timestamps[0];
+        if (delay<=6000u && span<=VFR_MAX_MS && timeline_total>span*ticks_per_ms) {
+            head_intervals=samples-prefix;
+            if (head_intervals>VFR_HEAD_INTERVALS) head_intervals=VFR_HEAD_INTERVALS;
+            const u32 available=timeline_total-span*ticks_per_ms;
+            if (head_intervals && available>nominal_delta) {
+                head_ticks=delay*ticks_per_ms;
+                if (head_ticks>available-nominal_delta) head_ticks=available-nominal_delta;
+                TRACE(start_spread_ms,vfr_div(head_ticks,ticks_per_ms));
+            }
+        }
+    }
+    u32 end=0,group_ticks=0;
     u32 ticks=0, clock_ticks=0, runs=0, run_count=0, run_delta=0;
     for (u32 i=0;i<samples;++i) {
-        const u32 remaining=samples-1u-i;
-        u32 delta=nominal_delta;
-        if (!remaining) {
-            delta=timeline_total>clock_ticks ? timeline_total-clock_ticks : 0u;
-            if (!delta || delta>(VFR_MAX_INTERVAL_MS+unwritten_ms)*ticks_per_ms) {
-                TRACE(mux_status,MUX_TAIL);
-                TRACE(mux_video_ticks,clock_ticks);
-                TRACE(mux_interval_ms,unwritten_ms);
-                return finish(context,flags);
+        if (i==end) {
+            end=i ? i+1u : prefix;
+            group_ticks=nominal_delta;
+            if (end==samples) {
+                group_ticks=timeline_total-clock_ticks;
+                if (group_ticks<end-i || group_ticks>(VFR_MAX_INTERVAL_MS+unwritten_ms)*ticks_per_ms) {
+                    TRACE(mux_status,MUX_TAIL);
+                    TRACE(mux_video_ticks,clock_ticks);
+                    TRACE(mux_interval_ms,unwritten_ms);
+                    return finish(context,flags);
+                }
+            } else if (i>=first) {
+                const u32 interval=vfr_tables->timestamps[end]-vfr_tables->timestamps[i];
+                if (interval>VFR_MAX_INTERVAL_MS) {
+                    TRACE(mux_status,MUX_FRAME_INTERVAL);
+                    TRACE(mux_frame,i);
+                    TRACE(mux_interval_ms,interval);
+                    return finish(context,flags);
+                }
+                if (interval>2u*clip_rate->period_us/1000u) group_ticks=ticks_per_ms*interval;
+                if (head_intervals) {
+                    const u32 share=vfr_div(head_ticks,head_intervals--);
+                    group_ticks+=share;
+                    head_ticks-=share;
+                }
             }
-        } else if (i>=first) {
-            const u32 interval=vfr_tables->timestamps[i+1u]-vfr_tables->timestamps[i];
-            if (interval>VFR_MAX_INTERVAL_MS) {
-                TRACE(mux_status,MUX_FRAME_INTERVAL);
-                TRACE(mux_frame,i);
-                TRACE(mux_interval_ms,interval);
-                return finish(context,flags);
+            if (clean_stop && end<samples) {
+                const u32 available=timeline_total-clock_ticks-(samples-end);
+                if (group_ticks>available) group_ticks=available;
             }
-            if (interval>2u*clip_rate->period_us/1000u) delta=ticks_per_ms*interval;
         }
-        /* A frame already in flight at stop can arrive after the audio
-         * endpoint. Keep earlier durations and leave each late sample a
-         * positive duration inside the clip. */
-        if (clean_stop && remaining) {
-            const u32 available=timeline_total-clock_ticks-remaining;
-            if (delta>available) delta=available;
-        }
+        u32 delta=vfr_div(group_ticks,end-i);
+        group_ticks-=delta;
         clock_ticks+=delta;
-        if (timeline_total!=total) {
-            const u32 audio_ticks=(u32)CALL(0x10436e40u,vfr_u64,vfr_u64,vfr_u64)(
+        if (timeline_total!=total || prefix>1u) {
+            u32 endpoint=timeline_total==total ? clock_ticks : (u32)CALL(0x10436e40u,vfr_u64,vfr_u64,vfr_u64)(
                 (vfr_u64)clock_ticks*total,timeline_total);
-            delta=audio_ticks-ticks;
+            /* Keep the presentation grid close to the native AVC rate.
+             * With 500-tick steps FFmpeg 4.3 selects the slower AVC time
+             * base for output and collapses adjacent startup timestamps. */
+            if (prefix>1u && i+1u<samples) {
+                const u32 step=VFR_PRESENTATION_STEP;
+                const u32 latest=total-(samples-i-1u);
+                endpoint=(endpoint+step/2u)/step*step;
+                if (endpoint<=ticks) endpoint=ticks+step;
+                if (endpoint>latest) endpoint=latest;
+            }
+            delta=endpoint-ticks;
         }
         if (run_count && delta!=run_delta) {
             vfr_tables->stts[2u*runs]=__builtin_bswap32(run_count);
@@ -414,15 +488,34 @@ static int vfr_arm(u32 audio_mode)
         return 0;
     }
     vfr.audio_mode=audio_mode;
+    __atomic_store_n(&timing.slow_started,0u,__ATOMIC_RELEASE);
+    /* The native graph can leave preview before MOVS_RF receives REC.
+     * Use the validated setting for this clip, independent of the old graph. */
+    vfr.preview_start=clip_tv!=NO_SLOW_TV;
+    TRACE(preview_start,vfr.preview_start);
     vfr.start_ms=tick();
     vfr_use_storage_budget();
     __atomic_store_n(&vfr.active,1u,__ATOMIC_RELEASE);
     __atomic_store_n(&output.enabled,1u,__ATOMIC_RELEASE);
+    if (vfr.preview_start && BYTE(CAPTURE_TYPE)==clip_rate->format->raw_type &&
+        !sensor_shutter_matches(clip_rate,clip_tv) && !post_timing(clip_rate))
+        __atomic_add_fetch(&trace.startup_posts,1u,__ATOMIC_RELAXED);
     return 1;
 }
 
 static int vfr_submit(const u32 *request,u32 entries,u32 now)
 {
+    /* A threaded decoder needs several pictures before its first output.
+     * Copy one exposure once and keep that copy immutable until drain. */
+    u32 pixels=0;
+    if (!vfr.frames && __atomic_load_n(&vfr.prefix_ready,__ATOMIC_ACQUIRE) &&
+        sensor_shutter_matches(clip_rate,clip_tv) && !vfr_input_closed()) {
+        pixels=repeat_buffer[0].pixels;
+        CALL(0x10360f44u,void,void *,const void *,u32)((void *)pixels,
+            (const void *)WORD(request[0]+20u),uhd.slot_bytes);
+        __asm__ volatile("dmb sy" ::: "memory");
+        if (tick()-now>uhd.copy_ms) pixels=0;
+    }
     if (!CALL(0x10360f19u,int,u32)(VIDEO_MUTEX)) {
         if (!vfr_input_closed()) vfr.failed=1;
         return 0;
@@ -435,9 +528,31 @@ static int vfr_submit(const u32 *request,u32 entries,u32 now)
         for (u32 i=0;i<7u;++i) copy[i]=WORD(request[0]+4u*i);
         copy[7]=0;
         if (CALL(0x10550bb3u,u32,u32,u32,const u32 *)(VIDEO_QUEUE,0u,copy)) {
-            if (!vfr.frames) vfr.first_frame=ordinal;
+            if (!vfr.frames) {
+                vfr.first_frame=ordinal;
+                TRACE(first_input_ms,now-vfr.start_ms);
+                TRACE(first_period_us,measured_period());
+            }
+            u32 count=ordinal+1u;
             vfr_tables->timestamps[ordinal]=now;
-            __atomic_store_n(&vfr.frames,ordinal+1u,__ATOMIC_RELEASE);
+            /* Short exposures need fewer repeats to prime the decoder.
+             * Keep the entire group inside one exposure's display time. */
+            const u32 copies=clip_tv==TV_4 ? 12u : clip_tv==TV_3 ? 14u : 16u;
+            if (pixels && !ordinal && room_for_frames(copies-1u)) {
+                copy[5]=pixels;
+                copy[6]=pixels+uhd.uv_offset;
+                while (count<copies && !vfr_input_closed() &&
+                       CALL(0x10550bb3u,u32,u32,u32,const u32 *)(VIDEO_QUEUE,0u,copy)) {
+                    vfr_tables->timestamps[count++]=now;
+                }
+                if (count>1u) {
+                    __atomic_store_n(&vfr.extra_samples,count-1u,__ATOMIC_RELEASE);
+                    TRACE(start_repeats,count-1u);
+                    __atomic_store_n(&output.repeated,1u,__ATOMIC_RELEASE);
+                    WORD(VIDEO_REPEATED)=1u;
+                }
+            }
+            __atomic_store_n(&vfr.frames,count,__ATOMIC_RELEASE);
             result=1;
         }
     }

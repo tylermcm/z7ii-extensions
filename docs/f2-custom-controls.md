@@ -13,7 +13,11 @@ v0.33.0 在照片模式的「自定义设定菜单 → f2 自定义控制」中�
 
 [AF 区域快捷切换](af-area-shortcut.md)和[构图辅助](composition-reference.md)也支持这三颗键。Fn1、Fn2 等支持「释放模式」分配，也可使用各自列表中的「播放」选项。
 
+Fn1、Fn2、AF-ON、辅助选择器中央和录像键可在「按下」中分配「屏幕截图」。按 OK 保存后返回 f2 总览。 [屏幕截图](screen-capture.md)
+
 按键分配保存在实际加载主模块的卡上的 `EXTENSIONS/`。原厂功能分配使用 `FNKEYS.CFG`，播放和释放模式快捷分配使用 `F2KEYS.CFG`。已有分配可以继续使用。
+
+从 v0.33.1 起，保留照片 f2 按键分配时，也可以在实时取景后开启并保存[视频慢门](movie-slow-shutter.md#v0331)。
 
 ## 实机照片
 
@@ -31,4 +35,8 @@ v0.33.0 adds the playback, release mode, and delete buttons to **Custom Settings
 2. Press **OK** to save and return to the f2 overview with the same button selected. Zoom, rating, and synchronized release open an options page first. Confirm the parameter to save or go back to keep the current assignment.
 3. Use **Default function** to restore the button's original behavior. The three buttons also support [AF-area shortcuts](af-area-shortcut.md) and [Composition reference](composition-reference.md#english).
 
+Fn1, Fn2, AF-ON, the sub-selector center, and the movie-record button can be assigned **Screen capture** under **Press**. Press **OK** to save and return to the f2 overview. [Screen capture](screen-capture.md#english)
+
 Assignments are saved on the card that loaded the module, under `EXTENSIONS/`. Stock Fn assignments use `FNKEYS.CFG`, and the playback and release mode shortcuts use `F2KEYS.CFG`. Existing assignments carry over. The [on-camera photos](#实机照片) show the release mode button assigned to playback and the two groups in its assignment page.
+
+Starting with v0.33.1, you can keep your photo f2 assignments and turn on [Extended shutter speeds (mode M)](movie-slow-shutter.md#v0331) after entering live view.

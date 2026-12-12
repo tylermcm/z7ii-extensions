@@ -14,12 +14,28 @@ enum { Z72_DISP_SHUTTER=1, Z72_DISP_APERTURE=2, Z72_DISP_ISO=4, Z72_DISP_SHOOTIN
 #define DISP_COUNT_WIDGET 16u
 #define DISP_COUNT_CONTROLS 0xb2bb1f88u
 #define DISP_COUNT_PAINTER 0x10650bd1u
+#define DISP_PHOTO_LCD_PROPERTY 0x3b15u
 
-static z72_u32 disp_preset_index,disp_active,disp_saved_property,disp_saved_page,disp_owned_page;
+static z72_u32 disp_preset_index,disp_active,disp_saved_page,disp_owned_page;
 static z72_u32 disp_masks[DISP_WIDGETS],disp_operation_masks[DISP_WIDGETS],disp_mask_key=0xffffffffu;
 static volatile z72_u32 disp_dirty;
-static z72_u32 disp_suspended;
 static z72_u32 disp_restore_pending;
+static int disp_stored_preset;
+static z72_u32 disp_changed_ms,disp_save_attempts;
+
+static void disp_load_settings(void)
+{
+    disp_stored_preset=disp_load();
+    disp_preset_index=disp_stored_preset<0 ? 0u : (z72_u32)disp_stored_preset;
+}
+
+static void disp_select_page(z72_u32 page)
+{
+    __atomic_store_n(&disp_preset_index,page,__ATOMIC_RELEASE);
+    /* Coalesce rapid presses. Only a GUI refresh may commit the selection. */
+    disp_changed_ms=DISP_CALL(0x1062e59du,z72_u32,void)();
+    disp_save_attempts=(int)page==disp_stored_preset ? 0u : 2u;
+}
 
 static int disp_photo_mode(void)
 {
@@ -104,7 +120,6 @@ static void disp_count_brackets(int hide)
 
 void disp_settings_changed(void)
 {
-    disp_suspended=0;
     __atomic_store_n(&disp_dirty,1,__ATOMIC_RELEASE);
 }
 
@@ -126,16 +141,18 @@ static const unsigned char information_groups[DISP_WIDGETS]={
     [13]=Z72_DISP_STATUS,[14]=Z72_DISP_STATUS,[DISP_COUNT_WIDGET]=Z72_DISP_STATUS,[17]=Z72_DISP_STATUS,
     [26]=Z72_DISP_STATUS,[27]=Z72_DISP_STATUS,[34]=Z72_DISP_STATUS,[38]=Z72_DISP_STATUS,
     [40]=Z72_DISP_STATUS, /* Native shutter type, separate from shutter speed. */
-    [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,[50]=Z72_DISP_STATUS,
+    [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,
+    [48]=Z72_DISP_STATUS, /* Silent photography replaces the native shutter type icon. */
+    [50]=Z72_DISP_STATUS,
     [52]=Z72_DISP_STATUS, /* Native VR indicator beside focal length. */
     [53]=Z72_DISP_STATUS,[60]=Z72_DISP_FOCAL};
 
 static void disp_restore_page(void)
 {
     if (!disp_restore_pending) return;
-    z72_u32 page=DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(disp_saved_property);
+    z72_u32 page=DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(DISP_PHOTO_LCD_PROPERTY);
     if (page!=disp_owned_page || page==disp_saved_page ||
-        DISP_CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(disp_saved_property,disp_saved_page))
+        DISP_CALL(0x1063c7e1u,z72_u32,z72_u32,z72_u32)(DISP_PHOTO_LCD_PROPERTY,disp_saved_page))
         disp_restore_pending=0;
 }
 
@@ -170,37 +187,37 @@ static void disp_update(void)
         if (disp_restore_pending) return;
     }
     if (!photo_mode || (!disp_photo_lcd() && !disp_information_visible()) ||
-        !disp_custom_cycle()) {
+        !disp_custom_cycle() ||
+        DISP_CALL(0x1055213bu,z72_u32,void)()!=DISP_PHOTO_LCD_PROPERTY) {
         disp_restore(photo_mode);
-        disp_suspended=0;
         return;
     }
-    if (disp_suspended) return;
     if (DISP_CALL(0x106355a1u,z72_u32,void)()) return;
-    if (disp_active && DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(disp_saved_property)!=disp_owned_page) {
+    z72_u32 page=DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(DISP_PHOTO_LCD_PROPERTY);
+    if (page>4) {
         disp_restore(1);
-        disp_suspended=1;
         return;
     }
     if (!disp_active) {
         if (DISP_BYTE(0xb202be70u)) return;
-        z72_u32 property=DISP_CALL(0x1055213bu,z72_u32,void)();
-        /* The selector must identify the photo LCD's own native property. */
-        if (property!=0x3b15u) return;
-        z72_u32 page=DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(property);
-        if (page>4) return; /* Native photo LCD has a fifth information page. */
         for (z72_u32 i=0;i<DISP_WIDGETS;++i) {
             if (!information_groups[i]) continue;
             z72_u32 descriptor=DISP_WORD(0x1094aa24u+4*i);
             disp_masks[i]=DISP_WORD(descriptor+4)&0x99u;
             disp_operation_masks[i]=DISP_WORD(descriptor+0x10)&0x99u;
         }
-        disp_saved_property=property; disp_saved_page=page; disp_owned_page=page;
+        disp_saved_page=page; disp_owned_page=page;
         __atomic_store_n(&disp_active,1,__ATOMIC_RELEASE);
+    } else if (page!=disp_owned_page) {
+        /* Live view can reopen on a stock page. Save it for the next exit
+         * and reapply the still-selected custom preset in this GUI pass. */
+        disp_saved_page=page;
+        disp_owned_page=page;
+        disp_mask_key=0xffffffffu;
     }
     z72_u32 bit=disp_preset_index==DISP_LIVE_PAGES ? DISP_INFO_PAGE : 1u<<disp_preset_index;
     if (!(disp_settings()&bit))
-        __atomic_store_n(&disp_preset_index,disp_next(disp_preset_index),__ATOMIC_RELEASE);
+        disp_select_page(disp_next(disp_preset_index));
     z72_u32 information=disp_preset_index==DISP_LIVE_PAGES;
     /* A Display at its default is Nikon's own screen N with native masks. */
     z72_u32 stock=disp_stock(disp_preset_index);
@@ -234,7 +251,7 @@ static void disp_update(void)
         disp_mask_key=key;
         DISP_CALL(0x10554cf9u,void,void)();
     }
-    if (DISP_CALL(0x1063c7d5u,z72_u32,z72_u32)(disp_saved_property)!=base) {
+    if (page!=base) {
         if (!DISP_CALL(0x105543bbu,z72_u32,z72_u32)(base)) {
             /* The native OSD setter writes its snapshot before the property.
              * Roll back through the same API if the property write fails. */
@@ -283,7 +300,7 @@ static void disp_advance(void)
 {
     z72_u32 next=disp_next(disp_preset_index);
     if (next==disp_preset_index) return;
-    __atomic_store_n(&disp_preset_index,next,__ATOMIC_RELEASE);
+    disp_select_page(next);
     disp_settings_changed();
     disp_update();
 }
@@ -308,11 +325,32 @@ static z72_u32 disp_information_key(z72_u32 key,z72_u32 a,z72_u32 b,z72_u32 c)
     return DISP_CALL(DISP_INFORMATION_KEY,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32)(key,a,b,c);
 }
 
+static void disp_after_refresh(void)
+{
+    if (!disp_save_attempts || !disp_active || !disp_custom_cycle()) return;
+    z72_u32 now=DISP_CALL(0x1062e59du,z72_u32,void)();
+    if (now-disp_changed_ms<400u || DISP_CALL(0x106355a1u,z72_u32,void)()) return;
+    if (disp_preset_index==DISP_LIVE_PAGES ? !disp_information_visible() :
+        (!disp_photo_lcd() || DISP_BYTE(0xb202be70u))) return;
+    /* Do not start card I/O after SysC has requested shutdown. */
+    if (DISP_BYTE(0xb2098509u) || DISP_BYTE(0xb2098521u) || DISP_BYTE(0xb20984e8u)) return;
+    z72_u32 page=disp_preset_index;
+    if (disp_save_page(page)) {
+        disp_stored_preset=(int)page;
+        disp_save_attempts=0;
+    } else {
+        --disp_save_attempts;
+        disp_changed_ms=now;
+    }
+}
+
 static z72_u32 disp_information_update(void)
 {
     disp_update();
     if (DISP_BYTE(0xb1821b18u)!=15) return 0;
-    return DISP_CALL(DISP_INFORMATION_UPDATE,z72_u32,void)();
+    z72_u32 result=DISP_CALL(DISP_INFORMATION_UPDATE,z72_u32,void)();
+    disp_after_refresh();
+    return result;
 }
 
 static void disp_horizon_white_balance(void)
@@ -348,6 +386,12 @@ static void disp_horizon_white_balance(void)
     }
 }
 
+static void disp_after_live(void)
+{
+    disp_horizon_white_balance();
+    disp_after_refresh();
+}
+
 static int disp_ready(void)
 {
     if (DISP_WORD(DISP_INFORMATION_APP+0x14)!=DISP_INFORMATION_KEY ||
@@ -368,5 +412,6 @@ static void disp_install(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_disp={
     .setup=&disp_menu,.prepare_hooks=disp_ready,.install_hooks=disp_install,
-    .load_settings=disp_load,.reset_custom=disp_reset_custom,.consume_live_key=disp_key,.update_live=disp_update,.after_live=disp_horizon_white_balance
+    .load_settings=disp_load_settings,.reset_custom=disp_reset_custom,.consume_live_key=disp_key,.update_live=disp_update,
+    .after_live=disp_after_live,.before_live_idle=disp_update,.after_live_idle=disp_after_refresh
 };

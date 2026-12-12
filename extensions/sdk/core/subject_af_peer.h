@@ -5,11 +5,11 @@
 #include "subject_af_types.h"
 
 #define Z72_SUBJECT_AF_PEER_PROTOCOL 0x46414442u
-enum { Z72_SUBJECT_AF_PEER_BIRD_V1=1u, Z72_SUBJECT_AF_PEER_VERSION=2u };
+enum { Z72_SUBJECT_AF_PEER_BIRD_V1=1u, Z72_SUBJECT_AF_PEER_V2=2u, Z72_SUBJECT_AF_PEER_VERSION=3u };
 
 enum z72_subject_af_model {
     Z72_SUBJECT_AF_LOCAL, Z72_SUBJECT_AF_BIRD, Z72_SUBJECT_AF_AIRCRAFT, Z72_SUBJECT_AF_VEHICLE,
-    Z72_SUBJECT_AF_MODEL_COUNT
+    Z72_SUBJECT_AF_PEOPLE, Z72_SUBJECT_AF_MODEL_COUNT
 };
 
 struct z72_subject_af_peer_request {
@@ -39,6 +39,10 @@ extern __attribute__((visibility("hidden"))) z72_subject_af_infer *const
 
 struct z72_subject_af_detector;
 int z72_subject_af_bird_peer_ready(void);
+/* Worker-only. Returns -1 if the companion or requested model is unavailable. */
+int z72_subject_af_peer_infer(enum z72_subject_af_model model,const unsigned char *frame,
+                              const struct z72_subject_af_roi *roi,uint32_t epoch,
+                              int (*current)(uint32_t),struct z72_subject_af_hit *hit);
 int z72_subject_af_run_detector(const struct z72_subject_af_detector *detector,const unsigned char *frame,
                                 const struct z72_subject_af_roi *roi,uint32_t epoch,struct z72_subject_af_hit *hit);
 

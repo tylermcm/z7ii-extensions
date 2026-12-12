@@ -2,6 +2,7 @@
 #include "native.h"
 #include "display_state.h"
 #include "inline_call.h"
+#include "raw_input.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -9,13 +10,7 @@ typedef z72_u32 u32;
 
 enum {
     FN1_PROPERTY=0x1145, FN2_PROPERTY=0x114a, FN_PROPERTY_COUNT=5,
-    FN_MASK=0x4000, INPUT_PACKET=0xb1f7a5acu, LANE_COUNT=2
-};
-static const struct z72_inline_site packet_site={
-    .site=0x1038b698u,.original=0xfef1f7ffu,.continuation=0x07a84c52u,.island=0x100fff00u
-};
-static const struct z72_inline_site property_site={
-    .site=0x101017d8u,.original=0x460cb538u,.continuation=0x60212100u,.island=0x100fff08u
+    FN_MASK=0x4000, LANE_COUNT=2
 };
 static const struct z72_inline_site dial_site={
     .site=0x1029eee0u,.original=0xfca0f7ffu,.continuation=0x0f00f1b8u,.island=0x100fff10u
@@ -118,12 +113,6 @@ static void map_packet(u32 packet)
     __atomic_store_n(&borrowed,occupied,__ATOMIC_RELEASE);
 }
 
-static void input_stage(void)
-{
-    ((void (*)(void))0x1038b47fu)();
-    if (z72_fn_ready()) map_packet(INPUT_PACKET);
-}
-
 static void refresh_dial(u32 slot)
 {
     u32 row=dial_rows[slot];
@@ -210,7 +199,7 @@ void z72_fn_update(void)
         return;
     }
     if (!property_installed) {
-        enum z72_inline_result result=z72_inline_entry_install(&property_site,(u32)property_stage);
+        enum z72_inline_result result=z72_property_reader_hook_install((u32)property_stage);
         if (result==Z72_INLINE_BUSY) return;
         if (result==Z72_INLINE_MISMATCH) {
             install_failed=1;
@@ -227,7 +216,10 @@ void z72_fn_update(void)
         }
         dial_installed=1;
     }
-    enum z72_inline_result result=z72_inline_call_install(&packet_site,(u32)input_stage);
-    if (result==Z72_INLINE_READY) __atomic_store_n(&installed,1,__ATOMIC_RELEASE);
+    enum z72_inline_result result=z72_raw_input_install();
+    if (result==Z72_INLINE_READY) {
+        __atomic_store_n(&installed,1,__ATOMIC_RELEASE);
+        z72_raw_input_route(map_packet);
+    }
     if (result==Z72_INLINE_MISMATCH) install_failed=1;
 }

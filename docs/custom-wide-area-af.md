@@ -6,11 +6,15 @@
 2. 进入「对焦区域大小」，用左右键调宽度、上下键调高度。宽度和高度可各自调到取景画面的全宽、全高。预览框会即时更新，按 MENU 保存并返回。
 3. 在「主体识别」中选择「人物」「动物」或「关闭」。C1 默认识别人，C2 默认识别动物。「关闭」停用主体识别，并保留宽区域自动对焦。照片 AF-S 或 AF-C 下也可选择[鸟类](bird-af.md)、[飞机](aircraft-af.md)、[车辆](vehicle-af.md)或[外接识别](usb-external-af.md)。
 
+从 v0.34.0 起，C1／C2 的「主体识别」设为「人物」时，可以使用照片拍摄菜单里的「增强人脸识别」在当前对焦区域内补检人头和眼睛。 [增强人脸识别](enhanced-face-detection.md)
+
 可在照片拍摄菜单或照片 i 菜单的「AF 区域模式」中选择 C1/C2。高亮 i 菜单里的 AF 区域模式后，也可以用波轮切换。开启「自动旋转信息显示」时，i 菜单和取景状态栏中的 C1/C2 图标会随竖拍界面转正。
 
 在「f2 → 自定义控制」中，可以把 C1/C2 分配给 Fn1、Fn2、AF-ON、辅助选择器中央或照片模式下的录像键。按一下切换，松开后保持。通过快捷键切换到原厂区域时，相机会恢复该区域的对焦框和图标。[AF 区域快捷切换](af-area-shortcut.md)
 
-预设和当前选择保存在加载卡的 `EXTENSIONS/WIDEAF.CFG`。放大后的取景框在画面边缘留有少量显示余量。
+预设和当前选择保存在加载卡的[配置目录](quick-start.md#配置目录)下的 `WIDEAF.CFG`。放大后的取景框在画面边缘留有少量显示余量。
+
+如果放大后仍有彩线，请在关机前选择「设定菜单 → 导出日志」。将同一目录下最新的 `Z72DGnnn.LOG` 发给维护者，并注明使用的是 C1 还是 C2、区域宽高、主体识别设置，以及彩线出现在哪个显示端（后屏或电子取景器）和哪个操作之后。[日志字段说明](firmware-version.md#导出日志--export-log)
 
 ## English
 
@@ -18,11 +22,15 @@
 2. Open **Focus area size**. Use Left or Right to change the width and Up or Down to change the height. Each dimension can extend to the corresponding edges of the live-view image. The preview updates as you adjust it. Press MENU to save and return.
 3. Set **Subject detection** to **People**, **Animals**, or **Off**. C1 defaults to People and C2 to Animals. Off disables subject detection while keeping wide-area autofocus active. In photo AF-S or AF-C, you can also choose [Birds](bird-af.md#english), [Aircraft](aircraft-af.md#english), [Vehicles](vehicle-af.md#english), or [External recognition](usb-external-af.md#english).
 
+Starting with v0.34.0, C1/C2 with **Subject detection** set to **People** can use **Enhanced face detection** in the Photo Shooting Menu to supplement head and eye candidates within the active focus area. [Enhanced face detection](enhanced-face-detection.md#english)
+
 Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i menu. You can also turn a command dial while the i-menu AF-area tile is highlighted. With **Auto rotate info** enabled, the i-menu and live-view C1/C2 icons follow the portrait layout.
 
 In **f2 → Custom controls**, assign C1/C2 to Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button in photo mode. Press once to select the preset. It stays selected after release. Selecting a native area with a shortcut restores that area's focus box and icon. [AF-area shortcuts](af-area-shortcut.md)
 
-Preset settings and the active selection are saved in `EXTENSIONS/WIDEAF.CFG` on the module card. Enlarged focus-area boxes leave a small display margin at the edges of the image.
+Preset settings and the active selection are saved in `WIDEAF.CFG` in the module card’s [settings folder](quick-start.md#settings-folder). Enlarged focus-area boxes leave a small display margin at the edges of the image.
+
+If colored lines still appear, select **Setup Menu → Export log** before turning the camera off. Send the latest `Z72DGnnn.LOG` from the same folder. Include the preset (C1 or C2), area width and height, subject detection setting, whether you saw the lines on the monitor or in the viewfinder, and what you did just before they appeared. [Log fields](firmware-version.md#导出日志--export-log)
 
 ## 实机截图 / Camera screenshots
 
@@ -45,6 +53,11 @@ These photos come from an earlier camera-tested build. The first row shows the f
 ![取景状态栏显示 C1，识别框覆盖人物眼部 / C1 in live view with subject detection over the eye](images/custom-wide-area-af/c1-live-view.jpeg)
 
 ## 版本更新 / Version history
+
+### v0.33.1
+
+- 修复放大 C1/C2 区域框后，框线换色时可能出现的彩线。大框换色时使用独立的缓冲区，避免覆盖前一种颜色的位图。已通过 Z 7 II 实机验证。
+- Fixed colored lines that could appear when an enlarged C1/C2 focus-area box changed color. Large boxes now use separate buffers so a color change leaves the previous bitmap intact. Verified on a Z 7 II.
 
 ### v0.33.0
 

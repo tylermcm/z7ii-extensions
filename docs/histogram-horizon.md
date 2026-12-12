@@ -43,6 +43,11 @@ On November 10, 2026, the tester confirmed the overlay on the rear screen and in
 
 ## 版本更新 / Version history
 
+### v0.33.1
+
+- 修复先进入 Open Gate 后可能无法选择或保存波形图的问题。现在可在 OG 25 取景时选择「设定菜单 → 曝光图表 → 波形图」，再按 DISP 切到图表页。[Open Gate 视频](movie-open-gate.md#v0331)
+- Fixed an issue that could prevent selecting or saving Waveform after entering Open Gate. In OG 25 live view, select **Setup Menu → Exposure graph → Waveform**, then press DISP to display the graph. [Open Gate](movie-open-gate.md#v0331)
+
 ### v0.33.0
 
 - 新增曝光图表，在照片取景、视频待机和录制时可显示直方图或亮度波形图。

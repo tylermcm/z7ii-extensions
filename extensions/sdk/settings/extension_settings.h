@@ -6,16 +6,18 @@
 
 /* Each word on disk is followed by its complement. */
 struct extension_settings_file {
-    char path[sizeof("B:\\EXTENSIONS\\12345678.CFG")];
-    char temp[sizeof("B:\\EXTENSIONS\\12345678.TMP")];
-    char backup[sizeof("B:\\EXTENSIONS\\12345678.BAK")];
+    char drive;
+    char stem[8]; /* Fixed-width 8.3 basename, zero-padded if shorter. */
     z72_u32 magic;
     int (*valid)(z72_u32 value);
 };
 
 #define Z72_EXTENSION_SETTINGS(stem, magic, validator) \
-    {"?:\\EXTENSIONS\\" stem ".CFG", "?:\\EXTENSIONS\\" stem ".TMP", \
-     "?:\\EXTENSIONS\\" stem ".BAK", magic, validator}
+    {0, stem, magic, validator}
+
+enum { Z72_SETTINGS_PATH_BYTES=sizeof("B:\\EXTENSIONS\\12345678.CFG") };
+/* Replace any extension on an 8.3 name. Returns the filename within path. */
+char *extension_settings_path(char path[Z72_SETTINGS_PATH_BYTES],const char *name,const char suffix[3]);
 
 /* The validator accepts supported record lengths, including older versions.
  * Read returns the validated length, or zero. Save verifies the whole record. */

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#ifndef Z72_FLEXIBLE_LIVE_COLOR_H
-#define Z72_FLEXIBLE_LIVE_COLOR_H
+#ifndef Z72_LIVE_COLOR_ACTION_H
+#define Z72_LIVE_COLOR_ACTION_H
 
 #include "z72.h"
 

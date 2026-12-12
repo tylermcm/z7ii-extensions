@@ -184,6 +184,7 @@ int wide_save_preset(unsigned index,u32 size,u32 subject)
 
 static void update(void)
 {
+    wide_display_update();
     if (changing) return;
     if (active && !matches(active)) {
         /* External changes already own the camera. Drop the overlay even
@@ -231,5 +232,6 @@ static int ready(void)
 }
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_wide_af={
     .setup=&wide_menu,.resources=&resources,.photo_af=areas,.load_settings=load,
-    .prepare_hooks=ready,.install_hooks=wide_display_install,.update_live=update
+    .prepare_hooks=ready,.install_hooks=wide_display_install,.update_live=update,
+    .diagnostics=&wide_display_diagnostics
 };

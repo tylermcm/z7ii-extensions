@@ -89,14 +89,13 @@ static u32 file_status(const char *path)
 static int save_log(char drive)
 {
     if (log.overflow || !extension_settings_directory_ready(drive)) return 0;
-    char path[]="?:\\EXTENSIONS\\Z72DG000.LOG";
-    char temp[]="?:\\EXTENSIONS\\Z72DG000.TMP";
-    path[0]=temp[0]=drive;
-    enum { DIGITS=sizeof("?:\\EXTENSIONS\\Z72DG")-1 };
+    char path[Z72_SETTINGS_PATH_BYTES],temp[Z72_SETTINGS_PATH_BYTES];
+    char *digits=extension_settings_path(path,"Z72DG000","LOG")+5;
+    char *temp_digits=extension_settings_path(temp,"Z72DG000","TMP")+5;
     for (u32 i=0;i<1000;++i) {
-        path[DIGITS]=temp[DIGITS]=(char)('0'+i/100);
-        path[DIGITS+1]=temp[DIGITS+1]=(char)('0'+i/10%10);
-        path[DIGITS+2]=temp[DIGITS+2]=(char)('0'+i%10);
+        digits[0]=temp_digits[0]=(char)('0'+i/100);
+        digits[1]=temp_digits[1]=(char)('0'+i/10%10);
+        digits[2]=temp_digits[2]=(char)('0'+i%10);
         u32 status=file_status(path);
         if (status==FILE_OK) continue;
         if (status!=FILE_MISSING) return 0;

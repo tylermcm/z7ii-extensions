@@ -18,6 +18,16 @@ static u32 shutter_hud_recording_tv(const struct movie_rate *rate,u32 tv,int rec
     enum { WAITING, CHECKING, CONFIRMED };
     static u32 selected=NO_SLOW_TV,matched_at;
     static int state;
+    /* A confirmed slow exposure can span the codec warm-up. Keep
+     * checking the sensor until the recording worker takes ownership. */
+    if (rec && tv!=NO_SLOW_TV && rate==clip_rate && vfr_active() && vfr.preview_start &&
+        !__atomic_load_n(&output.failed,__ATOMIC_ACQUIRE) &&
+        __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)==IDLE &&
+        __atomic_load_n(&output.enabled,__ATOMIC_ACQUIRE) && sensor_shutter_matches(rate,tv)) {
+        selected=tv;
+        state=CONFIRMED;
+        return tv;
+    }
     if (!rec || tv==NO_SLOW_TV || __atomic_load_n(&timing.phase,__ATOMIC_ACQUIRE)!=APPLY ||
         rate!=clip_rate || !__atomic_load_n(&timing.slow_started,__ATOMIC_ACQUIRE) ||
         __atomic_load_n(&timing.slow_status,__ATOMIC_ACQUIRE) ||

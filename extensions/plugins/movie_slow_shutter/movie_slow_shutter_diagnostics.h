@@ -22,6 +22,11 @@ static struct {
     u32 native_limit_ms, storage_budget_mib, storage_used_mib, stop_condition;
     u32 live_failure, live_failure_ms, timing_retries, last_retry_ms, last_retry_result;
     u32 last_selection_ms, last_selection;
+    u32 clip_number, startup_posts, startup_slots_match, startup_timeout;
+    u32 preview_start, first_input_ms, first_period_us, first_bundle;
+    u32 start_repeats, start_spread_ms;
+    u32 startup_recording, startup_manual, startup_type, startup_pending, startup_layout;
+    u32 startup_num, startup_den, startup_mode, startup_rate, startup_policy, request_rate, request_policy;
 } trace;
 
 #define TRACE(field,value) __atomic_store_n(&trace.field,(value),__ATOMIC_RELAXED)
@@ -33,6 +38,30 @@ static void collect_trace(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"enabled",z72_slow_shutter_enabled());
     z72_diagnostics_u32(log,"capture_fault",__atomic_load_n(&capture_fault,__ATOMIC_ACQUIRE));
     z72_diagnostics_u32(log,"encoder_hook",WORD(ENCODER_SLOT)==(u32)encoder_task);
+    FIELD(clip_number);
+    FIELD(preview_start);
+    FIELD(first_input_ms);
+    FIELD(first_period_us);
+    FIELD(first_bundle);
+    FIELD(start_repeats);
+    FIELD(start_spread_ms);
+    FIELD(startup_posts);
+    FIELD(startup_slots_match);
+    FIELD(startup_timeout);
+    if (__atomic_load_n(&trace.startup_timeout,__ATOMIC_RELAXED)) {
+        FIELD(startup_recording);
+        FIELD(startup_manual);
+        FIELD(startup_type);
+        FIELD(startup_pending);
+        FIELD(startup_layout);
+        FIELD(startup_num);
+        FIELD(startup_den);
+        FIELD(startup_mode);
+        FIELD(startup_rate);
+        FIELD(startup_policy);
+        FIELD(request_rate);
+        FIELD(request_policy);
+    }
     FIELD(live_failure);
     FIELD(live_failure_ms);
     FIELD(timing_retries);
