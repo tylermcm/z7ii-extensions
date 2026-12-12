@@ -120,3 +120,19 @@ feature failure after a real DISP record save, continuing rollback failures,
 synchronous re-entry, and exactly one native Yes call on success. These are
 software checks; physical reset completion and failure-page behavior remain
 camera validation items.
+
+## Review fix: one-word DISP migration
+
+The loader now uses the returned record length. A valid one-word master-on R2
+record gets the legacy page words `[1535, 7, 5376, 10495]`; five-word master-on
+records retain their explicit pages. Missing/invalid records and master-off
+records use the new native defaults. Compiled ARM tests cover both supported
+lengths, missing/invalid records, and preservation through edit/save/reload.
+
+Combined review-fix validation: **32 compiled ARM tests pass** (16 placement,
+16 native-options); LLVM/Zig rebuild succeeds. Private output:
+`WonderLanternZ7/.private/builds/20261211-z7ii-combined-02/Z72APP.BIN`,
+668,120 bytes, SHA-256 `37b2a8bfd9df7d207e8fa163460601c77c68330fc0f63e4f7209bfd79a05e2f9`.
+Graphify refreshed locally (ignored; two existing parser warnings). No camera/card
+or push. A continuing storage failure can prevent best-effort rollback; Nikon's
+reset stays blocked and the page remains available for retry.

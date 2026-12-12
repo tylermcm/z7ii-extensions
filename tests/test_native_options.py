@@ -287,6 +287,45 @@ class NativeOptionsTests(unittest.TestCase):
         self.op(5)  # already default: no write
         self.assertEqual(self.read(self.symbol('stored'))[0], stored)
 
+    def load_record(self, words):
+        if words: self.write(self.symbol('record'), *words)
+        self.write(self.symbol('record_count'), len(words))
+        self.op(2)
+
+    def assert_edit_save_reload(self, expected):
+        self.assertEqual(self.op(7), expected[0])
+        self.assertEqual([self.op(6, p) for p in range(4)], expected[1:])
+        edited = expected.copy()
+        edited[1] ^= 1
+        self.assertEqual(self.op(8, 0, edited[1]), 1)
+        self.assertEqual(self.read(self.symbol('record_count'))[0], 5)
+        self.assertEqual(list(self.read(self.symbol('record'), 5)), edited)
+        self.op(2)
+        self.assertEqual(self.op(7), edited[0])
+        self.assertEqual([self.op(6, p) for p in range(4)], edited[1:])
+
+    def test_one_word_master_on_keeps_legacy_pages_through_first_save(self):
+        self.load_record([31])
+        self.assert_edit_save_reload([31, 1535, 7, 5376, 10495])
+
+    def test_five_word_master_on_keeps_explicit_pages_through_save(self):
+        explicit = [63, 1, 2, 3, 4]
+        self.load_record(explicit)
+        self.assert_edit_save_reload(explicit)
+
+    def test_both_supported_master_off_lengths_migrate_and_save_defaults(self):
+        for words in ([15], [15, 1, 2, 3, 4]):
+            with self.subTest(words=words):
+                self.load_record(words)
+                self.assert_edit_save_reload(DEFAULTS)
+
+    def test_missing_and_invalid_records_use_new_defaults_then_save(self):
+        for words in ([], [31, 1], [31, 1, 2], [31, 1, 2, 3],
+                      [31, 1, 2, 3, 4, 5], [16], [64], [63, 1 << 14, 2, 3, 4]):
+            with self.subTest(words=words):
+                self.load_record(words)
+                self.assert_edit_save_reload(DEFAULTS)
+
     def test_one_changed_display_leaves_others_stock(self):
         self.op(2)
         self.assertEqual(self.op(8, 1, 7 | (1 << 11)), 1)

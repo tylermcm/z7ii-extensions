@@ -27,11 +27,17 @@ void disp_load(void)
 {
     u32 words[WORDS];
     for (u32 i=0;i<WORDS;++i) words[i]=defaults[i];
-    extension_settings_load_record(&file,words,WORDS,valid);
+    const u32 count=extension_settings_load_record(&file,words,WORDS,valid);
     /* A record saved with the old master switch off meant the camera's own
      * screens; one with it on keeps its four pages as Display 1-4. */
-    if (!(words[0]&DISP_MASTER))
+    if (!count || !(words[0]&DISP_MASTER)) {
         for (u32 i=0;i<WORDS;++i) words[i]=defaults[i];
+    } else if (count==1) {
+        /* R2 has no page words: its implicit presets precede the new native
+         * defaults. Preserve those pages when upgrading the record on edit. */
+        static const u32 legacy[]={1535u,7u,5376u,10495u};
+        for (u32 i=1;i<WORDS;++i) words[i]=legacy[i-1];
+    }
     for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[i],words[i],__ATOMIC_RELEASE);
 }
 
