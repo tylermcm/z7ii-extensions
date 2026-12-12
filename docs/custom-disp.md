@@ -4,19 +4,23 @@ In photo mode on the rear LCD, choose which pages participate in the DISP cycle 
 
 照片模式的后屏 LCD 支持自定义 DISP 循环：选择参与循环的页面，并分别设置每页组件。禁用页面自动跳过，至少保留一页启用。设定菜单中的「自定义DISP页面」支持简体中文、繁体中文和英文。
 
-| Page / 页面 | Default components / 默认组件 |
+Owner fork (2026-12-11): Custom Settings > d19 **Custom photo DISP pages** lists **Display 1-5** (Nikon's names), then Exposure graph and Focal length display. There is no master switch and no Reset preset row.
+
+所有者分支（2026-12-11）：自定义设定 d19「自定义照片 DISP 页面」列出「显示 1」至「显示 5」（尼康名称），其后为曝光图表和焦距显示。没有总开关，也没有「恢复预设」。
+
+| Page / 页面 | Default / 默认 |
 | --- | --- |
-| Standard / 标准 | Shooting information and framing grid / 拍摄信息、取景网格 |
-| Minimal / 极简 | Shutter speed, aperture, and ISO / 快门速度、光圈、ISO |
-| Composition / 构图 | Framing grid and virtual horizon / 取景网格、水平仪 |
-| Exposure / 曝光 | Shooting information, histogram, and photo highlights / 拍摄信息、直方图、照片加亮 |
-| Information display / 参数信息页 | Native full information display, excluded by default / 原厂完整参数界面，默认不加入循环 |
+| Display 1 / 显示 1 | The camera's own indicators-on screen / 原厂指示显示页 |
+| Display 2 / 显示 2 | The camera's own simplified screen / 原厂简化显示页 |
+| Display 3 / 显示 3 | The camera's own histogram screen / 原厂直方图页 |
+| Display 4 / 显示 4 | The camera's own virtual horizon screen / 原厂水平仪页 |
+| Display 5 / 显示 5 | The native information display, in the cycle / 原厂参数信息页，加入循环 |
 
-**Custom pages** is the master switch. Turning it off restores the native DISP cycle. Each preset has its own page-enabled switch, shooting-information selection, framing-grid style, and switches for histogram, virtual horizon, and photo highlights. **Reset preset** restores its default components while retaining its page-enabled state. The native information display has an independent enabled switch and can be the only enabled page; its contents and orientation remain native.
+A Display still at its default is drawn by the camera itself, so an untouched camera is the stock camera. The module takes over the DISP cycle only while some Display is changed or unchecked. Each of Display 1-4 has Page enabled, Shooting info (eight items), Framing grid, Histogram, Virtual horizon and Photo highlights. Nikon's **Custom Settings > Reset custom settings** returns every Display to its default. A record saved by earlier versions with Custom pages off loads as the defaults; one with Custom pages on keeps its four pages as Display 1-4.
 
-「自定义页面」是总开关，关闭后恢复原厂 DISP 循环。每套预设分别设置「页面启用」「拍摄信息」「取景网格」「直方图」「水平仪」「照片加亮」。「恢复预设」恢复该页默认组件，保留页面启用状态。「参数信息页」有独立开关，也可作为唯一启用的页面，内容和方向沿用原厂界面。
+保持默认的显示页由相机原厂绘制，未修改时与原厂相同。只有修改或取消某个显示页后，模块才接管 DISP 循环。显示 1-4 各有「页面启用」「拍摄信息」（八项）「取景网格」「直方图」「水平仪」「照片加亮」。尼康「自定义设定 → 重设自定义设定」会恢复所有显示页的默认值。
 
-Presets with the virtual horizon enabled use the style selected under **Setup Menu → Virtual horizon style**. [Virtual horizon style](virtual-horizon.md#english)
+Presets with the virtual horizon enabled use the type selected under **Custom Settings → d14 Virtual horizon type**. [Virtual horizon type](virtual-horizon.md#english)
 
 启用「水平仪」的预设使用「设定菜单 → 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
 

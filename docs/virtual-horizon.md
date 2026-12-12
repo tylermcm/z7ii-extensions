@@ -28,7 +28,7 @@
 
 ## English
 
-Choose **Type A**, **Type B**, or **Type C** in **Setup Menu → Virtual horizon style**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
+Choose **Type A**, **Type B**, or **Type C** in **Custom Settings → d14 Virtual horizon type** (owner fork; Nikon's Z8 name), then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
 
 - **Type A** uses long outer lines to indicate roll and short center marks to indicate pitch. The short marks move up when you tilt the lens down and down when you tilt it up. Each indicator turns green when its axis is level.
 - **Type B** shows roll at the bottom and pitch at the right edge. Each scale turns green when its axis is level.
