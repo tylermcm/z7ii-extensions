@@ -176,7 +176,8 @@ static const unsigned short *label(u32 language,u32 offset)
 {
     static const unsigned short *const labels[][TEXT_COUNT]={
         {
-            u"Silent shutter sound",u"Custom shutter sound",u"Continuous release",u"Volume",
+            /* Nikon's Camera sounds names: Shutter sound, with Type and Volume. */
+            u"Shutter sound",u"Type",u"Continuous release",u"Volume",
             u"Preview current sound",u"SHUTTER1.WAV",u"SHUTTER2.WAV",u"SHUTTER3.WAV",
             u"SHUTTER4.WAV",u"SHUTTER5.WAV",u"Off",u"First shot only",
             u"Every shot",u"Restart on every shot",u"1",u"2",
