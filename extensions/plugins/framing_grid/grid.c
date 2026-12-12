@@ -3,6 +3,7 @@
 #include "display_state.h"
 #include "lcd_presets.h"
 #include "extension_settings.h"
+#include "custom_menu.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -18,6 +19,7 @@ int grid_save(u32 style)
 {
     if (!extension_settings_save(&config,style)) return 0;
     __atomic_store_n(&selected_style,style,__ATOMIC_RELEASE);
+    z72_custom_menu_stock_values(); /* d13 value: picks and Reset custom settings */
     return 1;
 }
 

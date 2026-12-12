@@ -26,5 +26,6 @@ z72_u32 grid_style(void);
 int grid_save(z72_u32 style);
 int grid_menu_prepare(void);
 void grid_menu_publish(void);
+const char *grid_menu_value(void); /* d13 right-column text, or zero for Nikon's. */
 extern const struct z72_menu_resources grid_resources;
 #endif

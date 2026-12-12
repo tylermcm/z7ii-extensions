@@ -62,6 +62,7 @@ void z72_graphics_native(volatile z72_u32 *m)
 void z72_graphics_defer_completion(z72_u32 c,z72_u32 r) { (void)c; (void)r; }
 int grid_menu_prepare(void) { return 1; }
 void grid_menu_publish(void) {}
+void z72_custom_menu_stock_values(void) {}
 const struct z72_menu_resources grid_resources;
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_framing_grid;
 const struct z72_feature *const z72_feature_registry[]={&z72_framing_grid};

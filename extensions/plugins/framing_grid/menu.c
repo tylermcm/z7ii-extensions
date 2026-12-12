@@ -5,7 +5,7 @@
 typedef z72_u32 u32;
 typedef u32 (*action)(u32,u32,u32,u32);
 /* Rows beyond the visible count scroll, as in the composition opacity list. */
-enum { LINE_ROWS=6, MAX_ROWS=13, VISIBLE=7, EVENTS=17, FIRST_ID=0x3720u };
+enum { LINE_ROWS=6, MAX_ROWS=13, VISIBLE=7, EVENTS=17, FIRST_ID=0x3720u, VALUE_SLOT=288u };
 enum { LABEL_TWO, LABEL_THREE, LABEL_FOUR, LABEL_SIX, LABEL_GOLDEN,
        LABEL_SPIRAL_UL, LABEL_SPIRAL_UR, LABEL_SPIRAL_LL, LABEL_SPIRAL_LR,
        LABEL_TRIANGLES_DOWN, LABEL_TRIANGLES_UP, LABEL_DYNAMIC, LABEL_COUNT };
@@ -106,6 +106,19 @@ void grid_menu_publish(void)
 }
 
 static void bind(u32 text,u32 icon) { (void)icon; first_text=text; }
+
+/* Custom Settings d13 value. A guide keeps Nikon's line grid (d12 switch)
+ * Off, so Nikon's own value would read OFF; show the guide instead. Off and
+ * line grids keep Nikon's value. No wider than Nikon's short values. */
+const char *grid_menu_value(void)
+{
+    static const char *const values[MAX_ROWS-LINE_ROWS]={"SpUL","SpUR","SpLL","SpLR","TriD","TriA","Dyn"};
+    const u32 style=grid_style();
+    if (!grid_is_guide(style)) return 0;
+    for (u32 r=LINE_ROWS;r<MAX_ROWS;++r)
+        if (table[r].style==style) return values[r-LINE_ROWS];
+    return 0;
+}
 static const unsigned short *label(u32 language,u32 offset)
 {
     static const unsigned short *const sizes[]={u"2x2",u"3x3",u"4x4",u"6x6"};
@@ -128,4 +141,7 @@ static const struct z72_menu_glyph glyphs[]={
 };
 static const unsigned short font_labels[]={LABEL_GOLDEN};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,1};
-const struct z72_menu_resources grid_resources={.labels=LABEL_COUNT,.label=label,.bind=bind,.menu_font=&font};
+/* Nikon's Framing grid display control (stock d12, shown as d13). */
+const struct z72_menu_resources grid_resources={.labels=LABEL_COUNT,.label=label,.bind=bind,.menu_font=&font,
+                                                .stock_control=0x1c12u,.stock_slot=VALUE_SLOT,
+                                                .stock_value=grid_menu_value};

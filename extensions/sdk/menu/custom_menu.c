@@ -8,6 +8,7 @@
 #include "setup_switch.h"
 #include "menu_child.h"
 #include "menu_title.h"
+#include "stock_value.h"
 typedef z72_u32 u32;
 enum { HEADER=0xb1850564u, PAGE=0xb2bbad00u, STOCK=61, CALLBACKS=0x10968954u };
 static struct {
@@ -139,6 +140,7 @@ static u32 paint(const u32 *page)
 {
     u32 result=Z72_SWITCH_CALL(0x106be119u,u32,const u32 *)(page);
     if (!page[9]) return result;
+    z72_stock_values_paint(page);
     u32 theme=Z72_SWITCH_CALL(0x1063619du,u32,u32)(page[3]) ? 0 : 1;
     for (u32 host=Z72_HOST_A;host<=Z72_HOST_F;++host) {
         /* Mid-group inserts renumber the stock items below them, as Nikon's
@@ -329,7 +331,18 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
     custom.callbacks[1]=(u32)selection;
     custom.callbacks[4]=(u32)paint;
     prepare_stock_titles();
+    z72_custom_menu_stock_values();
     return 1;
+}
+
+/* Nikon builds the list widgets from the row words when the list is shown
+ * again (before its init callback), so features call this when the value
+ * changes, before returning to the list. Called once with the loaded settings
+ * at prepare. */
+void z72_custom_menu_stock_values(void)
+{
+    if (custom.added && custom.ready)
+        z72_stock_values_rows(custom.rows,STOCK+custom.added,(const u32 (*)[7])0x116e0130u,STOCK);
 }
 
 void z72_custom_menu_publish(void)

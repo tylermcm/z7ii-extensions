@@ -65,6 +65,11 @@ struct z72_menu_resources {
     void (*bind)(z72_u32 first_label,z72_u32 first_icon);
     const struct z72_menu_font *menu_font; /* For features extending only a stock page. */
     struct z72_menu_dynamic_text *dynamic;
+    /* Optional: a feature that widens a stock Custom Settings item supplies
+     * the item's right-column ASCII text, shown in its own dynamic text slot
+     * (zero keeps Nikon's value). See stock_value.h. */
+    z72_u32 stock_control,stock_slot;
+    const char *(*stock_value)(void);
 };
 
 struct z72_feature {
