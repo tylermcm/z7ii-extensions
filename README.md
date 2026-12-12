@@ -27,6 +27,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [星光视图](docs/starlight-view.md)                        | 在照片实时取景中提亮暗部，方便暗光构图                                                                                                        | 已实机验证  |
 | [预拍摄](docs/jpeg-pre-capture.md)                        | 支持 JPEG、RAW＋JPEG 和四档时长，可由半按或 AF-ON 启动，全按沿用同一次 H+ 连拍                                                                | 已实机验证  |
 | [陷阱对焦](docs/trap-focus.md)                            | 原厂合焦后自动拍摄，支持按键启动、持续检测和每次拍摄张数                                                                                      | 已实机验证  |
+| [自动拍摄](docs/auto-capture.md) | 仿 Z 9：检测到符合大小的主体或指定方向和速度的运动时自动连拍，可设目标区域、张数和间隔 | 待实机验证 |
 | [静音拍摄快门声音](docs/shutter-sound.md)                 | 从 SD 卡读取自定义 WAV，支持试听、五档音量和连拍播放设置                                                                                      | 已实机验证  |
 | [筛选的播放](docs/filtered-playback.md)                   | 按保护状态、影像类型、评级和日期筛选全屏及缩略图播放                                                                                          | 已实机验证  |
 | [AF 区域快捷切换](docs/af-area-shortcut.md)               | 原厂自定义控制中为八个按键分配照片 AF 区域，按一次切换并保持                                                                                  | 已实机验证  |
