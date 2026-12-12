@@ -47,6 +47,10 @@ static const struct native_host hosts[Z72_HOST_COUNT]={
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
     {0,0,0,6,ROTATION_PAGE},
 };
+/* Stock rows of the logical Custom groups in the shared 61-row list:
+ * a1..a12, d1..d14 and f1..f12 (guarded by z72_custom_menu_probe; confirmed by
+ * the C 1.70 stock dump, docs/native-menu-placement.md stage 6). */
+static const struct { z72_u32 first,end; } groups[3]={{0,12},{19,33},{40,52}};
 static z72_u32 disp_header;
 void z72_placement_submenu(const z72_u32 *header) { disp_header=(z72_u32)header; }
 
@@ -119,13 +123,16 @@ void z72_placement_init(void)
             const z72_u32 *header=(const z72_u32 *)h->header;
             if (header[3]!=h->rows || header[4]!=h->maps || (header[5]&0xffff)!=h->count) continue;
             z72_u32 found=0,boundary=0;
+            /* Custom hosts search and append only inside their own group, so a
+             * label repeated in another group (f/g share several) cannot match. */
+            const int custom=target->host>=Z72_HOST_A;
+            const z72_u32 first=custom ? groups[target->host-Z72_HOST_A].first : 0;
+            const z72_u32 end=custom ? groups[target->host-Z72_HOST_A].end : h->count;
             if (!target->anchor || target->anchor==Z72_ANCHOR_END) {
-                found=1; boundary=target->anchor ? h->count : 0;
-                if (target->host>=Z72_HOST_A && target->anchor==Z72_ANCHOR_END)
-                    boundary=target->host==Z72_HOST_A ? 12 : target->host==Z72_HOST_D ? 33 : 52;
+                found=1; boundary=target->anchor ? end : first;
             } else {
                 const z72_u32 (*rows)[7]=(const z72_u32 (*)[7])h->rows;
-                for (z72_u32 r=0;r<h->count;++r)
+                for (z72_u32 r=first;r<end;++r)
                     if (rows[r][0]==target->anchor) { ++found; boundary=r+1; }
             }
             if (found==1) { l->host=target->host; l->boundary=boundary; l->order=target->order; }

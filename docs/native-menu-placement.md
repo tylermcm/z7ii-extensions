@@ -153,3 +153,45 @@ header defect and should not be used as final approval images.
 
 Batch 1 capture batch1-01 completed successfully with every moved ordinary-menu
 row, the network block in order, and Beep options / Silent shutter sound together.
+
+## Stage 6 (Claude hand-over): stock anchor dump
+
+The stock C 1.70 row tables were read in the emulator (ROM tables, English
+label text from the running label resource). Private evidence:
+`claude-01/anchor-dump/stock-rows.json` and `stock-rows.md`.
+
+Counts match the hosts' guards: Setup 42, Photo 36, Movie 29, Playback 11,
+Custom 61. The Setup list has **no Voice memo options row**; the four rows
+added since the base guide are Finder display size (photo Lv) (row 9, after
+Viewfinder color balance), Save zoom position (PZ lenses) (16, after Save
+focus position), USB (32) and Wireless remote (ML-L7) options (33), both after
+Wireless transmitter (WT-7). That explains 42 rather than 43.
+
+Custom groups in the shared list: a1-a12 rows 0-11, b 12-15, c 16-18,
+d1-d14 rows 19-32, e 33-39, f1-f12 rows 40-51 (f12 = Assign MB-N11 buttons,
+confirmed), g1-g9 rows 52-60 (g7 Highlight display, g8 Red REC frame
+indicator, g9 Assign MB-N11 buttons, confirmed). f and g repeat five labels
+(0x709, 0x219, 0x2af, 0x841, 0x7f9), so Custom-host anchors are now searched
+only inside their own group; a duplicate or missing label still falls back.
+
+Every anchor is unique in its host and resolves where intended:
+
+| Anchor | Host | Stock row | Label |
+| --- | --- | --- | --- |
+| 0x724 | Setup | 11 | Limit monitor mode selection |
+| 0x517 | Setup | 22 | Beep options |
+| 0x75b | Setup | 30 | Connect to PC (before WT-7) |
+| 0x3fe | Setup | 35 | Battery info |
+| 0x22a | Photo | 27 | AF-area mode |
+| 0x673 | Photo | 34 | Focus shift shooting |
+| 0x3e1 | Movie | 5 | Movie quality |
+| 0x5f9 | Movie | 6 | Movie file type |
+| 0x7b9 | Playback | 3 | Dual-format recording PB slot |
+| 0x178 | Playback | 7 | Rotate tall |
+| 0x26c | Custom d | 20 | d2 Max. continuous release |
+| 0x707 | Custom d | 30 | d12 Framing grid display |
+
+Native code images by item (from the C 1.70 paint routine): a1-a13
+0x73d-0x749 (changed 0x77f-0x78b); d1-d10 0x755-0x75e (changed 0x797-0x7a0);
+d11-d13 0xecc-0xece (changed 0xed0-0xed2); d14 0x151b (0x151c). The code
+widget is slot 3 of a row; its current image ID is at widget+8.
