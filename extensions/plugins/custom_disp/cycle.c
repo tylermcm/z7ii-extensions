@@ -2,6 +2,7 @@
 #include "disp.h"
 #include "lcd_presets.h"
 #include "display_state.h"
+#include "photo_status.h"
 enum { Z72_DISP_SHUTTER=1, Z72_DISP_APERTURE=2, Z72_DISP_ISO=4, Z72_DISP_SHOOTING=8,
        Z72_DISP_RELEASE=16, Z72_DISP_FOCUS=32, Z72_DISP_STATUS=64, Z72_DISP_FOCAL=128 };
 #define DISP_WORD(a) (*(volatile z72_u32 *)(a))
@@ -250,6 +251,7 @@ static void disp_update(void)
         __asm__ volatile("dmb sy" ::: "memory");
         disp_mask_key=key;
         DISP_CALL(0x10554cf9u,void,void)();
+        z72_photo_status_invalidate();
     }
     if (page!=base) {
         if (!DISP_CALL(0x105543bbu,z72_u32,z72_u32)(base)) {
@@ -261,6 +263,7 @@ static void disp_update(void)
         }
         disp_owned_page=base;
         DISP_CALL(0x10554cf9u,void,void)();
+        z72_photo_status_invalidate();
     }
     disp_count_brackets(!information && !(details&Z72_DISP_STATUS) && disp_photo_lcd());
     /* Page four is a native app transition, not just an OSD property. Retry on
