@@ -8,6 +8,7 @@ synthetic 384 x 256 recognition frames and subject boxes.
 import ctypes
 import os
 import random
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ HARNESS = r'''
 #endif
 static struct ac_motion_state motion;
 static struct ac_trigger trigger;
+static struct ac_pause pause;
 static struct ac_motion_sample last;
 EXPORT int t_valid(uint32_t v) { return ac_settings_valid(v); }
 EXPORT int t_criteria(uint32_t v) { return ac_has_criteria(v); }
@@ -45,7 +47,17 @@ EXPORT int t_subject(const uint16_t *boxes,unsigned count,unsigned size,unsigned
 {
     return ac_subject_hit((const struct ac_box *)boxes,count,size,target);
 }
-EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); }
+EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); ac_pause_reset(&pause); }
+/* One armed recognition frame as capture.c handles it: pause, resume, decide. */
+EXPORT int t_frame(unsigned blocker,int met,uint32_t tick,int busy,uint32_t wait)
+{
+    unsigned state=ac_pause_step(&pause,blocker,tick);
+    if (state==AC_PAUSED || state==AC_PAUSE_STARTED) return -(int)state;
+    if (state==AC_RESUMED) { ac_motion_reset(&motion); ac_trigger_rearm(&trigger); }
+    return ac_trigger_step(&trigger,met,tick,busy,wait);
+}
+EXPORT unsigned t_pause(unsigned blocker,uint32_t tick) { return ac_pause_step(&pause,blocker,tick); }
+EXPORT unsigned t_pause_reason(void) { return pause.reason; }
 EXPORT int t_motion(const uint8_t *image,uint32_t tick,unsigned target,unsigned direction,unsigned speed)
 {
     uint16_t grid[AC_CELLS];
@@ -62,6 +74,8 @@ EXPORT int t_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subje
 '''
 
 ANY, LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4, 5
+NONE, VIEW, HOLD, CAPTURE, GAP = 0, 1, 2, 3, 4
+WATCHING, PAUSED, PAUSE_STARTED, RESUMED = 0, 1, 2, 3
 
 
 def compiler():
@@ -271,6 +285,84 @@ class AutoCaptureLogicTests(unittest.TestCase):
         self.assertTrue(self.lib.t_met(settings(subject=2), 1000, 990, 1, 0, 0))
         self.assertTrue(self.lib.t_met(settings(motion=LEFT), 1000, 0, 0, 990, 1))
         self.assertFalse(self.lib.t_met(settings(), 1000, 990, 1, 990, 1))
+
+
+    # Arming and pausing
+
+    def watch(self, start=0):
+        """Arm, then one second of idle live view at 20 fps."""
+        for tick in range(start, start + 1001, 50):
+            self.lib.t_frame(NONE, 0, tick, 0, 0)
+
+    def idle(self, start, end, blocker=NONE):
+        """Recognition frames every 50 ms from start to end (inclusive); the states seen."""
+        return [self.lib.t_pause(blocker, tick) for tick in range(start, end + 1, 50)]
+
+    def test_fresh_arm_waits_one_second(self):
+        states = self.idle(0, 950)
+        self.assertEqual(set(states), {PAUSED})
+        self.assertEqual(self.lib.t_pause(NONE, 1000), RESUMED)
+        self.assertEqual(self.lib.t_pause(NONE, 1050), WATCHING)
+
+    def test_blockers_pause_and_resume_after_one_second(self):
+        for blocker in (VIEW, HOLD, CAPTURE):
+            self.lib.t_reset(); self.watch()
+            self.assertEqual(self.lib.t_pause(blocker, 1050), PAUSE_STARTED)
+            self.assertEqual(self.lib.t_pause_reason(), blocker)
+            self.assertEqual(set(self.idle(1100, 3000, blocker)), {PAUSED})   # held for two seconds
+            self.assertEqual(set(self.idle(3050, 4000)), {PAUSED})
+            self.assertEqual(self.lib.t_pause(NONE, 4050), RESUMED)
+            self.assertEqual(self.lib.t_pause(NONE, 4100), WATCHING)
+
+    def test_blocker_during_resume_restarts_the_second(self):
+        self.watch()
+        self.lib.t_pause(HOLD, 1050)
+        self.idle(1100, 1850)
+        self.assertEqual(self.lib.t_pause(HOLD, 1900), PAUSED)   # pressed again
+        self.assertEqual(set(self.idle(1950, 2900)), {PAUSED})
+        self.assertEqual(self.lib.t_pause(NONE, 2950), RESUMED)
+
+    def test_frame_gap_is_a_pause(self):
+        """No recognition frames while a menu or playback is open."""
+        self.watch()
+        self.assertEqual(self.lib.t_pause(NONE, 9000), PAUSE_STARTED)
+        self.assertEqual(self.lib.t_pause_reason(), GAP)
+        self.assertEqual(set(self.idle(9050, 10000)), {PAUSED})
+        self.assertEqual(self.lib.t_pause(NONE, 10050), RESUMED)
+
+    def test_resume_resets_confirmation(self):
+        self.watch()
+        self.assertEqual(self.lib.t_frame(NONE, 1, 1050, 0, 0), 0)        # first of two frames
+        self.assertLess(self.lib.t_frame(HOLD, 1, 1100, 0, 0), 0)          # half-press: paused
+        for tick in range(1150, 2101, 50):
+            self.assertLess(self.lib.t_frame(NONE, 1, tick, 0, 0), 0)
+        self.assertEqual(self.lib.t_frame(NONE, 1, 2150, 0, 0), 0)        # resumed: counts as first again
+        self.assertEqual(self.lib.t_frame(NONE, 1, 2200, 0, 0), 1)
+
+    def test_stays_armed_across_shots_and_pauses(self):
+        """Bursts, a menu visit and a held shutter button never end the session."""
+        self.watch()
+        fired, tick = 0, 1100
+        for blocker in (NONE, VIEW, NONE, HOLD, NONE, GAP, NONE):
+            for _ in range(60):
+                tick += 50
+                result = self.lib.t_frame(VIEW if blocker == GAP else blocker, 1, tick, 0, 0)
+                fired += result == 1
+            if blocker == GAP:
+                tick += 5000
+        self.assertGreaterEqual(fired, 4)
+        self.assertEqual(self.lib.t_pause(NONE, tick + 50), WATCHING)
+
+    def test_only_the_menu_disarms(self):
+        """Buttons, half-press and AF-ON pause; only Disable or a setting with no criterion disarms."""
+        plugin = ROOT / 'extensions/plugins/auto_capture'
+        capture = (plugin / 'capture.c').read_text(encoding='utf-8')
+        self.assertNotIn('.observe_input', capture)
+        self.assertNotIn('.update_live', capture)
+        calls = {path.name: re.findall(r'\bauto_disarm\(([A-Z_]+)\)', path.read_text(encoding='utf-8'))
+                 for path in plugin.glob('*.c')}
+        self.assertEqual({name: c for name, c in calls.items() if c},
+                         {'menu.c': ['AUTO_DISARM_MENU'], 'settings.c': ['AUTO_DISARM_SETTINGS']})
 
 
 if __name__ == '__main__':

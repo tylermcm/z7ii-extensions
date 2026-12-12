@@ -12,6 +12,7 @@ int auto_armed(void);
 int auto_arm(void);
 void auto_disarm(z72_u32 reason);
 int auto_available(void);
-enum { AUTO_DISARM_MENU=1, AUTO_DISARM_BUTTON, AUTO_DISARM_SHUTTER, AUTO_DISARM_SETTINGS };
+/* Disarm reasons kept in the log; 2 and 3 (button, shutter) are retired. */
+enum { AUTO_DISARM_MENU=1, AUTO_DISARM_SETTINGS=4 };
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup auto_menu;
 #endif

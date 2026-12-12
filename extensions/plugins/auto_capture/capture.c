@@ -20,17 +20,19 @@ typedef z72_u32 u32;
 #define INC(v) __atomic_add_fetch(&(v),1u,__ATOMIC_RELAXED)
 enum {
     FRAME_OWNER=0xb25ef020u, JOB_COUNT=0x1c4u, JOB_BOXES=0x1c8u, BOX_BYTES=56u,
-    SHUTTER_HALF=0xb18698e4u, AF_ON=0xb18698f4u,
-    SETTLE_MS=1000u /* Inputs are ignored until live view has been shown this long. */
+    SHUTTER_HALF=0xb18698e4u, AF_ON=0xb18698f4u
 };
 
-/* armed_session is odd while armed; every arm and disarm moves it on. */
-static u32 armed_session,settled,live_since,last_hold,observer_ready;
-static u32 frames,subject_frames,motion_frames,global_frames,triggers,refused,disarms,disarm_reason,disarm_edges;
+/* armed_session is odd while armed; every arm and disarm moves it on. Only
+ * the menu (Disable, or a setting that leaves no criterion) disarms. */
+static u32 armed_session,observer_ready;
+static u32 frames,subject_frames,motion_frames,global_frames,triggers,refused,arms,disarms,disarm_reason;
+static u32 paused_now,resumes,last_pause,pauses[AC_PAUSE_REASONS];
 
 /* Recognition task only. */
 static struct ac_motion_state motion;
 static struct ac_trigger trigger;
+static struct ac_pause pause;
 static uint16_t grid[AC_CELLS];
 static u32 seen_session,last_eval,subject_tick,subject_seen,motion_tick,motion_seen;
 
@@ -41,9 +43,8 @@ int auto_arm(void)
 {
     if (auto_armed()) return 1;
     if (!auto_available() || !ac_has_criteria(auto_options())) return 0;
-    STORE(settled,0);
-    STORE(live_since,0);
     __atomic_add_fetch(&armed_session,1u,__ATOMIC_ACQ_REL);
+    INC(arms);
     return 1;
 }
 
@@ -55,6 +56,7 @@ void auto_disarm(u32 reason)
             STORE(disarm_reason,reason);
             INC(disarms);
             trap_cancel_burst();
+            z72_photo_menu_refresh_status(&auto_menu);
             return;
         }
 }
@@ -70,23 +72,53 @@ static void read_boxes(u32 job,struct ac_box *boxes,unsigned *count)
     *count=n;
 }
 
+/* Native shot phase idle (as trap focus reads it). */
+static int capture_idle(void) { return BYTE(0xb23f6a80u)==2 && !BYTE(0xb23f6a81u); }
+
+/* Pause, never disarm: menus, playback and review, a held shutter button or
+ * AF-ON (the user is shooting), or another capture in progress. Our own burst
+ * does not count; the trigger already waits for it. */
+static unsigned blocker(void)
+{
+    if (!z72_f2_photo_context()) return AC_PAUSE_VIEW;
+    if (trap_burst_busy()) return AC_PAUSE_NONE;
+    if (WORD(SHUTTER_HALF) || WORD(AF_ON)) return AC_PAUSE_HOLD;
+    return capture_idle() ? AC_PAUSE_NONE : AC_PAUSE_CAPTURE;
+}
+
 /* Recognition task, for each 200/203 job, before Nikon's association step. */
 static void auto_observe(u32 job)
 {
     u32 session=LOAD(armed_session);
     if (!(session&1u)) return;
     u32 kind=WORD(WORD(job+0x0cu)+4u),frame=WORD(job+0x180u),image=WORD(job+0xdcu);
-    if (people_af_frame(job,kind,frame,WORD(FRAME_OWNER),image,BYTE(job+0x178u))!=ASSOC_NO_RESULT ||
-        !z72_f2_photo_context()) return;
+    if (people_af_frame(job,kind,frame,WORD(FRAME_OWNER),image,BYTE(job+0x178u))!=ASSOC_NO_RESULT) return;
     u32 options=auto_options(),tick=z72_subject_af_tick();
     if (session!=seen_session) {
         seen_session=session;
         ac_motion_reset(&motion);
         ac_trigger_reset(&trigger);
+        ac_pause_reset(&pause);
         subject_seen=motion_seen=0;
         last_eval=tick-AC_MIN_FRAME_MS;
     }
     INC(frames);
+    unsigned why=blocker(),state=ac_pause_step(&pause,why,tick);
+    if (state==AC_PAUSE_STARTED) {
+        why=pause.reason;
+        INC(pauses[why]);
+        STORE(last_pause,why);
+    }
+    STORE(paused_now,state==AC_PAUSED || state==AC_PAUSE_STARTED);
+    if (state==AC_PAUSED || state==AC_PAUSE_STARTED) return;
+    if (state==AC_RESUMED) {
+        /* Back from a menu or a held button: no stale motion or confirmation. */
+        ac_motion_reset(&motion);
+        ac_trigger_rearm(&trigger);
+        subject_seen=motion_seen=0;
+        last_eval=tick-AC_MIN_FRAME_MS;
+        INC(resumes);
+    }
     if (ac_subject_size(options)) {
         struct ac_box boxes[AC_MAX_BOXES];
         unsigned count;
@@ -114,34 +146,6 @@ static void auto_observe(u32 job)
     if (!ac_trigger_step(&trigger,met,tick,trap_burst_busy(),ac_wait(options))) return;
     if (LOAD(armed_session)==session && trap_request_burst(ac_shots(options))) INC(triggers);
     else INC(refused);
-}
-
-/* Input task. Any button press disarms once live view has settled. */
-static void auto_input(u32 packet)
-{
-    if (!packet || !auto_armed() || !LOAD(settled)) return;
-    /* Press edges, as read by the f2 controls (+0x10, +0x24, +0x38). */
-    u32 edges=WORD(packet+0x10u)|WORD(packet+0x24u)|WORD(packet+0x38u);
-    if (!edges) return;
-    STORE(disarm_edges,edges);
-    auto_disarm(AUTO_DISARM_BUTTON);
-}
-
-/* GUI task. A new shutter half-press or AF-ON press also disarms. */
-static void auto_update(void)
-{
-    if (!auto_armed()) return;
-    u32 now=z72_subject_af_tick();
-    if (!z72_f2_photo_context()) { STORE(live_since,0); return; }
-    u32 hold=WORD(SHUTTER_HALF) || WORD(AF_ON);
-    if (!LOAD(live_since)) STORE(live_since,now|1u);
-    if (!LOAD(settled)) {
-        if (now-LOAD(live_since)>=SETTLE_MS && !hold) STORE(settled,1);
-        last_hold=hold;
-        return;
-    }
-    if (hold && !last_hold && !trap_burst_busy()) auto_disarm(AUTO_DISARM_SHUTTER);
-    last_hold=hold;
 }
 
 static int auto_owns_capture(void) { return auto_armed(); }
@@ -178,14 +182,21 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"camera_moved_frames",LOAD(global_frames));
     z72_diagnostics_u32(log,"triggers",LOAD(triggers));
     z72_diagnostics_u32(log,"refused",LOAD(refused));
+    z72_diagnostics_u32(log,"paused",LOAD(paused_now));
+    z72_diagnostics_u32(log,"last_pause",LOAD(last_pause));
+    z72_diagnostics_u32(log,"pauses_view",LOAD(pauses[AC_PAUSE_VIEW]));
+    z72_diagnostics_u32(log,"pauses_hold",LOAD(pauses[AC_PAUSE_HOLD]));
+    z72_diagnostics_u32(log,"pauses_capture",LOAD(pauses[AC_PAUSE_CAPTURE]));
+    z72_diagnostics_u32(log,"pauses_gap",LOAD(pauses[AC_PAUSE_GAP]));
+    z72_diagnostics_u32(log,"resumes",LOAD(resumes));
+    z72_diagnostics_u32(log,"arms",LOAD(arms));
     z72_diagnostics_u32(log,"disarms",LOAD(disarms));
     z72_diagnostics_u32(log,"disarm_reason",LOAD(disarm_reason));
-    z72_diagnostics_u32(log,"disarm_edges",LOAD(disarm_edges));
 }
 static const struct z72_diagnostics_source diagnostics={"auto_capture",collect};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_auto_capture={
     .setup=&auto_menu,.load_settings=auto_load,.install_hooks=auto_install,
-    .observe_input=auto_input,.update_live=auto_update,.owns_photo_capture=auto_owns_capture,
+    .owns_photo_capture=auto_owns_capture,
     .resources=&status_resources,.photo_status_icon=status_icon,.diagnostics=&diagnostics
 };

@@ -228,6 +228,44 @@ static inline int ac_trigger_step(struct ac_trigger *t,int met,uint32_t tick,int
     return 1;
 }
 
+/* A new start after a pause: the confirmation count restarts, but a burst or
+ * wait in progress keeps its timing. */
+static inline void ac_trigger_rearm(struct ac_trigger *t) { t->confirm=0; }
+
+/* Armed stays armed; watching pauses. A blocker (menu, playback, review, a held
+ * shutter button or AF-ON, a capture in progress) or a gap between recognition
+ * frames pauses it. Watching resumes after AC_RESUME_MS without a blocker. */
+enum { AC_PAUSE_NONE, AC_PAUSE_VIEW, AC_PAUSE_HOLD, AC_PAUSE_CAPTURE, AC_PAUSE_GAP, AC_PAUSE_REASONS };
+enum { AC_RESUME_MS=1000 };
+enum { AC_WATCHING, AC_PAUSED, AC_PAUSE_STARTED, AC_RESUMED };
+struct ac_pause { uint32_t paused,reason,ready,ready_since,seen,last; };
+
+static inline void ac_pause_reset(struct ac_pause *p)
+{
+    /* A fresh arm starts paused, so live view must be idle for AC_RESUME_MS first. */
+    *p=(struct ac_pause){1,AC_PAUSE_VIEW,0,0,0,0};
+}
+
+static inline unsigned ac_pause_step(struct ac_pause *p,unsigned blocker,uint32_t tick)
+{
+    if (!blocker && p->seen && tick-p->last>AC_FRAME_GAP_MS) blocker=AC_PAUSE_GAP;
+    p->seen=1;
+    p->last=tick;
+    if (blocker) {
+        unsigned started=!p->paused;
+        p->paused=1;
+        p->reason=blocker;
+        p->ready=0;
+        return started ? AC_PAUSE_STARTED : AC_PAUSED;
+    }
+    if (!p->paused) return AC_WATCHING;
+    if (!p->ready) { p->ready=1; p->ready_since=tick; return AC_PAUSED; }
+    if (tick-p->ready_since<AC_RESUME_MS) return AC_PAUSED;
+    p->paused=0;
+    p->reason=AC_PAUSE_NONE;
+    return AC_RESUMED;
+}
+
 /* Every criterion that is on must be met; a result holds for AC_HOLD_MS. */
 static inline int ac_criteria_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subject_seen,
                                   uint32_t motion_tick,int motion_seen)
