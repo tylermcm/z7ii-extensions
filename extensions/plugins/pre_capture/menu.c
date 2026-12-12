@@ -90,7 +90,7 @@ static void text_status(u32 row,u32 slot,const char *text)
 static void refresh_root(void)
 {
     /* The value column fits four 20 px cells; the choice pages keep the full wording. */
-    static const char *const times[]={"0.3s","0.5s","0.7s","1 s"};
+    static const char *const times[]={"0.3s","0.5s","0.7s","1s"};
     static const char *const starts[]={"SW1","AFON","ANY"};
     views[ROOT].rows[0][5]=status();
     text_status(1,TIME_SLOT,times[options&3u]);
