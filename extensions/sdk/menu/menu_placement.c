@@ -9,14 +9,14 @@
 #define P(name,host,anchor,order) {Z72_ID_z72_##name,Z72_HOST_##host,anchor,order}
 static const struct z72_placement placements[]={
     P(iso_double_click,SETUP,0,0),
-    P(portrait_display,SETUP,0,1),
+    P(portrait_display,SETUP,0x724,0),
     P(custom_disp,SETUP,0,2),
     P(focal_length,SETUP,0,3),
     P(histogram_horizon,SETUP,0,4),
     P(new_horizon,SETUP,0,5),
-    P(wifi_settings,SETUP,0,6),
-    P(ftp_upload,SETUP,0,7),
-    P(browser_gallery,SETUP,0,8),
+    P(wifi_settings,SETUP,0x75b,2),
+    P(ftp_upload,SETUP,0x75b,0),
+    P(browser_gallery,SETUP,0x75b,1),
     P(battery_percent,SETUP,0x3fe,0),
     P(firmware_info,SETUP,Z72_ANCHOR_END,0),
     P(diagnostics,SETUP,Z72_ANCHOR_END,1),
@@ -27,11 +27,11 @@ static const struct z72_placement placements[]={
     P(trap_focus,A,Z72_ANCHOR_END,0),
     P(composition_reference,PHOTO,Z72_ANCHOR_END,5),
     P(tracking_reacquire,PHOTO,Z72_ANCHOR_END,6),
-    P(custom_wide_af,PHOTO,Z72_ANCHOR_END,7),
+    P(custom_wide_af,PHOTO,0x22a,0),
     P(movie_raw,MOVIE,0x5f9,0),
     P(slow_shutter,MOVIE,0x5f9,1),
-    P(movie_bitrate,MOVIE,Z72_ANCHOR_END,0),
-    P(filtered_playback,PLAYBACK,0,0),
+    P(movie_bitrate,MOVIE,0x3e1,0),
+    P(filtered_playback,PLAYBACK,0x7b9,0),
     P(inverted_playback,PLAYBACK,0x178,0),
 };
 #undef P

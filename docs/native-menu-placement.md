@@ -116,3 +116,13 @@ under investigation against a stage-1 unmodified-list baseline; no claim of
 complete header/return parity yet. The stock a12 row is disabled by the assisted
 fixture and omitted from the visible active-row list, but is preserved in the
 installed header's stock rows (see inventory.json).
+
+## Stage 5 batch 1: corrected Nikon positions
+
+Uses the refreshed owner-supplied proposal/nikon-positions survey: Custom
+wide-area AF follows Photo AF-area mode (0x22A); Auto rotate info follows Setup
+Limit monitor mode selection (0x724); FTP upload, Browser gallery and Wi-Fi
+settings follow Connect to PC (0x75B), in that order. Filtered playback criteria
+follows Dual-format recording PB slot (0x7B9); video bitrate follows Movie
+quality (0x3E1). All are table-only changes, full batch1.BIN build passed.
+Capture job batch1-01 records each moved row and the complete installed inventory.
