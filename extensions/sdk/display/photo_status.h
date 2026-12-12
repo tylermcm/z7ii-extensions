@@ -23,4 +23,6 @@ static inline int z72_photo_status_lcd_box(struct z72_lcd_box box)
 void z72_photo_status_update(z72_u32 output_before);
 /* Repaint the status icons on the next GUI passes (DISP preset change). */
 void z72_photo_status_invalidate(void);
+/* A feature holding the half-press or AF-ON: repaint while it is held. */
+void z72_photo_status_focus_hold(int on);
 #endif

@@ -24,13 +24,23 @@ static const struct { z72_u32 root,x,y; } layouts[STATUS_LAYOUTS]={
  * against the current pool before using an object across GUI rebuilds. */
 static z72_u32 objects[STATUS_LAYOUTS][Z72_PHOTO_STATUS_COUNT];
 static z72_u32 last_output,last_orientation,last_page,repaint_passes;
-static volatile z72_u32 invalidated;
-enum { PHOTO_LCD_PAGE=0x3b15u, REPAINT_PASSES=8u };
+static volatile z72_u32 invalidated,focus_held;
+enum { PHOTO_LCD_PAGE=0x3b15u, REPAINT_PASSES=8u, SHUTTER_HALF=0xb18698e4u, AF_ON=0xb18698f4u };
 
 /* A DISP page change rebuilds the stock layer over the status row without
  * touching our objects, so they stay valid but unpainted. Repaint for a few
  * GUI passes after the page or a custom DISP preset changes. */
 void z72_photo_status_invalidate(void) { invalidated=1; }
+
+/* Starting AF (half-press or AF-ON, the user's or a feature's) redraws the AF
+ * area layer over the row and keeps redrawing it while AF runs. Repaint on
+ * every pass while AF is held and for a few passes after it ends. */
+void z72_photo_status_focus_hold(int on) { focus_held=on!=0; }
+
+static int focus_active(void)
+{
+    return WORD(SHUTTER_HALF) || WORD(AF_ON) || focus_held;
+}
 
 static z72_u32 live_status_output(void)
 {
@@ -136,7 +146,8 @@ void z72_photo_status_update(z72_u32 output_before)
     z72_u32 orientation=evf ? 0 : z72_lcd_live_orientation();
     if (z72_display_work_pending() || !CALL(0x1052336bu,z72_u32,void)()) return;
     z72_u32 page=CALL(0x1063c7d5u,z72_u32,z72_u32)(PHOTO_LCD_PAGE);
-    if (page!=last_page || __atomic_exchange_n(&invalidated,0,__ATOMIC_ACQ_REL)) repaint_passes=REPAINT_PASSES;
+    if (page!=last_page || __atomic_exchange_n(&invalidated,0,__ATOMIC_ACQ_REL) || focus_active())
+        repaint_passes=REPAINT_PASSES;
     last_page=page;
     int repaint=last_output!=output || last_orientation!=orientation || repaint_passes;
     if (repaint_passes) --repaint_passes;
