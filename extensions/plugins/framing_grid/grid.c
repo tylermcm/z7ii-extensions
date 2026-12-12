@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "grid.h"
+#include "guides.h"
 #include "display_state.h"
 #include "lcd_presets.h"
 #include "extension_settings.h"
@@ -9,7 +9,7 @@ typedef z72_u32 u32;
 static u32 selected_style;
 static u32 startup_refresh,output_before;
 
-static int valid(u32 style) { return style<GRID_STYLE_COUNT; }
+static int valid(u32 style) { return grid_is_lines(style) || grid_is_guide(style); }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("GRIDDEV",0x31445247u,valid);
 
 u32 grid_style(void) { return __atomic_load_n(&selected_style,__ATOMIC_ACQUIRE); }
@@ -25,6 +25,13 @@ static void restore(void)
 {
     int saved=extension_settings_select(&config);
     u32 style=GRID_OFF;
+    /* Guides are drawn by the module with Nikon's line grid off, so they do
+     * not depend on the d12 switch. */
+    if (saved>0 && grid_is_guide((u32)saved)) {
+        __atomic_store_n(&selected_style,(u32)saved,__ATOMIC_RELEASE);
+        startup_refresh=0;
+        return;
+    }
     /* d12 is the camera's persistent visibility switch. Without a saved
      * custom style, preserve its ordinary 4x4 grid when it is enabled. */
     if (CALL(0x1063c7d5u,u32,u32)(0x112d)==1)
@@ -41,7 +48,7 @@ static z72_u32 grid_transform(void *descriptor,z72_u32 style)
 {
     unsigned char *p=descriptor;
     unsigned short *v=descriptor;
-    if(style==GRID_OFF || style>GRID_TWO) return 0;
+    if(style==GRID_OFF || !grid_is_lines(style)) return 0;
     if(style==GRID_FOUR && p[0x12]==3 && p[0x1e]==3) return 0;
     z72_u32 x=v[0x14/2], y=v[0x22/2];
     z72_u32 right=v[0x18/2], bottom=v[0x26/2];
@@ -55,6 +62,11 @@ static z72_u32 grid_transform(void *descriptor,z72_u32 style)
         first_x=((width+4)/8)*2;
         first_y=((height+4)/8)*2;
         step_x=first_x; step_y=first_y; lines=3;
+    } else if(style==GRID_SIX) {
+        /* Sixths: five lines, rounded to even pixels like 4x4. */
+        first_x=((width+6)/12)*2;
+        first_y=((height+6)/12)*2;
+        step_x=first_x; step_y=first_y; lines=5;
     } else if(style==GRID_TWO) {
         /* Round the midpoint to the nearest even pixel, as for other styles. */
         first_x=((width+2)/4)*2;
@@ -121,6 +133,7 @@ static void observe_packet(enum z72_display_channel channel,void *message)
 static void before_live(void)
 {
     output_before=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS);
+    grid_guides_update();
 }
 
 /* The page overrides only LCD layer 4. Regenerate its packet when either
@@ -154,7 +167,7 @@ static void after_live(void)
     if (!startup_refresh || output_before!=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)) return;
     const u32 output=z72_active_photo_output();
     if (!output) return;
-    if (grid_style()<=GRID_FOUR) {
+    if (grid_style()<=GRID_FOUR || !grid_is_lines(grid_style())) {
         startup_refresh=0;
         return;
     }
@@ -171,5 +184,6 @@ static void after_live(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_framing_grid={
     .resources=&grid_resources,.prepare_hooks=grid_menu_prepare,.install_hooks=grid_menu_publish,
-    .load_settings=restore,.before_display_packet=observe_packet,.update_live=before_live,.after_live=after_live
+    .load_settings=restore,.before_display_packet=observe_packet,.update_live=before_live,.after_live=after_live,
+    .draw_content=grid_guide_draw,.reset_custom=grid_guides_reset
 };

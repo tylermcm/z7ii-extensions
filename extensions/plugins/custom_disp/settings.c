@@ -19,7 +19,7 @@ static int valid(const u32 *words,u32 count)
     /* R2 stored only the page and master switches. */
     if ((count!=1 && count!=WORDS) || words[0]>=64 || !(words[0]&DISP_PAGES_MASK)) return 0;
     for (u32 i=1;i<count;++i)
-        if (words[i]>=1u<<14 || z72_lcd_grid_style(words[i])>Z72_LCD_GRID_FOLLOW) return 0;
+        if (words[i]>=1u<<14 || z72_lcd_grid_style(words[i])>Z72_LCD_GRID_SIX) return 0;
     return 1;
 }
 

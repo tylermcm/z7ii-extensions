@@ -12,11 +12,11 @@ enum view { ROOT, EDITOR, INFORMATION, GRID, CHOICE };
 enum label { TITLE, STANDARD, MINIMAL, COMPOSITION, EXPOSURE, PARAMETER,
              ENABLED, INFO, FRAMING, HISTOGRAM, HORIZON, HIGHLIGHTS,
              SHUTTER, APERTURE, ISO, MODE, RELEASE, FOCUS, OTHER, FOCAL,
-             GRID_OFF_LABEL, FOLLOW, TWO, THIRDS, FOUR, GOLDEN, LABEL_COUNT };
+             GRID_OFF_LABEL, FOLLOW, TWO, THIRDS, FOUR, SIX, GOLDEN, LABEL_COUNT };
 enum { ROW_ID=0x36c0, GRID_VALUE_SLOT=295 };
 static const unsigned char grid_styles[]={Z72_LCD_GRID_OFF,Z72_LCD_GRID_FOLLOW,Z72_LCD_GRID_TWO,
-    Z72_LCD_GRID_THIRDS,Z72_LCD_GRID_FOUR,Z72_LCD_GRID_GOLDEN};
-static const unsigned char counts[]={5,6,8,6};
+    Z72_LCD_GRID_THIRDS,Z72_LCD_GRID_FOUR,Z72_LCD_GRID_SIX,Z72_LCD_GRID_GOLDEN};
+static const unsigned char counts[]={5,6,8,7};
 static const unsigned short overlay_bits[]={DISP_HISTOGRAM,DISP_HORIZON,DISP_HIGHLIGHTS};
 
 struct list {
@@ -81,7 +81,7 @@ static void refresh(void)
         lists[INFORMATION].rows[r][5]=boolean_status(value(INFORMATION,r));
     static char follow[4]={'D','1','2',0};
     follow[1]=(char)('0'+grid_code()/10); follow[2]=(char)('0'+grid_code()%10);
-    const char *const grid_values[]={"OFF",follow,"2x2","3x3","4x4","GOLD"};
+    const char *const grid_values[]={"OFF",follow,"2x2","3x3","4x4","6x6","GOLD"};
     u32 *grid=lists[EDITOR].rows[2];
     grid[4]=0x1001; grid[5]=0xd7;
     if (Z72_SWITCH_WORD(0xb20287b8u+12*GRID_VALUE_SLOT)) {
@@ -278,15 +278,15 @@ static const unsigned short *label(u32 language,u32 offset)
         {u"Custom photo DISP pages",u"Display 1",u"Display 2",u"Display 3",u"Display 4",u"Display 5",
          u"Page enabled",u"Shooting info",u"Framing grid",u"Histogram",u"Virtual horizon",u"Photo highlights",
          u"Shutter speed",u"Aperture",u"ISO sensitivity",u"Shooting mode",u"Release mode",u"Focus information",u"Other information",u"Focal length display",
-         u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",u"Golden ratio"},
+         u"Off",u"Follow d12",u"2x2",u"3x3",u"4x4",u"6x6",u"Golden ratio"},
         {u"自定义照片 DISP 页面",u"显示 1",u"显示 2",u"显示 3",u"显示 4",u"显示 5",
          u"页面启用",u"拍摄信息",u"取景网格",u"直方图",u"水平仪",u"照片加亮",
          u"快门速度",u"光圈",u"ISO 感光度",u"拍摄模式",u"释放模式",u"对焦信息",u"其他信息",u"焦距显示",
-         u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",u"黄金分割"},
+         u"关闭",u"使用 D12",u"2x2",u"3x3",u"4x4",u"6x6",u"黄金分割"},
         {u"自訂照片 DISP 頁面",u"顯示 1",u"顯示 2",u"顯示 3",u"顯示 4",u"顯示 5",
          u"頁面啟用",u"拍攝資訊",u"取景網格",u"直方圖",u"水平儀",u"照片加亮",
          u"快門速度",u"光圈",u"ISO 感光度",u"拍攝模式",u"釋放模式",u"對焦資訊",u"其他資訊",u"焦距顯示",
-         u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",u"黃金分割"}
+         u"關閉",u"使用 D12",u"2x2",u"3x3",u"4x4",u"6x6",u"黃金分割"}
     };
     return names[language][offset];
 }
