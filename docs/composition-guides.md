@@ -119,7 +119,7 @@ Limits found in the survey:
 
 ## 2. Values
 
-**Custom Settings > d13 Framing grid display** (stock d12). One row, more
+**Custom Settings > d14 Framing grid display** (stock d12). One row, more
 values; the page scrolls (7 visible, as Nikon's own long lists):
 
 | Value | Stored | Drawn by | Where |
@@ -143,7 +143,7 @@ values; the page scrolls (7 visible, as Nikon's own long lists):
   Custom Settings list shows the row value OFF while a guide is selected.
 - Custom DISP pages (Display 1-4 > Framing grid) gain 6x6 (value 6 in their
   3-bit field; Follow keeps 5). They cannot store a guide; a page set to
-  Follow d13 shows the d13 guide, a page with its own grid shows none.
+  Follow d14 shows the d14 guide, a page with its own grid shows none.
 - Reset custom settings returns a guide to Off (line grids keep upstream
   behavior: Nikon's own reset turns d12 off).
 - Labels of the new guide values are English in all languages for now (the
@@ -171,9 +171,9 @@ point, it maps the table with a multiply and a shift and mirrors it):
 
 `plugins/framing_grid/guides.c`:
 
-1. GUI task (`update_live`): the wanted guide is the d13 guide if guides are
+1. GUI task (`update_live`): the wanted guide is the d14 guide if guides are
    available, photo live view is on the rear monitor
-   (`z72_f2_photo_context`), and the Custom DISP page follows d13.
+   (`z72_f2_photo_context`), and the Custom DISP page follows d14.
 2. Graphics task (`draw_content`, before the composition reference): for a
    Nikon clear `0x42010017` on target 2 (any rectangle) or target 1 (full
    rectangle only), it runs Nikon's clear with a deferred completion, sets the
@@ -209,7 +209,7 @@ path one stroke is about 20 OpenVG state calls plus the draw.
   clear -> native clear -> scissored stroke -> finish -> completion with all
   state restored, scissor intersection, no guide outside live view or on a
   page with its own grid, scratch target full clears only, path cache, reset.
-- Emulator (assisted r5 host, LOADED 11 / module 0): d13 page lists the 13
+- Emulator (assisted r5 host, LOADED 11 / module 0): d14 page lists the 13
   values with 7 visible and scrolls to Dynamic symmetry; Custom DISP Framing
   grid lists 6x6. The emulator has no shooting screen, so the guides were not
   seen on live view. An emulator-only probe build (`-DZ72_GUIDE_PROBE=8`)
@@ -236,7 +236,7 @@ path one stroke is about 20 OpenVG state calls plus the draw.
   Nikon's widgets, on every native DISP page; gone in menus/playback/EVF.
 - Partial redraws (exposure changes, AF point moves) keep the guide intact;
   after a capture the guide returns (anchor check) without flicker loops.
-- Switching guide/Off in d13 and Custom DISP pages with own grid vs Follow.
+- Switching guide/Off in d14 and Custom DISP pages with own grid vs Follow.
 - With the composition reference shown: guide above the reference.
 - 6x6 lines on LCD and EVF (hardware line count 5 is new on this body).
 - Live view smoothness with a guide (cost of a stroke per cleared rectangle).

@@ -28,6 +28,9 @@ static const struct z72_placement placements[]={
     P(composition_reference,D,Z72_ANCHOR_END,1),
     P(tracking_reacquire,A,Z72_ANCHOR_END,1),
     P(custom_wide_af,PHOTO,0x22a,0),
+    P(people_af,PHOTO,0x22a,1), /* after AF-area mode (Nikon: AF subject detection options) */
+    P(starlight_view,D,0x704,0), /* after d9 Apply settings to live view (Nikon Z8/Z9 d10) */
+    P(screenshots,SETUP,0x795,0), /* after Save/load menu settings (card file utility) */
     P(movie_raw,MOVIE,0x5f9,0),
     P(slow_shutter,MOVIE,0x5f9,1),
     P(movie_bitrate,MOVIE,0x3e1,0),

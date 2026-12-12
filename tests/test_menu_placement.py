@@ -29,17 +29,24 @@ HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
 # Features with root rows, grouped exactly as upstream v0.33.0.
 GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
           4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
+LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af')  # v0.34.0
+POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_text().splitlines()
+             if line.startswith('    P('))
 
 class PlacementTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         d = Path(cls.temp.name)
-        names = list(build_modules.FEATURES)
-        (d/'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 40u\n' + ''.join(
+        # The fixture keeps the v0.33.0 registry order (indices in GROUPS).
+        # Features added upstream later get IDs after it, without root rows,
+        # so their policy entries compile but take no part in these checks.
+        names = [n for n in build_modules.FEATURES if n not in LATER]
+        names += [n for n in build_modules.FEATURES if n in LATER]
+        (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {len(names)}u\n' + ''.join(
             f'#define Z72_ID_{name} {i}u\n' for i, name in enumerate(names)))
         registry = []
-        for i in range(40):
+        for i in range(len(names)):
             group = next((g for g, members in GROUPS.items() if i in members), None)
             if group is not None:
                 registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare}};\n'
@@ -65,7 +72,7 @@ struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_opt
     (void)i; (void)options; (void)label; (void)cell; (void)row; return (struct z72_menu_page){0};
 }
 ''' + ''.join(registry) + 'const struct z72_feature *const z72_feature_registry[]={' +
-            ','.join(f'&f{i}' for i in range(40)) + '''};
+            ','.join(f'&f{i}' for i in range(len(names))) + '''};
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     (void)c;
     if (!op) { z72_placement_init(); return 0; }
@@ -127,10 +134,11 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         # Tests start with the complete upstream policy, then mutate table entries
         # in guest memory to exercise the very same compiled code as later moves.
         self.table = BASE+self.report['symbols']['placements']
-        self.original_policy = self.uc.mem_read(self.table, 25*16)
-        for pos in range(25):
+        self.original_policy = self.uc.mem_read(self.table, POLICY*16)
+        for pos in range(POLICY):
             feature, host, anchor, order = struct.unpack_from('<4I', self.original_policy, pos*16)
-            group = next(g for g, members in GROUPS.items() if feature in members)
+            group = next((g for g, members in GROUPS.items() if feature in members), None)
+            if group is None: continue  # added after v0.33.0: no root row here
             host = {0:0,5:0,4:1,1:2,6:2,3:3,2:3}[group]
             anchor = {0:0,5:0xffff,4:0xffff,1:0x5f9,6:0xffff,3:0,2:0x178}[group]
             self.write(self.table+pos*16, feature, host, anchor, GROUPS[group].index(feature))
@@ -154,7 +162,7 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         n = self.call('z72_placement_count', host)
         return dict((r>>16, r&0xffff) for r in [self.call('test_call', 1, host, j, 0) for j in range(n)])
     def move(self, feature, host, anchor, order=0):
-        for i in range(25):
+        for i in range(POLICY):
             if self.read(self.table+i*16)[0]==feature:
                 self.write(self.table+i*16, feature, host, anchor, order)
                 return

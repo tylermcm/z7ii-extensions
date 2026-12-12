@@ -44,6 +44,20 @@ static u32 save(u32 value)
     z72_photo_menu_refresh_status(&starlight_menu);
     return 0;
 }
+/* Placed as a Custom d item (Nikon's spot), so Reset custom settings turns it
+ * off like Nikon's own Starlight view. */
+static int reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    const u32 current=(u32)starlight_enabled();
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=current; return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : 0;
+    if (next==current) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    __atomic_store_n(&enabled,next,__ATOMIC_RELEASE);
+    z72_photo_menu_refresh_status(&starlight_menu);
+    return 1;
+}
 static u32 on(u32 a,u32 b,u32 c,u32 d) { (void)a;(void)b;(void)c;(void)d;return save(1); }
 static u32 off(u32 a,u32 b,u32 c,u32 d) { (void)a;(void)b;(void)c;(void)d;return save(0); }
 static const struct setup_switch_menu *prepare(u32 label,u32 *cell,u32 row,z72_open_setup_choice opener)
@@ -62,6 +76,6 @@ static const struct z72_feature_setup starlight_menu={
 static const struct z72_diagnostics_source diagnostics={"starlight",starlight_diagnostics};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_starlight_view={
-    .setup=&starlight_menu,.load_settings=restore,.after_live=starlight_update,.after_live_idle=starlight_update,
+    .setup=&starlight_menu,.load_settings=restore,.reset_custom=reset_custom,.after_live=starlight_update,.after_live_idle=starlight_update,
     .diagnostics=&diagnostics
 };

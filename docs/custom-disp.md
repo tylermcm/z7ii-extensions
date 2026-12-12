@@ -4,9 +4,9 @@ In photo mode on the rear LCD, choose which pages participate in the DISP cycle 
 
 照片模式的后屏 LCD 支持自定义 DISP 循环：选择参与循环的页面，并分别设置每页组件。禁用页面自动跳过，至少保留一页启用。设定菜单中的「自定义DISP页面」支持简体中文、繁体中文和英文。
 
-Owner fork (2026-12-11): Custom Settings > d19 **Custom photo DISP pages** lists **Display 1-5** (Nikon's names), then Exposure graph and Focal length display. There is no master switch and no Reset preset row.
+Owner fork (2026-12-11): Custom Settings > d20 **Custom photo DISP pages** lists **Display 1-5** (Nikon's names), then Exposure graph and Focal length display. There is no master switch and no Reset preset row.
 
-所有者分支（2026-12-11）：自定义设定 d19「自定义照片 DISP 页面」列出「显示 1」至「显示 5」（尼康名称），其后为曝光图表和焦距显示。没有总开关，也没有「恢复预设」。
+所有者分支（2026-12-11）：自定义设定 d20「自定义照片 DISP 页面」列出「显示 1」至「显示 5」（尼康名称），其后为曝光图表和焦距显示。没有总开关，也没有「恢复预设」。
 
 | Page / 页面 | Default / 默认 |
 | --- | --- |
@@ -20,7 +20,7 @@ A Display still at its default is drawn by the camera itself, so an untouched ca
 
 保持默认的显示页由相机原厂绘制，未修改时与原厂相同。只有修改或取消某个显示页后，模块才接管 DISP 循环。显示 1-4 各有「页面启用」「拍摄信息」（八项）「取景网格」「直方图」「水平仪」「照片加亮」。尼康「自定义设定 → 重设自定义设定」会恢复所有显示页的默认值。
 
-Presets with the virtual horizon enabled use the type selected under **Custom Settings → d14 Virtual horizon type**. [Virtual horizon type](virtual-horizon.md#english)
+Presets with the virtual horizon enabled use the type selected under **Custom Settings → d15 Virtual horizon type**. [Virtual horizon type](virtual-horizon.md#english)
 
 启用「水平仪」的预设使用「设定菜单 → 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
 

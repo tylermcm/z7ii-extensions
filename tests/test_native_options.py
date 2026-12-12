@@ -72,6 +72,9 @@ int extension_settings_save_record(const struct extension_settings_file *s,const
     for (z72_u32 i=0;i<n;++i) record[i]=w[i];
     record_count=n; ++stored; return 1;
 }
+/* v0.33.1 page memory (DISPPAGE.CFG): no saved page in these checks. */
+int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
+int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; return 1; }
 void disp_settings_changed(void) { ++changed; }
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
 {
