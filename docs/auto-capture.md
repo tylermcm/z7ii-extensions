@@ -13,8 +13,9 @@
 | 目标区域     | 全画面（默认）、中央 1/2、中央 1/3                                                         |
 | 每次拍摄张数 | 1、2、3（默认）、4、5、10、20                                                              |
 | 拍摄后等待   | 0 秒、2 秒、5 秒（默认）、10 秒、30 秒、1 分钟、5 分钟                                     |
+| 未合焦时     | 不拍摄（默认）、仍然拍摄                                                                   |
 
-开启的条件必须同时满足，并且连续两帧满足才会拍摄。一组拍完后等待所选时间，条件仍满足时再拍下一组。主体检测和运动都关闭时无法开启。
+开启的条件必须同时满足，并且连续两帧满足才会拍摄。与 Z 9 一样先对焦再拍摄：条件第一次满足时，模块半按快门，相机用当前 AF 区域模式对主体对焦；相机报告合焦后才开始连拍。500 毫秒内未合焦时，按「未合焦时」的设置不拍摄（1 秒后重新检测）或仍然拍摄。连拍期间保持半按，AF-C 在每张之间继续追踪；连拍结束、条件消失或暂停时松开。AF-C 最合适；AF-S 每组只对焦一次；MF 下只有主体处于对焦距离时相机才报告合焦。模块不会改变对焦模式。一组拍完后等待所选时间，条件仍满足时再拍下一组。主体检测和运动都关闭时无法开启。
 
 使用方法：
 
@@ -52,8 +53,9 @@ At the Photo Shooting Menu, open **Auto capture** right after **Pixel shift shoo
 | Target area         | Full frame (default), Center 1/2, Center 1/3                                     |
 | Shots per trigger   | 1, 2, 3 (default), 4, 5, 10, 20                                                  |
 | Wait after shooting | 0 s, 2 s, 5 s (default), 10 s, 30 s, 1 min, 5 min                                |
+| If not in focus     | Skip the burst (default), Fire anyway                                            |
 
-Every criterion that is on must be met, on two frames in a row. After a burst, Auto capture waits for the chosen time and fires again if the criteria are still met. It cannot be turned on with both Subject detection and Motion off.
+Every criterion that is on must be met, on two frames in a row. Like the Z 9, it focuses first: when the criteria are first met, the module half-presses the shutter so the camera focuses on the subject with the current AF-area mode, and the burst starts once the camera reports focus. If focus does not come within 500 ms, **If not in focus** decides: skip (watch again after 1 s) or fire anyway. The half-press is held through the burst so AF-C keeps tracking between shots, and released after the burst, when the criteria drop, or on any pause. AF-C works best; AF-S focuses once per burst; in MF the camera reports focus only when the subject is at the focus distance. The module never changes the focus mode. After a burst, Auto capture waits for the chosen time and fires again if the criteria are still met. It cannot be turned on with both Subject detection and Motion off.
 
 How to use it:
 
@@ -83,6 +85,11 @@ Safety: the on state lives in RAM only, and only the menu turns it off (Disable,
 Diagnostics (Setup > Export log, section `auto_capture`): frames, subject and motion frames, triggers, the current pause, pause counts by reason (view, held button, capture, frame gap), resumes, arms, disarms and the last disarm reason (1 menu, 4 settings).
 
 ## 版本更新 / Version history
+
+### build 03
+
+- 先对焦再拍摄，新增「未合焦时」设置；DISP 切换后状态图标立即重绘。
+- Focus first, then fire, with the new If not in focus setting. Status icons repaint right after a DISP page change.
 
 ### build 02
 
