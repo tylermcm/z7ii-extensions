@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include "trap.h"
+#include "../auto_capture/auto_capture.h"
 #include "photo_menu.h"
 #include "shutter_input.h"
 #include "status_icons.h"
-#include "photo_status.h"
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_trap_focus;
 #define WORD(a) (*(volatile z72_u32 *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -69,7 +69,10 @@ static int trap_capture_owned(void) { return LOAD(trap_maintenance)!=0; }
 
 static z72_u32 trap_detection_enabled(z72_u32 options)
 {
-    if (!(options&TRAP_ENABLED) || !LOAD(trap_ready) || z72_photo_capture_owned(&z72_trap_focus)) return 0;
+    /* Auto capture owns the shutter only while focusing or shooting; while it
+     * watches, trap focus still stays out of its way. */
+    if (!(options&TRAP_ENABLED) || !LOAD(trap_ready) || z72_photo_capture_owned(&z72_trap_focus) ||
+        auto_armed()) return 0;
     switch ((options>>TRAP_START_SHIFT)&TRAP_START_MASK) {
     case TRAP_SHUTTER: return trap_shutter_half();
     case TRAP_AF_ON: return trap_af_on();
@@ -88,17 +91,11 @@ static void trap_release_half(void)
     trap_half_owned=0;
 }
 
-static void trap_note_focus(void)
-{
-    z72_photo_status_focus_hold(trap_half_owned || trap_afon_owned);
-}
-
 static void trap_press_afon(void)
 {
     if (trap_af_on() || trap_afon_owned || WORD(AFON_GATE)) return;
     CALL(AFON_DOWN,void,void)();
     trap_afon_owned=1;
-    trap_note_focus();
 }
 
 /* Keep it while the user physically holds AF-ON: their release sends AF-ON up. */
@@ -110,14 +107,12 @@ static void trap_release_afon(void)
         CALL(AFON_UP,void,void)();
     }
     trap_afon_owned=0;
-    trap_note_focus();
 }
 
 static void trap_release_focus(void)
 {
     trap_release_half();
     trap_release_afon();
-    trap_note_focus();
 }
 
 /* State transitions and shutter calls run on the native input task. */
@@ -310,7 +305,6 @@ static void trap_set_hold(const z72_u32 *on)
             CALL(HALF_DOWN,void,void)();
             trap_half_owned=1;
         }
-        trap_note_focus();
         STORE(trap_maintenance,1);
         return;
     }

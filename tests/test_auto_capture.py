@@ -448,7 +448,8 @@ class AutoCaptureLogicTests(unittest.TestCase):
         trigger = update[update.index('if (page!=last_page'):update.index('repaint_passes=REPAINT_PASSES;')]
         self.assertNotIn('focus', trigger)
         self.assertNotIn('check_icon', status)
-        self.assertIn('void z72_photo_status_report(', status)
+        header = (ROOT / 'extensions/sdk/display/photo_status.h').read_text(encoding='utf-8')
+        self.assertIn('Z72_PHOTO_STATUS_LCD_Y=90', header)
 
     def test_armed_watching_does_not_own_capture(self):
         """Screenshots refuse while a feature owns capture: only focusing or shooting owns it."""
@@ -458,6 +459,12 @@ class AutoCaptureLogicTests(unittest.TestCase):
         self.assertIn('trap_burst_busy()', owns)
         self.assertIn('trigger.phase==AC_FOCUS', owns)
         self.assertNotIn('return auto_armed();', owns)
+
+    def test_trap_focus_stays_out_while_armed(self):
+        """Auto capture no longer owns capture while watching, so trap focus checks it directly."""
+        trap = (ROOT / 'extensions/plugins/trap_focus/capture.c').read_text(encoding='utf-8')
+        enabled = trap[trap.index('static z72_u32 trap_detection_enabled'):]
+        self.assertIn('auto_armed()', enabled[:enabled.index('switch')])
 
 if __name__ == '__main__':
     unittest.main()

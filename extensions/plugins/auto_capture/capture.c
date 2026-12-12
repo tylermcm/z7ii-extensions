@@ -7,7 +7,6 @@
 #include "photo_menu.h"
 #include "diagnostics.h"
 #include "status_icons.h"
-#include "photo_status.h"
 #include "../trap_focus/trap.h"
 #include "../people_af/people_af_frame.h"
 
@@ -226,7 +225,6 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"available",auto_available());
     z72_diagnostics_u32(log,"armed",auto_armed());
     z72_diagnostics_u32(log,"owns_capture",auto_owns_capture());
-    z72_photo_status_report(log);
     z72_diagnostics_u32(log,"settings",auto_options());
     z72_diagnostics_u32(log,"frames",LOAD(frames));
     z72_diagnostics_u32(log,"subject_frames",LOAD(subject_frames));
