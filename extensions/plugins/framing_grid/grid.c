@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "grid.h"
+#include "guides.h"
 #include "display_state.h"
 #include "lcd_presets.h"
 #include "extension_settings.h"
@@ -25,6 +25,13 @@ static void restore(void)
 {
     int saved=extension_settings_select(&config);
     u32 style=GRID_OFF;
+    /* Guides are drawn by the module with Nikon's line grid off, so they do
+     * not depend on the d12 switch. */
+    if (saved>0 && grid_is_guide((u32)saved)) {
+        __atomic_store_n(&selected_style,(u32)saved,__ATOMIC_RELEASE);
+        startup_refresh=0;
+        return;
+    }
     /* d12 is the camera's persistent visibility switch. Without a saved
      * custom style, preserve its ordinary 4x4 grid when it is enabled. */
     if (CALL(0x1063c7d5u,u32,u32)(0x112d)==1)
@@ -126,6 +133,7 @@ static void observe_packet(enum z72_display_channel channel,void *message)
 static void before_live(void)
 {
     output_before=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS);
+    grid_guides_update();
 }
 
 /* The page overrides only LCD layer 4. Regenerate its packet when either
@@ -159,7 +167,7 @@ static void after_live(void)
     if (!startup_refresh || output_before!=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)) return;
     const u32 output=z72_active_photo_output();
     if (!output) return;
-    if (grid_style()<=GRID_FOUR) {
+    if (grid_style()<=GRID_FOUR || !grid_is_lines(grid_style())) {
         startup_refresh=0;
         return;
     }
@@ -176,5 +184,6 @@ static void after_live(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_framing_grid={
     .resources=&grid_resources,.prepare_hooks=grid_menu_prepare,.install_hooks=grid_menu_publish,
-    .load_settings=restore,.before_display_packet=observe_packet,.update_live=before_live,.after_live=after_live
+    .load_settings=restore,.before_display_packet=observe_packet,.update_live=before_live,.after_live=after_live,
+    .draw_content=grid_guide_draw,.reset_custom=grid_guides_reset
 };

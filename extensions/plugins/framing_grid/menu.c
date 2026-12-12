@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
-#include "grid.h"
+#include "guides.h"
 #include "menu_font.h"
 
 typedef z72_u32 u32;
 typedef u32 (*action)(u32,u32,u32,u32);
 /* Rows beyond the visible count scroll, as in the composition opacity list. */
-enum { MAX_ROWS=6, VISIBLE=7, EVENTS=17, FIRST_ID=0x3720u };
-enum { LABEL_TWO, LABEL_THREE, LABEL_FOUR, LABEL_SIX, LABEL_GOLDEN, LABEL_COUNT };
+enum { LINE_ROWS=6, MAX_ROWS=13, VISIBLE=7, EVENTS=17, FIRST_ID=0x3720u };
+enum { LABEL_TWO, LABEL_THREE, LABEL_FOUR, LABEL_SIX, LABEL_GOLDEN,
+       LABEL_SPIRAL_UL, LABEL_SPIRAL_UR, LABEL_SPIRAL_LL, LABEL_SPIRAL_LR,
+       LABEL_TRIANGLES_DOWN, LABEL_TRIANGLES_UP, LABEL_DYNAMIC, LABEL_COUNT };
 static volatile u32 *const header=(volatile u32 *)0xb18509fcu;
 static volatile u32 *const page=(volatile u32 *)0xb2bbb56cu;
 static const u32 (*const stock_rows)[7]=(const u32 (*)[7])0x116e16f4u;
@@ -21,7 +23,13 @@ static u32 visible_rows(u32 count) { return count<VISIBLE ? count : VISIBLE; }
 struct grid_row { unsigned char style,label; };
 static const struct grid_row table[MAX_ROWS]={
     {GRID_OFF,0xff},{GRID_TWO,LABEL_TWO},{GRID_THIRDS,LABEL_THREE},{GRID_FOUR,LABEL_FOUR},
-    {GRID_SIX,LABEL_SIX},{GRID_GOLDEN,LABEL_GOLDEN}
+    {GRID_SIX,LABEL_SIX},{GRID_GOLDEN,LABEL_GOLDEN},
+    /* Module-drawn guides (rear monitor). Spiral bit 0 mirrors left-right,
+     * bit 1 top-bottom; the unmirrored spiral converges lower right. */
+    {GRID_SPIRAL+3,LABEL_SPIRAL_UL},{GRID_SPIRAL+2,LABEL_SPIRAL_UR},
+    {GRID_SPIRAL+1,LABEL_SPIRAL_LL},{GRID_SPIRAL,LABEL_SPIRAL_LR},
+    {GRID_TRIANGLES,LABEL_TRIANGLES_DOWN},{GRID_TRIANGLES+1,LABEL_TRIANGLES_UP},
+    {GRID_DYNAMIC,LABEL_DYNAMIC}
 };
 static struct {
     u32 rows[MAX_ROWS][7],maps[MAX_ROWS],events[MAX_ROWS][EVENTS][4],callbacks[5];
@@ -39,9 +47,11 @@ static u32 pick_row(u32 row,u32 a,u32 b,u32 c,u32 d)
 }
 
 #define PICK(n) static u32 pick##n(u32 a,u32 b,u32 c,u32 d) { return pick_row(n,a,b,c,d); }
-PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5)
+PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6)
+PICK(7) PICK(8) PICK(9) PICK(10) PICK(11) PICK(12)
 #undef PICK
-static const action actions[MAX_ROWS]={pick0,pick1,pick2,pick3,pick4,pick5};
+static const action actions[MAX_ROWS]={pick0,pick1,pick2,pick3,pick4,pick5,pick6,
+                                       pick7,pick8,pick9,pick10,pick11,pick12};
 
 static u32 init(u32 current,u32 b,u32 c,u32 d)
 {
@@ -59,7 +69,8 @@ int grid_menu_prepare(void)
     if (page[0]!=0x01880002u || page[4]!=(u32)stock_callbacks || page[10]!=(u32)header ||
         header[1]!=0x1187c500u || header[3]!=(u32)stock_rows || header[4]!=(u32)stock_maps ||
         header[5]!=0x20002u || stock_callbacks[0]!=0x106c17a9u) return 0;
-    row_count=MAX_ROWS;
+    grid_guides_prepare();
+    row_count=grid_guides_available() ? MAX_ROWS : LINE_ROWS;
     if (row_count<6 || *layout(visible_rows(row_count))!=visible_rows(row_count)) return 0;
     for (u32 r=0;r<2;++r)
         if (((const u32 *)stock_maps[r])[(EVENTS-1)*4]!=0x31au) return 0;
@@ -99,6 +110,12 @@ static const unsigned short *label(u32 language,u32 offset)
 {
     static const unsigned short *const sizes[]={u"2x2",u"3x3",u"4x4",u"6x6"};
     static const unsigned short *const golden_ratio[]={u"Golden ratio",u"黄金分割",u"黃金分割"};
+    /* English in every language until the Chinese glyphs are checked. */
+    static const unsigned short *const guides[]={
+        u"Golden spiral, upper left",u"Golden spiral, upper right",
+        u"Golden spiral, lower left",u"Golden spiral, lower right",
+        u"Golden triangles, descending",u"Golden triangles, ascending",u"Dynamic symmetry"};
+    if (offset>LABEL_GOLDEN) return guides[offset-LABEL_SPIRAL_UL];
     return offset<LABEL_GOLDEN ? sizes[offset] : golden_ratio[language<3 ? language : 0];
 }
 

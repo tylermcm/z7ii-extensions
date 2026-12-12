@@ -5,6 +5,7 @@
 #include "graphics.h"
 #include "lcd_orientation.h"
 #include "reference_files.h"
+#include "guide_underlay.h"
 
 #define WORD Z72_DISPLAY_WORD
 #define BYTE Z72_DISPLAY_BYTE
@@ -236,6 +237,7 @@ static u32 composition_clear(volatile u32 *message,u32 paint,u32 mode,const u32 
     z72_graphics_native(local);
     if (refresh) {
         if (paint) composition_texture();
+        z72_guide_underlay(mode!=REFERENCE_SCRATCH);
         CALL(OSD_FINISH,void,void)();
         if (mode==REFERENCE_SCRATCH) composition_restore=1;
         else composition_restore=0;
@@ -247,6 +249,7 @@ static u32 composition_clear(volatile u32 *message,u32 paint,u32 mode,const u32 
         CALL(0x10643407u,void,u32,u32,const void *)(0x1106,count*4,clipped);
         if (!enabled) CALL(0x106433cbu,void,u32,u32)(0x1131,1);
         composition_texture();
+        z72_guide_underlay(0);
         CALL(OSD_FINISH,void,void)();
     }
     if (refresh || count) {
@@ -259,6 +262,14 @@ static u32 composition_clear(volatile u32 *message,u32 paint,u32 mode,const u32 
     message[6]=local[6];
     CALL(message[3],void,u32,u32)(0x42010062u,local[6]);
     return 1;
+}
+
+/* The framing-grid guides leave Nikon's clear to this overlay while it shows
+ * or hides the reference; it calls the guide after its texture. */
+int composition_owns_clear(void)
+{
+    return __atomic_load_n(&composition_requested,__ATOMIC_ACQUIRE) ||
+           __atomic_load_n(&composition_painted,__ATOMIC_ACQUIRE);
 }
 
 static u32 composition_draw(volatile u32 *message)

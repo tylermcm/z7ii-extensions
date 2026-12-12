@@ -79,7 +79,7 @@ FEATURES = {
     "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/settings.c"),
     "z72_photo_highlights": ("photo_highlights/display.c", "photo_highlights/menu.c", "photo_highlights/settings.c"),
     "z72_focal_length": ("focal_length/display.c", "focal_length/menu.c"),
-    "z72_framing_grid": ("framing_grid/grid.c", "framing_grid/menu.c"),
+    "z72_framing_grid": ("framing_grid/grid.c", "framing_grid/menu.c", "framing_grid/guides.c"),
     "z72_histogram_horizon": ("histogram_horizon/histogram.c", "histogram_horizon/rotation.c",
                               "histogram_horizon/waveform.c", "histogram_horizon/menu.c"),
     "z72_new_horizon": ("new_horizon/display.c", "new_horizon/menu.c"),
