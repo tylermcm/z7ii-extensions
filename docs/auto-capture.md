@@ -86,6 +86,11 @@ Diagnostics (Setup > Export log, section `auto_capture`): frames, subject and mo
 
 ## 版本更新 / Version history
 
+### build 05
+
+- 状态图标不再闪烁：只在图标区域确实被覆盖（像素变化）时重绘，不再在对焦期间每帧重绘。
+- The status icon no longer flashes: it is repainted only when its pixels were actually overwritten, not on every pass while AF runs.
+
 ### build 04
 
 - 先对焦改为同时按下 AF-ON 和半按快门，「AF 启动」设为「仅 AF-ON」时也能对焦；按下 AF-ON 或半按对焦期间状态图标持续重绘，不再被对焦框遮住。
