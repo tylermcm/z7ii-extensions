@@ -20,6 +20,7 @@
 #include "wireless.h"
 #include "menu_placement.h"
 #include "custom_menu.h"
+#include "native_code_images.h"
 
 static struct z72_menu_storage menu;
 
@@ -140,6 +141,7 @@ z72_u32 z72_main(const struct z72_api *api)
     z72_features_load_settings();
     z72_custom_menu_probe();
     z72_placement_init();
+    z72_code_images_plan(); /* Before anything asks for a code image. */
     const z72_u32 count=z72_placement_count(Z72_HOST_SETUP);
     const z72_u32 *setup=(const z72_u32 *)Z72_SETUP_MENU;
     if (count && (setup[3]!=0x117d2e48u || setup[4]!=0x11810d08u || setup[5]!=0x8002au ||

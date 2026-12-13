@@ -162,7 +162,8 @@ void z72_code_encode(const u8 pixels[1296],u8 png[1400])
     put(png+1388,0); put(png+1392,0x49454e44); put(png+1396,crc(png+1392,4));
 }
 
-static u8 generated[Z72_CODE_IMAGES][1400];
+static u8 generated[Z72_CODE_GENERATED][1400];
+static u32 base,planned,last[2],first_index[2],registered;
 int z72_code_images_prepare(void)
 {
     const struct z72_icon_resource *atlas=(const struct z72_icon_resource *)0x110595dcu;
@@ -186,10 +187,31 @@ int z72_code_images_prepare(void)
     }
     return 1;
 }
+z72_u32 z72_code_images_plan(void)
+{
+    /* Recomputed on each call: cheap, and the placement tests re-plan. */
+    registered=0;
+    for (u32 g=0;g<2;++g) {
+        const u32 host=g ? Z72_HOST_D : Z72_HOST_A;
+        /* Highest code shown: the stock group plus every item placed in it. */
+        u32 top=z72_placement_group_end(host)-z72_placement_group_first(host)+z72_placement_count(host);
+        if (top>29) top=29;
+        last[g]=top;
+        first_index[g]=registered;
+        if (top>=15) registered+=(top-14)*2;
+    }
+    planned=1;
+    return registered;
+}
+void z72_code_images_set_base(z72_u32 first_icon) { base=first_icon; }
 void z72_code_images_install(struct z72_icon_resource *atlas)
 {
-    for (u32 i=0;i<Z72_CODE_IMAGES;++i)
-        atlas[Z72_FACTORY_ICON_COUNT+i]=(struct z72_icon_resource){0x100,1400,{0,0},generated[i]};
+    if (!planned || !base) return;
+    for (u32 g=0;g<2;++g)
+        for (u32 n=15;n<=last[g];++n)
+            for (u32 changed=0;changed<2;++changed)
+                atlas[base+first_index[g]+(n-15)*2+changed]=
+                    (struct z72_icon_resource){0x100,1400,{0,0},generated[g*30+(n-15)*2+changed]};
 }
 u32 z72_code_image(u32 host,u32 n,u32 changed)
 {
@@ -201,7 +223,10 @@ u32 z72_code_image(u32 host,u32 n,u32 changed)
     if (host==Z72_HOST_D && n==14) return 0x151bu+changed;
     if (host==Z72_HOST_A && n==14) return 0xb2eu+changed;
     if (host==Z72_HOST_F && n>=13 && n<=20) return (changed ? 0x7b5 : 0x773)+n-13;
-    if ((host==Z72_HOST_A || host==Z72_HOST_D) && n>=15 && n<=29)
-        return Z72_FACTORY_ICON_COUNT+(host==Z72_HOST_D ? 30 : 0)+(n-15)*2+changed;
+    if ((host==Z72_HOST_A || host==Z72_HOST_D) && n>=15 && n<=29) {
+        const u32 g=host==Z72_HOST_D;
+        if (!planned || !base || n>last[g]) return 0;
+        return base+first_index[g]+(n-15)*2+changed;
+    }
     return 0;
 }

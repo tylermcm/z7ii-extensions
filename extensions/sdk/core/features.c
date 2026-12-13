@@ -11,7 +11,7 @@
 
 int z72_features_prepare_hooks(void)
 {
-    z72_u32 label=Z72_FIRST_FEATURE_LABEL,icon=Z72_FACTORY_ICON_COUNT+Z72_CODE_IMAGES;
+    z72_u32 label=Z72_FIRST_FEATURE_LABEL,icon=Z72_FACTORY_ICON_COUNT;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
         if (feature->resources) {
@@ -23,6 +23,7 @@ int z72_features_prepare_hooks(void)
         if (feature->prepare_hooks && !feature->prepare_hooks()) return 0;
     }
     z72_value_pictures_bind(icon); /* After every feature's icons, as feature_labels.c copies them. */
+    z72_code_images_set_base(icon+z72_value_picture_resources.icons);
     return 1;
 }
 

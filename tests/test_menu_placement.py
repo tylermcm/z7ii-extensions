@@ -59,6 +59,7 @@ class PlacementTests(unittest.TestCase):
 #include "setup_switch.h"
 #include "movie_options.h"
 #include "menu_placement.h"
+#include "native_code_images.h"
 #include "menu_child.h"
 #include "menu_title.h"
 static struct z72_menu_back_patch patch;
@@ -77,7 +78,7 @@ struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_opt
             ','.join(f'&f{i}' for i in range(len(names))) + '''};
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     (void)c;
-    if (!op) { z72_placement_init(); return 0; }
+    if (!op) { z72_placement_init(); z72_code_images_set_base(0x15e4); z72_code_images_plan(); return 0; }
     if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
     if (op==2) { z72_placement_bind(a,(z72_u32 (*)[7])b,0); return 0; }
     if (op==4) { custom_available=a; return 0; }

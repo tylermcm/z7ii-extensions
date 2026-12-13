@@ -65,7 +65,7 @@ int z72_feature_labels_install(void)
     u32 table_bytes=sizeof(struct menu_text_tables)+offset_bytes+(1u+LANGUAGES)*total;
     table_bytes=(table_bytes+1u)&~1u; /* UTF-16 text follows the attribute tables. */
     /* Share the menu service lifetime/allocation with the native icon atlas. */
-    u32 icons=Z72_CODE_IMAGES;
+    u32 icons=z72_code_images_plan();
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
         if (r) icons+=r->icons;
@@ -143,8 +143,6 @@ int z72_feature_labels_install(void)
         struct z72_icon_resource *atlas=(void *)((unsigned char *)tables+atlas_offset);
         u32 id=Z72_FACTORY_ICON_COUNT;
         copy(atlas,(const void *)native_atlas,id*sizeof(*atlas));
-        z72_code_images_install(atlas);
-        id+=Z72_CODE_IMAGES;
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
             const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
             if (r && r->icons) {
@@ -153,6 +151,7 @@ int z72_feature_labels_install(void)
             }
         }
         copy(atlas+id,z72_value_picture_resources.images,z72_value_picture_resources.icons*sizeof(*atlas));
+        z72_code_images_install(atlas); /* Last: after the value pictures. */
         __atomic_store_n(atlas_root,(u32)atlas,__ATOMIC_RELEASE);
     }
     if (font_bytes) z72_menu_fonts_install((unsigned char *)tables+font_offset,style);
