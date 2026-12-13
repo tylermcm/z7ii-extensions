@@ -24,6 +24,12 @@ Open Gate 在 Nikon Z 7II C 1.70 的 FX 视频模式下提供 **2058 × 1372、2
 
 ![录制中同时显示 REC、红框与 OG 25](images/movie-open-gate/recording.jpg)
 
+## 机内回放
+
+从 v0.35.0 起，可以在相机上直接播放 **2058×1372 或 2070×1380、25p** 的 Open Gate MP4，支持原有的 48 kHz 双声道 AAC 音轨。按回放键，选中影片，再按 **OK** 起播。播放中按 **X** 可调高音量。
+
+缺少 Nikon 预览数据的影片会显示灰底 **OG 3:2** 封面。起播后显示影片画面，卡上的原文件保持原样。
+
 ## English
 
 Open Gate adds in-camera **2058 × 1372 at 25p** with a **3:2** aspect ratio on the Nikon Z 7II C 1.70. The camera identifies the mode as **OG 25**.
@@ -38,7 +44,18 @@ For quick access, highlight **Frame size and rate/Image quality** in the **i** m
 
 Once **OG 25** appears in rear-screen live view, use the movie-record button as usual. Select a stock frame size and rate to return to standard movie recording.
 
+### In-camera playback
+
+Starting with v0.35.0, the camera can play Open Gate MP4 movies at **2058×1372 or 2070×1380, both at 25p**, including their 48 kHz stereo AAC audio. Press the playback button, select the movie, then press **OK**. Press **X** during playback to raise the volume.
+
+Movies without Nikon preview data show a gray **OG 3:2** thumbnail. The recorded picture appears when playback starts. The original file on the card stays intact.
+
 ## 版本更新 / Version history
+
+### v0.35.0
+
+- 新增机内回放。已在 Z 7 II 上确认 2058×1372、25p 样片的画面和声音正常。
+- Added in-camera playback. Video and audio from a 2058×1372, 25p sample were verified on a Z 7 II.
 
 ### v0.33.1
 

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
+#include "extension_settings.h"
 #include "i_menu.h"
 #include "inline_call.h"
 #include "movie_capture.h"
@@ -60,6 +61,9 @@ static u32 return_stopped,return_attempt;
 static u32 state,wide_input,wait_ok,start_window_sent;
 static u32 replay_class,replay_hook_installed;
 static u32 og_stock_requested,og_i_requested;
+static u32 og_preference;
+static int og_resume_after_photo;
+static int og_restore_choice(const u32 *words,u32 count);
 static u32 og_i_refresh_pending;
 static u32 task_control[8], task_descriptor[7], worker_running,deadline;
 static u32 recording_buffers_ready;
@@ -70,6 +74,26 @@ static void reset_recording_setup(void);
 
 static u32 load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void store(u32 *p,u32 value) { __atomic_store_n(p,value,__ATOMIC_RELEASE); }
+
+static int og_valid_choice(u32 value) { return value<=1; }
+static struct extension_settings_file og_settings=Z72_EXTENSION_SETTINGS("OPENGATE",0x3130474fu,og_valid_choice);
+
+static int og_save_choice(u32 value)
+{
+    if (!extension_settings_save(&og_settings,value)) return 0;
+    store(&og_preference,value);
+    return 1;
+}
+
+static int og_confirm_choice(void)
+{
+    if (og_save_choice(1)) return 1;
+    if (!load(&og_preference)) {
+        u32 expected=PRIME;
+        __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+    }
+    return 0;
+}
 
 static int og_selected_stage(u32 stage)
 {
@@ -914,6 +938,38 @@ failed:
 
 #include "open_gate_record_menu.h"
 
+static int og_restore_choice(const u32 *words,u32 count)
+{
+    (void)count;
+    const u32 stage=load(&state),wanted=words[0];
+    store(&og_preference,wanted);
+    if (wanted ? og_mode_selected() : stage==IDLE) return 1;
+    if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE)) return 0;
+    if (!wanted) {
+        if (stage==PRIME) {
+            u32 expected=PRIME;
+            __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+        } else if (stage==SUSPENDED || stage==WIDE) {
+            if (!__atomic_exchange_n(&og_stock_requested,1,__ATOMIC_ACQ_REL) && stage==WIDE)
+                og_i_request_reapply();
+        }
+        return 0;
+    }
+    if (WORD(OG_SHOOTING_MODE) && WORD(0xb202f728u)==0xb1821b1cu &&
+        og_size_preset()==OG_SIZE_FHD25 && profile() && geometry()==STOCK_VIEW &&
+        stage==IDLE && !WORD(PENDING_STOP) && four_slots() && og_i_arm()) {
+        store(&og_i_refresh_pending,1);
+        og_i_request_reapply();
+    }
+    return 0;
+}
+
+static const u32 og_defaults[]={0};
+static const struct extension_settings_profile og_profiles[]={
+    {.file=&og_settings,.defaults=og_defaults,.count=1,.restore=og_restore_choice},
+    {0},
+};
+
 static int og_prepare(void)
 {
     if (WORD(OG_STANDBY_COMPLETION_SLOT)!=NLOG_DONE_NATIVE || WORD(NLOG_DONE_SLOT)!=NLOG_DONE_NATIVE) return 0;
@@ -966,7 +1022,7 @@ static const struct z72_menu_resources og_resources={
 static const struct z72_i_menu_client og_i_menu={og_i_input,og_i_event};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate={
-    .resources=&og_resources,.movie_i=&og_i_menu,
+    .resources=&og_resources,.movie_i=&og_i_menu,.settings_profiles=og_profiles,
     .prepare_hooks=og_prepare,
     .install_hooks=og_size_publish,
     .update_live=og_before_live,

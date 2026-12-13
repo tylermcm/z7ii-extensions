@@ -27,6 +27,7 @@ static u32 og_stock_events[OG_SIZE_ROWS][OG_STOCK_EVENTS][4];
     static u32 og_size_stock_##index(u32 a,u32 b,u32 c,u32 d) \
     { \
         const u32 stage=load(&state); \
+        if (load(&og_preference) && !og_save_choice(0)) return 1; \
         if (og_selected_stage(stage)) store(&og_stock_requested,1); \
         const u32 events=WORD(0x1178a43cu+4u*index); \
         return CALL(WORD(events+6u*16u+4u),u32,u32,u32,u32,u32)(a,b,c,d); \
@@ -57,7 +58,7 @@ static const u32 og_stock_pickers[OG_SIZE_ROWS]={
 
 static u32 og_size_pick(u32 a,u32 b,u32 c,u32 d)
 {
-    if (og_mode_selected()) return 0;
+    if (og_mode_selected()) return !og_confirm_choice();
     if (og_engaged() || !og_fx_selected() || BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) ||
         !z72_movie_mode_available(Z72_MOVIE_OPEN_GATE)) return 1;
     if (og_size_preset()!=OG_SIZE_FHD25) {
@@ -65,7 +66,7 @@ static u32 og_size_pick(u32 a,u32 b,u32 c,u32 d)
         if (og_size_preset()!=OG_SIZE_FHD25) return 1;
     }
     store(&og_i_requested,0u);
-    return arm_expand() ? 0u : 1u;
+    return arm_expand() && og_confirm_choice() ? 0u : 1u;
 }
 
 static int og_size_prepare(void)

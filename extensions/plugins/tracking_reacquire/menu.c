@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "reacquire.h"
 #include "photo_menu.h"
-#include "extension_settings.h"
 #include "setup_switch.h"
 
 typedef z72_u32 u32;
@@ -16,11 +15,17 @@ u32 reacquire_enabled_epoch(void)
     return (value&1u) ? value : 0;
 }
 
-void reacquire_load(void)
+static void apply(const u32 *words,u32 count)
 {
-    int value=extension_settings_select(&config);
-    __atomic_store_n(&epoch,value==1,__ATOMIC_RELEASE);
+    (void)count;
+    if (words[0]!=!!reacquire_enabled_epoch()) __atomic_add_fetch(&epoch,1u,__ATOMIC_RELEASE);
 }
+
+static const u32 defaults[]={0};
+const struct extension_settings_profile reacquire_profiles[]={
+    {.file=&config,.defaults=defaults,.count=1,.apply=apply},
+    {0},
+};
 
 static struct setup_switch_menu choice;
 static z72_open_setup_choice open_choice;
@@ -40,9 +45,7 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 
 static u32 save(u32 value)
 {
-    if (value==!!reacquire_enabled_epoch()) return 0;
     if (!extension_settings_save(&config,value)) return 1;
-    __atomic_add_fetch(&epoch,1u,__ATOMIC_RELEASE);
     z72_photo_menu_refresh_status(&reacquire_menu);
     return 0;
 }

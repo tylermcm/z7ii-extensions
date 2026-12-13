@@ -149,8 +149,9 @@ static void composition_picker_touch(void)
     }
 }
 
-void composition_picker_load(void)
+int composition_picker_load(void)
 {
+    if (!composition_asset_acquire()) return 0;
     composition_picker_images=0;
     composition_picker_focus=composition_slot(composition_options());
     for (u32 slot=0;slot<Z72_REFERENCE_SLOTS;++slot) {
@@ -169,6 +170,8 @@ void composition_picker_load(void)
     }
     composition_picker_page.title[REFERENCE_PICKER_FOOTER][0]=
         picker_labels+(composition_picker_images ? REFERENCE_PICK : REFERENCE_UNAVAILABLE);
+    composition_asset_release();
+    return 1;
 }
 
 struct z72_menu_page composition_picker_prepare(u32 first_label)

@@ -19,11 +19,17 @@ u32 people_af_enabled_epoch(void)
     return value&1u ? value : 0;
 }
 
-static void people_restore(void)
+static void apply(const u32 *words,u32 count)
 {
-    /* A new installation starts enabled. A saved OFF takes precedence. */
-    __atomic_store_n(&people_epoch,extension_settings_select(&config)!=0,__ATOMIC_RELEASE);
+    (void)count;
+    if (words[0]!=!!people_af_enabled_epoch()) __atomic_add_fetch(&people_epoch,1u,__ATOMIC_RELEASE);
 }
+
+static const u32 defaults[]={1};
+static const struct extension_settings_profile profiles[]={
+    {.file=&config,.defaults=defaults,.count=1,.apply=apply},
+    {0},
+};
 
 static u32 status(void) { return people_af_enabled_epoch() ? 0xd2u : 0xd1u; }
 
@@ -40,9 +46,7 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 
 static u32 save(u32 value)
 {
-    if (value==!!people_af_enabled_epoch()) return 0;
     if (!extension_settings_save(&config,value)) return 1;
-    __atomic_add_fetch(&people_epoch,1u,__ATOMIC_RELEASE);
     z72_photo_menu_refresh_status(&people_menu);
     return 0;
 }
@@ -77,6 +81,6 @@ static const struct z72_feature_setup people_menu={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_people_af={
-    .setup=&people_menu,.load_settings=people_restore,.prepare_hooks=people_af_ready,
+    .setup=&people_menu,.settings_profiles=profiles,.prepare_hooks=people_af_ready,
     .install_hooks=people_af_install,.diagnostics=&people_af_diagnostics
 };

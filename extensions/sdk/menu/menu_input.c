@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
 #include "menu_input.h"
+#include "user_settings.h"
 
 enum { INPUT_SLOT=0xb1824f14u, INPUT_NATIVE=0x1044f6e1u };
 static int installed_clients;
 
 static z72_u32 dispatch(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 d)
 {
+    z72_user_settings_update();
     const struct z72_menu_input_client *client=0;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_menu_input_client *candidate=z72_feature_registry[i]->menu_input;
@@ -21,13 +23,16 @@ static z72_u32 dispatch(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 d)
     else if (!client || !client->consume || !client->consume(event,message))
         result=native(event,message,c,d);
     if (client && client->after) client->after();
+    z72_user_settings_finish_resets();
     return result;
 }
 
 int z72_menu_input_prepare(void)
 {
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
-        installed_clients|=z72_feature_registry[i]->menu_input!=0;
+    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_feature *feature=z72_feature_registry[i];
+        installed_clients|=feature->menu_input!=0 || feature->settings_profiles!=0;
+    }
     return !installed_clients || (*(const volatile z72_u32 *)INPUT_SLOT==INPUT_NATIVE &&
         *(const volatile unsigned short *)(INPUT_NATIVE-1u)==0xb538u);
 }

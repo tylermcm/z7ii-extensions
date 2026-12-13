@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 #include "sound.h"
 #include "diagnostics.h"
-#include "extension_settings.h"
 
 static z72_u32 settings;
 static z72_u32 startup_clip,startup_ready_clip;
+static int startup_recorded;
 static struct sound_preload_timing startup_wav;
 static int valid(z72_u32 v)
 {
@@ -13,15 +13,27 @@ static int valid(z72_u32 v)
 }
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("SOUNDDEV",0x31444e53u,valid);
 
-void sound_load_settings(void)
+static int restore(const z72_u32 *words,z72_u32 count)
 {
-    int saved=extension_settings_select(&file);
-    z72_u32 value=saved<0 ? (SOUND_VOLUME_MAX<<8)|(SOUND_BURST_RESTART<<4) : (z72_u32)saved;
-    startup_clip=value&15u;
-    if (startup_clip && sound_load_clip(file.drive,startup_clip,&startup_wav))
-        startup_ready_clip=startup_clip;
+    (void)count;
+    z72_u32 value=words[0],clip=value&15u;
+    if (clip && file.drive && !sound_available(clip) && !sound_unavailable(clip) &&
+        !sound_load_clip(file.drive,clip,startup_recorded ? 0 : &startup_wav) && !sound_unavailable(clip))
+        return 0;
     __atomic_store_n(&settings,value,__ATOMIC_RELEASE);
+    if (!startup_recorded) {
+        startup_clip=clip;
+        startup_ready_clip=sound_available(clip) ? clip : 0;
+        startup_recorded=1;
+    }
+    return 1;
 }
+
+static const z72_u32 defaults[]={(SOUND_VOLUME_MAX<<8)|(SOUND_BURST_RESTART<<4)};
+const struct extension_settings_profile sound_settings_profiles[]={
+    {.file=&file,.defaults=defaults,.count=1,.restore=restore},
+    {0},
+};
 
 z72_u32 sound_setting(enum sound_setting field)
 {
@@ -34,7 +46,6 @@ int sound_save(enum sound_setting field,z72_u32 value)
     if (value>15u || (field==SOUND_FILE && value && !sound_load_clip(file.drive,value,0))) return 0;
     z72_u32 current=__atomic_load_n(&settings,__ATOMIC_ACQUIRE),shift=4u*field;
     z72_u32 updated=(current&~(15u<<shift))|(value<<shift);
-    if (updated==current) return 1;
     if (!extension_settings_save(&file,updated)) return 0;
     __atomic_store_n(&settings,updated,__ATOMIC_RELEASE);
     return 1;

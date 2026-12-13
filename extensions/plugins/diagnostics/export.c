@@ -5,12 +5,13 @@
 #include "glyphs.h"
 #include "host_version.h"
 #include "menu_font.h"
+#include "menu_input.h"
+#include "setup_switch.h"
 #include "version.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
-enum { LOG_BYTES=16*1024, FILE_OK=0x043a0080u, FILE_MISSING=0x043a0084u };
-enum { TITLE, SAVED, FAILED, LABEL_COUNT };
+enum { LOG_BYTES=16*1024, FILE_OK=0x043a0080u, FILE_MISSING=0x043a0084u, ICON_OK=0x84u, ICON_DASHES=0xd7u, MENU_STATE=0xb1824f0cu };
 
 struct z72_diagnostic_log {
     _Alignas(64) char bytes[LOG_BYTES];
@@ -20,7 +21,7 @@ struct z72_diagnostic_log {
 
 static struct z72_diagnostic_log log;
 static const struct z72_feature_setup setup;
-static u32 first_label,export_status=0xd7u;
+static int feedback_visible;
 extern const struct z72_diagnostics_source z72_boot_diagnostics;
 
 static void append(struct z72_diagnostic_log *out,const char *text)
@@ -118,66 +119,67 @@ static int save_log(char drive)
     return 0;
 }
 
+static int feedback_active(void)
+{
+    return feedback_visible && CALL(0x1063c2b3u,u32,void)()==SETUP_PAGE;
+}
+
+static void reset_feedback_on_leave(void)
+{
+    if (*(const volatile unsigned char *)MENU_STATE==1 && feedback_active()) return;
+    feedback_visible=0;
+    z72_setup_menu_refresh_status(&setup);
+}
+
+static const struct z72_menu_input_client menu_input={
+    .active=feedback_active,.after=reset_feedback_on_leave
+};
+
 static u32 export_log(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
+    feedback_visible=0;
+    z72_setup_menu_refresh_status(&setup);
     char drive=extension_settings_module_drive();
     int saved=0;
     if (drive=='A' || drive=='B') {
         collect_log(drive);
         saved=save_log(drive);
     }
-    export_status=first_label+(saved ? SAVED : FAILED);
+    feedback_visible=saved;
+    /* Native confirmation redraws the row from its descriptor. */
     z72_setup_menu_refresh_status(&setup);
     return 0;
 }
 
-static u32 status(void) { return export_status; }
-
-static const unsigned short *label(u32 language,u32 offset)
-{
-    static const unsigned short *const translated[3][LABEL_COUNT]={
-        {u"Export log",u"Saved",u"Failed"},
-        {u"导出日志",u"已保存",u"失败"},
-        {u"匯出記錄",u"已儲存",u"失敗"},
-    };
-    return translated[language][offset];
-}
+static u32 status(void) { return feedback_visible ? ICON_OK : ICON_DASHES; }
 
 static struct z72_menu_page bind(u32 first,z72_open_setup_choice opener)
 {
-    (void)opener;
-    first_label=first;
+    (void)first; (void)opener;
     return (struct z72_menu_page){0};
 }
 
 /* Stock C 1.70 outline addresses, with supplemental glyphs for 匯 and 志. */
 static const struct z72_menu_glyph glyphs[]={
     {0x0000,207,0x109f3a34u},
-    {0x4fdd,248,0x109f7af1u},
-    {0x5132,511,0x109c5708u},
     {0x51fa,128,0x109fc719u},
     {0x532f,sizeof(diagnostics_u532f),(u32)diagnostics_u532f},
-    {0x5931,258,0x10a1955eu},
-    {0x5b58,256,0x109fd89fu},
     {0x5bfc,235,0x109fe697u},
-    {0x5df2,154,0x10a25500u},
     {0x5fd7,sizeof(diagnostics_u5fd7),(u32)diagnostics_u5fd7},
-    {0x6557,351,0x109a6cdfu},
     {0x65e5,91,0x10a176b4u},
     {0x8a18,322,0x109a1e60u},
-    {0x8d25,335,0x109f73eau},
     {0x9304,547,0x109c49abu},
 };
-static const unsigned short font_labels[]={TITLE,SAVED,FAILED};
+static const unsigned short font_labels[]={0};
 static const struct z72_menu_font font={
     glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,sizeof(font_labels)/sizeof(*font_labels)
 };
 
 static const struct z72_feature_setup setup={
-    .group=Z72_SETUP_BOTTOM_GROUP,.label_count=LABEL_COUNT,.label=label,
+    .group=Z72_SETUP_BOTTOM_GROUP,.labels={u"Export log",u"导出日志",u"匯出記錄"},
     .open=export_log,.value=status,.bind_page=bind,.menu_font=&font
 };
 __attribute__((visibility("hidden"))) const struct z72_feature z72_diagnostics={
-    .setup=&setup,.diagnostics=&z72_boot_diagnostics
+    .setup=&setup,.menu_input=&menu_input,.diagnostics=&z72_boot_diagnostics
 };

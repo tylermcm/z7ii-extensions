@@ -444,7 +444,7 @@ class AutoCaptureLogicTests(unittest.TestCase):
         """Builds 04/05 repainted while AF ran and made the icon flash: repaint
         only after a DISP page change, output or orientation change."""
         status = (ROOT / 'extensions/sdk/display/photo_status.c').read_text(encoding='utf-8')
-        update = status[status.index('void z72_photo_status_update'):]
+        update = status[status.index('void z72_live_status_update'):]
         trigger = update[update.index('if (page!=last_page'):update.index('repaint_passes=REPAINT_PASSES;')]
         self.assertNotIn('focus', trigger)
         self.assertNotIn('check_icon', status)

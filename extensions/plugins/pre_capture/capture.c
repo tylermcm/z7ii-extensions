@@ -1043,7 +1043,7 @@ static const struct z72_menu_resources status_resources={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_pre_capture={
-    .setup=&z72_pre_capture_menu,.load_settings=pre_capture_load,.reset_custom=pre_capture_reset_custom,
+    .setup=&z72_pre_capture_menu,.settings_profiles=pre_capture_profiles,.reset_custom=pre_capture_reset_custom,
     .prepare_hooks=pre_capture_ready,.install_hooks=pre_capture_install,
     .filter_shutter=pre_capture_shutter,.owns_photo_capture=pre_capture_owns_photo,
     .owns_photo_sound=pre_capture_owns_photo_sound,

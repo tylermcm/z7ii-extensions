@@ -50,7 +50,7 @@ static u32 show_root(void)
 {
     update_rows();
     in_choice=0;
-    u32 result=z72_movie_menu_show_child(choice.header,root.header,callbacks);
+    u32 result=z72_setup_menu_show_child(choice.header,root.header,callbacks);
     if (result) in_choice=1;
     return result;
 }
@@ -75,7 +75,7 @@ static u32 pick(u32 row)
     field=row;
     build_page(&choice,1);
     in_choice=1;
-    u32 result=z72_movie_menu_show_child(root.header,choice.header,callbacks);
+    u32 result=z72_setup_menu_show_child(root.header,choice.header,callbacks);
     if (result) in_choice=0;
     return result;
 }
@@ -152,9 +152,9 @@ static struct binding *find_binding(const struct z72_movie_options *options)
 u32 z72_movie_options_open(const struct z72_movie_options *options)
 {
     struct binding *binding=find_binding(options);
-    if (!binding || !z72_movie_menu_can_open()) return 1;
+    if (!binding || !z72_setup_menu_can_open()) return 1;
     prepare_root(binding);
-    return z72_movie_menu_open(root.header,callbacks);
+    return z72_setup_menu_open(root.header,callbacks);
 }
 
 void z72_movie_options_refresh(const struct z72_movie_options *options)
@@ -163,5 +163,9 @@ void z72_movie_options_refresh(const struct z72_movie_options *options)
     if (binding) {
         const struct z72_feature_setup *setup=z72_feature_registry[binding-bindings]->setup;
         z72_movie_menu_row_status(binding->parent_status,binding->row,setup->value());
+        if (binding==active && Z72_SWITCH_WORD(ROTATION_PAGE+0x28)==(u32)root.header) {
+            for (u32 i=0;i<options->count;++i)
+                setup_set_row_status(ROTATION_PAGE,&root.rows[i][5],i,options->status(i));
+        }
     }
 }

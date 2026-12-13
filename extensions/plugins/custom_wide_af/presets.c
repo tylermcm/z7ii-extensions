@@ -6,8 +6,10 @@
 
 enum { WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJECT_HIGH_SHIFT=30,
        PRESET_MASK=(1u<<PRESET_BITS)-1, SELECTION_MASK=3u<<SELECTION_SHIFT,
-       AREA_PROP=0x56c, SUBJECT_PROP=0x58a, WIDE_L=4 };
-static u32 configuration,active,pending_boot,live_size;
+       AREA_PROP=0x56c, SUBJECT_PROP=0x58a, WIDE_L=4,
+       DEFAULT_PRESETS=WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(1u<<SUBJECT_SHIFT)|
+           ((WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(2u<<SUBJECT_SHIFT))<<PRESET_BITS) };
+static u32 configuration=DEFAULT_PRESETS,active,pending_boot,live_size;
 static int changing,geometry_pending;
 static const struct wide_subject_provider *providers[WIDE_SUBJECT_COUNT-WIDE_SUBJECT_BIRDS];
 static const struct wide_subject_provider *active_provider;
@@ -69,13 +71,27 @@ static int valid(u32 value)
 }
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("WIDEAF",0x31464157u,valid);
 
-static void load(void)
+static int restore(const u32 *words,u32 count)
 {
-    /* C2's third subject bit occupies bit 31. Read the unsigned word. */
-    if (!extension_settings_load_record(&file,&configuration,1,0))
-        configuration=pack(WIDE_DEFAULT_SIZE,1)|(pack(WIDE_DEFAULT_SIZE,2)<<PRESET_BITS);
+    (void)count;
+    if (changing) return 0;
+    if (words[0]==configuration && !active && !pending_boot) return 1;
+    if (active) {
+        active=0;
+        activate_subject(0);
+        __atomic_store_n(&live_size,0,__ATOMIC_RELEASE);
+        geometry_pending=1;
+    }
+    configuration=words[0];
     pending_boot=selected_preset(configuration);
+    return 1;
 }
+
+static const u32 defaults[]={DEFAULT_PRESETS};
+static const struct extension_settings_profile profiles[]={
+    {.file=&file,.defaults=defaults,.count=1,.restore=restore},
+    {0},
+};
 
 u32 wide_size(unsigned index)
 {
@@ -104,7 +120,6 @@ static int matches(u32 preset)
 
 static int save(u32 value)
 {
-    if (configuration==value) return 1;
     if (!extension_settings_save(&file,value)) return 0;
     configuration=value;
     return 1;
@@ -124,14 +139,15 @@ u32 wide_af_live_scale(void)
     return WORD(0xb25519b8u) ? 0 : __atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
 }
 
-static int activate(u32 preset,u32 size,u32 subject,u32 next)
+static int activate(u32 preset,u32 size,u32 subject,u32 next,int persist)
 {
     if (changing || !available() || !prepare_subject(subject)) return 0;
     u32 old_area=property(AREA_PROP),old_subject=property(SUBJECT_PROP);
     changing=1;
     int ok=apply_size(size);
     if (ok) {
-        ok=set_property(AREA_PROP,WIDE_L) && set_property(SUBJECT_PROP,backing_subject(subject)) && save(next);
+        ok=set_property(AREA_PROP,WIDE_L) && set_property(SUBJECT_PROP,backing_subject(subject)) &&
+            (!persist || save(next));
         if (ok) {
             active=preset;
             pending_boot=0;
@@ -150,7 +166,7 @@ static int activate(u32 preset,u32 size,u32 subject,u32 next)
 static int select_preset(u32 preset)
 {
     return activate(preset,wide_size(preset-1),wide_subject(preset-1),
-        (configuration&~SELECTION_MASK)|(preset<<SELECTION_SHIFT));
+        (configuration&~SELECTION_MASK)|(preset<<SELECTION_SHIFT),1);
 }
 static int select_c1(void) { return select_preset(1); }
 static int select_c2(void) { return select_preset(2); }
@@ -178,8 +194,7 @@ int wide_save_preset(unsigned index,u32 size,u32 subject)
     u32 shift=index*PRESET_BITS;
     u32 high=SUBJECT_HIGH_SHIFT+index;
     u32 next=(configuration&~((PRESET_MASK<<shift)|(1u<<high)))|(pack(size,subject)<<shift)|((subject>>2)<<high);
-    if (next==configuration) return 1;
-    return active==index+1 ? activate(active,size,subject,next) : save(next);
+    return active==index+1 ? activate(active,size,subject,next,1) : save(next);
 }
 
 static void update(void)
@@ -198,14 +213,8 @@ static void update(void)
     if (geometry_pending) geometry_pending=!apply_size(active ? wide_size(active-1) : 0);
     if (!pending_boot || WORD(0xb25519b8u) || WORD(0xb202f728u)!=0xb1821b1cu ||
         !CALL(0x1052336bu,u32,void)()) return;
-    if (!matches(pending_boot) || z72_photo_af_selected_target()) {
-        pending_boot=0;
-        save(configuration&~SELECTION_MASK);
-    } else if (prepare_subject(wide_subject(pending_boot-1)) && apply_size(wide_size(pending_boot-1))) {
-        active=pending_boot;
-        activate_subject(wide_subject(active-1));
-        pending_boot=0;
-    }
+    if (z72_photo_af_selected_target()) return;
+    activate(pending_boot,wide_size(pending_boot-1),wide_subject(pending_boot-1),configuration,0);
 }
 
 static struct z72_photo_af_area areas[]={
@@ -231,7 +240,7 @@ static int ready(void)
     return wide_geometry_ready() && wide_display_ready() && WORD(0x1187c510u)==3;
 }
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_wide_af={
-    .setup=&wide_menu,.resources=&resources,.photo_af=areas,.load_settings=load,
+    .setup=&wide_menu,.resources=&resources,.photo_af=areas,.settings_profiles=profiles,
     .prepare_hooks=ready,.install_hooks=wide_display_install,.update_live=update,
     .diagnostics=&wide_display_diagnostics
 };

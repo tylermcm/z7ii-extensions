@@ -14,11 +14,16 @@ static struct setup_switch_menu choice;
 static z72_open_setup_choice open_choice;
 static const struct z72_feature_setup starlight_menu;
 int starlight_enabled(void) { return __atomic_load_n(&enabled,__ATOMIC_ACQUIRE)!=0; }
-static void restore(void)
+static void apply(const u32 *words,u32 count)
 {
-    int value=extension_settings_select(&config);
-    __atomic_store_n(&enabled,value==1,__ATOMIC_RELEASE);
+    (void)count;
+    __atomic_store_n(&enabled,words[0],__ATOMIC_RELEASE);
 }
+static const u32 defaults[]={0};
+static const struct extension_settings_profile profiles[]={
+    {.file=&config,.defaults=defaults,.count=1,.apply=apply},
+    {0},
+};
 static u32 status(void) { return starlight_enabled() && starlight_available() ? 0xd2u : 0xd1u; }
 
 void starlight_activation_refused(void)
@@ -38,9 +43,7 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 static u32 save(u32 value)
 {
     if (value && !starlight_available()) return 1;
-    if (value==(u32)starlight_enabled()) return 0;
     if (!extension_settings_save(&config,value)) return 1;
-    __atomic_store_n(&enabled,value,__ATOMIC_RELEASE);
     z72_photo_menu_refresh_status(&starlight_menu);
     return 0;
 }
@@ -92,6 +95,6 @@ static const struct z72_feature_setup starlight_menu={
 static const struct z72_diagnostics_source diagnostics={"starlight",starlight_diagnostics};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_starlight_view={
-    .setup=&starlight_menu,.load_settings=restore,.after_live=starlight_update,.after_live_idle=starlight_update,
+    .setup=&starlight_menu,.settings_profiles=profiles,.after_live=starlight_update,.after_live_idle=starlight_update,
     .diagnostics=&diagnostics
 };

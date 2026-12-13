@@ -19,7 +19,7 @@ enum {
     GRAPHICS_TASK_ID=0xb1808bd0u, OSD_IMAGE=0x105a9911u, OSD_FINISH=0x105a8b43u
 };
 enum { REFERENCE_PARTIAL, REFERENCE_TOGGLE_FRAME, REFERENCE_SCRATCH, REFERENCE_RESTORE };
-enum asset_action { RELOAD, SELECT_IMAGE, SELECT_OPACITY };
+enum asset_action { RELOAD, SELECT_IMAGE, SELECT_OPACITY, RESTORE_OPTIONS };
 
 /* The native menu and startup use staging. The graphics task reads only
  * the displayed copy, while holding the same asset lock as its publisher. */
@@ -68,13 +68,24 @@ const struct composition_file *composition_read(u32 slot)
     return card_close(file) && ready && reference_header_valid(staging.header) ? &staging : 0;
 }
 
+int composition_asset_acquire(void)
+{
+    return !__atomic_exchange_n(&composition_asset_busy,1,__ATOMIC_ACQUIRE);
+}
+
+void composition_asset_release(void)
+{
+    __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
+}
+
 static int load_asset(u32 options,enum asset_action action)
 {
-    if (__atomic_exchange_n(&composition_asset_busy,1,__ATOMIC_ACQUIRE)) return 0;
+    if (!composition_asset_acquire()) return 0;
     u32 slot=composition_slot(options),revision=z72_reference_revision(slot);
     const struct composition_file *loaded=composition_read(slot);
-    if ((action==SELECT_IMAGE && !loaded) || (action!=RELOAD && !composition_save(options))) {
-        __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
+    if ((action==SELECT_IMAGE && !loaded) ||
+        ((action==SELECT_IMAGE || action==SELECT_OPACITY) && !composition_save(options))) {
+        composition_asset_release();
         return 0;
     }
     __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
@@ -89,7 +100,22 @@ static int load_asset(u32 options,enum asset_action action)
     }
     __atomic_store_n(&composition_revision,revision,__ATOMIC_RELEASE);
     __atomic_store_n(&composition_image_ready,loaded!=0,__ATOMIC_RELEASE);
-    __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
+    if (action==RESTORE_OPTIONS) {
+        composition_apply_options(options);
+        __atomic_store_n(&composition_boot_pending,!!(options&REFERENCE_BOOT),__ATOMIC_RELEASE);
+    }
+    composition_asset_release();
+    return 1;
+}
+
+int composition_restore_view(u32 options)
+{
+    if (composition_available() && options==composition_options()) return 1;
+    if (composition_available() || (options&(REFERENCE_BUTTON_MASK|REFERENCE_BOOT)))
+        return load_asset(options,RESTORE_OPTIONS);
+    composition_apply_options(options);
+    __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&composition_boot_pending,0,__ATOMIC_RELEASE);
     return 1;
 }
 
@@ -358,6 +384,7 @@ static void composition_present(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_composition_reference={
     .setup=&composition_menu,.resources=&composition_resources,.f2=&composition_action,
-    .load_settings=composition_load_settings,.reset_custom=composition_reset_custom,.observe_input=composition_input,
+    .load_settings=composition_load_binding,.settings_profiles=composition_profiles,.reset_custom=composition_reset_custom,
+    .observe_input=composition_input,
     .update_live=composition_update,.after_live=composition_present,.draw_content=composition_draw
 };

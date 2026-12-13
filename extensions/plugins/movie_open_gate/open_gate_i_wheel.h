@@ -117,7 +117,7 @@ static u32 og_i_wheel_confirm(void)
     if (index==OG_SIZE_ROWS) {
         const u32 preset=og_size_preset();
         const int reapply=load(&state)==IDLE && preset==OG_SIZE_FHD25;
-        if (og_i_wheel_gap(OG_SIZE_FHD25) || !og_i_arm()) return 0;
+        if (og_i_wheel_gap(OG_SIZE_FHD25) || !og_i_arm() || !og_confirm_choice()) return 0;
         WORD(OG_I_WHEEL_MODEL+8u)=OG_SIZE_FHD25;
         const u32 result=Z72_I_NATIVE_INPUT(0x1bu);
         /* Use the same stock picker as selecting 1080/25p from this dial. */
@@ -128,6 +128,7 @@ static u32 og_i_wheel_confirm(void)
         return result;
     }
     const u32 stage=load(&state);
+    if (load(&og_preference) && !og_save_choice(0)) return 0;
     if (og_selected_stage(stage)) store(&og_stock_requested,1u);
     CALL(0x105c0263u,void,u32)(0);
     const u32 table=WORD(0x1178a43cu+4u*index);

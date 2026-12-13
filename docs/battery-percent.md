@@ -7,14 +7,14 @@ Show the camera-reported battery percentage inside the battery outline on the re
 - **Setup Menu → Battery percentage display** is a global switch. It is **off by default**. The row shows ON/OFF and opens an Enable/Disable choice.
 - The choice is independent of the four presets and the Custom pages master switch. It does not add a page to the DISP cycle. Turning it off restores the native battery icon.
 - The percentage follows the native icon's visibility and the existing Auto rotate info layout. Native battery redraws, including focus-related redraws, refresh the percentage in the same pass. Old digits are cleared before painting; there is no solid background.
-- Battery data is sampled once per second. Values outside 0–100 are hidden. Reporting depends on the battery supplying valid information to the camera.
+- Battery data is sampled once per second and refreshed when the grip slot indicator changes. With a battery grip attached, the rear LCD shows the percentage of the battery supplying power and keeps the native A or B label. If that slot has no valid reading, the camera shows the native battery icon.
 - Photo and movie modes share the same global switch. Starting a recording keeps the percentage visible instead of restoring the native charge bars.
 - The native information display, menus, playback, and viewfinder retain their existing battery presentation.
 
 - 在「设定菜单 → 电量百分比显示」打开全局开关，**默认关闭**。右侧显示 ON／OFF，点开选择启用／禁用。
 - 此项独立于四套预设和「自定义页面」总开关，不参与 DISP 页面循环；关闭后恢复原厂电量图标。
 - 随原厂电池图标显示或隐藏，并支持现有「自动旋转信息显示」布局。对焦等操作触发原厂电池重绘时，百分比在同一轮绘制中刷新。先清除旧数字再重画，保持透明底。
-- 每秒检查一次读数，仅接受 0–100。能否获取有效读数取决于电池是否向机身报告电量。
+- 平时每秒读取一次电量，手柄槽位标记改变时立即重读。安装电池手柄后，后屏显示当前供电槽的百分比，并保留原厂 A／B 标记。当前槽没有有效读数时显示原厂电池图标。
 - 照片和视频共用同一全局开关；开始录制后仍保持百分比，不再恢复原厂电量填充条。
 - 原厂参数信息页、菜单、回放及取景器保留各自的电量显示方式。
 
@@ -23,6 +23,16 @@ The setting is saved in `EXTENSIONS/BATTDEV.CFG` on the module card. Labels are 
 设置独立保存在加载卡的 `EXTENSIONS/BATTDEV.CFG`。菜单支持简体中文、繁体中文和英文，缺少的中文字形由模块的小型补充字库提供。
 
 ## Verification / 验证
+
+### Battery grip / 手柄电量
+
+**Hardware verified.** In the December 13, 2026 camera check ahead of v0.35.0, Battery info showed A at `89%` and B at `96%`, with A highlighted as the power source. Photo live view showed `89%` inside the battery outline next to the native `A` label.
+
+**已实机验证。** 2026-12-13 的 v0.35.0 发布前实机复测中，原厂「电池信息」显示 A 槽 `89%`、B 槽 `96%`，并高亮当前供电的 A 槽。照片取景的电池框内显示 `89%`，框旁保留原厂 `A` 标记。
+
+![Native Battery info showing A at 89% and B at 96% / 原厂电池信息显示 A 槽 89%、B 槽 96%](images/z7ii-battery-grip-info.jpg)
+
+![Photo live view showing grip battery A at 89% / 照片取景显示手柄 A 槽 89%](images/z7ii-battery-grip-live-view.jpg)
 
 ### Movie recording / 视频录制
 

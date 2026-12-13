@@ -1703,6 +1703,12 @@ int raw_enabled(void)
     return !(load(&raw_settings)&1u);
 }
 
+int raw_recording(void)
+{
+    return load(&state)==ARMED && load(&consumed) && !load(&card_error) &&
+           !load(&stop_requested) && BYTE(MOVIE_PHASE)==1u && !WORD(PENDING_STOP);
+}
+
 u32 raw_options(void)
 {
     return load(&raw_settings)|(load(&raw_split_choice)<<8)|(load(&raw_timeout_choice)<<16)|
@@ -1711,9 +1717,11 @@ u32 raw_options(void)
 
 int raw_apply_options(u32 options,int persist)
 {
-    if (persist && (BYTE(MOVIE_PHASE) || BYTE(RECORDER_PHASE) || load(&mov_sink_state)==MOV_SINK_ACTIVE ||
-        load(&state)==ARMED || load(&state)==FINISHED)) return 0;
-    if (options==raw_options()) return 1;
+    const int unchanged=options==raw_options();
+    if (unchanged && !persist) return 1;
+    if (BYTE(MOVIE_PHASE) || BYTE(RECORDER_PHASE) || load(&mov_sink_state)==MOV_SINK_ACTIVE ||
+        load(&state)==ARMED || load(&state)==FINISHED) return 0;
+    if (unchanged) return raw_save_options(options);
     const int enable=!(options&1u) && !raw_enabled();
     if (enable && !z72_movie_mode_claim(Z72_MOVIE_RAW)) return 0;
     if (!(options&1u) && (!start_worker(&capture_task,capture_worker,1u) ||

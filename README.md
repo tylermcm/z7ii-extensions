@@ -34,9 +34,10 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [照片 f2 按钮自定义](docs/f2-custom-controls.md)          | 播放、释放模式和删除键可独立改派 Fn1／Fn2 的原厂功能，机身图随焦点高亮                                                                        | 已实机验证  |
 | [屏幕截图](docs/screen-capture.md)                        | 在 f2 分配按键，单按保存菜单、实时取景或回放信息，可选 JPEG 和 BMP                                                                                    | 已实机验证  |
 | 双击 ISO 快捷切换                                        | 设定菜单提供 ON／OFF 子菜单，右侧显示当前状态。开启后，350 毫秒内双击 ISO 键切换自动／手动 ISO。设置保存在模块加载卡的 `EXTENSIONS/ISO.CFG` | 已实机验证  |
+| [U1、U2、U3 扩展设置](docs/user-settings.md) | 通过原厂菜单按档保存和重设照片与视频扩展设置。每个功能在加载卡上保存独立 CFG。 | 已实机验证 |
 | [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md)   | 独立调整两个照片 AF 区域的宽度、高度和主体识别，支持 i 菜单、波轮与按键快捷切换                                                               | 已实机验证  |
 | [主体跟踪](docs/subject-tracking.md)                      | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                                                                               | 已实机验证  |
-| [AF-C 合焦反馈](docs/afc-focus-feedback.md)               | 照片 AF-C 合焦时对焦框变绿，按机身蜂鸣音设置播放原厂合焦提示音                                                                                | 已实机验证  |
+| [AF-C 合焦反馈](docs/afc-focus-feedback.md) | 照片 AF-C 合焦时对焦框变绿，可在原厂蜂鸣音选项选择仅 AF-S、仅 AF-C 或全部 | 已实机验证 |
 | [飞机 AF](docs/aircraft-af.md)                            | 照片 AF-S／AF-C 飞机识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                                                                       | 已实机验证  |
 | [车辆 AF](docs/vehicle-af.md)                             | 照片 AF-S／AF-C 车辆识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                                                                       | 已实机验证  |
 | [USB 外接识别](docs/usb-external-af.md)                   | ZBridge 通过 USB OTG 本地识鸟，支持照片 AF-S／AF-C 的宽区域、自动区域及 C1／C2                                                                | 已实机验证  |
@@ -61,7 +62,7 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 - 根据反馈的照片进行统计分析, z7ii 的防抖组件精度可能达不到半格位移最佳的 0.5 ± 0.05 像素.请使用前根据你自己的相机进行机内自动标定,并且最好在拍摄之前再跑一遍机内自动标定.参考 [标定指南](docs/IBIS-calibration.md) 。
 - 像素变化拍摄记录 14 位未压缩 NEF，机内可合成 TIF、NEFX、JPEG 和 DNG。电脑端也可用 Parsek 合成 NEFX，再用尼康工坊导出。[像素变化拍摄](docs/pixel-shift.md) · [实拍数据对比](docs/pixel-shift-measurements.md) · [下载 Parsek NEFX（Windows x64）](releases/parsek-nefx-gui.exe)
 - 启动预拍摄会自动打开 H+ 连拍,静音拍摄;启动像素变化拍摄会自己打开单张拍摄,静音拍摄,防抖.这个是正常正常现象,关闭后会恢复原设置。
-- OpenGate 机内无法查看 3:2 的视频,请在机外查看.
+- v0.35.0 起可在机内播放 3:2 Open Gate 25p MP4，支持 AAC 音轨。 [Open Gate 回放](docs/movie-open-gate.md#机内回放)
 - 4K 慢门视频在机内查看会被倍数播放,请在机外查看. 1080P 慢门视频能正常查看.
 - USB 外接识别目前需要使用软件 [ZBridge](https://github.com/JKWTCN/ZBridge) 进行识别,目前 USB 外接识别拍摄的照片需要拔掉 USB 才能在机内查看.
 

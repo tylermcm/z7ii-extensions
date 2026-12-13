@@ -17,7 +17,8 @@ static u32 battery_painting,gui_depth,previous_output;
 #define BATTERY_POOL_SLOT 1199u
 #define BATTERY_LABEL_SLOT 286u
 #define BATTERY_TEXT_ID 0x2f20u
-static u32 battery_sampled,battery_sample_tick,battery_percent=0xffffffffu;
+static u32 battery_sampled,battery_sample_tick,battery_sample_source;
+static u32 battery_percent=0xffffffffu;
 static u32 battery_text_value=0xffffffffu,battery_text_object,battery_text_orientation;
 
 int battery_ready(void)
@@ -120,6 +121,19 @@ static void battery_prepare(void)
     retire(battery_owned_object());
 }
 
+static u32 battery_read_percent(void)
+{
+    u32 info[20];
+    const unsigned char *flags=(const unsigned char *)info;
+    CALL(0x103f9a2bu,void,u32 *)(info);
+    /* Battery info selects the dual-slot page at +0x05. That page uses
+     * +0x07 to highlight the supplying slot and checks validity per slot. */
+    if (flags[0x05]!=1) return info[0x18/4];
+    if (flags[0x07]==1 && flags[0x22]==1) return info[0x30/4];
+    if (flags[0x07]==2 && flags[0x3a]==1) return info[0x48/4];
+    return 0xffffffffu;
+}
+
 static u32 battery_painter(u32 object,u32 next,u32 c,u32 d)
 {
     if (WORD(object+0x28)) {
@@ -190,13 +204,12 @@ __attribute__((noinline)) static void battery_update(u32 output_before)
         return;
     }
     u32 now=CALL(0x1062e59du,u32,void)();
-    if (!battery_sampled || now-battery_sample_tick>=1000u) {
-        _Alignas(4) u32 info[20];
-        /* The same locked 80-byte snapshot used by native Battery info.
-         * Its +0x18 word is formatted as %d%% by 0x106FE2B9. */
-        CALL(0x103f9a2bu,void,u32 *)(info);
-        battery_percent=info[6];
+    /* The native live battery painter uses this field for its slot label. */
+    u32 source=BYTE(DISPLAY_SNAPSHOT+0x1c3);
+    if (!battery_sampled || source!=battery_sample_source || now-battery_sample_tick>=1000u) {
+        battery_percent=battery_read_percent();
         battery_sample_tick=now;
+        battery_sample_source=source;
         battery_sampled=1;
     }
     if (battery_percent>100) {

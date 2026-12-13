@@ -8,19 +8,34 @@
 
 建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-当前 v0.34.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机、车辆 AF 和增强人脸识别使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+当前 v0.35.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要让鸟类、飞机、车辆 AF 和增强人脸识别使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
 We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-The v0.34.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, Vehicle AF, or Enhanced face detection, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The v0.35.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use the second EXPEED 6 for Bird, Aircraft, Vehicle AF, or Enhanced face detection, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.35.0
+
+- 照片和视频拍摄菜单的扩展设置可随 U1、U2、U3 保存。每个项目在加载卡上使用独立 CFG。 [U 档扩展设置](docs/user-settings.md)
+- Photo and movie extension settings can now follow U1, U2, and U3. Each extension uses a separate CFG on the module card.  [U-mode extension settings](docs/user-settings.md#english)
+- 新增 3:2 Open Gate MP4 的机内回放，支持 2058×1372 和 2070×1380 的 25p 影片及其 AAC 音轨。已在 Z 7 II 上确认当前 OG 档位的画面和声音正常。 [Open Gate 回放](docs/movie-open-gate.md#机内回放)
+- Added in-camera playback of 3:2 Open Gate MP4 movies at 2058×1372 or 2070×1380, both at 25p, with AAC audio. Picture and sound for the current OG recording mode were verified on a Z 7 II. [Open Gate playback](docs/movie-open-gate.md#in-camera-playback)
+- 修复安装电池手柄后，开启电量百分比却显示 `0%` 或原厂电量条的问题。后屏显示当前供电槽的百分比，保留原厂 A／B 标记。已通过 Z 7 II 实机验证。 [电量百分比显示与实机照片](docs/battery-percent.md#battery-grip--手柄电量)
+- Fixed incorrect battery percentage display with a battery grip attached. The rear LCD shows the active battery's percentage alongside the native A or B label. Verified on a Z 7 II. [Battery percentage display and on-camera photos](docs/battery-percent.md#battery-grip--手柄电量)
+- 新增 RAW 内录取景图标。启用时显示白色，首帧写入后自动变红，停录后恢复白色。已通过 Z 7 II 实机验证。 [RAW 取景图标与实机照片](docs/movie-raw.md#取景图标--live-view-icon)
+- Added a RAW recording icon to movie live view. It appears in white when RAW is enabled, turns red after the first RAW frame is written, and returns to white when recording stops. Verified on a Z 7 II. [RAW live view icon and on-camera photos](docs/movie-raw.md#取景图标--live-view-icon)
+- 修复照片回放中从闪光拍摄数据页切到优化校准数据页时卡死的问题。已在 Z 7 II 实机确认信息切页、左右换图和电影菜单子页进出正常。
+- Fixed a freeze when switching from Flash Data to Picture Control Data during photo playback. Information-page navigation, photo browsing, and movie submenus were verified on a Z 7 II.
+- 原厂「蜂鸣音选项」新增「对焦提示音」，可选「仅 AF-S」「仅 AF-C」或「全部」。已通过 Z 7 II 实机验证。 [使用说明与菜单截图](docs/afc-focus-feedback.md#对焦提示音--focus-beep)
+- Added **Focus beep** to the camera's **Beep options**, with AF-S only, AF-C only, or both. Verified on a Z 7 II. [Guide and on-camera screenshots](docs/afc-focus-feedback.md#english)
 
 ## v0.34.0
 

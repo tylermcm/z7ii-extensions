@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "iso.h"
+#include "extension_settings.h"
 #include "features.h"
 #include "setup_switch.h"
 
@@ -7,6 +8,7 @@ enum { ISO_ENABLE_ID=0x2fe2u };
 static struct setup_switch_menu choice;
 static z72_open_setup_choice open_choice;
 static z72_u32 *parent_status, parent_row;
+extern const struct extension_settings_profile iso_settings_profiles[];
 
 static void iso_page_init(const z72_u32 *page)
 {
@@ -21,7 +23,6 @@ static z72_u32 open_iso_shortcut(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 
 static z72_u32 apply_iso_shortcut(z72_u32 enabled)
 {
-    if (enabled==iso_enabled()) return 0;
     if (!iso_set_enabled(enabled)) return 1;
     setup_switch_set_status(parent_status,parent_row,enabled);
     return 0;
@@ -73,8 +74,9 @@ static const struct z72_feature_setup iso_setup={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_iso_double_click={
-    .load_settings=iso_settings_load,.reset_custom=iso_reset_custom,
+    .reset_custom=iso_reset_custom,
     .observe_input=iso_double_click_input,
     .update_live=iso_double_click_update,
     .setup=&iso_setup,
+    .settings_profiles=iso_settings_profiles,
 };

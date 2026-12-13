@@ -1,15 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 #include "trap.h"
-#include "extension_settings.h"
 static z72_u32 settings=TRAP_DEFAULT;
 static int valid(z72_u32 value) { return (value>>TRAP_SHOTS_SHIFT)<TRAP_SHOT_OPTIONS; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("TRAPDEV",0x31505254u,valid);
 
-void trap_load(void)
+static void apply(const z72_u32 *words,z72_u32 count)
 {
-    int value=extension_settings_select(&config);
-    __atomic_store_n(&settings,value<0 ? TRAP_DEFAULT : (z72_u32)value,__ATOMIC_RELEASE);
+    (void)count;
+    __atomic_store_n(&settings,words[0],__ATOMIC_RELEASE);
 }
+
+static const z72_u32 defaults[]={TRAP_DEFAULT};
+const struct extension_settings_profile trap_settings_profiles[]={
+    {.file=&config,.defaults=defaults,.count=1,.apply=apply},
+    {0},
+};
 
 z72_u32 trap_options(void) { return __atomic_load_n(&settings,__ATOMIC_ACQUIRE); }
 
@@ -26,8 +31,5 @@ int trap_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
 int trap_save(z72_u32 value)
 {
     if ((value&TRAP_ENABLED) && !trap_available()) return 0;
-    if (value==trap_options()) return 1;
-    if (!extension_settings_save(&config,value)) return 0;
-    __atomic_store_n(&settings,value,__ATOMIC_RELEASE);
-    return 1;
+    return extension_settings_save(&config,value);
 }

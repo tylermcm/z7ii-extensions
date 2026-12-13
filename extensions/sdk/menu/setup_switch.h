@@ -14,6 +14,9 @@ enum {
 #define ROTATION_PAGE 0xb2bb720cu
 #define SETUP_PAGE 0xb2bbc6c8u
 
+void z72_setup_menu_publish_choice(const z72_u32 *header,const z72_u32 *callbacks);
+int z72_setup_menu_can_open(void);
+
 struct setup_switch_menu {
     z72_u32 header[6], title[24], rows[2][7], maps[2];
     z72_u32 events[2][ROTATION_EVENTS][4], callbacks[5];

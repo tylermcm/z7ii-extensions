@@ -156,7 +156,7 @@ static int save_target(u32 key,u32 selected)
     if (!selected && composition_button(previous)!=key+1) return 1;
     u32 updated=previous&~(u32)(REFERENCE_BUTTON_MASK|REFERENCE_HOLD);
     if (selected) updated|=composition_button_bits(key+1)|(selected==2 ? REFERENCE_HOLD : 0);
-    return composition_save(updated);
+    return composition_save_binding(updated);
 }
 
 static void focus(const u32 *page,u32 id)
@@ -191,8 +191,7 @@ static u32 pick(u32 a,u32 b,u32 c,u32 d)
     if (header==(u32)lists[ROOT].header && row<ROOT_ROWS) {
         root_row=row;
         if (row) return show(row==1 ? OPACITY : BOOT);
-        composition_picker_load();
-        return show(GRID);
+        return composition_picker_load() ? show(GRID) : 1;
     }
     if (header==(u32)lists[OPACITY].header && row<REFERENCE_OPACITIES) {
         if (!composition_select_opacity(opacity_order[row])) return 1;
@@ -203,7 +202,7 @@ static u32 pick(u32 a,u32 b,u32 c,u32 d)
         if (!z72_f2_assign(&composition_action,button,row+1,a,b,c,d)) {
             /* A failed native assignment can also have displaced a binding
              * on a different key within this feature's single-setting word. */
-            if (composition_options()!=previous) composition_save(previous);
+            if (composition_options()!=previous) composition_save_binding(previous);
             return 1;
         }
         composition_load_selected();

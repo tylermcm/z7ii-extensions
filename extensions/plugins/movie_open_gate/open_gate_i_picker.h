@@ -205,7 +205,7 @@ static u32 og_i_event(u32 event)
 static u32 og_i_page_confirm(void)
 {
     const int reapply=load(&state)==IDLE && og_size_preset()==OG_SIZE_FHD25;
-    if (CALL(0x10601ecfu,u32,u32)(OG_SIZE_FHD25) || !og_i_arm()) return 0;
+    if (CALL(0x10601ecfu,u32,u32)(OG_SIZE_FHD25) || !og_i_arm() || !og_confirm_choice()) return 0;
     og_i_focus_gate=0;
     /* Select the backing preset through the same cursor setters as native
      * navigation. Native OK commits the staged movie configuration. */
@@ -283,8 +283,9 @@ static u32 og_i_input(u32 key)
         const int confirm_frame=frame && key==0x1bu;
         const u32 requested=__atomic_exchange_n(&og_stock_requested,1u,__ATOMIC_ACQ_REL);
         result=Z72_I_NATIVE_INPUT(key);
+        const int leaving=confirm_frame && !og_i_page_open();
+        if ((leaving || og_i_setting_signature()!=previous) && load(&og_preference)) og_save_choice(0);
         if (!requested && load(&state)==stage && og_i_setting_signature()==previous) {
-            const int leaving=confirm_frame && !og_i_page_open();
             if (leaving && stage==WIDE) og_i_request_reapply();
             else if (!leaving || stage!=SUSPENDED) store(&og_stock_requested,0);
         }

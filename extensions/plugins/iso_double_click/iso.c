@@ -101,16 +101,17 @@ z72_u32 iso_enabled(void)
     return __atomic_load_n(&iso_shortcut_enabled,__ATOMIC_ACQUIRE);
 }
 
-void iso_settings_load(void)
+static void apply_enabled(const z72_u32 *words,z72_u32 count)
 {
-    int value=extension_settings_select(&iso_settings_file);
-    __atomic_store_n(&iso_shortcut_enabled,value==1,__ATOMIC_RELEASE);
+    (void)count;
+    __atomic_store_n(&iso_request,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&iso_shortcut_enabled,words[0],__ATOMIC_RELEASE);
 }
 
-int iso_set_enabled(z72_u32 enabled)
-{
-    if (!extension_settings_save(&iso_settings_file,enabled)) return 0;
-    __atomic_store_n(&iso_request,0,__ATOMIC_RELEASE);
-    __atomic_store_n(&iso_shortcut_enabled,enabled,__ATOMIC_RELEASE);
-    return 1;
-}
+static const z72_u32 defaults[]={0};
+const struct extension_settings_profile iso_settings_profiles[]={
+    {.file=&iso_settings_file,.defaults=defaults,.count=1,.apply=apply_enabled},
+    {0},
+};
+
+int iso_set_enabled(z72_u32 enabled) { return extension_settings_save(&iso_settings_file,enabled); }

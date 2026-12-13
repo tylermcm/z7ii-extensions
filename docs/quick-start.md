@@ -75,6 +75,8 @@
 
 功能文档中以 `EXTENSIONS/` 开头的路径，在 FAT32 卡上将目录名换成 `Z72EXT/`，文件名不变。若 FAT32 卡上已有 `EXTENSIONS/`，关机后用电脑将需要保留的 CFG 复制到同卡的 `Z72EXT/`。复制前先备份同名文件。exFAT 卡无需迁移。
 
+从 v0.35.0 起，原厂「保存用户设定」也会将扩展 CFG 保存到加载卡上的 U1、U2 或 U3 子目录。 [U 档扩展设置](user-settings.md)
+
 从 v0.30.0 以前的版本升级时，原先只保存在 `Z72APP.CFG` 的选项请在机内重新设置。旧文件可留作回退。
 
 ## English
@@ -150,5 +152,7 @@ Starting with v0.33.2, the settings folder depends on the file system of the car
 | exFAT | `EXTENSIONS/ISO.CFG` | `EXTENSIONS/Z72DGnnn.LOG` |
 
 For FAT32 cards, replace `EXTENSIONS/` with `Z72EXT/` in the feature guides. File names stay the same. If your FAT32 card already has an `EXTENSIONS/` folder, turn off the camera and use a computer to copy the CFG files you want to keep into `Z72EXT/` on the same card. Back up any files with matching names first. No migration is needed on exFAT.
+
+Starting with v0.35.0, **Save user settings** also saves extension CFGs to the U1, U2, or U3 folder on the module card. [U-mode extension settings](user-settings.md#english)
 
 When upgrading from a version earlier than v0.30.0, reapply any settings previously stored only in `Z72APP.CFG`. Keep that file for rollback.

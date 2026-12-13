@@ -24,7 +24,6 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 
 static u32 apply(u32 on)
 {
-    if (on==z72_slow_shutter_enabled()) return 0;
     if (!z72_slow_shutter_set(on,1)) return 1;
     z72_movie_menu_switch_status(parent_status,parent_row,on);
     return 0;
@@ -59,12 +58,6 @@ static u32 status(void)
     return z72_slow_shutter_enabled() ? 0xd2u : 0xd1u;
 }
 
-static void restore(void)
-{
-    z72_slow_shutter_restore_settings();
-    z72_movie_menu_switch_status(parent_status,parent_row,z72_slow_shutter_enabled());
-}
-
 static const struct z72_feature_setup slow_menu={
     .group=Z72_MOVIE_GROUP,
     .labels={u"Extended shutter speeds (mode M)",u"视频慢门 (M)",u"影片慢門 (M)"},
@@ -75,7 +68,7 @@ static const struct z72_feature_setup slow_menu={
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter={
     .setup=&slow_menu,
-    .install_hooks=restore,
+    .settings_profiles=z72_slow_shutter_profiles,
     .movie_timing=&z72_slow_timing,
     .diagnostics=&z72_slow_shutter_diagnostics,
 };

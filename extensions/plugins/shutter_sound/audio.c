@@ -355,28 +355,31 @@ int sound_available(z72_u32 clip)
 
 int sound_unavailable(z72_u32 clip)
 {
-    return clip>=1 && clip<=SOUND_CLIP_COUNT && (unavailable_clips&(1u<<(clip-1)));
+    return clip>=1 && clip<=SOUND_CLIP_COUNT &&
+        (__atomic_load_n(&unavailable_clips,__ATOMIC_ACQUIRE)&(1u<<(clip-1)));
 }
 
-/* Called during module startup or on the menu task. Audio only consumes
+/* Called by the settings restore or the menu. Audio only consumes
  * clips after publication, and a published clip stays cached until shutdown. */
 int sound_load_clip(char drive,z72_u32 clip,struct sound_preload_timing *timing)
 {
+    static z72_u32 loading;
     if (!drive || clip<1 || clip>SOUND_CLIP_COUNT) return 0;
     if (sound_available(clip)) return 1;
     if (!sound_installed && !sound_ready()) return 0;
+    if (__atomic_exchange_n(&loading,1,__ATOMIC_ACQUIRE)) return 0;
     char path[]="?:\\SHUTTER1.WAV";
     path[0]=drive;
     path[sizeof("?:\\SHUTTER")-1]=(char)('0'+clip);
     z72_u32 index=clip-1, bit=1u<<index;
-    z72_u32 bytes=read_sound(path,clips[index],timing);
-    if (!bytes) {
-        unavailable_clips|=bit;
-        return 0;
-    }
-    unavailable_clips&=~bit;
-    __atomic_store_n(&clip_bytes[index],bytes,__ATOMIC_RELEASE);
-    return 1;
+    z72_u32 bytes=__atomic_load_n(&clip_bytes[index],__ATOMIC_ACQUIRE);
+    if (!bytes) bytes=read_sound(path,clips[index],timing);
+    if (bytes) {
+        __atomic_fetch_and(&unavailable_clips,~bit,__ATOMIC_RELEASE);
+        __atomic_store_n(&clip_bytes[index],bytes,__ATOMIC_RELEASE);
+    } else __atomic_fetch_or(&unavailable_clips,bit,__ATOMIC_RELEASE);
+    __atomic_store_n(&loading,0,__ATOMIC_RELEASE);
+    return bytes!=0;
 }
 
 void sound_preview(void)
@@ -399,7 +402,7 @@ static void sound_install(void)
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_shutter_sound={
-    .setup=&sound_menu,.load_settings=sound_load_settings,.install_hooks=sound_install,
+    .setup=&sound_menu,.settings_profiles=sound_settings_profiles,.install_hooks=sound_install,
     .observe_shutter=sound_shutter_event,.play_photo_sound=confirmed_photo_sound,
     .diagnostics=&sound_diagnostics
 };

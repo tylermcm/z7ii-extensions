@@ -32,6 +32,7 @@ CORE = (
     "display/lcd_orientation.c",
     "menu/playback_menu.c",
     "menu/playback_i.c",
+    "menu/setup_switch.c",
     "playback/playback.c",
     "menu/feature_labels.c",
     "menu/value_pictures.c",
@@ -56,6 +57,7 @@ CORE = (
     "movie/movie_ui.c",
     "movie/movie_capture.c",
     "settings/extension_settings.c",
+    "settings/user_settings.c",
     "network/wireless.c",
     "network/wifi_idle.c",
     "core/runtime.c",
@@ -72,6 +74,7 @@ FEATURES = {
         "movie_slow_shutter/settings.c",
     ),
     "z72_open_gate": ("movie_open_gate/movie_open_gate.c",),
+    "z72_open_gate_playback": ("movie_open_gate/playback.c",),
     "z72_movie_bitrate": ("movie_bitrate/bitrate.c", "movie_bitrate/settings.c"),
     "z72_inverted_playback": ("inverted_playback/rotation.c", "inverted_playback/menu.c", "inverted_playback/draw.c"),
     "z72_filtered_playback": ("filtered_playback/catalog.c", "filtered_playback/menu.c", "filtered_playback/settings.c"),
@@ -95,7 +98,7 @@ FEATURES = {
     "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
     "z72_shutter_sound": ("shutter_sound/audio.c", "shutter_sound/settings.c", "shutter_sound/menu.c"),
     "z72_trap_focus": ("trap_focus/capture.c", "trap_focus/settings.c", "trap_focus/menu.c"),
-    "z72_afc_feedback": ("afc_feedback/feedback.c",),
+    "z72_afc_feedback": ("afc_feedback/feedback.c", "afc_feedback/menu.c"),
     "z72_af_area_shortcut": ("af_area_shortcut/input.c", "af_area_shortcut/menu.c", "af_area_shortcut/settings.c"),
     "z72_f2_controls": ("f2_controls/controls.c", "f2_controls/native_input.c", "f2_controls/native_menu.c"),
     "z72_composition_reference": (
@@ -162,6 +165,13 @@ def build(*, defines=()):
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
     with tempfile.TemporaryDirectory(prefix="z72-feature-registry-") as temp:
         directory = Path(temp)
+        if "z72_open_gate_playback" in FEATURES:
+            preview = (EXTENSIONS / "plugins/movie_open_gate/playback_preview.udta").read_bytes()
+            rows = (", ".join(f"0x{value:02x}" for value in preview[i:i + 16])
+                    for i in range(0, len(preview), 16))
+            (directory / "open_gate_playback_preview.h").write_text(
+                "static const unsigned char preview_data[] = {\n    " + ",\n    ".join(rows) + "\n};\n",
+                encoding="ascii")
         build_wireless(directory)
         (directory / "feature_registry.h").write_text(
             f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n" +

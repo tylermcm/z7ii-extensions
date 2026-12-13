@@ -76,6 +76,11 @@ static void og_hud_icon(int selected)
 static int og_live_selected;
 static void og_before_live(void)
 {
+    if (!WORD(OG_SHOOTING_MODE)) og_resume_after_photo=load(&og_preference)!=0;
+    else if (og_resume_after_photo) {
+        const u32 wanted=load(&og_preference);
+        if (!wanted || og_restore_choice(&wanted,1)) og_resume_after_photo=0;
+    }
     og_live_selected=og_mode_selected();
     og_i_icons(og_live_selected);
 }

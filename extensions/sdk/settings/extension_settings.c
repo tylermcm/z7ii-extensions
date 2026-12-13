@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "extension_settings.h"
+#include "extension_settings_internal.h"
 #include "card_read.h"
 #include "host_version.h"
 
@@ -7,6 +7,7 @@
 static char directory[sizeof("?:\\EXTENSIONS")];
 static int startup_settings;
 static z72_u32 startup_cfg_ms;
+static extension_settings_save_route save_route;
 
 static void extension_settings_use_drive(char drive,int startup)
 {
@@ -48,10 +49,24 @@ char extension_settings_module_drive(void)
     return directory[0];
 }
 
-char *extension_settings_path(char path[Z72_SETTINGS_PATH_BYTES],const char *name,const char suffix[3])
+enum { SLOT_DIRECTORY_BYTES=sizeof(directory)+3u, SLOT_PATH_BYTES=Z72_SETTINGS_PATH_BYTES+3u };
+
+static char *slot_directory(char *path,z72_u32 slot)
 {
     char *p=path;
     for (const char *d=directory;*d;++d) *p++=*d;
+    if (slot) {
+        *p++='\\';
+        *p++='U';
+        *p++=(char)('0'+slot);
+    }
+    *p=0;
+    return p;
+}
+
+static char *settings_path(char *path,const char *name,const char suffix[3],z72_u32 slot)
+{
+    char *p=slot_directory(path,slot);
     *p++='\\';
     char *filename=p;
     while (p-filename<8 && *name && *name!='.') *p++=*name++;
@@ -61,44 +76,61 @@ char *extension_settings_path(char path[Z72_SETTINGS_PATH_BYTES],const char *nam
     return filename;
 }
 
-/* Include the magic and both copies of each word, rounded to cache lines. */
-enum { RECORD_WORDS=32, RECORD_BUFFER_WORDS=(1+2*RECORD_WORDS+15)&~15u };
+char *extension_settings_path(char path[Z72_SETTINGS_PATH_BYTES],const char *name,const char suffix[3])
+{
+    return settings_path(path,name,suffix,0);
+}
+
+int extension_settings_record_valid(const struct extension_settings_file *settings,
+                                    const z72_u32 *words,z72_u32 count,extension_record_valid valid)
+{
+    return valid ? valid(words,count) : count==1 && settings->valid && settings->valid(words[0]);
+}
+
+/* Magic, both copies of each word, and an EOF byte, rounded to cache lines. */
+enum { RECORD_BUFFER_WORDS=(2u+2u*Z72_SETTINGS_RECORD_WORDS+15u)&~15u };
 
 static z72_u32 read_record(const struct extension_settings_file *settings,const char *path,
-                           z72_u32 *words,z72_u32 capacity,extension_record_valid valid)
+                           z72_u32 capacity,extension_record_valid valid,z72_u32 *data)
 {
     z72_u32 file[10];
-    _Alignas(64) z72_u32 data[RECORD_BUFFER_WORDS];
     if (!card_open(file,path)) return 0;
     z72_u32 bytes=file[6], count=bytes/8;
-    int read=!file[7] && count && count<=capacity && count<=RECORD_WORDS &&
-        bytes==4+8*count && card_read(file,data,sizeof(data),bytes,1);
+    int read=!file[7] && count && count<=capacity && count<=Z72_SETTINGS_RECORD_WORDS &&
+        bytes==4+8*count && card_read(file,data,RECORD_BUFFER_WORDS*sizeof(*data),bytes,1);
     if (!card_close(file) || !read || data[0]!=settings->magic) return 0;
     for (z72_u32 i=0;i<count;++i) {
         if (data[2+i*2]!=~data[1+i*2]) return 0;
         data[i]=data[1+i*2];
     }
-    if (!(valid ? valid(data,count) : count==1 && settings->valid(data[0]))) return 0;
+    return extension_settings_record_valid(settings,data,count,valid) ? count : 0;
+}
+
+z72_u32 extension_settings_read_slot(struct extension_settings_file *settings,z72_u32 *words,
+                                     z72_u32 capacity,extension_record_valid valid,z72_u32 slot)
+{
+    if (slot>Z72_SETTINGS_USER_SLOTS) return 0;
+    settings->drive=directory[0];
+    if (!settings->drive) return 0;
+    const int startup=startup_settings;
+    z72_u32 start=startup ? Z72_CARD_CALL(0x1062e59du,z72_u32,void)() : 0;
+    _Alignas(64) z72_u32 data[RECORD_BUFFER_WORDS];
+    char path[SLOT_PATH_BYTES];
+    settings_path(path,settings->stem,"CFG",slot);
+    z72_u32 count=read_record(settings,path,capacity,valid,data);
+    if (!count) {
+        settings_path(path,settings->stem,"BAK",slot);
+        count=read_record(settings,path,capacity,valid,data);
+    }
     for (z72_u32 i=0;i<count;++i) words[i]=data[i];
+    if (startup) startup_cfg_ms+=Z72_CARD_CALL(0x1062e59du,z72_u32,void)()-start;
     return count;
 }
 
 z72_u32 extension_settings_load_record(struct extension_settings_file *settings,z72_u32 *words,
                                        z72_u32 capacity,extension_record_valid valid)
 {
-    settings->drive=directory[0];
-    if (!settings->drive) return 0;
-    const int startup=startup_settings;
-    z72_u32 start=startup ? Z72_CARD_CALL(0x1062e59du,z72_u32,void)() : 0;
-    char path[Z72_SETTINGS_PATH_BYTES];
-    extension_settings_path(path,settings->stem,"CFG");
-    z72_u32 count=read_record(settings,path,words,capacity,valid);
-    if (!count) {
-        extension_settings_path(path,settings->stem,"BAK");
-        count=read_record(settings,path,words,capacity,valid);
-    }
-    if (startup) startup_cfg_ms+=Z72_CARD_CALL(0x1062e59du,z72_u32,void)()-start;
-    return count;
+    return extension_settings_read_slot(settings,words,capacity,valid,0);
 }
 
 int extension_settings_select(struct extension_settings_file *settings)
@@ -107,26 +139,123 @@ int extension_settings_select(struct extension_settings_file *settings)
     return extension_settings_load_record(settings,&word,1,0) ? (int)word : -1;
 }
 
-int extension_settings_directory_ready(char drive)
+static int directory_exists(const char *path)
 {
-    if (!drive || drive!=directory[0]) return 0;
-    z72_u32 (*exists)(const char *)=Z72_CARD_CALL(0x104d3ef1u,z72_u32,const char *);
-    return exists(directory) || Z72_CARD_CALL(0x104d3ea5u,z72_u32,const char *,z72_u32)(directory,0x10u)==FS_OK ||
-           exists(directory);
+    return Z72_CARD_CALL(0x104d3ef1u,z72_u32,const char *)(path)!=0;
 }
 
-int extension_settings_save_record(const struct extension_settings_file *settings,const z72_u32 *words,
-                                   z72_u32 count,extension_record_valid valid)
+static int ensure_directory(const char *path)
 {
-    if (!count || count>RECORD_WORDS ||
-        !(valid ? valid(words,count) : count==1 && settings->valid(words[0])) ||
+    return directory_exists(path) ||
+           Z72_CARD_CALL(0x104d3ea5u,z72_u32,const char *,z72_u32)(path,0x10u)==FS_OK ||
+           directory_exists(path);
+}
+
+int extension_settings_directory_ready(char drive)
+{
+    return drive && drive==directory[0] && ensure_directory(directory);
+}
+
+int extension_settings_slot_exists(z72_u32 slot)
+{
+    if (!directory[0] || slot>Z72_SETTINGS_USER_SLOTS) return 0;
+    char path[SLOT_DIRECTORY_BYTES];
+    slot_directory(path,slot);
+    return directory_exists(path);
+}
+
+/* C 1.70 directory scan records, as used by the native Picture Control list. */
+struct settings_directory_entry {
+    char alias[14];
+    unsigned short name[256];
+    unsigned char attributes,remainder[17];
+};
+_Static_assert(sizeof(struct settings_directory_entry)==0x220,"directory record size");
+
+enum { SCAN_BATCH=16, CFG_NAME_BYTES=sizeof("12345678.CFG"), FILE_MISSING=0x043a0084u };
+/* The file service runs the callback while scanning. Delete only after it returns. */
+static struct {
+    char names[SCAN_BATCH][CFG_NAME_BYTES];
+    z72_u32 count;
+    int primary;
+} reset_scan;
+
+static z72_u32 collect_settings_files(const struct settings_directory_entry *entries,z72_u32 count)
+{
+    for (z72_u32 i=0;i<count && reset_scan.count<SCAN_BATCH;++i) {
+        const struct settings_directory_entry *entry=&entries[i];
+        if (entry->attributes&0x18u) continue;
+        char *name=reset_scan.names[reset_scan.count];
+        z72_u32 n=0;
+        for (;n<CFG_NAME_BYTES;++n) {
+            z72_u32 ch=entry->name[0] ? entry->name[n] : (unsigned char)entry->alias[n];
+            if (ch && (ch>127 || (ch!='.' && !name_char((unsigned char)ch)))) {
+                n=CFG_NAME_BYTES;
+                break;
+            }
+            name[n]=(char)ch;
+            if (!ch) break;
+        }
+        if (n<5 || n==CFG_NAME_BYTES || name[n-4]!='.' || !name_char((unsigned char)name[0])) continue;
+        const char *suffix=&name[n-3];
+        int a=suffix[0]|32,b=suffix[1]|32,c=suffix[2]|32;
+        int cfg=a=='c' && b=='f' && c=='g';
+        int backup=a=='b' && b=='a' && c=='k';
+        int temp=a=='t' && b=='m' && c=='p';
+        if (reset_scan.primary ? cfg : (backup || temp)) ++reset_scan.count;
+    }
+    return reset_scan.count==SCAN_BATCH;
+}
+
+static int remove_slot_files(char *path,char *filename,int primary)
+{
+    typedef z72_u32 (*directory_callback)(const struct settings_directory_entry *,z72_u32);
+    do {
+        reset_scan.count=0;
+        reset_scan.primary=primary;
+        *filename=0;
+        z72_u32 status=Z72_CARD_CALL(0x104d3e93u,z72_u32,const char *,z72_u32,directory_callback,z72_u32)(
+            path,0x27u,collect_settings_files,0xf00u);
+        if (status!=FS_OK && status!=FILE_MISSING) return 0;
+        int ok=1;
+        for (z72_u32 i=0;i<reset_scan.count;++i) {
+            const char *name=reset_scan.names[i];
+            for (char *p=filename;(*p=*name);++p,++name) {}
+            if (Z72_CARD_CALL(0x105beb81u,z72_u32,const char *)(path)) ok=0;
+        }
+        if (!ok) return 0;
+    } while (reset_scan.count==SCAN_BATCH);
+    return 1;
+}
+
+int extension_settings_clear_slot(z72_u32 slot)
+{
+    if (!directory[0] || !slot || slot>Z72_SETTINGS_USER_SLOTS) return 0;
+    char path[SLOT_PATH_BYTES];
+    char *end=slot_directory(path,slot);
+    if (!directory_exists(path)) return 1;
+    *end++='\\';
+    /* Remove backups first so a deleted CFG cannot come back through recovery. */
+    return remove_slot_files(path,end,0) && remove_slot_files(path,end,1);
+}
+
+int extension_settings_write_slot(const struct extension_settings_file *settings,const z72_u32 *words,
+                                  z72_u32 count,extension_record_valid valid,z72_u32 slot)
+{
+    if (slot>Z72_SETTINGS_USER_SLOTS || !count || count>Z72_SETTINGS_RECORD_WORDS ||
+        !extension_settings_record_valid(settings,words,count,valid) ||
         !extension_settings_directory_ready(settings->drive)) return 0;
-    char path[Z72_SETTINGS_PATH_BYTES],temp[Z72_SETTINGS_PATH_BYTES],backup[Z72_SETTINGS_PATH_BYTES];
-    extension_settings_path(path,settings->stem,"CFG");
-    extension_settings_path(temp,settings->stem,"TMP");
-    extension_settings_path(backup,settings->stem,"BAK");
-    _Alignas(64) z72_u32 data[RECORD_BUFFER_WORDS]={settings->magic};
-    z72_u32 verify[RECORD_WORDS];
+    if (slot) {
+        char dir[SLOT_DIRECTORY_BYTES];
+        slot_directory(dir,slot);
+        if (!ensure_directory(dir)) return 0;
+    }
+    char path[SLOT_PATH_BYTES],temp[SLOT_PATH_BYTES],backup[SLOT_PATH_BYTES];
+    settings_path(path,settings->stem,"CFG",slot);
+    settings_path(temp,settings->stem,"TMP",slot);
+    settings_path(backup,settings->stem,"BAK",slot);
+    _Alignas(64) z72_u32 data[RECORD_BUFFER_WORDS];
+    data[0]=settings->magic;
     for (z72_u32 i=0;i<count;++i) {
         data[1+2*i]=words[i];
         data[2+2*i]=~words[i];
@@ -141,9 +270,9 @@ int extension_settings_save_record(const struct extension_settings_file *setting
     z72_u32 closed=Z72_CARD_CALL(0x105be9ddu,z72_u32,int)(handle);
     z72_u32 (*remove_file)(const char *)=Z72_CARD_CALL(0x105beb81u,z72_u32,const char *);
     z72_u32 (*rename_file)(const char *,const char *)=Z72_CARD_CALL(0x105beb5bu,z72_u32,const char *,const char *);
-    if (wrote || closed || actual!=bytes || read_record(settings,temp,verify,count,valid)!=count) goto failed;
+    if (wrote || closed || actual!=bytes || read_record(settings,temp,count,valid,data)!=count) goto failed;
 
-    for (z72_u32 i=0;i<count;++i) if (verify[i]!=words[i]) goto failed;
+    for (z72_u32 i=0;i<count;++i) if (data[i]!=words[i]) goto failed;
 
     z72_u32 file[10];
     int backed_up=0;
@@ -152,7 +281,8 @@ int extension_settings_save_record(const struct extension_settings_file *setting
         if (card_open(file,backup)) {
             if (!card_close(file)) goto failed;
             /* Retain a valid backup when the previous primary was damaged. */
-            if (!read_record(settings,path,verify,count,valid) && read_record(settings,backup,verify,count,valid)) {
+            if (!read_record(settings,path,Z72_SETTINGS_RECORD_WORDS,valid,data) &&
+                 read_record(settings,backup,Z72_SETTINGS_RECORD_WORDS,valid,data)) {
                 if (remove_file(path)) goto failed;
             } else {
                 if (remove_file(backup) || rename_file(path,backup)) goto failed;
@@ -171,6 +301,15 @@ int extension_settings_save_record(const struct extension_settings_file *setting
 failed:
     remove_file(temp);
     return 0;
+}
+
+void extension_settings_route_saves(extension_settings_save_route route) { save_route=route; }
+
+int extension_settings_save_record(const struct extension_settings_file *settings,const z72_u32 *words,
+                                   z72_u32 count,extension_record_valid valid)
+{
+    int result=save_route ? save_route(settings,words,count,valid) : -1;
+    return result>=0 ? result : extension_settings_write_slot(settings,words,count,valid,0);
 }
 
 int extension_settings_save(const struct extension_settings_file *settings,z72_u32 value)

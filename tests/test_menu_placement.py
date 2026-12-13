@@ -29,7 +29,8 @@ HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
 # Features with root rows, grouped exactly as upstream v0.33.0.
 GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
           4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
-LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af')  # v0.34.0
+LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
+         'z72_open_gate_playback')  # v0.35.0
 HELP_FEATURE = 22  # declares root-row help (label offset 1)
 POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_text().splitlines()
              if line.startswith('    P('))

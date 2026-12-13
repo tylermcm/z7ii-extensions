@@ -4,6 +4,7 @@
 #include "raw.h"
 #include "menu_font.h"
 #include "menu_fallback_glyphs.h"
+#include "status_icons.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -108,18 +109,36 @@ static const struct z72_feature_setup menu={
     .value=parent_value,
 };
 
-static void install(void)
+enum { RAW_STANDBY_ICON, RAW_RECORDING_ICON };
+static u32 status_icon_base;
+
+static void bind_status_icons(u32 first_label,u32 first_icon)
 {
-    raw_restore_options();
-    z72_movie_options_refresh(&options);
+    (void)first_label;
+    status_icon_base=first_icon;
 }
+
+static u32 status_icon(void)
+{
+    return raw_enabled() ? status_icon_base+(raw_recording() ? RAW_RECORDING_ICON : RAW_STANDBY_ICON) : 0;
+}
+
+static const struct z72_icon_resource status_images[]={
+    [RAW_STANDBY_ICON]={0,sizeof(status_standby),{0,0},status_standby},
+    [RAW_RECORDING_ICON]={0,sizeof(status_recording),{0,0},status_recording},
+};
+static const struct z72_menu_resources status_resources={
+    .icons=sizeof(status_images)/sizeof(*status_images),.images=status_images,.bind=bind_status_icons
+};
 
 extern const struct z72_diagnostics_source z72_movie_raw_diagnostics;
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_raw={
-    .install_hooks=install,
+    .settings_profiles=raw_settings_profiles,
     .owns_movie_capture=raw_enabled,
     .movie_ui=raw_movie_ui,
     .diagnostics=&z72_movie_raw_diagnostics,
     .setup=&menu,
+    .resources=&status_resources,
+    .movie_status_icon=status_icon,
 };

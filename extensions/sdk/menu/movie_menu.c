@@ -10,45 +10,18 @@
 typedef z72_u32 u32;
 enum {
     MOVIE_HEADER=0xb1852724u, MOVIE_PAGE=0xb2bb9d88u,
-    SUBPAGE=0xb2bc2d0cu, SUBPAGE_ID=1088u, STOCK_ROWS=29, INSERT_ROW=7,
-    ROOT_EVENTS=58, FIRST_ROW_ID=0x3270u
+    STOCK_ROWS=29, INSERT_ROW=7,
+    ROOT_EVENTS=58
 };
 
-/* Entire root, event maps and the shared type-2 submenu slot live until power-off. */
+/* The root rows and event maps live until power-off. */
 static struct {
     u32 rows[STOCK_ROWS+Z72_FEATURE_COUNT][7],maps[STOCK_ROWS+Z72_FEATURE_COUNT];
     u32 events[Z72_FEATURE_COUNT][ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS][4];
     u32 added;
-    struct z72_menu_page current;
 } movie;
 
-z72_u32 z72_movie_menu_show_child(const u32 *previous,const u32 *header,const u32 *callbacks)
-{
-    volatile u32 *page=(volatile u32 *)SUBPAGE;
-    if (page[0]!=(2u|(SUBPAGE_ID<<16)) || previous!=movie.current.header || page[10]!=(u32)previous) return 1;
-    *(volatile unsigned short *)(SUBPAGE+0x16)=0;
-    *(volatile unsigned short *)(SUBPAGE+0x18)=0;
-    movie.current=(struct z72_menu_page){header,callbacks};
-    page[4]=(u32)callbacks;
-    page[10]=(u32)header;
-    __asm__ volatile("dmb sy" ::: "memory");
-    Z72_SWITCH_CALL(0x1063ab75u,void,u32,u32)(2,SUBPAGE_ID);
-    return 0;
-}
-
-int z72_movie_menu_can_open(void)
-{
-    return Z72_SWITCH_WORD(SUBPAGE)==(2u|(SUBPAGE_ID<<16)) && !Z72_SWITCH_WORD(SUBPAGE+0x24) &&
-           Z72_SWITCH_WORD(SUBPAGE+0x28)==(u32)movie.current.header;
-}
-
-z72_u32 z72_movie_menu_open(const u32 *header,const u32 *callbacks)
-{
-    if (!z72_movie_menu_can_open()) return 1;
-    return z72_movie_menu_show_child(movie.current.header,header,callbacks);
-}
-
-int z72_movie_menu_prepare(void)
+int z72_movie_menu_prepare(struct z72_menu_page *first)
 {
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
@@ -56,18 +29,18 @@ int z72_movie_menu_prepare(void)
             ((setup->group!=Z72_MOVIE_GROUP && setup->group!=Z72_MOVIE_BOTTOM_GROUP) ||
              !z72_movie_options_valid(setup->options))) return 0;
     }
+    /* Rows go where the placement table puts them (Nikon's own spot, else
+     * the group's top or bottom boundary). */
     movie.added=z72_placement_count(Z72_HOST_MOVIE);
     if (!movie.added) return 1;
     const u32 *root=(const u32 *)MOVIE_HEADER;
     if (Z72_SWITCH_WORD(MOVIE_PAGE)!=0xfd0002u || Z72_SWITCH_WORD(MOVIE_PAGE+0x28)!=MOVIE_HEADER ||
         root[3]!=0x11766f68u || root[4]!=0x1178a3acu || root[5]!=0x8001du ||
-        Z72_SWITCH_CALL(0x1061daafu,u32,u32,u32)(2,SUBPAGE_ID)!=SUBPAGE) return 0;
+        Z72_SWITCH_WORD(MOVIE_PAGE+4)!=Z72_SWITCH_WORD(SETUP_PAGE+4)) return 0;
     const u32 (*rows)[7]=(const u32 (*)[7])root[3];
     const u32 *maps=(const u32 *)root[4];
     if (maps[INSERT_ROW-1]!=0x1176c51cu ||
         Z72_SWITCH_WORD(maps[INSERT_ROW-1]+16*(ROOT_EVENTS-1))!=0x31a) return 0;
-    for (u32 i=0;i<11;++i) if (Z72_SWITCH_WORD(SUBPAGE+4*i)) return 0;
-
     void *(*copy)(void *,const void *,u32)=(void *)0x10360facu;
     z72_placement_copy_stock(Z72_HOST_MOVIE,movie.rows,movie.maps,rows,maps,STOCK_ROWS);
     for (u32 i=0;i<movie.added;++i) {
@@ -90,19 +63,16 @@ int z72_movie_menu_prepare(void)
         if (s->help) z72_menu_help_routes(movie.events[i],ROOT_EVENTS,ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS);
         movie.maps[row]=(u32)movie.events[i];
     }
-    movie.current=z72_placement_bind(Z72_HOST_MOVIE,movie.rows,z72_movie_menu_open);
+    /* Children open through the setup menu's choice slot: the former type-2
+     * ID 1088 resolves into the playback Picture Control text table. */
+    struct z72_menu_page entry=z72_placement_bind(Z72_HOST_MOVIE,movie.rows,z72_setup_menu_open);
+    if (!first->header) *first=entry;
     return 1;
 }
 
 void z72_movie_menu_publish(void)
 {
     if (!movie.added) return;
-    volatile u32 *page=(volatile u32 *)SUBPAGE;
-    page[1]=Z72_SWITCH_WORD(MOVIE_PAGE+4);
-    page[4]=(u32)movie.current.callbacks;
-    page[10]=(u32)movie.current.header;
-    __asm__ volatile("dmb sy" ::: "memory");
-    page[0]=2u|(SUBPAGE_ID<<16);
     Z72_SWITCH_WORD(MOVIE_HEADER+12)=(u32)movie.rows;
     Z72_SWITCH_WORD(MOVIE_HEADER+16)=(u32)movie.maps;
     __asm__ volatile("dmb sy" ::: "memory");
@@ -112,6 +82,20 @@ void z72_movie_menu_publish(void)
 void z72_movie_menu_row_status(u32 *cell,u32 row,u32 value)
 {
     setup_set_row_status(MOVIE_PAGE,cell,row,value);
+}
+
+void z72_movie_menu_refresh_status(const struct z72_feature_setup *setup)
+{
+    if (setup->options) {
+        z72_movie_options_refresh(setup->options);
+        return;
+    }
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        if (z72_feature_registry[i]->setup!=setup) continue;
+        const u32 row=z72_placement_feature_row(i);
+        if (row<STOCK_ROWS+movie.added) z72_movie_menu_row_status(&movie.rows[row][5],row,setup->value());
+        return;
+    }
 }
 
 void z72_movie_menu_switch_status(u32 *cell,u32 row,u32 enabled)

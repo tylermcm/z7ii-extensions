@@ -27,6 +27,22 @@ With the microphone enabled, ZRV can record 48 kHz stereo PCM in both recording 
 
 Open the first segment in the [Windows converter](../releases/ZRV-CinemaDNG.exe) to combine all segments. Paired recordings can use the camera's frame map to align CinemaDNG to the MOV. The converter fills the leading gap with black and applies the selected replacement to timed-out RAW frames. ZRV can store the starting camera orientation.
 
+从 v0.35.0 起，RAW 内录开关和子菜单选项可随 U1、U2 和 U3 保存和恢复。切档时如仍在录制或关档，新设置会在录制管线空闲后生效。 [U 档扩展设置](user-settings.md)
+
+Starting with v0.35.0, the RAW video switch and its submenu options can follow U1, U2, and U3. If recording or file finalization is still in progress, the new settings take effect when the recording pipeline is idle. [U-mode extension settings](user-settings.md#english)
+
+## 取景图标 / Live view icon
+
+自 v0.35.0 起，启用「RAW 视频录制」后，视频取景画面会显示白色 `RAW` 图标。首帧成功写入后，图标自动变红。停录后恢复白色，关闭 RAW 录制后隐藏。单录 ZRV 和同时录制普通视频时均适用。
+
+Starting with v0.35.0, enabling RAW video recording shows a white `RAW` icon in movie live view. The icon turns red automatically after the first RAW frame is written, returns to white when recording stops, and disappears when RAW video recording is turned off. It works for ZRV-only and simultaneous standard video recording.
+
+Nikon Z 7II 实机照片 / On-camera photos from a Nikon Z 7II · FX 1080p 25p
+
+| 待机 / Standby | 录制中 / Recording |
+| --- | --- |
+| ![视频待机，右侧显示白色 RAW 图标 / White RAW icon during movie standby](images/z7ii-raw-icon-standby.jpg) | ![正在录制，右侧显示红色 RAW 图标 / Red RAW icon during recording](images/z7ii-raw-icon-recording.jpg) |
+
 ## 实拍对比 / Frame comparisons
 
 下方两组横拍对比均先在转换器中启用「同步到 MOV」，再从 CinemaDNG 序列与原厂 MOV 取同一帧号。左侧 CinemaDNG 经去马赛克和独立白平衡渲染。两侧按共同取景范围对齐，分别显示为 960 × 540。
@@ -74,6 +90,10 @@ Each landscape pair uses the same frame number from the MOV-synced CinemaDNG seq
 ![4K 29.97p 双录的同步完成截图，输出与 MOV 同为 2736 帧 / Completed MOV sync with 2,736 frames](images/z7ii-zrv-mov-sync-uhd.png)
 
 ## 版本更新 / Version history
+
+### v0.35.0
+
+- [取景图标与实机照片 / Live view icon and on-camera photos](#取景图标--live-view-icon)
 
 ### v0.26.1
 

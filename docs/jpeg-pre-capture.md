@@ -15,9 +15,9 @@ Hold the selected control to start H+. Fully pressing the shutter keeps the same
 
 按住选定按键启动 H+，全按快门后继续同一次连拍，并以全按为界保留已缓存的照片。松开后等待写卡完成。选定的类型应用于整轮，文件按机身的卡槽设置保存，包括双卡备份或 RAW／JPEG 分卡。
 
-The module saves the switch, duration, start control, and file type in `EXTENSIONS/PREDEV.CFG` on the module card and restores them at startup. AF-ON RAW+JPEG tests saved exposures taken before full press. The number of retained exposures varies with available memory and the timing of the native pipeline.
+The module saves the switch, duration, start control, and file type in `EXTENSIONS/PREDEV.CFG` on the module card for regular modes. Starting with v0.35.0, these settings can also follow U1, U2, and U3. [U-mode extension settings](user-settings.md#english) AF-ON RAW+JPEG tests saved exposures taken before full press. The number of retained exposures varies with available memory and the timing of the native pipeline.
 
-开关、时长、启动方式和类型保存在加载卡的 `EXTENSIONS/PREDEV.CFG`，开机时恢复。独立模块实测确认 AF-ON 可保存全按前拍到的 RAW＋JPEG，能保留的张数随可用内存和原厂流水线时序变化。
+普通档的开关、时长、启动方式和类型保存在加载卡的 `EXTENSIONS/PREDEV.CFG`。从 v0.35.0 起，这些设置也可随 U1、U2 和 U3 恢复。 [U 档扩展设置](user-settings.md)独立模块实测确认 AF-ON 可保存全按前拍到的 RAW＋JPEG，能保留的张数随可用内存和原厂流水线时序变化。
 
 The number of frames retained depends on available buffer space, file size, and the memory card's write speed. During a long burst, a full write queue can cause dropped frames and gaps in file numbering. With **Image review** enabled, the camera can automatically review photos after a full press. Releasing the pre-capture control without fully pressing the shutter returns to live view. You can also use the playback button once writing finishes.
 

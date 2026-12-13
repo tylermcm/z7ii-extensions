@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #include "diagnostics.h"
-#include "extension_settings.h"
 #include "slow_shutter.h"
 
 static z72_u32 cfg_load,cfg_save;
@@ -20,12 +19,19 @@ int z72_slow_shutter_save_settings(z72_u32 value)
     return saved;
 }
 
-void z72_slow_shutter_restore_settings(void)
+static int restore(const z72_u32 *words,z72_u32 count)
 {
-    const int loaded=extension_settings_select(&settings);
-    __atomic_store_n(&cfg_load,(z72_u32)(loaded+1),__ATOMIC_RELAXED);
-    if (loaded==1) z72_slow_shutter_set(1,0);
+    (void)count;
+    if (words[0]!=z72_slow_shutter_enabled() && !z72_slow_shutter_set(words[0],0)) return 0;
+    __atomic_store_n(&cfg_load,words[0]+1u,__ATOMIC_RELAXED);
+    return 1;
 }
+
+static const z72_u32 defaults[]={0};
+const struct extension_settings_profile z72_slow_shutter_profiles[]={
+    {.file=&settings,.defaults=defaults,.count=1,.restore=restore},
+    {0},
+};
 
 void z72_slow_shutter_collect_settings(struct z72_diagnostic_log *log)
 {

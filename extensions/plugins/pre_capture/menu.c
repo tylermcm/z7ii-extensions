@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #include "pre_capture.h"
-#include "extension_settings.h"
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
@@ -31,14 +30,27 @@ static int valid(u32 word) { return word<(PRE_SWITCH_ON<<1) && ((word>>2)&3u)<3u
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("PREDEV",0x31455250u,valid);
 static u32 options=PRE_DEFAULT_OPTIONS;
 
-void pre_capture_load(void)
+static void apply_options(u32 value)
 {
-    int value=extension_settings_select(&settings);
-    u32 loaded=value>=0 ? (u32)value : PRE_DEFAULT_OPTIONS;
-    __atomic_store_n(&options,loaded,__ATOMIC_RELEASE);
-    pre_capture_apply_options(loaded);
-    if (loaded&PRE_SWITCH_ON) pre_capture_request_switch(1);
+    __atomic_store_n(&options,value,__ATOMIC_RELEASE);
+    pre_capture_apply_options(value);
 }
+
+static int restore(const u32 *words,u32 count)
+{
+    (void)count;
+    int on=!!(words[0]&PRE_SWITCH_ON);
+    if (pre_capture_config_busy() || (on && !pre_capture_can_enable())) return 0;
+    apply_options(words[0]);
+    if (on!=(int)pre_capture_switch_on()) pre_capture_request_switch(on);
+    return 1;
+}
+
+static const u32 defaults[]={PRE_DEFAULT_OPTIONS};
+const struct extension_settings_profile pre_capture_profiles[]={
+    {.file=&settings,.defaults=defaults,.count=1,.restore=restore},
+    {0},
+};
 
 int pre_capture_saved_on(void)
 {
@@ -47,10 +59,8 @@ int pre_capture_saved_on(void)
 
 static int save_options(u32 next)
 {
-    if (next==options) return 1;
     if (!extension_settings_save(&settings,next)) return 0;
-    __atomic_store_n(&options,next,__ATOMIC_RELEASE);
-    pre_capture_apply_options(next);
+    apply_options(next);
     return 1;
 }
 

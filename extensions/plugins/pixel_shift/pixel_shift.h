@@ -3,6 +3,7 @@
 #define Z72_PIXEL_SHIFT_H
 
 #include "features.h"
+#include "extension_settings.h"
 #include "pixel_grid.h"
 
 #define PIXEL_LOAD(var) __atomic_load_n(&(var),__ATOMIC_ACQUIRE)
@@ -40,15 +41,15 @@ enum pixel_text {
 
 extern const struct z72_feature_setup pixel_shift_menu;
 
-void pixel_load_settings(void);
-int pixel_repeat_saved(void);
+extern const struct extension_settings_profile pixel_settings_profiles[];
 z72_u32 pixel_setting(z72_u32 field);
 int pixel_save_setting(z72_u32 field,z72_u32 value);
-void pixel_restore_repeat(void);
 void pixel_finish_single(void);
 
 int pixel_start_tasks(void);
 int pixel_running(void);
+int pixel_apply_profile(z72_u32 settings,z72_u32 mode);
+void pixel_publish_settings(z72_u32 settings,z72_u32 mode);
 int pixel_calibration_select(int start);
 void pixel_calibration_cancel(void);
 unsigned pixel_calibration_status(void);

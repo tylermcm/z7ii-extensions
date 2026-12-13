@@ -22,6 +22,21 @@ char *extension_settings_path(char path[Z72_SETTINGS_PATH_BYTES],const char *nam
 /* The validator accepts supported record lengths, including older versions.
  * Read returns the validated length, or zero. Save verifies the whole record. */
 typedef int (*extension_record_valid)(const z72_u32 *words,z72_u32 count);
+/* An optional U-mode setting. The file stem identifies it in each U directory.
+ * The default length is also the maximum supported record length.
+ * Apply publishes validated values in memory. Alternatively, restore runs on
+ * the GUI after startup or a slot change and returns zero while busy. With
+ * restore, the module's existing menu save path publishes the value after a
+ * successful write. Neither callback may save settings. */
+struct extension_settings_profile {
+    struct extension_settings_file *file;
+    const z72_u32 *defaults;
+    z72_u32 count;
+    extension_record_valid valid;
+    void (*apply)(const z72_u32 *words,z72_u32 count);
+    int (*restore)(const z72_u32 *words,z72_u32 count);
+};
+
 z72_u32 extension_settings_load_record(struct extension_settings_file *settings,z72_u32 *words,
                                        z72_u32 capacity,extension_record_valid valid);
 int extension_settings_save_record(const struct extension_settings_file *settings,const z72_u32 *words,

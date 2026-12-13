@@ -42,7 +42,6 @@ static const struct z72_inline_site profile_call={
 static struct setup_switch_menu choice;
 static z72_open_setup_choice open_page;
 static u32 *parent_status,parent_row;
-static u32 raised,restore_on;
 static enum z72_inline_result hook_result;
 static const char *last_profile_change="none";
 static struct {
@@ -52,7 +51,7 @@ static u32 record_lock;
 
 static u32 current_profile(void)
 {
-    return __atomic_load_n(&raised,__ATOMIC_ACQUIRE);
+    return hook_result==Z72_INLINE_READY && z72_bitrate_profile();
 }
 
 __attribute__((used,noinline))
@@ -62,7 +61,7 @@ static void *copy_profile(const unsigned char *request,struct video_mode *output
     CALL(0x10520f9du,void,const void *,unsigned char *)(request,&index);
     const struct video_mode *table=(const struct video_mode *)MODE_TABLE;
     void *result=CALL(0x10360f44u,void *,void *,const void *,u32)(output,&table[index],sizeof(*output));
-    u32 profile=current_profile();
+    u32 profile=z72_bitrate_profile();
     /* Open Gate uses an internal 1080/25 mode while it owns the pipeline. */
     const int stock_pipeline=!z72_movie_mode_claimed(Z72_MOVIE_OPEN_GATE);
     if (stock_pipeline && profile && index<sizeof(bitrate_overrides)/sizeof(bitrate_overrides[0]) &&
@@ -113,11 +112,6 @@ static int install_profile_hook(void)
     return hook_result==Z72_INLINE_READY;
 }
 
-static void load_settings(void)
-{
-    restore_on=z72_bitrate_load_profile()==1;
-}
-
 static void choice_init(const u32 *page)
 {
     setup_switch_page_init(page,choice.title[0],ON_ID+!current_profile());
@@ -131,18 +125,15 @@ static u32 open_choice(u32 a,u32 b,u32 c,u32 d)
 
 static u32 apply_profile(u32 next)
 {
-    if (next!=current_profile()) {
-        if (next && !install_profile_hook()) {
-            last_profile_change="hook_failed";
-            return 1;
-        }
-        if (!z72_bitrate_save_profile(next)) {
-            last_profile_change="save_failed";
-            return 1;
-        }
-        __atomic_store_n(&raised,next,__ATOMIC_RELEASE);
-        last_profile_change="saved";
+    if (next && !install_profile_hook()) {
+        last_profile_change="hook_failed";
+        return 1;
     }
+    if (!z72_bitrate_save_profile(next)) {
+        last_profile_change="save_failed";
+        return 1;
+    }
+    last_profile_change="saved";
     z72_movie_menu_switch_status(parent_status,parent_row,next);
     return 0;
 }
@@ -174,7 +165,7 @@ static const struct setup_switch_menu *prepare(u32 text,u32 *status,u32 row,z72_
 static void start(void)
 {
     /* Observe stock recordings as well as those with the higher target. */
-    if (install_profile_hook()) __atomic_store_n(&raised,restore_on,__ATOMIC_RELEASE);
+    install_profile_hook();
     z72_movie_menu_switch_status(parent_status,parent_row,current_profile());
 }
 
@@ -215,5 +206,5 @@ static const struct z72_feature_setup menu={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_bitrate={
-    .setup=&menu,.load_settings=load_settings,.install_hooks=start,.diagnostics=&diagnostics
+    .setup=&menu,.settings_profiles=z72_bitrate_profiles,.install_hooks=start,.diagnostics=&diagnostics
 };

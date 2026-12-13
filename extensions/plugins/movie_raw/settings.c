@@ -1,5 +1,4 @@
 /* SPDX-License-Identifier: MIT */
-#include "extension_settings.h"
 #include "raw.h"
 
 static int valid(z72_u32 value)
@@ -15,8 +14,14 @@ int raw_save_options(z72_u32 options)
     return extension_settings_save(&settings,options);
 }
 
-void raw_restore_options(void)
+static int restore(const z72_u32 *words,z72_u32 count)
 {
-    int saved=extension_settings_select(&settings);
-    raw_apply_options(saved<0 ? RAW_DEFAULT_OPTIONS : (z72_u32)saved,0);
+    (void)count;
+    return raw_apply_options(words[0],0);
 }
+
+static const z72_u32 defaults[]={RAW_DEFAULT_OPTIONS};
+const struct extension_settings_profile raw_settings_profiles[]={
+    {.file=&settings,.defaults=defaults,.count=1,.restore=restore},
+    {0},
+};

@@ -25,6 +25,7 @@ struct setup_switch_menu;
 struct z72_movie_options;
 struct z72_diagnostics_source;
 struct z72_menu_dynamic_text;
+struct extension_settings_profile;
 struct z72_menu_page {
     const z72_u32 *header,*callbacks;
 };
@@ -126,6 +127,8 @@ struct z72_feature {
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
     int (*reset_custom)(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
+    z72_u32 (*movie_status_icon)(void);
+    const struct extension_settings_profile *settings_profiles; /* File-terminated list for native U modes. */
 };
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const
@@ -147,7 +150,9 @@ int z72_custom_reset_run(void);
 z72_u32 z72_feature_label_count(z72_u32 index);
 const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72_u32 offset);
 z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows);
-z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
+struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 rows[][7],z72_u32 first,
+                                                        z72_u32 text,z72_open_setup_choice open);
+__attribute__((visibility("hidden"))) z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup);
 z72_u32 z72_setup_menu_show_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);
 z72_u32 z72_setup_menu_try_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);

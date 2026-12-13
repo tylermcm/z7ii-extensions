@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #include "pixel_shift.h"
-#include "extension_settings.h"
 
 /* Store the requested repeat mode and indices for the five saved options.
  * A single set only changes the active mode until the group ends. */
@@ -21,20 +20,24 @@ static int valid(z72_u32 value)
 
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("PIXELDEV",0x314c5850u,valid);
 
-void pixel_load_settings(void)
+static int restore(const z72_u32 *words,z72_u32 count)
 {
-    int value=extension_settings_select(&settings);
-    PIXEL_STORE(settings_word,value<0 ? DEFAULT_SETTINGS : (z72_u32)value);
+    (void)count;
+    z72_u32 mode=words[0]&3u;
+    if (pixel_running() || (mode==PIXEL_REPEAT && !pixel_start_tasks())) return 0;
+    return pixel_apply_profile(words[0],mode);
 }
 
-int pixel_repeat_saved(void)
-{
-    return (PIXEL_LOAD(settings_word)&3u)==PIXEL_REPEAT;
-}
+static const z72_u32 defaults[]={DEFAULT_SETTINGS};
+const struct extension_settings_profile pixel_settings_profiles[]={
+    {.file=&settings,.defaults=defaults,.count=1,.restore=restore},
+    {0},
+};
 
-void pixel_restore_repeat(void)
+void pixel_publish_settings(z72_u32 settings,z72_u32 mode)
 {
-    PIXEL_STORE(active_mode,PIXEL_REPEAT);
+    PIXEL_STORE(settings_word,settings);
+    PIXEL_STORE(active_mode,mode);
 }
 
 z72_u32 pixel_setting(z72_u32 field)
@@ -49,7 +52,7 @@ int pixel_save_setting(z72_u32 field,z72_u32 value)
     z72_u32 previous=PIXEL_LOAD(settings_word),shift=shifts[field];
     z72_u32 stored=field==PIXEL_MODE && value==PIXEL_ONE ? PIXEL_OFF : value;
     z72_u32 next=(previous&~((z72_u32)masks[field]<<shift))|(stored<<shift);
-    if (next!=previous && !extension_settings_save(&settings,next)) return 0;
+    if (!extension_settings_save(&settings,next)) return 0;
     PIXEL_STORE(settings_word,next);
     if (field==PIXEL_MODE) PIXEL_STORE(active_mode,value);
     return 1;
