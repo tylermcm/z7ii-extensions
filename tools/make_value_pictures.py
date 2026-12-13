@@ -97,6 +97,12 @@ RECIPES = [
     ('4X4', '4X4', [piece(0x121, 0, x=8), piece(0xe, 1, x=29), piece(0x121, 0, x=46)]),
     ('6X6', '6X6', [piece(0x131, 0, x=10), piece(0xe, 1, x=29), piece(0x131, 0, x=46)]),
     ('GOLD', 'GOLD', [piece(0xce, 2, x=1), piece(0xd1, 0, x=20), piece(0xcf, 0, x=39), piece(0xe, 3, x=58)]),
+    # Auto capture. FIRE in Nikon's FINE layout (R from RAW where FINE has
+    # N); UP from FULL and SKIP at the positions of Nikon's ON; DOWN edge to
+    # edge like NORM from XQD, OFF, LOW and ON.
+    ('FIRE', 'FIRE', [piece(0x259, 0, 1, x=0), piece(0x25a, 0, x=35), piece(0x259, 3, x=56)]),
+    ('UP', 'UP', [piece(0xcd, 1, x=16), piece(0x12ec, 3, x=40)]),
+    ('DOWN', 'DOWN', [piece(0xe, 3, x=0), piece(0xd1, 0, x=15), piece(0xcf, 2, x=32), piece(0x2e6, 1, x=56)]),
 ]
 
 

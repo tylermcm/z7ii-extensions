@@ -5,6 +5,7 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
+#include "value_pictures.h"
 #include "menu_help.h"
 
 typedef z72_u32 u32;
@@ -57,8 +58,12 @@ static const z72_u32 auto_layouts[AUTO_VIEWS]={
 
 static u32 status(void) { return auto_armed() ? Z72_VALUE_ON : Z72_VALUE_OFF; }
 
-static void set_text_status(u32 *row,u32 slot,const char *value)
+static void set_text_status(u32 *row,u32 slot,u32 image,const char *value)
 {
+    if (image) {
+        z72_value_image(row,image);
+        return;
+    }
     if (!WORD(0xb20287b8u+12*slot)) {
         row[4]=0x1001u;
         row[5]=0xd7u;
@@ -71,13 +76,18 @@ static void set_text_status(u32 *row,u32 slot,const char *value)
 
 static void refresh_root(void)
 {
-    /* Nikon value pictures where Nikon has the value; otherwise the 20 px text
-     * slot, at most four cells (80 px). The choice lists keep the full wording. */
+    /* Nikon's value pictures, or ones composed from its letters; the 20 px
+     * text slot (at most four cells, 80 px) for the arrows and if a picture
+     * could not be made. The choice lists keep the full wording. */
     static const char *const motions[]={"OFF","ANY","<-","->","UP","DOWN"};
     static const char *const targets[]={"FULL","1/2","1/3"};
     static const char *const waits[]={"0s","2s","5s","10s","30s","1m","5m"};
     static const char *const unfocused[]={"SKIP","FIRE"};
-    static const unsigned short wait_images[]={0,Z72_VALUE_2S,Z72_VALUE_5S,Z72_VALUE_10S,0,0,0};
+    static const unsigned short target_images[]={Z72_VALUE_FULL,Z72_VALUE_HALF,Z72_VALUE_THIRD};
+    static const unsigned short wait_images[]={0,Z72_VALUE_2S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_30S,Z72_VALUE_1M,Z72_VALUE_5M};
+    const u32 motion_images[]={0,z72_value_picture_id(Z72_PICTURE_ANY),0,0,
+                               z72_value_picture_id(Z72_PICTURE_UP),z72_value_picture_id(Z72_PICTURE_DOWN)};
+    const u32 unfocused_images[]={Z72_VALUE_SKIP,z72_value_picture_id(Z72_PICTURE_FIRE)};
     u32 value=auto_options();
     u32 (*rows)[7]=auto_views[ROOT_VIEW].rows;
     rows[0][5]=status();
@@ -85,15 +95,14 @@ static void refresh_root(void)
     z72_value_image(rows[1],size ? z72_value_digit(size) : Z72_VALUE_OFF);
     u32 motion=ac_motion(value);
     if (!motion) z72_value_image(rows[2],Z72_VALUE_OFF);
-    else set_text_status(rows[2],MOTION_SLOT,motions[motion]);
+    else set_text_status(rows[2],MOTION_SLOT,motion_images[motion],motions[motion]);
     z72_value_image(rows[3],z72_value_digit(ac_speed(value)));
-    set_text_status(rows[4],TARGET_SLOT,targets[ac_target(value)]);
+    set_text_status(rows[4],TARGET_SLOT,target_images[ac_target(value)],targets[ac_target(value)]);
     u32 shots=ac_shots(value);
     z72_value_image(rows[5],shots<10u ? z72_value_digit(shots) : shots==10u ? Z72_VALUE_10 : Z72_VALUE_20);
     u32 wait=ac_field(value,AC_WAIT_SHIFT,AC_WAIT_MASK);
-    if (wait_images[wait]) z72_value_image(rows[6],wait_images[wait]);
-    else set_text_status(rows[6],WAIT_SLOT,waits[wait]);
-    set_text_status(rows[7],FOCUS_SLOT,unfocused[ac_fire_unfocused(value)]);
+    set_text_status(rows[6],WAIT_SLOT,wait ? wait_images[wait] : z72_value_picture_id(Z72_PICTURE_0S),waits[wait]);
+    set_text_status(rows[7],FOCUS_SLOT,unfocused_images[ac_fire_unfocused(value)],unfocused[ac_fire_unfocused(value)]);
 }
 
 static u32 auto_show(z72_u32 view)

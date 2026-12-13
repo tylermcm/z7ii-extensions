@@ -29,6 +29,13 @@ enum {
     Z72_VALUE_3S=0x120u,
     Z72_VALUE_5S=0x12fu,
     Z72_VALUE_10S=0xefu,
+    Z72_VALUE_30S=0x11au,
+    Z72_VALUE_1M=0x104u,
+    Z72_VALUE_5M=0x130u,
+    Z72_VALUE_FULL=0xcdu,
+    Z72_VALUE_HALF=0x15du,      /* "1/2" */
+    Z72_VALUE_THIRD=0x166u,     /* "1/3" */
+    Z72_VALUE_SKIP=0x12ecu,
     Z72_VALUE_JPEG=0x337u,
     Z72_VALUE_RAW_JPEG=0x338u,  /* "RAW+J" */
     Z72_VALUE_50_PERCENT=0x130cu,

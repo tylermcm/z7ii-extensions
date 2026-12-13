@@ -35,6 +35,9 @@ enum z72_value_picture {
     Z72_PICTURE_4X4,         /* 4X4 */
     Z72_PICTURE_6X6,         /* 6X6 */
     Z72_PICTURE_GOLD,        /* GOLD */
+    Z72_PICTURE_FIRE,        /* FIRE */
+    Z72_PICTURE_UP,          /* UP */
+    Z72_PICTURE_DOWN,        /* DOWN */
     Z72_PICTURE_COUNT
 };
 
@@ -74,6 +77,9 @@ static const struct z72_picture_source z72_picture_sources[]={
     {0x0131u,382u,0x358c4fffu},
     {0x00ceu,387u,0x49be0191u},
     {0x00d1u,357u,0x5e735711u},
+    {0x0259u,326u,0x3a3a7c81u},
+    {0x025au,786u,0x5224d18du},
+    {0x00cdu,279u,0xf6587c4eu},
 };
 
 static const struct z72_picture_piece z72_picture_pieces[]={
@@ -106,10 +112,13 @@ static const struct z72_picture_piece z72_picture_pieces[]={
     {30,27,18,8},{28,27,14,29},{30,27,18,46}, /* 4X4 */
     {31,28,16,10},{28,27,14,29},{31,28,16,46}, /* 6X6 */
     {32,34,16,1},{33,9,16,20},{1,6,16,39},{28,58,13,58}, /* GOLD */
+    {34,0,27,0},{35,7,16,35},{34,56,16,56}, /* FIRE */
+    {36,18,16,16},{0,54,16,40}, /* UP */
+    {28,58,13,0},{33,9,16,15},{1,44,22,32},{4,20,16,56}, /* DOWN */
 };
 
 static const unsigned char z72_picture_first[Z72_PICTURE_COUNT+1]={
-    0,3,7,10,13,16,18,19,20,21,22,23,25,27,30,32,34,36,38,41,43,45,47,49,51,54,57,60,63,67
+    0,3,7,10,13,16,18,19,20,21,22,23,25,27,30,32,34,36,38,41,43,45,47,49,51,54,57,60,63,67,70,72,76
 };
 #endif
 #endif
