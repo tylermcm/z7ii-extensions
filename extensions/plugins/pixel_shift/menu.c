@@ -5,6 +5,7 @@
 #include "setup_switch.h"
 #include "menu_glyphs.h"
 #include "value_images.h"
+#include "value_pictures.h"
 #include "../pixel_merge/entry.h"
 
 typedef z72_u32 u32;
@@ -40,7 +41,7 @@ static u32 status(void) { return pixel_setting(PIXEL_MODE)==PIXEL_OFF ? 0xd1u : 
 
 static u32 row_id(u32 page,u32 row) { return ROW_ID+page*8+row; }
 
-/* Nikon's picture when it has one, else the text slot. */
+/* Nikon's picture, or one composed from its letters; else the text slot. */
 static void text_status(u32 *row,u32 slot,u32 image,const char *text)
 {
     if (image) {
@@ -61,10 +62,11 @@ static void refresh_page(u32 page)
 {
     if (page==ROOT) {
         static const char *const counts[]={"4","8","16","32"};
-        static const unsigned short count_images[]={0x121,0x138,0xfc,0};
+        const u32 count_images[]={z72_value_digit(4),z72_value_digit(8),
+                                  z72_value_picture_id(Z72_PICTURE_16),z72_value_picture_id(Z72_PICTURE_32)};
         static const char *const times[]={"0 s","1 s","2 s","3 s","5 s","10 s","OFF"};
-        static const unsigned short time_images[]={
-            0,Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
+        const u32 time_images[]={
+            z72_value_picture_id(Z72_PICTURE_0S),Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
         };
         u32 count=pixel_setting(PIXEL_COUNT),delay=pixel_setting(PIXEL_DELAY),gap=pixel_setting(PIXEL_GAP);
         views[ROOT].rows[0][5]=status();
@@ -73,7 +75,9 @@ static void refresh_page(u32 page)
         text_status(views[ROOT].rows[3],GAP_SLOT,time_images[gap],times[gap]);
     } else if (page==CALIBRATION) {
         static const char *const steps[]={"6","7","8","9","10","11","12","13","14"};
-        static const unsigned short step_images[]={0x131,0x136,0x138,0x13e,Z72_VALUE_10,0,0,Z72_VALUE_13,0};
+        const u32 step_images[]={z72_value_digit(6),z72_value_digit(7),z72_value_digit(8),z72_value_digit(9),Z72_VALUE_10,
+            z72_value_picture_id(Z72_PICTURE_11),z72_value_picture_id(Z72_PICTURE_12),Z72_VALUE_13,
+            z72_value_picture_id(Z72_PICTURE_14)};
         unsigned result=pixel_calibration_status();
         u32 x=PIXEL_X_MIN-6u+pixel_setting(PIXEL_X),y=PIXEL_Y_MIN-6u+pixel_setting(PIXEL_Y);
         views[CALIBRATION].title[0]=pixel_text_id(result ? PIXEL_CAL_ARMED_TEXT+result-1u : PIXEL_CAL_TITLE);

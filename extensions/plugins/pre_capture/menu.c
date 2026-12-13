@@ -4,6 +4,7 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
+#include "value_pictures.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
@@ -75,9 +76,13 @@ int pre_capture_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORD
 
 static u32 status(void) { return pre_capture_switch_on() ? 0xd2u : 0xd1u; }
 
-static void text_status(u32 row,u32 slot,const char *text)
+static void text_status(u32 row,u32 slot,u32 image,const char *text)
 {
     u32 *item=views[ROOT].rows[row];
+    if (image) {
+        z72_value_image(item,image);
+        return;
+    }
     if (!WORD(0xb20287b8u+12u*slot)) {
         item[4]=0x1001u;
         item[5]=0xd7u;
@@ -90,16 +95,18 @@ static void text_status(u32 row,u32 slot,const char *text)
 
 static void refresh_root(void)
 {
-    /* Values with a Nikon picture use it; the rest use the text slot, whose
-     * value column fits four 20 px cells. The choice pages keep the full wording. */
+    /* Nikon's value pictures, or ones composed from its letters; the text
+     * slot only if a picture could not be made. The choice pages keep the
+     * full wording. */
     static const char *const times[]={"0.3s",0,"0.7s",0};
-    static const unsigned short time_images[]={0,Z72_VALUE_HALF_SECOND,0,Z72_VALUE_1S};
     static const char *const starts[]={"SW1","AFON","ANY"};
-    u32 time=options&3u,type=(options>>PRE_TYPE_SHIFT)&1u;
+    static const unsigned char start_pictures[]={Z72_PICTURE_SW1,Z72_PICTURE_AFON,Z72_PICTURE_ANY};
+    const u32 time_images[]={z72_value_picture_id(Z72_PICTURE_0_3S),Z72_VALUE_HALF_SECOND,
+                             z72_value_picture_id(Z72_PICTURE_0_7S),Z72_VALUE_1S};
+    u32 time=options&3u,start=(options>>2)&3u,type=(options>>PRE_TYPE_SHIFT)&1u;
     views[ROOT].rows[0][5]=status();
-    if (time_images[time]) z72_value_image(views[ROOT].rows[1],time_images[time]);
-    else text_status(1,TIME_SLOT,times[time]);
-    text_status(2,START_SLOT,starts[(options>>2)&3u]);
+    text_status(1,TIME_SLOT,time_images[time],times[time]);
+    text_status(2,START_SLOT,z72_value_picture_id(start_pictures[start]),starts[start]); /* valid(): start<3 */
     z72_value_image(views[ROOT].rows[3],type==PRE_TYPE_JPEG ? Z72_VALUE_JPEG : Z72_VALUE_RAW_JPEG);
 }
 

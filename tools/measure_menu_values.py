@@ -12,9 +12,16 @@ values in this column, such as "JPEG" and "Card", are exactly four cells.
 The advance widths below were measured by rendering every printable ASCII
 character in the C 1.70 menu in an emulator (left ink edge of "c" versus "ccc").
 
+Values Nikon has no picture for are composed on the camera from Nikon's own
+letters (tools/make_value_pictures.py); those pictures are 72 px wide like
+Nikon's, and the audit checks their letters stay inside the picture. The
+text-slot labels that remain behind them are only used if a picture cannot
+be made, and are still checked against the column.
+
 usage: measure_menu_values.py [STRING ...]
-  Without strings, audits every text-slot value label in extensions/plugins.
-  Exits 1 if any label is wider than the column.
+  Without strings, audits every text-slot value label in extensions/plugins
+  and every composed value picture.
+  Exits 1 if any label is wider than the column or any picture overflows.
 """
 import argparse
 import re
@@ -72,6 +79,24 @@ def audit():
     return rows
 
 
+def audit_pictures():
+    """Composed value pictures: letters inside the 72 px picture, not touching."""
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import make_value_pictures as pictures
+    rows = pictures.parse_header(pictures.HEADER.read_text(encoding='ascii'))
+    bad = 0
+    for name, pieces in rows:
+        problems = pictures.check_pieces(name, pieces)
+        left = min(dx for _, _, _, dx in pieces)
+        right = max(dx + w - 1 for _, _, w, dx in pieces)
+        bad += bool(problems)
+        print(f'{"OVER" if problems else "ok":4} ink {left:2}-{right:2} of 0-{pictures.WIDTH - 1}  {name!r:14} picture')
+        for problem in problems:
+            print('     ' + problem)
+    print(f'{len(rows)} composed pictures, {bad} outside the {pictures.WIDTH} px picture')
+    return bad
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('strings', nargs='*')
@@ -84,6 +109,8 @@ def main():
         over += w > COLUMN
         print(f'{flag:4} {w:3d} px  {text!r:14} {source} {table}')
     print(f'{len(rows)} labels, {over} wider than the {COLUMN} px value column')
+    if not args.strings:
+        over += audit_pictures()
     return 1 if over else 0
 
 

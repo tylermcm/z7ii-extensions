@@ -4,6 +4,7 @@
 #include "menu_font.h"
 #include "native_code_images.h"
 #include "menu_help.h"
+#include "value_pictures.h"
 
 typedef z72_u32 u32;
 enum { LANGUAGES=36, STYLE_TEMPLATE=0x2cb, LATIN_STYLE=4 };
@@ -69,6 +70,7 @@ int z72_feature_labels_install(void)
         const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
         if (r) icons+=r->icons;
     }
+    icons+=z72_value_picture_resources.icons;
     volatile u32 *atlas_root=(volatile u32 *)0xb18107acu;
     const u32 native_atlas=0x110595dcu;
     if (icons && (*atlas_root!=native_atlas ||
@@ -150,6 +152,7 @@ int z72_feature_labels_install(void)
                 id+=r->icons;
             }
         }
+        copy(atlas+id,z72_value_picture_resources.images,z72_value_picture_resources.icons*sizeof(*atlas));
         __atomic_store_n(atlas_root,(u32)atlas,__ATOMIC_RELEASE);
     }
     if (font_bytes) z72_menu_fonts_install((unsigned char *)tables+font_offset,style);

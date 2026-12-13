@@ -34,6 +34,8 @@ CORE = (
     "menu/playback_i.c",
     "playback/playback.c",
     "menu/feature_labels.c",
+    "menu/value_pictures.c",
+    "menu/value_picture_codec.c",
     "menu/menu_input.c",
     "menu/raw_input.c",
     "menu/menu_font.c",

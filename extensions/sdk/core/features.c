@@ -7,6 +7,7 @@
 #include "menu_placement.h"
 #include "native_code_images.h"
 #include "menu_help.h"
+#include "value_pictures.h"
 
 int z72_features_prepare_hooks(void)
 {
@@ -21,6 +22,7 @@ int z72_features_prepare_hooks(void)
         label+=z72_feature_label_count(i);
         if (feature->prepare_hooks && !feature->prepare_hooks()) return 0;
     }
+    z72_value_pictures_bind(icon); /* After every feature's icons, as feature_labels.c copies them. */
     return 1;
 }
 

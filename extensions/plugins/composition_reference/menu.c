@@ -2,6 +2,7 @@
 #include "reference.h"
 #include "setup_switch.h"
 #include "value_images.h"
+#include "value_pictures.h"
 
 #define WORD Z72_SWITCH_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
@@ -84,7 +85,7 @@ const struct z72_menu_resources composition_resources={
     .labels=REFERENCE_LABELS,.label=resource,.bind=bind_resources
 };
 
-/* Nikon's picture when it has one, else the text slot. */
+/* Nikon's picture, or one composed from its letters; else the text slot. */
 static void text_status(u32 row,u32 slot,u32 image,const char *text)
 {
     u32 *item=lists[ROOT].rows[row];
@@ -100,10 +101,13 @@ static void refresh_root(void)
 {
     static const char *const ratings[]={"10%","25%","50%","75%","100%","20%",
                                         "30%","40%","60%","70%","80%","90%"};
+    static const unsigned char pictures[]={Z72_PICTURE_10_PERCENT,Z72_PICTURE_25_PERCENT,0,Z72_PICTURE_75_PERCENT,0,
+        Z72_PICTURE_20_PERCENT,Z72_PICTURE_30_PERCENT,Z72_PICTURE_40_PERCENT,Z72_PICTURE_60_PERCENT,
+        Z72_PICTURE_70_PERCENT,Z72_PICTURE_80_PERCENT,Z72_PICTURE_90_PERCENT};
     u32 options=composition_options(),opacity=composition_opacity(options);
     text_status(0,IMAGE_TEXT_SLOT,z72_value_digit(composition_slot(options)+1u),0);
-    text_status(1,OPACITY_TEXT_SLOT,opacity==2u ? Z72_VALUE_50_PERCENT :
-                                    opacity==4u ? Z72_VALUE_100_PERCENT : 0,ratings[opacity]);
+    text_status(1,OPACITY_TEXT_SLOT,opacity==2u ? Z72_VALUE_50_PERCENT : opacity==4u ? Z72_VALUE_100_PERCENT :
+                                    z72_value_picture_id(pictures[opacity]),ratings[opacity]);
     lists[ROOT].rows[2][5]=options&REFERENCE_BOOT ? 0xd2u : 0xd1u;
 }
 

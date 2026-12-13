@@ -99,7 +99,9 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         try:
             subprocess.run = run
             cls.image, cls.report = module.build(ROOT/'extensions/sdk/menu/menu_placement.c',
-                ROOT/'extensions/sdk/core/features.c', ROOT/'extensions/sdk/menu/native_code_images.c', ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
+                ROOT/'extensions/sdk/core/features.c', ROOT/'extensions/sdk/menu/native_code_images.c',
+                ROOT/'extensions/sdk/menu/value_pictures.c', ROOT/'extensions/sdk/menu/value_picture_codec.c',
+                ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
                 include_dirs=(*build_modules.SDK_INCLUDE_DIRS, d))
         finally:
             subprocess.run = original

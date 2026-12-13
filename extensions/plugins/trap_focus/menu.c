@@ -5,6 +5,7 @@
 #include "menu_font.h"
 #include "glyphs.h"
 #include "value_images.h"
+#include "value_pictures.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_SWITCH_WORD
@@ -30,8 +31,12 @@ static const unsigned short trap_first_choice[]={
 
 static u32 status(void) { return trap_available() && (trap_options()&TRAP_ENABLED) ? 0xd2u : 0xd1u; }
 
-static void set_text_status(u32 *row,u32 slot,const char *value)
+static void set_text_status(u32 *row,u32 slot,u32 image,const char *value)
 {
+    if (image) {
+        z72_value_image(row,image);
+        return;
+    }
     if (!WORD(0xb20287b8u+12*slot)) {
         row[4]=0x1001u;
         row[5]=0xd7u;
@@ -44,14 +49,16 @@ static void set_text_status(u32 *row,u32 slot,const char *value)
 
 static void refresh_root(void)
 {
-    /* Values with a Nikon picture use it; the rest use the text slot, whose
-     * value column fits four 20 px cells. The choice page keeps the full wording. */
+    /* Nikon's value pictures, or ones composed from its letters; the text
+     * slot only if a picture could not be made. The choice page keeps the
+     * full wording. */
     static const char *const starts[]={"SW1","AFON","ANY"};
+    static const unsigned char start_pictures[]={Z72_PICTURE_SW1,Z72_PICTURE_AFON,Z72_PICTURE_ANY};
     u32 value=trap_options(),start=(value>>TRAP_START_SHIFT)&TRAP_START_MASK;
     u32 shots=value>>TRAP_SHOTS_SHIFT; /* 1-5, 10, 20 shots */
     trap_views[0].rows[0][5]=status();
     if (start==TRAP_CONTINUOUS) z72_value_image(trap_views[0].rows[1],Z72_VALUE_AUTO);
-    else set_text_status(trap_views[0].rows[1],START_SLOT,starts[start]);
+    else set_text_status(trap_views[0].rows[1],START_SLOT,z72_value_picture_id(start_pictures[start]),starts[start]);
     z72_value_image(trap_views[0].rows[2],shots<5u ? z72_value_digit(shots+1u) :
                                           shots==5u ? Z72_VALUE_10 : Z72_VALUE_20);
 }
