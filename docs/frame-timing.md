@@ -129,3 +129,19 @@ k=raw:041a000f n=31 first_us=… span_us=… mean_us=… min_us=… max_us=…
 - `r=` lines are every record: `time_us,source,event,argument,aux,burst`.
   For `raw` and `photo`, `aux` is the return address of the caller. For
   `image`, it is the DCF ID.
+
+## After the test: searching the firmware
+
+`extensions/tools/find_interval_constants.py` takes measured intervals in
+microseconds and searches all five members of the original C 1.70 package
+for them, in the units firmware tends to use (µs, ms, 48 MHz counter ticks,
+fps × 10 and others), as data words, MOVW immediates and Thumb-2 encoded
+immediates. It ranks places where several intervals appear together.
+
+```
+python extensions/tools/find_interval_constants.py Z7_2_0170.bin 100000 111111 125000
+```
+
+Checked on the C 1.70 master: its instruction decoder agrees with Capstone on
+6,000 sampled instructions, and 100000/125000 µs find the shutter-speed table
+at `0x119EAE08`. Hits are leads to read, not answers. Needs `numpy`.
