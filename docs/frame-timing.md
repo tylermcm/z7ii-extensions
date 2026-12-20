@@ -83,10 +83,11 @@ Needs Clang 19 or newer and `ld.lld` (the normal build already needs `#embed`).
 python extensions/build_modules.py --frame-timing --output FT/Z72APP.BIN
 ```
 
-Commit `frame-timing-log` builds 110,612 bytes, SHA-256
-`744ad42f9bf605a6f99ed42af84da4082b66a2ebd6fec79b01082cacc8aa0432`. The
-version page shows `v0.39.0-ft1`. The normal build is unchanged
-(`5cfc0e07…7951`, the same as the v0.39.0 release).
+On the fork merged with upstream v0.39.4 it builds 121,300 bytes, SHA-256
+`d916c4deeb249232cd2622425701e6eacab0ea7fa60dd4ff0668e06a95f52771` (Clang 20).
+The version page shows `v0.39.4-ft1`. The normal build is unchanged by the
+logger (`5ba77520…78ef`). The first logger build, on v0.39.0, was 110,612 bytes
+(`744ad42f…0432`).
 
 To run the emulator checks: `pip install unicorn`, then
 `python extensions/tools/test_frame_timing.py`.
@@ -96,7 +97,7 @@ To run the emulator checks: `pip install unicorn`, then
 1. On the card that supplies the module (SD has priority), rename your current
    `Z72APP.BIN` to `Z72APP.NORMAL` and copy the measurement module in as
    `Z72APP.BIN`. Remove `Z72SLV.BIN` for the test.
-2. Power on. Setup Menu → Custom firmware version must show `v0.39.0-ft1`.
+2. Power on. Setup Menu → Custom firmware version must show `v0.39.4-ft1`.
 3. Common settings for every burst: photo mode M, 1/1000 s, fixed ISO, a lit
    scene, VR off, Image review off. Use a fast CFexpress card in slot 1.
 4. Shoot the bursts below in order. Hold the shutter about 3 s per burst
