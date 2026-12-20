@@ -136,6 +136,18 @@ FEATURES = {
     # Fires through the trap focus release engine; watches subject AF recognition jobs.
     "z72_auto_capture": ("auto_capture/capture.c", "auto_capture/settings.c", "auto_capture/menu.c"),
 }
+# Measurement module for continuous-shooting timing. It takes hooks that shutter
+# sound and pre-capture also own, so it is built alone, never with FEATURES.
+FRAME_TIMING_FEATURES = {
+    "z72_frame_timing": ("frame_timing/frame_timing.c",),
+    "z72_firmware_info": ("firmware_info/menu.c",),
+    "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
+}
+FRAME_TIMING_DEFINES = ('Z72_MODULE_VERSION="v0.39.4-ft1"', "Z72_DIAGNOSTIC_LOG_BYTES=(4*1024*1024)")
+# Every feature the full build knows. A reduced build (frame timing) still
+# compiles the core's placement table, so absent features get an ID that no
+# registry index matches.
+KNOWN_FEATURES = tuple(FEATURES)
 AUXILIARY = {
     "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),
     "z72_ftp_upload": ("ftp_upload/auxiliary.c", "z72_aux_ftp", ("ftp_request", "ftp_result", "ftp_payload")),
@@ -152,7 +164,8 @@ SLAVE_MODELS = (
 
 def build_wireless(directory):
     plugins = EXTENSIONS / "plugins"
-    units = [unit for name, unit in AUXILIARY.items() if name in FEATURES]
+    # The SDK wireless core always links the Wi-Fi radio unit.
+    units = [unit for name, unit in AUXILIARY.items() if name in FEATURES or name == "z72_wifi_settings"]
     clients = [client for _, client, _ in units if client]
     registry = directory / "aux_registry.c"
     declarations = "".join(
@@ -183,7 +196,9 @@ def build(*, defines=("Z72_BIRD_S4",)):
         build_wireless(directory)
         (directory / "feature_registry.h").write_text(
             f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n" +
-            "".join(f"#define Z72_ID_{name} {i}u\n" for i,name in enumerate(FEATURES)), encoding="ascii")
+            "".join(f"#define Z72_ID_{name} {i}u\n" for i,name in enumerate(FEATURES)) +
+            "".join(f"#define Z72_ID_{name} 0xffffffffu\n" for name in KNOWN_FEATURES if name not in FEATURES),
+            encoding="ascii")
         declarations = "".join(f'extern __attribute__((visibility("hidden"))) '
                                f'const struct z72_feature {name};\n' for name in FEATURES)
         entries = ", ".join(f"&{name}" for name in FEATURES)
@@ -200,11 +215,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
+    parser.add_argument("--frame-timing", action="store_true",
+                        help="Build the frame timing measurement module instead of the feature set")
     args = parser.parse_args()
+    if args.frame_timing and args.slave_output:
+        parser.error("--frame-timing builds no companion")
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build()
+        if args.frame_timing:
+            FEATURES.clear()
+            FEATURES.update(FRAME_TIMING_FEATURES)
+            image, report = build(defines=("Z72_BIRD_S4", *FRAME_TIMING_DEFINES))
+        else:
+            image, report = build()
     except inline_hooks.HookConflict as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:

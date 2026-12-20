@@ -13,8 +13,11 @@
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
+#ifndef Z72_DIAGNOSTIC_LOG_BYTES
+#define Z72_DIAGNOSTIC_LOG_BYTES (16*1024)
+#endif
 enum {
-    LOG_BYTES=16*1024,
+    LOG_BYTES=Z72_DIAGNOSTIC_LOG_BYTES,
     FILE_OK=0x043a0080u, FILE_MISSING=0x043a0084u,
     ICON_OK=0x84u, ICON_DASHES=0xd7u, MENU_STATE=0xb1824f0cu
 };
