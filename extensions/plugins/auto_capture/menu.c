@@ -163,6 +163,19 @@ AUTO_MENU_ACTION(6)
 AUTO_MENU_ACTION(7)
 #undef AUTO_MENU_ACTION
 
+/* The checks z72_menu_root_help makes, for rows whose maps hold exactly
+ * ROTATION_EVENTS entries (no room for an added help route). */
+static int help_ready(u32 first)
+{
+    z72_u32 limit=*(const volatile z72_u32 *)0xb1810798u;
+    if (first+TEXT_END>limit) return 0;
+    const z72_u32 *stock_list=(const z72_u32 *)0x1180b918u;
+    const z72_u32 *stock_page=(const z72_u32 *)0x117ef188u;
+    for (unsigned i=0;i<4;++i)
+        if (stock_list[i]!=z72_help_list_route[i] || stock_page[i]!=z72_help_page_route[i]) return 0;
+    return 1;
+}
+
 static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
 {
     const z72_u32 *stock=(const z72_u32 *)0xb18545fcu;
@@ -207,8 +220,9 @@ static struct z72_menu_page bind_page(u32 first,z72_open_setup_choice opener)
             }
             /* Root rows show their own help; a choice page shows its row's. */
             unsigned topic=view ? view-1 : row;
-            z72_menu_row_help(item,auto_views[view].events[row],ROTATION_EVENTS,ROTATION_EVENTS,
-                              first+TEXT_HELP_AUTO+topic,first+TEXT_TITLE+topic);
+            if (help_ready(first))
+                z72_menu_help_bind(item,auto_views[view].events[row],ROTATION_EVENTS,ROTATION_EVENTS,
+                                   first+TEXT_HELP_AUTO+topic,first+TEXT_TITLE+topic);
             auto_views[view].maps[row]=(z72_u32)auto_views[view].events[row];
         }
         for (unsigned i=0;i<5;++i) auto_views[view].callbacks[i]=WORD(0x10969c14u+4*i);

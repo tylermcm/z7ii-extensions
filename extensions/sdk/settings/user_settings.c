@@ -87,10 +87,19 @@ static void apply_slot(u32 slot,int refresh)
 {
     for (u32 i=0;i<profile_count;++i) {
         struct profile_state *state=&profiles[i];
+        /* A regular-mode boot must leave the native setting alone. */
+        if (!refresh && !slot && state->profile->snapshot) continue;
         const struct record *record=&state->saved[slot];
-        if (!record->count) record=&state->saved[0];
-        if (same_record(&state->current,record->words,record->count) && !state->profile->restore) continue;
-        select_record(state,record->words,record->count);
+        int inherited=!record->count;
+        if (inherited) record=&state->saved[0];
+        const u32 *words=record->words;
+        u32 mask=state->profile->user_slot_selection_mask,value;
+        if (inherited && mask) {
+            value=words[0]&~mask;
+            words=&value;
+        }
+        if (same_record(&state->current,words,record->count) && !state->profile->restore) continue;
+        select_record(state,words,record->count);
         if (refresh && !state->pending) refresh_status(state->setup);
     }
     current_slot=slot;
@@ -106,7 +115,22 @@ static u32 read_slot(void)
 static void update_slot(void)
 {
     u32 slot=read_slot();
-    if (slot!=current_slot) apply_slot(slot,1);
+    if (slot==current_slot) return;
+    /* All regular dial positions share slot zero. Capture the return value
+     * before the first U restore, never during U-to-U changes. */
+    if (!current_slot && !z72_photo_capture_owned(0)) {
+        for (u32 i=0;i<profile_count;++i) {
+            struct profile_state *state=&profiles[i];
+            const struct extension_settings_profile *profile=state->profile;
+            if (!profile->snapshot || state->pending) continue;
+            struct record *normal=&state->saved[0];
+            u32 words[Z72_SETTINGS_RECORD_WORDS];
+            if (!profile->snapshot(words,profile->count) || same_record(normal,words,profile->count)) continue;
+            copy_record(normal,words,profile->count);
+            extension_settings_write_slot(profile->file,words,profile->count,profile->valid,0);
+        }
+    }
+    apply_slot(slot,1);
 }
 
 static void restore_pending(void)
@@ -165,6 +189,21 @@ static int write_profile(struct profile_state *state,const u32 *words,u32 count,
     return 1;
 }
 
+static int save_slot_profile(struct profile_state *state,u32 slot)
+{
+    const struct extension_settings_profile *profile=state->profile;
+    if (!profile->snapshot)
+        return write_profile(state,state->current.words,state->current.count,slot);
+    u32 words[Z72_SETTINGS_RECORD_WORDS];
+    u32 count=profile->count;
+    if (!profile->snapshot(words,count) || !write_profile(state,words,count,slot)) return 0;
+    if (slot==current_slot) {
+        copy_record(&state->current,words,count);
+        state->pending=0;
+    }
+    return 1;
+}
+
 static int save_profile(const struct extension_settings_file *file,const u32 *words,u32 count,
                         extension_record_valid valid)
 {
@@ -207,6 +246,7 @@ int z72_user_settings_load(void)
         const struct extension_settings_profile *profile=feature->settings_profiles;
         for (;profile && profile->file;++profile) {
             if (profile_count==PROFILE_COUNT || (profile->apply && profile->restore) ||
+                (profile->user_slot_selection_mask && profile->count!=1) ||
                 (!profile->apply && !profile->restore) || !profile->defaults ||
                 profile->count>Z72_SETTINGS_RECORD_WORDS || !record_valid(profile,profile->defaults,profile->count)) return 0;
             for (u32 j=0;j<profile_count;++j)
@@ -247,10 +287,8 @@ static u32 save_slot(u32 slot)
     update_slot();
     u32 result=native(slot);
     if (result) {
-        for (u32 i=0;i<profile_count;++i) {
-            struct profile_state *state=&profiles[i];
-            if (!write_profile(state,state->current.words,state->current.count,slot)) result=0;
-        }
+        for (u32 i=0;i<profile_count;++i)
+            if (!save_slot_profile(&profiles[i],slot)) result=0;
     }
     unlock();
     return result;

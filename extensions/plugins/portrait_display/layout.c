@@ -31,6 +31,20 @@ static u32 external_root(u32 app)
     }
 }
 
+static u32 i_menu_app(u32 app)
+{
+    return (app==3 || app==4) && WORD(APP_ROOTS+app*4)==I_MENU_APP;
+}
+
+u32 menu_app_active(void)
+{
+    u32 app=BYTE(APP_CURRENT);
+    if (i_menu_app(app)) return 1;
+    if (!app || app!=__atomic_load_n(&external_app,__ATOMIC_ACQUIRE)) return 0;
+    u32 root=external_root(app);
+    return root && WORD(APP_ROOTS+app*4)==root;
+}
+
 enum page current_page(void)
 {
     u32 app=BYTE(APP_CURRENT);
@@ -49,7 +63,7 @@ enum page current_page(void)
     if (op!=0 && op!=2 && op!=5) return OTHER;
     if (app==0 && WORD(APP_ROOTS)==LIVE_APP && !BYTE(DISPLAY_SNAPSHOT+0x1a6)) return LIVE;
     if (op!=0) return OTHER;
-    if ((app!=3 && app!=4) || WORD(APP_ROOTS+app*4)!=I_MENU_APP) return OTHER;
+    if (!i_menu_app(app)) return OTHER;
     u32 state=BYTE(I_MENU_STATE), variant=BYTE(I_MENU_STATE+1);
     if (state==3) return GRID;
     if (variant==0 || variant==0x31) {

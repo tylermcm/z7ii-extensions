@@ -1,8 +1,8 @@
 # AF-area shortcuts / AF 区域快捷切换
 
-Assign a photo AF-area shortcut through the camera's native **f2 → Custom controls** menu. Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, and the playback, release mode, and delete buttons each have an **AF-area mode** entry immediately below **Press**. Pressing an assigned button selects its configured area and keeps it selected after release. Holding the button does not repeat the action.
+Assign a photo AF-area shortcut through the camera's native **f2 → Custom controls** menu. Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, the playback, release mode, and delete buttons, the four multi-selector directions, and OK each have an **AF-area mode** entry immediately below **Press**. Pressing an assigned button selects its configured area and keeps it selected after release. Holding the button does not repeat the action.
 
-在原厂照片 **f2 → 自定义控制** 中，为 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、播放键、释放模式键和删除键提供 **AF 区域模式**。该项目位于「按下」标题的下一项。按一次切换到指定区域并保持，按住不重复触发，松开不恢复原区域。
+在原厂照片 **f2 → 自定义控制** 中，为 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、播放键、释放模式键、删除键、四个方向按钮和 OK 提供 **AF 区域模式**。该项目位于「按下」标题的下一项。按一次切换到指定区域并保持，按住不重复触发，松开不恢复原区域。
 
 | AF area / 区域 | Choices / 选项 |
 | --- | --- |
@@ -15,21 +15,21 @@ Assign a photo AF-area shortcut through the camera's native **f2 → Custom cont
 | Auto-area / 自动区域 | Normal, people, animals / 普通、人物、动物 |
 | USB external recognition / USB 外接识别 | [Wide-area AF and Auto-area AF (external) / 宽区域 AF 和自动区域 AF（外接）](usb-external-af.md) |
 
-- Shortcuts are **unassigned by default**. Each of the eight buttons can select a different target.
+- Shortcuts are **unassigned by default**. Each button can select a different target.
 - The assignment row shows `--` until configured, then shows the selected area's icon. The native Custom controls overview shows the matching icon and localized area name.
 - The scrolling assignment list preserves the original functions, submenus, and help actions. Choose **None**, or **Default function** for an added button, to clear the shortcut. Assigning another function also replaces it. Leaving the area submenu without confirming preserves the previous choice.
 - A shortcut selects an area; it does not start autofocus. Reassigning AF-ON therefore replaces its normal AF-ON action.
 - The shortcut applies to photo live view on LCD and EVF. Menus, playback, the information display, magnified view, and movie mode retain their native button handling. Native AF availability rules still apply, including the focus-mode restrictions for pinpoint and dynamic-area AF.
 
-- 八个按键默认均**未分配**，可分别指定不同区域。
+- 各按键默认均**未分配**，可分别指定不同区域。
 - 未分配时列表右侧显示 `--`；分配后显示所选区域的图标。自定义控制总览显示对应图标和区域名称。
-- 列表保留原厂功能、子菜单和帮助入口，右侧滚动条提示列表位置。选择「无」或三颗新增键的「原厂功能」可取消快捷功能。重新分配其他原厂功能后，新分配生效。进入区域子页后直接返回不会更改设置。
+- 列表保留原厂功能、子菜单和帮助入口，右侧滚动条提示列表位置。选择「无」或新增按键的「原厂功能」可取消快捷功能。重新分配其他原厂功能后，新分配生效。进入区域子页后直接返回不会更改设置。
 - 此功能只切换区域，不启动自动对焦；把 AF-ON 改为此功能后，该键不再执行原来的 AF-ON 动作。
 - 适用于照片 LCD 和取景器取景。菜单、回放、参数信息页、放大取景及视频保留原厂按键行为。继续遵守原厂 AF 区域可用性规则，包括微点及动态区域与对焦模式之间的限制。
 
-On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assignments, and `EXTENSIONS/AFKEYS.CFG` stores the three [added button](f2-custom-controls.md#english) assignments. Available targets include C1, C2, subject tracking, and the dedicated bird, aircraft, vehicle, and external AF areas.
+On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assignments, `EXTENSIONS/AFKEYS.CFG` stores the playback, release mode, and delete assignments, and `EXTENSIONS/AFNAV.CFG` stores the multi-selector and OK assignments added in v0.38.0. Available targets include C1, C2, subject tracking, and the dedicated bird, aircraft, vehicle, and external AF areas.
 
-原有五颗键的分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`，[新增三颗键](f2-custom-controls.md)的分配保存在 `EXTENSIONS/AFKEYS.CFG`。可分配的目标包括 C1、C2、对象跟踪及鸟类、飞机、车辆和外接识别的独立 AF 区域。
+原有五颗键的分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`，播放键、释放模式键和删除键的分配保存在 `EXTENSIONS/AFKEYS.CFG`。v0.38.0 新增的方向按钮和 OK 的分配保存在 `EXTENSIONS/AFNAV.CFG`。可分配的目标包括 C1、C2、对象跟踪及鸟类、飞机、车辆和外接识别的独立 AF 区域。
 
 ## Verification / 验证
 

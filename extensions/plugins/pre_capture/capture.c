@@ -45,6 +45,7 @@ static volatile struct {
 static z72_u32 task_control[8];
 static _Alignas(4) unsigned char task_descriptor[28];
 static volatile z72_u32 enabled,half,half_latch,triggered,full_latch,control;
+static volatile z72_u32 sw1_af_held;
 static volatile z72_u32 enable_request; /* 0 none, 1 OFF, 2 ON pending. */
 static volatile z72_u32 enable_servicing;
 static volatile z72_u32 in_flight,file_done;
@@ -120,7 +121,8 @@ static z72_u32 continue_held(void)
 }
 static z72_u32 pre_capture_format(void)
 {
-    return LOAD(pre_capture_type)==PRE_TYPE_RAW_JPEG ? 0u : 3u;
+    static const unsigned char formats[]={0,3,1};
+    return formats[LOAD(pre_capture_type)];
 }
 #include "pre_capture_af_sdk.h"
 #include "pre_capture_body_queue_route.h"
@@ -530,7 +532,7 @@ static void complete_card_shot(void)
 
 /* The native remote capture entry rejects body input already active. Owning
  * pre-capture half-down/up avoids starting the competing ordinary half-press
- * operation. AF-ON and unrelated controls still reach native input unchanged.
+ * operation. Both AF sources use the native AF-only event path.
  * Match the private SDK entry's scoped local-AF exception while retaining
  * every other real admission predicate. Never clear native masks.
  */
@@ -995,7 +997,7 @@ void pre_capture_apply_options(z72_u32 options)
 {
     STORE(duration_index,options&3u);
     STORE(jpeg_start_mode,(options>>2)&3u);
-    STORE(pre_capture_type,(options>>PRE_TYPE_SHIFT)&1u);
+    STORE(pre_capture_type,pre_capture_option_type(options));
 }
 
 static int pre_capture_owns_photo(void)

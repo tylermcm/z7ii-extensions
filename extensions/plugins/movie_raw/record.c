@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "raw.h"
 #include "movie_capture.h"
+#define Z72_RAW_MOVIE_RECORDER 1
 #define Z72_RAW_AUTO_25P 1
 #define Z72_RAW_NEF_60S 1
 #define Z72_RAW_NEF_BURST_LIMIT 250u
@@ -117,6 +118,17 @@ static unsigned long long file_bytes;
 
 static u32 load(const u32 *word) { return __atomic_load_n(word,__ATOMIC_ACQUIRE); }
 static void publish(u32 *word,u32 value) { __atomic_store_n(word,value,__ATOMIC_RELEASE); }
+static int movie_selected(void) { return WORD(RAW_SHOOTING_MODE)==1u; }
+
+/* C 1.70 movie properties, before the encoder publishes a frame rate.
+ * FX only. Rates 0..6 are 120, 100, 60, 50, 30, 25 and 24p. */
+static int raw_format_supported(void)
+{
+    u32 (*setting)(u32)=(void *)0x1063c7d5u;
+    if (setting(0xc3du)!=4u || setting(0xc03u)) return 0;
+    const u32 size=setting(0xc01u),rate=setting(0xc02u);
+    return rate<=6u && ((size==1u && rate>=2u) || (size==2u && rate>=4u));
+}
 
 static int raw_start_ready(u32 progress)
 {
@@ -146,6 +158,13 @@ static int waiting_for_rec(u32 phase)
 #define HALF(a) (*(const volatile unsigned short *)(a))
 enum { PRIMARY=0x20069800u, PREVIEW_CONFIG=CONFIG };
 #include "movie_raw_mode_profile.h"
+static u32 raw_irq(u32 a,u32 b,u32 c,u32 d);
+
+int raw_irq_installed(void)
+{
+    return WORD(RAW_IRQ_SLOT)==(u32)raw_irq;
+}
+
 #include "movie_raw_diagnostics.h"
 static u32 profile_busy;
 static char clip_path[]=RECORD_PATH;
@@ -174,7 +193,7 @@ enum { NEF_STOPPING=14 };
 static int nef_capture_stopping(void)
 {
     const u32 encoder=BYTE(RECORDER_PHASE);
-    return BYTE(MOVIE_PHASE)!=1u || (encoder!=1u && encoder!=2u) ||
+    return !movie_selected() || BYTE(MOVIE_PHASE)!=1u || (encoder!=1u && encoder!=2u) ||
            WORD(PENDING_STOP) || load(&stop_requested) ||
            (RECORD_ONLY() && load(&mov_sink_state)!=MOV_SINK_ACTIVE);
 }
@@ -214,7 +233,7 @@ static unsigned char *packet_pixels(struct packet *packet)
 static u32 raw_irq(u32 a,u32 b,u32 c,u32 d)
 {
     const u32 phase=load(&state);
-    if (phase==ARMED && z72_mode==&z72_uhd && nef_capture_stopping())
+    if (!movie_selected() || (phase==ARMED && z72_mode==&z72_uhd && nef_capture_stopping()))
         return CALL(RAW_IRQ_NATIVE,u32,u32,u32,u32,u32)(a,b,c,d);
     const int tracking=phase==ARMED && load(&mov_sync.enabled);
     if (tracking) publish(&mov_sync.irq,1);
@@ -578,6 +597,7 @@ static void capture_step(void)
     }
     if (load(&state)!=ARMED) return;
     if (load(&card_error)) { finish(WRITE_FAILED); return; }
+    if (!movie_selected()) { finish(NATIVE_STOP); return; }
     /* A verified copy from this REC can outlive its sensor slot and the stop
      * IRQ. Only drain the frame immediately after the last published frame. */
     const u32 saved_anchor=load(&produced) ? prefetch_ready_token(last_ordinal+1u) : 0;
@@ -1162,7 +1182,7 @@ static int nef_restart_clip(void)
     const u32 encoder=BYTE(RECORDER_PHASE);
     if (!RECORD_ONLY() || load(&stop_requested) || BYTE(MOVIE_PHASE)!=1u ||
         (encoder!=1u && encoder!=2u) || load(&mov_sink_state)!=MOV_SINK_ACTIVE ||
-        z72_mode!=&z72_uhd || !nef_owner || frame_capacity!=2u || !z72_raw_profile_matches()) return 0;
+        z72_mode!=&z72_uhd || !nef_owner || frame_capacity!=2u || !raw_format_supported() || !z72_raw_profile_matches()) return 0;
     if (!z72_movie_hook_replace(RAW_IRQ_SLOT,RAW_IRQ_NATIVE,(u32)raw_irq)) return 0;
     begin_clip_session(1);
     return 1;
@@ -1262,6 +1282,10 @@ static void close_clip(const char *label,int pair_next)
         RAW_TRACE(frames_written,load(&consumed));
         RAW_TRACE(file_operation,log.segment_files.operation);
         RAW_TRACE(file_result,log.segment_files.result);
+        RAW_TRACE(frame_buffer_request,log.requested);
+        RAW_TRACE(frame_buffers,log.allocated_slots[0]+log.allocated_slots[1]);
+        RAW_TRACE(general_largest_block,log.largest_block[0]);
+        RAW_TRACE(heap_largest_block,log.largest_block[1]);
         RAW_TRACE(result,label);
         RAW_TRACE(finished_request,load(&raw_trace.rec_requests));
     }
@@ -1330,7 +1354,7 @@ static void writer_step(void)
             log.source.format=WORD(GEOMETRY+0x14u);
             log.source.progress=WORD(MOVIE_PROGRESS_MS);
         }
-        if (ended || load(&stop_requested)) {
+        if (!movie_selected() || ended || load(&stop_requested)) {
             prepare_error="RAW: stopped before source ready";
             finish(NATIVE_STOP);
             return;
@@ -1385,15 +1409,12 @@ static void writer_step(void)
         log.recording.selection=split+1u;
         log.recording.cap_low=(u32)file_cap;
         log.recording.cap_high=(u32)(file_cap>>32);
-        file=open_clip();
-        if (file<0) { prepare_error=OPEN_FAILED_LABEL; finish(WRITE_FAILED); return; }
-        /* Latch once from the opened destination. The writer and producer
-         * use the same representation for this recording and all its parts. */
+        /* The writer and producer share the same representation for this
+         * recording and all its parts. */
         const u32 compression=load(&raw_compression_choice);
         packed_uhd=z72_mode==&z72_uhd && compression==RAW_COMPRESSION_OFF;
         nef_configure_geometry(compression);
         log.compression.choice=compression;
-        log.nef_segment.open_progress_ms=WORD(MOVIE_PROGRESS_MS);
         const u32 alignment=PCM_STREAM_MODE ? WRITE_ALIGNMENT : 64u;
         if (z72_mode==&z72_uhd
             && !nef_owner
@@ -1420,7 +1441,7 @@ static void writer_step(void)
             QUEUE_SIZE;
         const int private_pool=z72_mode==&z72_uhd && z72_clip_fps_num==30000u &&
                                compression==RAW_COMPRESSION_MIXED &&
-                               !RECORD_ONLY() && clip_path[0]=='A' &&
+                               !RECORD_ONLY() && (log.route.settings&4u) &&
                                log.route.descriptor_valid==1u && log.route.descriptor_slot==0u;
         /* Secure two full-size compressed destinations first. If the RAW
          * reserve cannot be allocated, keep using ordinary output slots. */
@@ -1461,13 +1482,23 @@ static void writer_step(void)
             }
         }
         timing_header[11]=frame_capacity;
-        if (!frame_capacity
-            || (!STAGED_NEF_INPUT && z72_mode==&z72_uhd && frame_capacity<2u)
-        ) {
+        /* Direct NEF encoding can share one slot with the writer in turn.
+         * The producer waits for consumed before reusing it. */
+        const u32 min_slots=!STAGED_NEF_INPUT && z72_mode==&z72_uhd &&
+                            (packed_uhd || !NEF_SLOT_ENCODE) ? 2u : 1u;
+        if (frame_capacity<min_slots) {
             prepare_error="RAW: no full frame buffer";
             finish(WRITE_FAILED);
             return;
         }
+        if (nef_capture_stopping()) {
+            prepare_error="RAW: stopped before output ready";
+            finish(NATIVE_STOP);
+            return;
+        }
+        file=open_clip();
+        if (file<0) { prepare_error=OPEN_FAILED_LABEL; finish(WRITE_FAILED); return; }
+        log.nef_segment.open_progress_ms=WORD(MOVIE_PROGRESS_MS);
         header[4]=header[11]=z72_mode->width;
         header[5]=header[12]=z72_mode->height;
         header[6]=z72_mode->stride;
@@ -1591,14 +1622,29 @@ static void writer_step(void)
                normal ? "RAW record: saved clip" : "RAW record: saved partial clip",pair_next);
 }
 
-static u32 arm_mode(u32 only);
+static void arm_mode(void);
 static void card_worker(void *arg)
 {
     (void)arg;
     publish(&writer_stack_anchor,stack_pointer());
+    u32 last_check=0;
     for (;;) {
-        if (!(load(&raw_settings)&1u) && load(&state)==IDLE && !BYTE(MOVIE_PHASE) &&
-            !BYTE(RECORDER_PHASE) && load(&mov_sink_state)!=MOV_SINK_ACTIVE) arm_mode(0);
+        const u32 phase=load(&state);
+        if ((phase==IDLE || (phase==WAIT_PROFILE && !movie_started && tick()-last_check>=20u)) &&
+            !BYTE(MOVIE_PHASE) && !BYTE(RECORDER_PHASE) && load(&mov_sink_state)!=MOV_SINK_ACTIVE) {
+            last_check=tick();
+            const int enabled=movie_selected() && raw_enabled();
+            if (enabled && raw_format_supported()) {
+                if (phase==IDLE) arm_mode();
+            } else {
+                if (phase==WAIT_PROFILE) {
+                    prepare_error="RAW: standby cancelled";
+                    finish(NATIVE_STOP);
+                }
+                mov_sink_uninstall();
+                RAW_TRACE(arm_status,enabled ? RAW_ARM_UNSUPPORTED : RAW_ARM_NOT_ATTEMPTED);
+            }
+        }
         const u32 before=load(&consumed);
         if (load(&state)==ARMED) pcm_poll(PCM_LIMIT);
         writer_step();
@@ -1630,38 +1676,39 @@ static int start_worker(struct worker_task *task,void (*entry)(void *),u32 core_
     return task->started;
 }
 
-static u32 arm_mode(u32 only)
+static int start_workers(void)
 {
-    if (load(&state)!=IDLE) return 0;
-    if (BYTE(MOVIE_PHASE) || BYTE(RECORDER_PHASE) || load(&mov_sink_state)==MOV_SINK_ACTIVE) {
-        record_label(1,"ZRV only: stop REC first");
-        return 0;
-    }
-    (void)only;
-    if (!STAGED_NEF_INPUT && RECORD_ONLY() && !mov_sink_install()) {
-        RAW_TRACE(arm_status,RAW_ARM_MOV_CALLBACKS);
-        record_label(1,"ZRV only: MOV hook unavailable");
-        return 0;
-    }
+    const int ready=start_worker(&capture_task,capture_worker,1u) && start_worker(&card_task,card_worker,2u);
+    if (!ready) RAW_TRACE(arm_status,RAW_ARM_WORKER);
+    return ready;
+}
+
+void raw_update_live(void)
+{
+    if (movie_selected() && raw_enabled()) start_workers();
+}
+
+static void arm_mode(void)
+{
+    if (!movie_selected()) return;
     if (WORD(MEDIA_TABLE_SLOT)!=MEDIA_TABLE_AB) {
         RAW_TRACE(arm_status,RAW_ARM_STORAGE_MAP);
         record_label(1,"RAW CFB: storage map unavailable");
-        return 0;
+        return;
     }
-    if (!start_worker(&capture_task,capture_worker,1u) || !start_worker(&card_task,card_worker,2u)) {
-        RAW_TRACE(arm_status,RAW_ARM_WORKER);
-        record_label(1,"RAW record: task unavailable");
-        return 0;
+    if (!STAGED_NEF_INPUT && !mov_sink_install()) {
+        RAW_TRACE(arm_status,RAW_ARM_MOV_CALLBACKS);
+        record_label(1,"RAW record: MOV hook unavailable");
+        return;
     }
     if (!z72_movie_hook_replace(RAW_IRQ_SLOT,RAW_IRQ_NATIVE,(u32)raw_irq)) {
         RAW_TRACE(arm_status,RAW_ARM_IRQ);
         record_label(1,"RAW record: IRQ unavailable");
-        return 0;
+        return;
     }
     publish(&stop_requested,0);
     RAW_TRACE(arm_status,RAW_ARM_OK);
     begin_clip();
-    return 0;
 }
 
 /* The recorder reads property 0xc3a into its private snapshot at 10458322.
@@ -1669,14 +1716,18 @@ static u32 arm_mode(u32 only)
  * Keep the user's saved Nikon property and the native capacity checks. */
 void raw_movie_ui(u32 events,void (*next)(u32))
 {
+    if (!movie_selected() || !raw_enabled() || !raw_format_supported()) {
+        next(events);
+        return;
+    }
     const u32 settings=load(&raw_settings);
     /* C 1.70 handles REC start on bit 4 in 0x104584ce. */
-    if (!(settings&1u) && (events&0x10u)) raw_trace_request();
+    if (events&0x10u) raw_trace_request();
 
     /* The factory recorder still runs when its MOV handle is virtual.
      * Give that session the slot that actually receives the RAW clip. */
     const u32 dest=(settings&16u) ? ((settings>>2)&1u) : settings>>6;
-    if ((settings&1u) || dest==2) {
+    if (dest==2) {
 
         next(events);
         return;
@@ -1724,8 +1775,7 @@ int raw_apply_options(u32 options,int persist)
     if (unchanged) return raw_save_options(options);
     const int enable=!(options&1u) && !raw_enabled();
     if (enable && !z72_movie_mode_claim(Z72_MOVIE_RAW)) return 0;
-    if (!(options&1u) && (!start_worker(&capture_task,capture_worker,1u) ||
-        !start_worker(&card_task,card_worker,2u) || (!STAGED_NEF_INPUT && !mov_sink_install()))) goto failed;
+    if (!(options&1u) && movie_selected() && !start_workers()) goto failed;
     if (persist && !raw_save_options(options)) goto failed;
     if (options&1u) publish(&stop_requested,1);
     publish(&raw_split_choice,(options>>8)&255u);

@@ -5,14 +5,19 @@
 #include "card_read.h"
 #include "extension_settings.h"
 #include "np3_sd_scan.h"
+#include "../live_lut/full_master.h"
+#define COLOR_CFG "COLORDEV"
+#define LUT_CFG "LUT3D"
 
 struct cloud_catalog_storage *cloud_catalog;
 u32 cloud_profile_count,cloud_catalog_pending;
 static unsigned char *cloud_file_data;
+static char lut_directory[]="?:\\LUT\\";
 static struct z72_np3_calibration_file *cloud_calibration;
 static void *cloud_calibration_owner;
 
-enum { CLOUD_SELECTION_WORDS=31 };
+enum { CLOUD_SELECTION_WORDS=31, CLOUD_LUT_SELECTED=0x3154554cu, CLOUD_ISP_MAGIC=0x31505349u,
+       CLOUD_ISP_BYTES=16+sizeof(struct z72_style_fixed) };
 union cloud_selection_record {
     struct {
         u32 bytes,hash,slot;
@@ -24,29 +29,44 @@ union cloud_selection_record {
 _Static_assert(sizeof(union cloud_selection_record)==sizeof(u32)*CLOUD_SELECTION_WORDS,
                "Picture Control selection record");
 
-static union cloud_selection_record saved;
-static struct extension_settings_file color_settings=Z72_EXTENSION_SETTINGS("COLORDEV",0x3150435au,0);
+static union cloud_selection_record saved,saved_lut;
+static struct extension_settings_file color_settings=Z72_EXTENSION_SETTINGS(COLOR_CFG,0x3150435au,0);
+static struct extension_settings_file lut_settings=Z72_EXTENSION_SETTINGS(LUT_CFG,0x31504749u,0);
 
-static int cloud_valid_selection(const u32 *words,u32 count)
+static int cloud_valid_filename(const char *name,const char *suffix)
 {
-    if(count!=CLOUD_SELECTION_WORDS) return 0;
-    const union cloud_selection_record *record=(const void *)words;
-    if(!record->item.bytes) {
-        for(u32 i=1;i<count;++i)
-            if(words[i]) return 0;
-        return 1;
-    }
-    if(record->item.bytes<8 || record->item.bytes>=CLOUD_NP3_CAPACITY ||
-       !record->item.slot || record->item.slot>CLOUD_CANDIDATES || record->item.reserved)
-        return 0;
-    const char *name=record->item.filename;
     u32 length=0;
     for(;length<CLOUD_FILENAME && name[length];++length) {
         unsigned char ch=(unsigned char)name[length];
         if(ch<' ' || ch>'~' || ch=='/' || ch=='\\' || ch==':') return 0;
     }
     return length>4 && length<CLOUD_FILENAME && name[length-4]=='.' &&
-           (name[length-3]|32)=='n' && (name[length-2]|32)=='p' && name[length-1]=='3';
+           (name[length-3]|32)==suffix[0] && (name[length-2]|32)==suffix[1] &&
+           (name[length-1]|32)==suffix[2];
+}
+
+static int cloud_valid_selection(const u32 *words,u32 count)
+{
+    if(count!=CLOUD_SELECTION_WORDS) return 0;
+    const union cloud_selection_record *record=(const void *)words;
+    if(!record->item.bytes) {
+        if(record->item.hash && record->item.hash!=CLOUD_LUT_SELECTED) return 0;
+        for(u32 i=2;i<count;++i)
+            if(words[i]) return 0;
+        return 1;
+    }
+    return record->item.bytes>=8u && record->item.bytes<CLOUD_NP3_CAPACITY &&
+           record->item.slot && record->item.slot<=CLOUD_CANDIDATES && !record->item.reserved &&
+           cloud_valid_filename(record->item.filename,"np3");
+}
+
+static int cloud_valid_lut_selection(const u32 *words,u32 count)
+{
+    if(count!=CLOUD_SELECTION_WORDS) return 0;
+    const union cloud_selection_record *record=(const void *)words;
+    return record->item.bytes==CLOUD_ISP_BYTES && record->item.slot &&
+           record->item.slot<=CLOUD_LUT_SLOTS && !record->item.reserved &&
+           cloud_valid_filename(record->item.filename,"lut");
 }
 
 static u32 cloud_read_file(const char *path,void *buffer,u32 capacity)
@@ -146,46 +166,69 @@ u32 cloud_prepare_style(u32 index)
     return failed;
 }
 
+static int cloud_load_native(const char *path,const struct z72_np3_flexible *parsed,
+                             struct cloud_profile *profile)
+{
+    /* The first 0x54 bytes of the candidate are the native descriptor input. */
+    u32 imported[0x2a4/sizeof(u32)];
+    if(FN(0x10360f19u,u32,u32)(0xb188b2e4u)!=1) return 0;
+    FN(0x10361035u,void,void *,u32)(imported,sizeof(imported));
+    u32 ok=FN(0x103d7eebu,u32,const char *,void *)(path,imported);
+    FN(0x10360f13u,void,u32)(0xb188b2e4u);
+    if(ok!=1 || (imported[20]&0xffffu)!=parsed->base || !imported[21]) return 0;
+    const char *name=(const char *)imported;
+    for(u32 i=0;i<sizeof(profile->native.name);++i)
+        if(name[i]!=parsed->name[i]) return 0;
+
+    for(u32 index=0;index<28u;++index) {
+        const unsigned short *definition=FN(0x103d7013u,const unsigned short *,u32)(index);
+        if(definition && *definition==parsed->base) {
+            z72_style_copy(&profile->native,imported,sizeof(profile->native));
+            profile->native_index=index;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static u32 cloud_load_entry(const char *path,u32 index)
 {
     struct z72_np3_flexible *parsed=&cloud_catalog->scan_profile;
     u32 bytes=cloud_read_file(path,cloud_file_data,CLOUD_NP3_CAPACITY);
-    if(bytes<8u || z72_np3_parse(cloud_file_data,bytes,parsed,CLOUD_PC_RED)!=Z72_NP3_OK ||
+    if(bytes<8u || z72_np3_parse(cloud_file_data,bytes,parsed,CLOUD_PC_RED,1)!=Z72_NP3_OK ||
        !cloud_english_name(parsed->name))
         return 0;
     u32 file_hash=z72_np3_hash(cloud_file_data,bytes);
     if(index==CLOUD_BOOT_INDEX-1u && (bytes!=saved.item.bytes || file_hash!=saved.item.hash))
         return 0;
-    struct cloud_pc_record *native=&cloud_catalog->profiles[index].native;
-    if(parsed->base==CLOUD_PC_RED) {
-        /* Camera-compatible Creative Red has its own native parameters.
-         * The first 0x54 bytes are the native runtime descriptor input. */
-        u32 imported[0x2a4/sizeof(u32)];
-        if(parsed->has_curve || FN(0x10360f19u,u32,u32)(0xb188b2e4u)!=1)
+    struct cloud_profile *profile=&cloud_catalog->profiles[index];
+    struct cloud_pc_record *native=&profile->native;
+    profile->native_curve=0;
+    if(parsed->is_legacy || parsed->base==CLOUD_PC_RED) {
+        if((!parsed->is_legacy && parsed->has_curve) || !cloud_load_native(path,parsed,profile))
             return 0;
-        FN(0x10361035u,void,void *,u32)(imported,sizeof(imported));
-        u32 ok=FN(0x103d7eebu,u32,const char *,void *)(path,imported);
-        FN(0x10360f13u,void,u32)(0xb188b2e4u);
-        if(ok!=1 || (imported[20]&0xffffu)!=CLOUD_PC_RED)
-            return 0;
-        const char *name=(const char *)imported;
-        for(u32 i=0;i<sizeof(native->name);++i)
-            if(name[i]!=parsed->name[i])
-                return 0;
-        z72_style_copy(native,imported,sizeof(*native));
+        /* The same pair enables a curve in the stock descriptor builder. */
+        if(parsed->is_legacy && native->parameters[6]==1 && native->parameters[7]==1) {
+            if(!parsed->has_curve || !cloud_legacy_curves_ready) return 0;
+            for(u32 i=0;i<Z72_NP3_CURVE_KNOTS;++i)
+                if(parsed->curve[i]>32767u) return 0;
+            profile->native_curve=profile->profile.curve_header;
+        }
     } else {
         if(!z72_cloud_profile_supported(parsed))
             return 0;
         if(FN(0x103d72d1u,u32,u32,struct cloud_pc_record *)(0,native)!=1 ||
            native->base!=CLOUD_PC_AUTO)
             return 0;
+        profile->native_index=0;
     }
     z72_style_copy(native->name,parsed->name,sizeof(native->name));
     native->named=1;
-    z72_style_copy(&cloud_catalog->profiles[index].profile,parsed,sizeof(*parsed));
-    cloud_catalog->profiles[index].file_bytes=bytes;
-    cloud_catalog->profiles[index].file_hash=file_hash;
-    cloud_catalog->profiles[index].chroma=z72_cloud_chroma_mode(parsed);
+    z72_style_copy(&profile->profile,parsed,sizeof(*parsed));
+    profile->file_bytes=bytes;
+    profile->file_hash=file_hash;
+    profile->lut_slot=0;
+    profile->chroma=z72_cloud_chroma_mode(parsed);
     return 1;
 }
 
@@ -199,6 +242,54 @@ static u32 cloud_load_candidate(const char *path)
     return 1;
 }
 
+static u32 cloud_load_lut(const char *path)
+{
+    const char *filename=path;
+    for(const char *p=path;*p;++p)
+        if(*p=='\\') filename=p+1;
+    if(!cloud_valid_filename(filename,"lut") ||
+       cloud_read_file(path,cloud_file_data,CLOUD_NP3_CAPACITY)!=CLOUD_ISP_BYTES) return 0;
+    const u32 *header=(const void *)cloud_file_data;
+    const struct z72_style_fixed *style=(const void *)(cloud_file_data+16);
+    if(header[0]!=CLOUD_ISP_MAGIC || header[2] || header[3] ||
+       header[1]!=z72_np3_hash(cloud_file_data+16,sizeof(*style)) || !z72_style_valid(style))
+        return 0;
+    for(u32 i=0;i<6;++i)
+        for(u32 j=0;j<32;++j)
+            if(style->cpxs_delta[i][j]<-128 || style->cpxs_delta[i][j]>128) return 0;
+
+    u32 index=cloud_profile_count;
+    struct cloud_profile *profile=&cloud_catalog->profiles[index];
+    if(FN(0x103d72d1u,u32,u32,struct cloud_pc_record *)(1,&profile->native)!=1 ||
+       profile->native.base!=CLOUD_PC_STANDARD) return 0;
+    profile->native_index=1;
+    profile->native_curve=0;
+    u32 length=0;
+    while(filename[length]) ++length;
+    u32 max=sizeof(profile->native.name)-1u;
+    length=length-4u<max ? length-4u : max;
+    for(u32 i=0;i<sizeof(profile->profile.name);++i)
+        profile->profile.name[i]=i<length ? filename[i] : 0;
+    if(!cloud_english_name(profile->profile.name)) return 0;
+    profile->profile.base=CLOUD_PC_STANDARD;
+    z72_style_copy(profile->native.name,profile->profile.name,sizeof(profile->native.name));
+    profile->native.named=1;
+    z72_style_copy(&profile->style,style,sizeof(*style));
+    profile->file_bytes=CLOUD_ISP_BYTES;
+    profile->file_hash=z72_np3_hash(cloud_file_data,CLOUD_ISP_BYTES);
+    if(!full_available(filename)) return 0;
+    profile->chroma=Z72_STYLE_CHROMA_NORMAL;
+    profile->lut_slot=index && cloud_catalog->profiles[index-1u].lut_slot ?
+        cloud_catalog->profiles[index-1u].lut_slot+1u : 1u;
+    char *name=cloud_catalog->profile_filenames[index];
+    u32 n=0;
+    for(;filename[n];++n) name[n]=filename[n];
+    for(;n<CLOUD_FILENAME;++n) name[n]=0;
+    __atomic_store_n(&cloud_catalog->style_prepared[index],1,__ATOMIC_RELEASE);
+    ++cloud_profile_count;
+    return 1;
+}
+
 static int cloud_same_filename(const char *a,const char *b)
 {
     for(;*a && *a==*b;++a,++b) {}
@@ -207,43 +298,76 @@ static int cloud_same_filename(const char *a,const char *b)
 
 u32 cloud_catalog_match(void)
 {
+    int lut=saved.item.hash==CLOUD_LUT_SELECTED && !saved.item.bytes;
+    const union cloud_selection_record *selection=lut ? &saved_lut : &saved;
     u32 first=0;
-    for(u32 i=0;i<cloud_profile_count;++i)
-        if(cloud_catalog->profiles[i].file_bytes==saved.item.bytes &&
-           cloud_catalog->profiles[i].file_hash==saved.item.hash) {
-            if(cloud_same_filename(cloud_catalog->profile_filenames[i],saved.item.filename))
+    for(u32 i=0;i<cloud_profile_count;++i) {
+        const struct cloud_profile *profile=&cloud_catalog->profiles[i];
+        const char *filename=cloud_catalog->profile_filenames[i];
+        if((!!profile->lut_slot)==lut && profile->file_bytes==selection->item.bytes &&
+           profile->file_hash==selection->item.hash) {
+            if(cloud_same_filename(filename,selection->item.filename))
                 return i+1u;
-            if(!first) first=i+1u;
+            /* Different JPEG tables may share an identical ISP preview. */
+            if(!lut && !first) first=i+1u;
         }
+    }
     return first;
+}
+
+u32 cloud_lut_slot(u32 index)
+{
+    return index && index<=cloud_profile_count ? cloud_catalog->profiles[index-1u].lut_slot : 0u;
 }
 
 u32 cloud_profile_number(u32 index)
 {
-    return index==CLOUD_BOOT_INDEX ? saved.item.slot : index;
+    u32 lut=cloud_lut_slot(index);
+    return lut ? lut : index==CLOUD_BOOT_INDEX ? saved.item.slot : index;
 }
 
-void cloud_save_selection(u32 index)
+static int cloud_save_record(const struct extension_settings_file *settings,extension_record_valid valid,
+                             union cloud_selection_record *previous,const union cloud_selection_record *next)
 {
-    if(index>cloud_profile_count) return;
+    if(next->item.bytes==previous->item.bytes && next->item.hash==previous->item.hash &&
+       next->item.slot==previous->item.slot && cloud_same_filename(next->item.filename,previous->item.filename))
+        return 1;
+    if(!extension_settings_save_record(settings,next->words,CLOUD_SELECTION_WORDS,valid)) return 0;
+    z72_style_copy(previous,next,sizeof(*previous));
+    return 1;
+}
+
+int cloud_save_selection(u32 index)
+{
+    if(index>cloud_profile_count) return 0;
     union cloud_selection_record next={0};
     if(index) {
         const struct cloud_profile *profile=&cloud_catalog->profiles[index-1u];
         next.item.bytes=profile->file_bytes;
         next.item.hash=profile->file_hash;
-        next.item.slot=index;
+        next.item.slot=cloud_profile_number(index);
         z72_style_copy(next.item.filename,cloud_catalog->profile_filenames[index-1u],CLOUD_FILENAME);
+        if(profile->lut_slot) {
+            /* COLORDEV selects the family, while LUT3D owns the LUT choice.
+             * Persist the destination first so a failed switch keeps the old selection. */
+            if(!full_prepare(next.item.filename,profile->file_hash,profile->lut_slot)) return 0;
+            int ok=cloud_save_record(&lut_settings,cloud_valid_lut_selection,&saved_lut,&next);
+            next=(union cloud_selection_record){.item.hash=CLOUD_LUT_SELECTED};
+            ok=ok && cloud_save_record(&color_settings,cloud_valid_selection,&saved,&next);
+            full_finish(ok);
+            return ok;
+        }
     }
-    if(next.item.bytes==saved.item.bytes && next.item.hash==saved.item.hash &&
-       next.item.slot==saved.item.slot && cloud_same_filename(next.item.filename,saved.item.filename))
-        return;
-    if(extension_settings_save_record(&color_settings,next.words,CLOUD_SELECTION_WORDS,cloud_valid_selection))
-        z72_style_copy(&saved,&next,sizeof(saved));
+    return cloud_save_record(&color_settings,cloud_valid_selection,&saved,&next);
 }
 
 u32 cloud_scan_catalog(void)
 {
-    return cloud_scan(CLOUD_CANDIDATES,cloud_load_candidate);
+    if(FN(0x104d3ef1u,u32,const char *)(cloud_directory) &&
+       !cloud_scan(cloud_directory,"np3",CLOUD_CANDIDATES,cloud_load_candidate,0) &&
+       cloud_catalog_pending) return 0;
+    cloud_scan(lut_directory,"lut",CLOUD_LUT_SLOTS,cloud_load_lut,1);
+    return 1;
 }
 
 u32 cloud_scan_profiles(void)
@@ -251,13 +375,17 @@ u32 cloud_scan_profiles(void)
     char drive=extension_settings_module_drive();
     if(!drive) return 0;
     cloud_directory[0]=drive;
+    lut_directory[0]=drive;
     u32 (*directory_exists)(const char *)=FN(0x104d3ef1u,u32,const char *);
     u32 (*make_directory)(const char *,u32)=FN(0x104d3ea5u,u32,const char *,u32);
-    if(!directory_exists(cloud_directory) && make_directory(cloud_directory,0x10u)!=FS_OK)
-        return 0;
+    if(!directory_exists(cloud_directory))
+        make_directory(cloud_directory,0x10u);
+    if(!directory_exists(lut_directory))
+        make_directory(lut_directory,0x10u);
 
     cloud_read_calibration(drive);
     extension_settings_load_record(&color_settings,saved.words,CLOUD_SELECTION_WORDS,cloud_valid_selection);
+    extension_settings_load_record(&lut_settings,saved_lut.words,CLOUD_SELECTION_WORDS,cloud_valid_lut_selection);
     if(saved.item.bytes) {
         char path[sizeof(cloud_directory)+CLOUD_FILENAME-1u];
         z72_style_copy(path,cloud_directory,sizeof(cloud_directory)-1u);
@@ -270,8 +398,7 @@ u32 cloud_scan_profiles(void)
     cloud_scan_catalog();
     u32 index=cloud_catalog_match();
     if(index && !cloud_prepare_style(index)) {
-        cloud_save_selection(index);
-        return index;
+        return cloud_save_selection(index) ? index : 0;
     }
     return 0;
 }

@@ -20,6 +20,17 @@ static const z72_u32 stock_confirm[Z72_AF_NATIVE]={
     0x106a7b4f,0x106a7b69,0x106a7b83,0x106a7b9d,0x106a7bb7
 };
 
+int z72_photo_af_movie(void)
+{
+    /* The shooting mode and the native property bank can switch on different frames. */
+    return WORD(0xb25519b8u) || CALL(0x1063c7d5u,u32,u32)(0x168c);
+}
+
+int z72_photo_af_live_ready(void)
+{
+    return WORD(0xb202f728u)==0xb1821b1cu && CALL(0x1052336bu,u32,void)();
+}
+
 u32 z72_photo_af_count(void) { return count; }
 u32 z72_photo_af_target(u32 row) { return row<count ? targets[row] : 0; }
 

@@ -11514,6 +11514,121 @@
         "max_deltaE76": 7.2584580909617955,
         "samples": 2050
       }
+    },
+    {
+      "frame": "DSC_5727",
+      "exposure": 17724,
+      "np3": "R7-KodarkG200.NP3",
+      "np3_bytes": 978,
+      "np3_fnv1a": "c0b8ed19",
+      "np3_sha256": "899d4ecf0d048cbf7b50409c6eb21b9ede1ac268f10496d4298b97542c71bbd0",
+      "rgb": [
+        [
+          62,
+          113,
+          140,
+          126,
+          87,
+          50,
+          20,
+          -6,
+          -28
+        ],
+        [
+          143,
+          150,
+          133,
+          52,
+          11,
+          -7,
+          -18,
+          -25,
+          -32
+        ],
+        [
+          130,
+          135,
+          49,
+          -90,
+          -150,
+          -154,
+          -128,
+          -86,
+          -41
+        ]
+      ],
+      "cpxs": [
+        [
+          -24,
+          -79,
+          -37,
+          10
+        ],
+        [
+          -7,
+          34,
+          8,
+          -9
+        ],
+        [
+          -15,
+          -30,
+          12,
+          8
+        ],
+        [
+          -28,
+          -3,
+          -3,
+          3
+        ],
+        [
+          -2,
+          35,
+          39,
+          -20
+        ],
+        [
+          -10,
+          -48,
+          -22,
+          18
+        ]
+      ],
+      "training_samples": 6158,
+      "heldout_camera": {
+        "mean_deltaE76": 6.180758564138401,
+        "rms_deltaE76": 6.715885767622191,
+        "p95_deltaE76": 10.173444356897651,
+        "max_deltaE76": 18.84217286182131,
+        "samples": 2071
+      },
+      "heldout_estimated_photo": {
+        "mean_deltaE76": 3.5384483483536546,
+        "rms_deltaE76": 4.032293269177119,
+        "p95_deltaE76": 6.7363184553176545,
+        "max_deltaE76": 17.438065596786323,
+        "samples": 2071
+      },
+      "heldout_estimated_preview": {
+        "mean_deltaE76": 3.540106497735912,
+        "rms_deltaE76": 4.034175188337516,
+        "p95_deltaE76": 6.734226250798906,
+        "max_deltaE76": 17.45974484639577,
+        "samples": 2071
+      },
+      "source_frames": [
+        "DSC_5726",
+        "DSC_5727"
+      ],
+      "method": "R1 plus 70% of regularized colour-weighted residual fit, RGB/CPXS change bounded by 64/32 before scaling.",
+      "previous_measurement": {
+        "mean_deltaE76": 14.33531234075656,
+        "rms_deltaE76": 15.586276151657499,
+        "p95_deltaE76": 21.901926192925796,
+        "max_deltaE76": 26.30153171947825,
+        "samples": 2043
+      }
     }
   ]
 }

@@ -35,17 +35,87 @@ static const u32 mipu_writer_calls[][2]={
 };
 static _Alignas(64) u8 mipu_writer_code[MIPU_WRITER_STUBS+sizeof(mipu_writer_calls)+16u];
 
+static u32 mipu_slot_stride=MIPU_ARENA_SIZE, mipu_slot_count=MIPU_SLOTS;
+
+
+static u32 mipu_record_pitch(void)
+{
+    return MIPU_PITCH;
+}
+
+static u32 mipu_record_uv(void)
+{
+    return MIPU_PITCH*MIPU_HEIGHT;
+}
+
+enum {
+    MIPU_RING_BASE=0xdec7fc00u, MIPU_RING_STRIDE=(MIPU_ARENA_SIZE/2u)&~511u,
+    MIPU_REGION=0x1au, MIPU_REGION_TABLE=0xb1e93ffcu+0x38u*MIPU_REGION,
+    MIPU_REGION_HANDLE=0xb26b4cd0u, MIPU_SOURCE_POOL=0xb2362d40u
+};
+_Static_assert(2u*MIPU_PITCH*MIPU_HEIGHT<=MIPU_RING_STRIDE &&
+               RAW_SLOT_COUNT*MIPU_RING_STRIDE<=MIPU_SLOTS*MIPU_ARENA_SIZE,
+               "Four ISP surfaces must fit within the original reservation");
+static u32 mipu_ring_hook;
+
+__attribute__((used,noinline)) static void mipu_seed_ring_work(u32 layout,u32 capture,u32 pool,u32 work)
+{
+    if (pool==MIPU_SOURCE_POOL && load(&og_active_choice)==OG_50 &&
+        load(&state)==WIDE && !load(&og_stock_requested) &&
+        known_ram(work,0x148u) && BYTE(work+0xdu)==RAW_TYPE && WORD(work+0x144u)==capture &&
+        known_ram(capture,0x4d7u) && BYTE(capture)==1u && !BYTE(capture+1u) &&
+        BYTE(capture+0x4d4u)==4u && BYTE(capture+0x4d5u)==1u &&
+        BYTE(capture+0x4d6u)==og_active_rate()->sensor) {
+        CALL(0x10298f65u,void,u32)(MIPU_REGION);
+        const u32 handle=WORD(MIPU_REGION_HANDLE),index=handle&0xffffu;
+        if ((handle>>16)==MIPU_REGION && index<10u &&
+            WORD(MIPU_REGION_TABLE+4u*(index+1u))==layout-4u && known_ram(layout-4u,20u) &&
+            WORD(layout-4u)==handle && WORD(layout)==MIPU_RING_BASE &&
+            WORD(layout+4u)==MIPU_SLOTS*MIPU_ARENA_SIZE &&
+            WORD(layout+8u)==MIPU_ARENA_SIZE && WORD(layout+12u)==MIPU_SLOTS &&
+            !WORD(pool+0x18u) && !WORD(pool+0x38u) && !WORD(pool+0x58u) && !WORD(pool+0x78u)) {
+            /* No ISP output descriptors exist yet. The native seeder reads
+             * this count and obtains each address through the category owner. */
+            WORD(layout+8u)=MIPU_RING_STRIDE;
+            WORD(layout+12u)=RAW_SLOT_COUNT;
+        }
+        CALL(0x10298f51u,void,u32)(MIPU_REGION);
+    }
+    CALL(0x102cc557u,void,u32,u32,u32)(layout,capture,pool);
+}
+
+/* At 0x10265bd0, r4 is the native work object. Forward the original args. */
+__attribute__((naked)) static void mipu_seed_ring(void)
+{
+    __asm__ volatile("mov r3,r4\n b mipu_seed_ring_work");
+}
+
+static void mipu_install_ring_seed(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x10265bd0u,.original=0xfcc1f066u,.continuation=0x4620211eu,.island=0x100ffd50u
+    };
+    if (load(&mipu_ring_hook)!=Z72_INLINE_READY)
+        store(&mipu_ring_hook,z72_inline_call_install(&site,(u32)mipu_seed_ring));
+}
+
 static u32 mipu_arena(void)
 {
     const u32 table=0xb1e93ffcu+0x38u*0x1au;
     for (u32 index=0;index<10u;++index) {
         const u32 arena=WORD(table+4u*(index+1u));
         if (!known_ram(arena,20u) || WORD(arena)!=(0x1a0000u|index) ||
-            WORD(arena+8u)!=MIPU_SLOTS*MIPU_ARENA_SIZE ||
-            WORD(arena+12u)!=MIPU_ARENA_SIZE || WORD(arena+16u)!=MIPU_SLOTS) continue;
+            WORD(arena+8u)!=MIPU_SLOTS*MIPU_ARENA_SIZE) continue;
         const u32 base=WORD(arena+4u);
-        if (base>=0xc0000000u && !(base&0x1ffu) &&
-            base<=0xffffffffu-MIPU_SLOTS*MIPU_ARENA_SIZE) return base;
+        const u32 stride=WORD(arena+12u), count=WORD(arena+16u);
+        if (base<0xc0000000u || (base&0x1ffu) || base>0xffffffffu-MIPU_SLOTS*MIPU_ARENA_SIZE) continue;
+        int valid=stride==MIPU_ARENA_SIZE && count==MIPU_SLOTS;
+        valid|=base==MIPU_RING_BASE && stride==MIPU_RING_STRIDE && count==RAW_SLOT_COUNT &&
+               load(&og_active_choice)==OG_50;
+        if (!valid) continue;
+        mipu_slot_stride=stride;
+        mipu_slot_count=count;
+        return base;
     }
     return 0;
 }
@@ -61,8 +131,9 @@ static u32 mipu_stock_slot(u32 descriptor,u32 base)
         HALF(descriptor+0x3eu)!=MIPU_STOCK_HEIGHT-2u) return 0;
     const u32 y=WORD(descriptor+0x2cu);
     if (WORD(descriptor+0x30u)!=y+MIPU_PITCH*MIPU_STOCK_HEIGHT) return 0;
-    if (y==base) return 1u;
-    return y==base+MIPU_ARENA_SIZE ? 2u : 0u;
+    for (u32 i=0;i<mipu_slot_count;++i)
+        if (y==base+i*mipu_slot_stride) return 1u<<i;
+    return 0u;
 }
 
 static void mipu_expand(u32 descriptor)
@@ -70,7 +141,7 @@ static void mipu_expand(u32 descriptor)
     HALF(descriptor+0x20u)=MIPU_HEIGHT;
     HALF(descriptor+0x24u)=MIPU_HEIGHT;
     HALF(descriptor+0x3eu)=MIPU_HEIGHT-2u;
-    WORD(descriptor+0x30u)=WORD(descriptor+0x2cu)+MIPU_PITCH*MIPU_HEIGHT;
+    WORD(descriptor+0x30u)=WORD(descriptor+0x2cu)+mipu_record_uv();
 }
 
 static u32 mipu_expand_banks(u32 first,u32 base)
@@ -81,7 +152,7 @@ static u32 mipu_expand_banks(u32 first,u32 base)
         if (!slot) return 0;
         mask|=slot;
     }
-    if (mask==3u)
+    if (mask==(1u<<mipu_slot_count)-1u)
         for (u32 i=0;i<RAW_SLOT_COUNT;++i) mipu_expand(first+i*MIPU_PAYLOAD);
     return mask;
 }
@@ -97,7 +168,9 @@ static void mipu_prepare(u32 config,u32 capture)
     const u32 base=mipu_arena();
     if (!base) return;
     mipu_base=base;
-    if (mipu_expand_banks(config+0x1acu,base)!=3u) return;
+    if (mipu_expand_banks(config+0x1acu,base)!=(1u<<mipu_slot_count)-1u) {
+        return;
+    }
     mipu_capture=capture;
     store(&mipu_active,1u);
 }
@@ -107,6 +180,7 @@ static int mipu_capture_matches(u32 capture)
     return capture==mipu_capture || (isp_fx_hd_capture(capture) &&
         BYTE(capture+0x2794u)==isp_template_crop && !BYTE(capture+0x2795u));
 }
+
 
 static int mipu_work(u32 work)
 {
@@ -120,6 +194,7 @@ static int mipu_work(u32 work)
     return load(&raw_kept) && !WORD(PENDING_STOP) && mipu_capture_matches(capture) &&
         known_ram(desc,MIPU_PAYLOAD) && mipu_stock_slot(desc,mipu_base);
 }
+
 
 /* The factory rebuilds this table in 0x1026405a before 0x102c05ee programs
  * the four writer banks. Match it to the layout already used by graph 9. */
@@ -165,6 +240,7 @@ static int build_mipu_writer(void)
 }
 
 #include "open_gate_native_writer.h"
+
 
 static void mipu_graph_copy(u32 work,u32 config,u32 count)
 {

@@ -58,7 +58,8 @@
 | 名字                      | 用途                                            |
 | ------------------------- | ----------------------------------------------- |
 | Z72APP.BIN                | 核心模块,移除后恢复原厂功能                     |
-| Z72SLV.BIN                | 鸟类、飞机和车辆 AF 共用的可选副 E6 模块。与配对的主模块放在同一卡根目录 |
+| Z72SLV.BIN                | 照片 3D LUT 必需的副 E6 模块，也可用于鸟类、飞机和车辆 AF。与配对的主模块放在同一卡根目录 |
+| `LUT/` | [照片 3D LUT](3d-lut.md) 的同名 `.LUT` 和 `.Y3D` 文件。需 r5 和配套双模块 |
 | Z72NPCAL.BIN              | 风味灵活颜色校准文件,如果不使用该功能,可不复制. |
 | SHUTTER1.WAV-SHUTTER5.WAV | 5 个自定义快门声样例                            |
 
@@ -136,7 +137,8 @@ After copying the files, the root of the memory card should look like this.
 | Filename | Purpose |
 | --- | --- |
 | `Z72APP.BIN` | Main module. Removing it restores the camera's original functionality. |
-| `Z72SLV.BIN` | Optional companion for Bird, Aircraft, and Vehicle AF on the second EXPEED 6. Place it beside the matching main module in the root of the same card. |
+| `Z72SLV.BIN` | Required for photo 3D LUTs. Also supports Bird, Aircraft, and Vehicle AF on the second EXPEED 6. Place it beside the matching main module in the root of the same card. |
+| `LUT/` | Matching `.LUT` and `.Y3D` files for [photo 3D LUTs](3d-lut.md#english). Requires r5 and both modules. |
 | `Z72NPCAL.BIN` | Flexible Color calibration file. Optional if you do not use Flexible Color. |
 | `SHUTTER1.WAV–SHUTTER5.WAV` | Five sample custom shutter sounds. |
 

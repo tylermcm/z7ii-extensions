@@ -15,6 +15,16 @@ struct z72_slave_peer_header {
     const void *mailbox;
 };
 
+/* The first 52 bytes are the original R5 AF/ISP/JPEG directory. */
+enum { ISP_PEER_DIRECTORY_MAGIC=0x49535044u };
+struct z72_isp_peer_directory {
+    struct z72_slave_peer_header subject_af;
+    uint32_t marker;
+    struct z72_slave_peer_header isp,jpeg;
+    uint32_t exception_magic;
+    const void *exception;
+};
+
 static inline void z72_slave_peer_clean(const volatile void *data,uint32_t bytes)
 {
     uint32_t address=(uint32_t)data;

@@ -12,6 +12,28 @@ Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the mo
 
 In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` in the same settings folder on the module card with version, startup timing, focus-area box diagnostics, and movie diagnostics.
 
+从 v0.39.0 起，导出时还会检查两颗 EXPEED 6 已保存的异常记录。若相机无响应，请在重新开机后尽早导出。主侧支持 1.70-r4 和 1.70-r5。副侧需要 1.70-r5，并从同一卡加载本版配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。副模块在启动时读取记录。
+
+Starting with v0.39.0, **Export log** also checks for saved crash reports from both EXPEED 6 processors. If the camera freezes, export as soon as you can after restarting. The main processor supports hosts 1.70-r4 and 1.70-r5. The second processor reads its report at startup and requires 1.70-r5 with matching `Z72APP.BIN` and `Z72SLV.BIN` files from this release on the same card.
+
+查看 `Z72DGnnn.LOG` 末尾的 `[exception]`。Check the `[exception]` section at the end of `Z72DGnnn.LOG`.
+
+| 字段 / Field | 同编号附件 / Matching file |
+| --- | --- |
+| `master` | `EXMASnnn.LOG` |
+| `slave` | `EXSLAnnn.LOG` |
+
+| 状态 / Status | 含义 | Meaning |
+| --- | --- | --- |
+| `present` | 已保存同编号附件 | A matching report was exported |
+| `none` | 未检测到异常记录 | No report detected |
+| `incomplete` | 记录不完整，跳过该附件 | Incomplete report skipped |
+| `unavailable` | 无法读取副侧快照，请检查宿主及配对模块 | Second processor snapshot unavailable. Check the host and module pair |
+
+导出不会清除记录。部分故障来不及保存，新记录也可能覆盖旧记录。请核对附件中的 UTC 时间，保留同编号文件。日志可能包含设备信息和内存内容，公开分享前请检查。
+
+Exporting leaves saved reports intact. Some failures leave no report, and a later crash can overwrite an earlier one. Check the UTC timestamp in each report and keep files with the same number together. Review logs for device information and memory contents before sharing them publicly.
+
 从 v0.33.1 起，`[wide_af_bitmap]` 记录[自定义宽区域 AF](custom-wide-area-af.md) 的取景框绘制情况。C1 和 C2 共用本次开机的峰值和计数。若出现彩线，请在关机前导出日志。
 
 Starting with v0.33.1, `[wide_af_bitmap]` reports how [custom wide-area AF](custom-wide-area-af.md#english) boxes are drawn. The peaks and counts cover both C1 and C2 since power-on. If colored lines appear, export the log before turning the camera off.
@@ -38,12 +60,41 @@ Starting with v0.33.0, the slow-shutter section also reports settings load and s
 
 `[flexible_color]` 记录配方数量、已选 B 槽编号，以及选择器和 f2 拨盘的接入状态。The `[flexible_color]` section reports the preset count, selected B slot, and selector and f2 dial hook status. [风味灵活颜色 / Flexible Color](flexible-color.md)
 
+`[shoulder_countdown]` 的 `state` 记录肩屏长曝光倒计时是否成功启用。`active` 表示曝光回调已安装。 [肩屏长曝光倒计时](shoulder-countdown.md)
+
+The `state` field in `[shoulder_countdown]` reports whether the exposure countdown initialized. `active` means the exposure callbacks are installed. [Control-panel exposure countdown](shoulder-countdown.md#english)
+
 ## 版本更新 / Version history
+
+### v0.39.0
+
+- 「导出日志」可导出双 EXPEED 6 已保存的异常记录。副 E6 的记录需要 `1.70-r5` 宿主和本版配对的主、副模块。
+- **Export log** can export saved crash reports from both EXPEED 6 processors. Reports from the second processor require host `1.70-r5` and the matching main and secondary modules from this release.
+
+### v0.33.2
+
+- 修复 FAT32 卡无法导出日志的问题，日志改存到 `Z72EXT/`。视频慢门日志增加 `clip_number`，用于区分同次开机后的不同录制。
+- Fixed log export on FAT32 cards by saving logs to `Z72EXT/`. Added `clip_number` to slow-shutter diagnostics to distinguish clips recorded during the same power-on session.
+
+### v0.33.1
+
+- 导出日志新增 `[wide_af_bitmap]`，记录 C1/C2 区域框的位图峰值和绘制计数。
+- Added `[wide_af_bitmap]` to exported logs, with peak bitmap sizes and draw counters for C1/C2 focus-area boxes.
+
+### v0.33.0
+
+- 视频慢门日志增加设置读写结果、时序重试和慢门退出原因。
+- Added settings load and save results, timing retries, and the reason slow shutter disengaged to the slow-shutter diagnostics.
 
 ### v0.32.0
 
 - 识别 `1.70-r5` 双 E6 宿主并显示模块加载卡。
 - Identifies the `1.70-r5` dual EXPEED 6 host and shows which card supplied the module.
+
+### v0.30.0
+
+- 设定菜单新增「导出日志」，将含有启动和录像诊断的编号日志保存到模块加载卡。
+- Added **Export log** to the Setup Menu to save numbered startup and movie diagnostics to the module card.
 
 ### v0.28.0
 

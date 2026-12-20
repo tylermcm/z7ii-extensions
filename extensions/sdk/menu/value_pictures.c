@@ -1,21 +1,23 @@
 /* SPDX-License-Identifier: MIT */
 #define Z72_VALUE_PICTURE_DATA
+#include "feature_labels.h"
 #include "features.h"
 #include "value_pictures.h"
 
 typedef z72_u32 u32;
-enum { NIKON_TABLE=0x110595dcu, NIKON_NONE=0xd7u, MASK_FLAGS=0x100u,
+enum { MASK_FLAGS=0x100u,
        SOURCE_COUNT=sizeof(z72_picture_sources)/sizeof(*z72_picture_sources) };
 
 static unsigned char png[Z72_PICTURE_COUNT][Z72_PICTURE_PNG_BYTES] __attribute__((aligned(4)));
 static unsigned char canvas[Z72_PICTURE_PIXELS],pixels[Z72_PICTURE_PIXELS],scratch[Z72_PICTURE_RAW];
 static struct z72_icon_resource images[Z72_PICTURE_COUNT];
 static u32 ids[Z72_PICTURE_COUNT];
+struct z72_menu_resources z72_value_picture_resources={.images=images};
 
 /* Nikon's stock image descriptor (C 1.70 firmware, read-only). */
 static const struct z72_icon_resource *nikon(u32 image)
 {
-    return (const struct z72_icon_resource *)NIKON_TABLE+image;
+    return (const struct z72_icon_resource *)Z72_FACTORY_ICON_TABLE+image;
 }
 
 /* Decode one checked source picture into pixels; remembers the last one. */
@@ -43,22 +45,19 @@ static int compose(u32 picture)
     return 1;
 }
 
-void z72_value_pictures_bind(u32 first_icon)
+void z72_value_pictures_bind(u32 first_icon,u32 limit)
 {
+    u32 count=0,capacity=limit>first_icon ? limit-first_icon : 0;
     for (u32 p=0;p<Z72_PICTURE_COUNT;++p) {
-        if (compose(p)) {
-            images[p]=(struct z72_icon_resource){MASK_FLAGS,Z72_PICTURE_PNG_BYTES,{0,0},png[p]};
-            ids[p]=first_icon+p;
-        } else {
-            images[p]=*nikon(NIKON_NONE); /* Never shown: the caller keeps its text value. */
-            ids[p]=0;
-        }
+        ids[p]=0;
+        if (count>=capacity || !compose(p)) continue;
+        images[count]=(struct z72_icon_resource){MASK_FLAGS,Z72_PICTURE_PNG_BYTES,{0,0},png[p]};
+        ids[p]=first_icon+count++;
     }
+    z72_value_picture_resources.icons=count;
 }
 
 z72_u32 z72_value_picture_id(enum z72_value_picture picture)
 {
     return (u32)picture<Z72_PICTURE_COUNT ? ids[picture] : 0;
 }
-
-const struct z72_menu_resources z72_value_picture_resources={.icons=Z72_PICTURE_COUNT,.images=images};

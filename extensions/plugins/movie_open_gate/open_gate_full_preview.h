@@ -87,6 +87,9 @@ static int og_full_scale(u32 source,u32 tile,u32 started)
 static void og_full_offer(u32 slot)
 {
     if (load(&og_full_disabled) || load(&og_full_job)!=OG_FULL_IDLE) return;
+    /* Keep LCD scaling on the original heap-backed recorder surfaces.
+     * The additional native-pool slots only feed the encoder. */
+    if (slot>=og_record_pool_first) return;
     store(&og_full_pin,slot+1u);
     store(&og_full_job,OG_FULL_OFFERED);
 }
@@ -104,9 +107,8 @@ static void og_full_process(void)
         const u32 elapsed=clock_us()-started;
 
         if (!scaled || elapsed>=OG_FULL_SCALE_US) {
-            store(&og_full_disabled,1u);
+            if (load(&og_active_choice)!=OG_50) store(&og_full_disabled,1u);
         } else if (raw_capture_active()) {
-
             ready=1;
         }
     }

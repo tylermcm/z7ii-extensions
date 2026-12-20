@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 
+#include "open_gate.h"
+
+int z72_open_gate_matches_bitrate_rate(u32 rate)
+{
+    return load(&state)==WIDE && !load(&og_stock_requested) && rate==og_active_rate()->codec;
+}
+
 enum {
     LIVE_CODEC_SLOT=0xb1d41b2cu, LIVE_CODEC_NATIVE=0x1075bb95u,
     LIVE_CODEC_STATE=0xb1808d48u, LIVE_CODEC_CONFIG=LIVE_CODEC_STATE+0x2cu,
@@ -64,7 +71,7 @@ static int live_build_codec(void)
     const u32 base=(u32)live_config_code, tail=(u32)live_config_tail;
     WORD(base+0x224u)=0xb1808d9cu;
     WORD(base+0x22cu)=0xb1d41c40u;
-    /* Retain the FHD/25p profile and change its two coded-raster arguments. */
+    /* Retain the native rate parameters and change the FHD coded raster. */
     WORD(base+0x34u)=0x0220f640u;  /* movw r2,#2080 */
     WORD(base+0x38u)=0x5370f240u;  /* movw r3,#1392 */
     write_call(base+0xd8u,base+0xf4u,0x104b90efu);
@@ -112,11 +119,12 @@ static void live_codec_task(u32 events)
             if (live_workspace_layout(live_workspace,LIVE_WORK_STRIDE)) {
                 for (u32 i=0;i<4u;++i) WORD(LIVE_LAYOUT+8u+4u*i)=live_layout_before[i];
             }
+            og_record_retire_native_slots();
         }
         return;
     }
     live_codec_setup=1u;
-    if (BYTE(LIVE_CODEC_PARAMS)!=1u || BYTE(LIVE_CODEC_PARAMS+1u)!=3u) {
+    if (BYTE(LIVE_CODEC_PARAMS)!=1u || BYTE(LIVE_CODEC_PARAMS+1u)!=og_active_rate()->codec) {
         CALL(LIVE_CODEC_NATIVE,void,u32)(events);
         return;
     }

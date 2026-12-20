@@ -21,6 +21,24 @@ typedef unsigned char u8;
 enum { OG_SHOOTING_MODE=0xb25519b8u };
 static u32 og_icon_base,og_size_title,og_wheel_title;
 
+enum {
+    OG_25=1, OG_30, OG_50,
+    OG_CHOICES=OG_50, OG_SIZE_FHD25=10u
+};
+struct og_rate { u32 sensor,codec,period,lines,preset,label,pick; };
+static const struct og_rate og_rates[]={
+    [OG_25]={5u,3u,40000u,5770u,10u,25u,0x105941c3u},
+    [OG_30]={4u,2u,33367u,4814u, 9u,30u,0x105941adu},
+    [OG_50]={3u,1u,20000u,2884u, 8u,50u,0x10594199u}
+};
+static u32 og_active_choice=OG_25;
+static u32 og_menu_pending;
+
+static const struct og_rate *og_active_rate(void)
+{
+    return &og_rates[__atomic_load_n(&og_active_choice,__ATOMIC_ACQUIRE)];
+}
+
 #include "open_gate_sensor_start.h"
 #include "open_gate_window_transport.h"
 #include "open_gate_apply_shadows.h"
@@ -64,9 +82,12 @@ static u32 og_stock_requested,og_i_requested;
 static u32 og_preference;
 static int og_resume_after_photo;
 static int og_restore_choice(const u32 *words,u32 count);
+static int og_start_live_choice(u32 choice);
+static void og_i_request_reapply(void);
 static u32 og_i_refresh_pending;
+static u32 og_i_retry_at,og_i_retry_used;
 static u32 task_control[8], task_descriptor[7], worker_running,deadline;
-static u32 recording_buffers_ready;
+static u32 recording_buffers_ready,og_record_pool_retiring;
 static u32 wide_resource,sync_override;
 static u32 view_frames,view_last_slot,view_last_time;
 static void mipu_retire(void);
@@ -75,19 +96,20 @@ static void reset_recording_setup(void);
 static u32 load(const u32 *p) { return __atomic_load_n(p,__ATOMIC_ACQUIRE); }
 static void store(u32 *p,u32 value) { __atomic_store_n(p,value,__ATOMIC_RELEASE); }
 
-static int og_valid_choice(u32 value) { return value<=1; }
+static int og_valid_choice(u32 value) { return value<=OG_CHOICES; }
 static struct extension_settings_file og_settings=Z72_EXTENSION_SETTINGS("OPENGATE",0x3130474fu,og_valid_choice);
 
 static int og_save_choice(u32 value)
 {
     if (!extension_settings_save(&og_settings,value)) return 0;
     store(&og_preference,value);
+    store(&og_menu_pending,0u);
     return 1;
 }
 
-static int og_confirm_choice(void)
+static int og_confirm_choice(u32 choice)
 {
-    if (og_save_choice(1)) return 1;
+    if (og_save_choice(choice)) return 1;
     if (!load(&og_preference)) {
         u32 expected=PRIME;
         __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
@@ -108,7 +130,7 @@ static u32 replay_capture_request(u32 request)
         const u32 capture=WORD(request), type=BYTE(request+0x10u);
         u32 target=0;
         if (known_ram(capture,0x2f90u) && BYTE(capture)==1u && !BYTE(capture+1u) &&
-            BYTE(capture+0x4d4u)==4u && BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==5u) {
+            BYTE(capture+0x4d4u)==4u && BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==og_active_rate()->sensor) {
             if (type==OG_STANDBY_TYPE) target=STANDBY_CLASS;
             else if (type==RAW_TYPE) target=RECORD_CLASS;
         }
@@ -129,7 +151,7 @@ static int install_replay_hook(void)
 
 static int profile(void)
 {
-    return BYTE(SENSOR_MODE)==FX_HD_SENSOR_MODE && sensor_is_25();
+    return BYTE(SENSOR_MODE)==FX_HD_SENSOR_MODE && og_sensor_period_matches(og_active_rate());
 }
 
 static int stock_readout_row(u32 row)
@@ -329,6 +351,9 @@ static int resume_wide_view(u32 waited)
     store(&return_attempt,1u);
     retire_raw_raster(1);
     store(&wide_input,0u);
+    /* Both sensor restart and replay must qualify fresh standby frames. */
+    store(&raw_attempt,0u);
+    store(&view_frames,0u);
     wide_resource=0;
     set_geometry(STOCK_HEIGHT,RAW_HEIGHT);
     store(&state,STARTING);
@@ -422,6 +447,7 @@ static void sensor_task(u32 events)
 
 static u32 recording_window_check(u32 waited)
 {
+    if (load(&og_record_pool_retiring)) return OG_CHECK_BUFFERS;
     if (!waited) return OG_CHECK_WAIT;
     if (load(&og_stock_requested) || load(&state)!=WIDE) return OG_CHECK_MODE;
     if (load(&raw_attempt) || !load(&recording_buffers_ready)) return OG_CHECK_BUFFERS;
@@ -465,8 +491,6 @@ static int replay_return_window(u32 waited)
     const u32 result=replay_window(resource,packet);
     if (result || HALF(READOUT_HEIGHT)!=TEST_HEIGHT || WORD(SYNC_HEIGHT)!=TEST_HEIGHT) return 0;
     wide_resource=resource;
-    store(&raw_attempt,0u);
-    store(&view_frames,0u);
     store(&wide_input,1u);
     store(&state,WIDE);
 
@@ -535,7 +559,8 @@ static int enter_standby_view(u32 waited,u32 target)
 
     const u32 result=replay_window(resource,packet);
     const u32 lines=WORD(FRAME_LINES);
-    if (result || !profile() || (lines!=5770u && lines!=5772u) || HALF(LINE_CLOCKS)!=499u ||
+    const u32 expected_lines=og_active_rate()->lines;
+    if (result || !profile() || (lines!=expected_lines && lines!=expected_lines+2u) || HALF(LINE_CLOCKS)!=499u ||
         HALF(READOUT_HEIGHT)!=TEST_HEIGHT || WORD(SYNC_HEIGHT)!=TEST_HEIGHT) return 0;
 
     wide_resource=resource;
@@ -554,13 +579,18 @@ __attribute__((used,noinline)) static void resume_replay(u32 driver,u32 delay)
     const u32 waited=CALL(0x1026c345u,u32,u32,u32,u32)(4u,delay,0x15u);
     CALL(0x103610d3u,void,u32,u32)(0xb18685c0u,4u);
     const u32 target=__atomic_exchange_n(&replay_class,0u,__ATOMIC_ACQ_REL);
+    /* A menu return can pass through a temporary sensor mode. If the first
+     * replay falls back to stock, og_after_live can retry once the view is
+     * stable. Its deadline distinguishes that retry from the native return. */
+    const int menu_return=target==STANDBY_CLASS && load(&state)==SUSPENDED && !load(&deadline);
     if (enter_standby_view(waited,target)) return;
     if (replay_return_window(waited)) return;
     if (target==RECORD_CLASS && keep_recording_window(waited)) return;
     restore_input(waited!=0u);
     const u32 result=CALL(0x102d9929u,u32,void)();
     CALL(0x1026c1d5u,void,u32)(result);
-    if (load(&state)==STARTING) store(&state,DECLINED);
+    if (load(&state)==STARTING)
+        store(&state,menu_return && !result && !load(&og_stock_requested) ? SUSPENDED : DECLINED);
 }
 
 __attribute__((used,noinline)) static u32 restoring_replay(void)
@@ -616,6 +646,8 @@ static int stock_raster(u32 desc,u32 width,u32 pitch,u32 height)
 #include "open_gate_standby.h"
 
 static int og_record_ready(void);
+static void og_record_retire_native_slots(void);
+static void og_record_release_native_slots(void);
 static void og_record_upload(const u32 *request,u32 work);
 static void og_record_attach_notice(void);
 static void og_record_detach_notice(void);
@@ -678,7 +710,7 @@ __attribute__((used,noinline)) static u32 prepare_resume(u32 work)
     if (type==6u && stock_raster(desc,CFB_WIDTH,CFB_PITCH,CFB_STOCK))
         return (u32)(prepare_code+0x10)|1u;
     if (type==11u && load(&raw_kept) && BYTE(capture)==1u && !BYTE(capture+1u) &&
-        BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==5u && !WORD(PENDING_STOP) &&
+        BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==og_active_rate()->sensor && !WORD(PENDING_STOP) &&
         !(WORD(SUBMITTED)&~1u) && stock_raster(desc,RAW_WIDTH,RAW_STRIDE,RAW_HEIGHT))
         return (u32)(prepare_code+0x10)|1u;
     return 0x10232051u;
@@ -717,7 +749,9 @@ static void standby_frame(void)
     u32 frames=load(&view_frames);
     if (frames && slot==view_last_slot) return;
     const u32 now=clock_us(), period=now-view_last_time;
-    if (frames && (slot!=(view_last_slot+1u)%RAW_SLOT_COUNT || period<38000u || period>42000u)) frames=0;
+    const u32 expected=og_active_rate()->period;
+    if (frames && (slot!=(view_last_slot+1u)%RAW_SLOT_COUNT || period<expected-2000u || period>expected+2000u))
+        frames=0;
     view_last_time=now;
     view_last_slot=slot;
     if (frames<VIEW_FRAMES) ++frames;
@@ -737,6 +771,11 @@ static int raw_capture_active(void)
 static void reset_recording_setup(void)
 {
     for (u32 i=0;i<OG_REC_FIELDS;++i) store(&og_record_trace[i],0u);
+    if (load(&og_active_choice)==OG_50) {
+        store(&og_record_release_active,0u);
+        og_record_reset_inputs();
+    }
+    og_isp_ring_reset();
     og_band_gain_filtered=-1;
     store(&og_record_trace[OG_REC_START_US],clock_us());
     isp_prepared=0;
@@ -769,21 +808,26 @@ static void capture_completed(u32 work,u32 observed,u32 expected,u32 result)
         og_full_frame_ready(work,WORD(work+8u));
 }
 
-static u32 raw_irq(u32 a,u32 b,u32 c,u32 d)
+static void observe_raw_irq(void)
 {
     if (load(&state)==WIDE && load(&wide_input) && (WORD(RAW_IRQ)&WORD(RAW_MASK)&0x40u)) {
         if (BYTE(RAW_MOVIE_PHASE)==1u) {
             if (!load(&raw_frame_seen) && raw_capture_active() && WORD(PREVIEW+0x70u)==3u) {
                 const u32 slot=WORD(PREVIEW+0x74u), base=WORD(PREVIEW+0x78u);
                 const u32 tail=(RAW_TEST*RAW_STRIDE)&~511u;
-                if (slot<RAW_SLOT_COUNT && base==z72_raw_slot_address(slot) &&
-                    WORD(PREVIEW+0x7cu)==base+tail && WORD(PREVIEW+0x74u)==slot)
-                    store(&raw_frame_seen,1u);
+                const int valid=slot<RAW_SLOT_COUNT && base==z72_raw_slot_address(slot) &&
+                    WORD(PREVIEW+0x7cu)==base+tail && WORD(PREVIEW+0x74u)==slot;
+                if (valid) store(&raw_frame_seen,1u);
             }
         } else {
             standby_frame();
         }
     }
+}
+
+static u32 raw_irq(u32 a,u32 b,u32 c,u32 d)
+{
+    observe_raw_irq();
     return CALL(RAW_IRQ_NATIVE,u32,u32,u32,u32,u32)(a,b,c,d);
 }
 
@@ -843,10 +887,21 @@ static void worker(void *arg)
     (void)arg;
     for (;;) {
         if (load(&og_full_job)==OG_FULL_OFFERED) og_full_process();
+        if (load(&og_record_timeout) && !load(&live_codec_active) &&
+            !__atomic_exchange_n(&og_record_busy,1u,__ATOMIC_ACQUIRE)) {
+            og_record_reap_copy();
+            store(&og_record_busy,0u);
+        }
         const u32 stage=load(&state), until=load(&deadline);
         if (stage==WIDE && load(&og_i_refresh_pending)) {
             store(&og_i_refresh_pending,0u);
             if (!load(&og_stock_requested)) z72_movie_i_refresh_root();
+        }
+        og_record_release_native_slots();
+        const u32 retry=load(&og_i_retry_at);
+        if (stage==PRIME && retry && (int)(clock_us()-retry)>=0 && !load(&og_stock_requested)) {
+            store(&og_i_retry_at,0u);
+            og_i_request_reapply();
         }
         if (stage==PRIME && until && (int)(clock_us()-until)>=0 &&
             (load(&og_i_requested) || BYTE(MENU_RASTER)!=MENU_CLASS) &&
@@ -860,7 +915,7 @@ static void worker(void *arg)
         } else if (stage==WIDE && load(&return_attempt) && !load(&recording_buffers_ready) &&
             !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) && !BYTE(LIVE_CODEC_STATE) &&
             !load(&live_codec_active) && !load(&og_record_busy) && !load(&og_full_showing) &&
-            !og_record_timeout && !WORD(PENDING_STOP)) {
+            !load(&og_record_timeout) && !WORD(PENDING_STOP)) {
             og_record_reset_inputs();
             og_record_neutral(og_record_frames[0].y);
             store(&recording_buffers_ready,1u);
@@ -902,9 +957,9 @@ static int og_engaged(void)
     return load(&state)!=IDLE;
 }
 
-static int arm_expand(void)
+static int arm_expand(u32 choice)
 {
-    if (og_engaged() || BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) || og_record_timeout) return 0;
+    if (og_engaged() || BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) || load(&og_record_timeout)) return 0;
     if (!z72_movie_mode_claim(Z72_MOVIE_OPEN_GATE)) return 0;
     if (!z72_movie_mux_ensure()) {
         z72_movie_mode_release(Z72_MOVIE_OPEN_GATE);
@@ -912,6 +967,10 @@ static int arm_expand(void)
     }
     if (!start_worker() || !install_replay_hook()) goto failed;
     if (!og_record_prepare() || !install()) goto failed;
+    if (choice==OG_50) {
+        mipu_install_ring_seed();
+        og_record_install_release();
+    }
     install_isp_mesh_hook();
     install_isp_calibration_hook();
     install_isp_aux_hooks();
@@ -927,6 +986,9 @@ static int arm_expand(void)
     store(&raw_frame_seen,0u);
     store(&return_stopped,0u);
     store(&return_attempt,0u);
+    store(&og_i_retry_at,0u);
+    store(&og_i_retry_used,0u);
+    store(&og_active_choice,choice);
     store(&state,PRIME);
     return 1;
 
@@ -938,12 +1000,24 @@ failed:
 
 #include "open_gate_record_menu.h"
 
+static int og_start_live_choice(u32 choice)
+{
+    const struct og_rate *rate=&og_rates[choice];
+    if (!WORD(OG_SHOOTING_MODE) || WORD(0xb202f728u)!=0xb1821b1cu || og_size_preset()!=rate->preset ||
+        BYTE(SENSOR_MODE)!=FX_HD_SENSOR_MODE || !og_sensor_period_matches(rate) || geometry()!=STOCK_VIEW ||
+        load(&state)!=IDLE || WORD(PENDING_STOP) || !four_slots() || !og_i_arm(choice)) return 0;
+    store(&og_i_refresh_pending,1u);
+    og_i_request_reapply();
+    return 1;
+}
+
 static int og_restore_choice(const u32 *words,u32 count)
 {
     (void)count;
     const u32 stage=load(&state),wanted=words[0];
     store(&og_preference,wanted);
-    if (wanted ? og_mode_selected() : stage==IDLE) return 1;
+    if (!wanted) store(&og_menu_pending,0u);
+    if (wanted ? og_mode_selected() && load(&og_active_choice)==wanted : stage==IDLE) return 1;
     if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE)) return 0;
     if (!wanted) {
         if (stage==PRIME) {
@@ -955,12 +1029,7 @@ static int og_restore_choice(const u32 *words,u32 count)
         }
         return 0;
     }
-    if (WORD(OG_SHOOTING_MODE) && WORD(0xb202f728u)==0xb1821b1cu &&
-        og_size_preset()==OG_SIZE_FHD25 && profile() && geometry()==STOCK_VIEW &&
-        stage==IDLE && !WORD(PENDING_STOP) && four_slots() && og_i_arm()) {
-        store(&og_i_refresh_pending,1);
-        og_i_request_reapply();
-    }
+    if (stage==IDLE && og_start_live_choice(wanted)) store(&og_menu_pending,0u);
     return 0;
 }
 
@@ -1004,7 +1073,9 @@ static int og_prepare(void)
 static const unsigned short *og_label(u32 language,u32 offset)
 {
     (void)language;
-    return offset ? u"Open Gate 2058x1372 25p" : u"2058x1372; 25p";
+    if (offset==3u) return u"2058x1372; 50p";
+    if (offset==2u) return u"2058x1372; 30p";
+    return u"2058x1372; 25p";
 }
 
 static void og_bind(u32 text,u32 icon)
@@ -1015,7 +1086,7 @@ static void og_bind(u32 text,u32 icon)
 }
 
 static const struct z72_menu_resources og_resources={
-    .labels=2,.icons=sizeof(og_masks)/sizeof(og_masks[0]),
+    .labels=1+OG_CHOICES,.icons=sizeof(og_masks)/sizeof(og_masks[0]),
     .label=og_label,.images=og_masks,.bind=og_bind,
 };
 
@@ -1027,6 +1098,7 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate={
     .install_hooks=og_size_publish,
     .update_live=og_before_live,
     .after_live=og_after_live,
+    .after_live_idle=og_refresh_hud,
     .before_mux_header=og_mux_header,
     .diagnostics=&og_diagnostics,
 };

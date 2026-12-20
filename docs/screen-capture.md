@@ -10,7 +10,7 @@
 | --- | --- |
 | ![设定菜单中的屏幕截图项，右侧显示 JPEG](images/z7ii-screen-capture-setup.jpg) | ![截图格式页面，JPEG 已勾选，BMP 未勾选，下方为保存](images/z7ii-screen-capture-formats.jpg) |
 
-在菜单、实时取景或回放界面按一下已分配的按键。实时取景截图包含取景画面和界面信息，回放截图包含信息文字和图标。拍摄或录像期间暂停截图。
+在菜单、实时取景或回放界面按一下已分配的按键。v0.38.0 起，上、下、左、右和 OK 也可用于照片实时取景截图。实时取景截图包含取景画面、界面信息和屏幕上可见的识别框。回放截图包含当前显示的照片、信息文字和图标。拍摄或录像期间暂停截图。 [照片 f2 按钮自定义](f2-custom-controls.md#v0380)
 
 两种格式都保存到加载 `Z72APP.BIN` 的卡。
 
@@ -29,7 +29,7 @@ In photo mode, open **Custom Settings Menu → f2 Custom controls**. Choose Fn1,
 
 In **Setup Menu → Screen capture**, select your output formats. JPEG is selected by default. Select JPEG, BMP, or both, then choose **Save** to apply the selection. Going back discards pending changes. The Setup Menu shows the current format and displays `--` when both are selected.
 
-Press the assigned button once in a menu, live view, or playback. Live view captures the preview and on-screen information. Playback captures the information overlay and icons. Capture is suspended during shooting or movie recording.
+Press the assigned button once in a menu, live view, or playback. Starting in v0.38.0, the four multi-selector directions and OK can also capture the screen in photo live view. Live view captures the preview, on-screen information, and visible subject-detection boxes. Playback captures the displayed photo, information overlay, and icons. Capture is suspended during shooting or movie recording. [Photo f2 Custom controls](f2-custom-controls.md#v0380)
 
 Both formats go to the card that loaded `Z72APP.BIN`.
 
@@ -41,3 +41,15 @@ Format and button assignments are stored in `SHOTFMT.CFG` and `SHOTKEY.CFG` in t
 If capture fails, use **Setup Menu → Export log**. The `[screenshots]` section of `Z72DGnnn.LOG` records the capture status and most recent write result.
 
 Based on tylermcm’s contribution. [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13)
+
+## 版本更新 / Version history
+
+### v0.37.0
+
+- 修复组合模块开机后首次截图可能无响应，以及菜单和照片回放截图失败或带有取景残留对焦框的问题。取景截图保留可见的主体识别框及其颜色，回放截图包含当前显示的照片。已在 Z 7 II 实机验证开机后首次按 Fn1、取景黄色识别框、菜单和照片回放截图。
+- Fixed a possible lack of response on the first capture after startup with the combined module, along with failures or stale live-view focus boxes in menu and photo playback captures. Live-view captures preserve visible subject detection boxes and their colors. Photo playback captures include the displayed photo. Verified the first Fn1 capture after startup, yellow live-view boxes, and menu and photo playback captures on a Z 7 II.
+
+### v0.34.0
+
+- 新增屏幕截图。可在照片 f2 自定义控制中分配按键，并在设定菜单中选择 JPEG、BMP 或同时保存两种格式。
+- Added screen capture. Assign a button in photo f2 Custom controls and choose JPEG, BMP, or both in the Setup Menu.

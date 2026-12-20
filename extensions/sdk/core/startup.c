@@ -79,8 +79,13 @@ static z72_u32 dispatch_live_idle(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 
 z72_u32 z72_main(const struct z72_api *api)
 {
-    if (!api || api->abi!=Z72_ABI || api->size<sizeof(*api) || api->target!=Z72_TARGET ||
-        !z72_input_hook_ready() || !z72_live_update_hook_ready() || !z72_movie_ui_prepare() ||
+    if (!api || api->abi!=Z72_ABI || api->size<sizeof(*api) || api->target!=Z72_TARGET) return 1;
+    /* Placement first: it reads only stock tables, and the code images it
+     * plans bound the value pictures z72_features_prepare_hooks composes. */
+    z72_custom_menu_probe();
+    z72_placement_init();
+    z72_code_images_plan(); /* Before anything asks for a code image. */
+    if (!z72_input_hook_ready() || !z72_live_update_hook_ready() || !z72_movie_ui_prepare() ||
         !z72_photo_capture_hooks_ready() || !z72_features_prepare_hooks() || !z72_menu_input_prepare() ||
         !z72_display_packets_ready() || !z72_playback_prepare() ||
         !z72_graphics_prepare()) return 1;
@@ -96,9 +101,6 @@ z72_u32 z72_main(const struct z72_api *api)
     extension_settings_init();
     if (!z72_user_settings_load()) return 1;
     z72_features_load_settings();
-    z72_custom_menu_probe();
-    z72_placement_init();
-    z72_code_images_plan(); /* Before anything asks for a code image. */
     const z72_u32 count=z72_placement_count(Z72_HOST_SETUP);
     const z72_u32 *setup=(const z72_u32 *)Z72_SETUP_MENU;
     if (count && (setup[3]!=0x117d2e48u || setup[4]!=0x11810d08u || setup[5]!=0x8002au ||
@@ -110,7 +112,7 @@ z72_u32 z72_main(const struct z72_api *api)
         const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
         z72_menu_prepare_row(&menu,p.row,i,s->open,s->value());
         menu.rows[p.row][6]=p.id;
-        if (s->help) z72_menu_help_routes(menu.events[i],Z72_MENU_EVENTS,Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
+        z72_feature_menu_help(p.feature,menu.rows[p.row],menu.events[i],Z72_MENU_EVENTS);
     }
     struct z72_menu_page initial={0};
     if (setup_switch_slot_busy() ||

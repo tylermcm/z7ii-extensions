@@ -17,7 +17,7 @@ static const struct z72_inline_site dial_site={
 };
 static const u32 dial_rows[LANE_COUNT]={0xb1817c24u,0xb1818000u};
 static u32 property_installed,dial_installed,install_failed,installed;
-static u32 claimed,source_keys[LANE_COUNT],projections[LANE_COUNT],borrowed;
+static u32 claimed,nav_cancelled,source_keys[LANE_COUNT],projections[LANE_COUNT],borrowed;
 static u32 dial_mapped,dial_restoring;
 
 int z72_fn_ready(void)
@@ -40,11 +40,6 @@ static int photo_mode(void)
 {
     u32 menu=BYTE(0xb1824f0cu);
     return !BYTE(0xb202be70u) && !WORD(0xb25519b8u) && !(menu>=1 && menu<=3);
-}
-
-static int image_role(u32 role)
-{
-    return role==Z72_FN_RATING || role==Z72_FN_PROTECT;
 }
 
 static void set_fn_state(u32 *packet,u32 slot,int now,int before)
@@ -73,9 +68,11 @@ static void map_packet(u32 packet)
         u32 binding=z72_f2_active_target(&z72_fn_action,button);
         if (!binding) continue;
         u32 role=(binding&Z72_FN_ROLE_MASK)-1;
-        int image=photo && image_role(role) && (playback || WORD(0xb181dabcu));
+        int nav=button>=Z72_F2_UP_BUTTON;
+        int image=!nav && photo && z72_fn_image_role(role) && (playback || WORD(0xb181dabcu));
         if ((shooting || image) && z72_f2_pressed(packet,button)) claimed|=bit;
-        if (!(claimed&bit) || !photo || (playback && !image) || !role) continue;
+        if (nav && !shooting) nav_cancelled|=claimed&bit;
+        if (!((claimed&~nav_cancelled)&bit) || !photo || (playback && !image) || !role) continue;
         bindings[index]=binding;
         eligible|=bit;
     }
@@ -84,6 +81,7 @@ static void map_packet(u32 packet)
     for (u32 index=0;index<Z72_F2_EXTRA_BUTTONS;++index)
         if (claimed&(1u<<index)) z72_f2_clear_key(out,Z72_F2_NATIVE_BUTTONS+index);
     claimed&=live;
+    nav_cancelled&=live;
     for (u32 slot=0;slot<LANE_COUNT;++slot) {
         u32 slot_bit=1u<<slot,old=source_keys[slot];
         if (old) {
@@ -167,7 +165,7 @@ __attribute__((used,noinline)) static int read_property(u32 id,u32 *value,u32 re
         if (chosen) {
             u32 role=(chosen&Z72_FN_ROLE_MASK)-1,aux=chosen>>Z72_FN_ARGUMENT_SHIFT;
             u32 field=id-(lane ? FN2_PROPERTY : FN1_PROPERTY);
-            if (!playback_context() || image_role(role)) {
+            if (!playback_context() || z72_fn_image_role(role)) {
                 if (!field) *value=role;
                 else if (role==Z72_FN_SYNC && field==1) *value=aux==1;
                 else if ((role==Z72_FN_SYNC && field==2) ||

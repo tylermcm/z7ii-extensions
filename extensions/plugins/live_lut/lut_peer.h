@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef Z72_LUT_PEER_H
+#define Z72_LUT_PEER_H
+
+#include <stdint.h>
+enum {
+    FULL_EDGE=256, COLUMN_WORDS=16, DIRECTORY_WORDS=65536*COLUMN_WORDS,
+    Y_PATTERNS=4096, C_PATTERNS=16384,
+    FULL_BYTES=DIRECTORY_WORDS*4+(Y_PATTERNS+2*C_PATTERNS)*32,
+    WIDE_DIRECTORY=16+65536*80, WIDE_LIMIT=8*1024*1024+640*1024,
+    RAW_BYTES=3*256*256*256, RAW_CHUNK=3*256*1024, RAW_CHUNKS=RAW_BYTES/RAW_CHUNK,
+    CACHE_EDGE=32
+};
+
+enum { LUT_PEER_PROTOCOL=0x4c32375au, LUT_PEER_VERSION=37,
+       FULL_ROWS=16, FULL_WIDTH=8256, LUT_STRENGTH_MAX=10, LUT_WEIGHT_FULL=256 };
+
+static inline unsigned lut_strength_weight(unsigned step)
+{
+    return (step*LUT_WEIGHT_FULL+LUT_STRENGTH_MAX/2)/LUT_STRENGTH_MAX;
+}
+/* Both nonzero states keep the master from replacing the table. */
+enum { LUT_IDLE, LUT_CHECKING, LUT_GRADING };
+enum lut_jpeg_gate {
+    LUT_JPEG_UNSEEN, LUT_JPEG_CONTEXT, LUT_JPEG_OUTPUT, LUT_JPEG_ALREADY_SUBMITTED,
+    LUT_JPEG_MODE, LUT_JPEG_SURFACE, LUT_JPEG_GRADED
+};
+
+struct lut_lane {
+    _Alignas(64) struct { uint32_t serial,width,rows,weight; } job;
+    _Alignas(64) uint32_t completed,rejected;
+    _Alignas(64) unsigned char tile[2*FULL_ROWS*FULL_WIDTH];
+};
+
+/* The cross-E6 copy loop requires both planes together to span whole
+ * 32-byte groups. Sixteen-row increments also align each DMA plane. */
+static inline int lut_job_valid(uint32_t width,uint32_t rows)
+{
+    return width && width<=FULL_WIDTH && !(width&3u) && rows && rows<=128 &&
+           !(rows&15u) && width*rows<=FULL_WIDTH*FULL_ROWS;
+}
+
+struct lut_worker_state { _Alignas(64) uint32_t value; };
+
+struct lut_peer {
+    /* The main E6 writes the header and table, only while consumers are idle. */
+    _Alignas(64) struct {
+        uint32_t enabled;
+        uint32_t workers,generation,bytes,ticket,weight;
+    } control;
+    _Alignas(64) uint32_t ready;
+    _Alignas(64) uint32_t busy;
+    uint32_t direct_request;
+    struct lut_worker_state helper[2];
+    struct lut_lane lanes[2];
+    /* One writer per cache line. The allocation lives until power-off. */
+    _Alignas(64) uint32_t reserve;
+    _Alignas(64) struct { uint32_t sequence,address; } allocation;
+    _Alignas(64) uint32_t heartbeat;
+    _Alignas(64) struct { uint32_t held,release_cause; } resident;
+    /* Sender and receiver own separate cache lines. Zero ticket cancels. */
+    _Alignas(64) struct { uint32_t ticket,sent,seed,checksum; } stream;
+    _Alignas(64) struct { uint32_t ticket,received,ready; } ack;
+    _Alignas(64) unsigned char packed[2*RAW_CHUNK+255];
+};
+
+/* The relocated mailbox only requires 64-byte alignment. Both address
+ * views have the same low bits, so align the DMA slots within it. */
+static inline unsigned char *lut_packed_slot(struct lut_peer *peer,uint32_t index)
+{
+    uintptr_t start=((uintptr_t)peer->packed+255u)&~(uintptr_t)255u;
+    return (unsigned char *)start+(index&1u)*RAW_CHUNK;
+}
+
+extern struct lut_peer z72_jpeg_mailbox;
+void z72_jpeg_start(void);
+void z72_jpeg_reserve(void);
+
+#endif

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "photo_status.h"
 #include "features.h"
+#include "inline_call.h"
 #include "photo_capture_state.h"
 
 #define WORD Z72_DISPLAY_WORD
@@ -22,12 +23,17 @@ static const struct { z72_u32 root,x,y; } layouts[STATUS_LAYOUTS]={
 
 /* The native live GUI owns and frees these objects. Revalidate each slot
  * against the current pool before using an object across GUI rebuilds. */
-static z72_u32 objects[STATUS_LAYOUTS][Z72_PHOTO_STATUS_COUNT];
-static z72_u32 last_output,last_orientation,last_movie_layout,last_page,repaint_passes;
-static volatile z72_u32 invalidated;
-enum { PHOTO_LCD_PAGE=0x3b15u, REPAINT_PASSES=8u };
+static z72_u32 status_objects[STATUS_LAYOUTS][Z72_PHOTO_STATUS_COUNT];
+static z72_u32 last_output,last_orientation,last_movie_layout;
 /* The native draw can clear widget dirtiness before an interrupted submit. */
 static z72_u32 retry_slots;
+static enum z72_inline_result status_draw_hook;
+static const struct z72_inline_site status_draw_site={
+    .site=0x10637c60u,.original=0xfdaff64cu,.continuation=0x21004a12u,.island=0x100ffeb0u
+};
+static z72_u32 last_page,repaint_passes;
+static volatile z72_u32 invalidated;
+enum { PHOTO_LCD_PAGE=0x3b15u, REPAINT_PASSES=8u };
 
 /* A DISP page change rebuilds the stock layer over the status row without
  * touching our objects, so they stay valid but unpainted. Repaint for a few
@@ -46,6 +52,51 @@ static z72_u32 live_status_output(void)
 static int ram_range(z72_u32 address,z72_u32 bytes)
 {
     return !(address&3u) && address>=0xb1800000u && address<=0xb5f00000u-bytes;
+}
+
+static z72_u32 status_slots(z72_u32 pool)
+{
+    const z72_u32 end=STATUS_SLOT+STATUS_LAYOUTS*Z72_PHOTO_STATUS_COUNT;
+    if (!ram_range(pool,12) || HALF(pool+4)<end) return 0;
+    z72_u32 slots=WORD(pool+8);
+    return ram_range(slots,4*end) ? slots : 0;
+}
+
+static int owns_sprite(z72_u32 layout,z72_u32 index,z72_u32 object)
+{
+    return object==status_objects[layout][index] && ram_range(object,0x140) &&
+        WORD(object)==STATUS_WIDGET_ID+layout*Z72_PHOTO_STATUS_COUNT+index &&
+        WORD(object+0x48)==layouts[layout].root && WORD(object+0x4c)==SPRITE_PAINTER;
+}
+
+static int status_mode_visible(z72_u32 mode)
+{
+    z72_u32 state=HALF(0xb202c016u);
+    /* Movie live view uses display states 0 through 3, including recording. */
+    return mode==1u ? !(state&0xffu) && (state>>8)<4u : !mode && !state;
+}
+
+static z72_u32 draw_live_status(z72_u32 root,z72_u32 abort_draw)
+{
+    z72_u32 mode=WORD(0xb25519b8u);
+    if (status_mode_visible(mode) && !!last_movie_layout==(mode==1u) &&
+        ((root==LCD_ROOT && last_output==Z72_LCD_OUTPUT) ||
+         (root==EVF_ROOT && last_output==Z72_EVF_OUTPUT)) && live_status_output()==last_output) {
+        z72_u32 slots=status_slots(WORD(LIVE_POOL));
+        if (slots) {
+            /* AF and capture updates can clear parts of the canvas without invalidating
+             * our sprites. Include visible status icons in the stock draw batch.
+             * The status sprites are appended to the native widget list. */
+            for (z72_u32 layout=0;layout<STATUS_LAYOUTS;++layout) {
+                if (layouts[layout].root!=root) continue;
+                for (z72_u32 i=0;i<Z72_PHOTO_STATUS_COUNT;++i) {
+                    z72_u32 object=WORD(slots+4*(STATUS_SLOT+layout*Z72_PHOTO_STATUS_COUNT+i));
+                    if (owns_sprite(layout,i,object) && WORD(object+0x28)) WORD(object+0x44)=1;
+                }
+            }
+        }
+    }
+    return CALL(0x104847c3u,z72_u32,z72_u32,z72_u32)(root,abort_draw);
 }
 
 static int stock_status_visible(void)
@@ -92,15 +143,13 @@ static z72_u32 update_row(z72_u32 layout,z72_u32 pool,z72_u32 slots,const z72_u3
         z72_u32 slot=STATUS_SLOT+layout*Z72_PHOTO_STATUS_COUNT+i;
         z72_u32 bit=1u<<(slot-STATUS_SLOT);
         z72_u32 object=WORD(slots+4*slot),icon=icons ? icons[i] : 0;
-        if (object && (object!=objects[layout][i] || !ram_range(object,0x140) ||
-                       WORD(object)!=STATUS_WIDGET_ID+slot-STATUS_SLOT ||
-                       WORD(object+0x48)!=root || WORD(object+0x4c)!=SPRITE_PAINTER)) {
+        if (object && !owns_sprite(layout,i,object)) {
             retry_slots&=~bit;
             continue;
         }
         if (!object && icon) {
             z72_u32 x=layouts[layout].x+(Z72_PHOTO_STATUS_COUNT-1-i)*Z72_PHOTO_STATUS_STEP;
-            objects[layout][i]=object=create_sprite(pool,root,slot,icon,x,layouts[layout].y);
+            status_objects[layout][i]=object=create_sprite(pool,root,slot,icon,x,layouts[layout].y);
         }
         if (!object) {
             retry_slots&=~bit;
@@ -128,13 +177,11 @@ void z72_live_status_update(z72_u32 output_before)
     z72_u32 icons[Z72_PHOTO_STATUS_COUNT]={0};
     z72_u32 count=0;
     const z72_u32 mode=WORD(0xb25519b8u);
-    /* Movie live view uses display states 0 through 3, including recording. */
     const z72_u32 movie_layout=mode==1u ? 1u+BYTE(0xb202c017u) : 0;
-    const int show_movie=movie_layout && movie_layout<=4u && !BYTE(0xb202c016u);
-    if (show_movie || (!mode && !HALF(0xb202c016u))) {
+    if (status_mode_visible(mode)) {
         for (z72_u32 i=0;i<Z72_FEATURE_COUNT && count<Z72_PHOTO_STATUS_COUNT;++i) {
             const struct z72_feature *feature=z72_feature_registry[i];
-            z72_u32 (*status_icon)(void)=show_movie ? feature->movie_status_icon : feature->photo_status_icon;
+            z72_u32 (*status_icon)(void)=movie_layout ? feature->movie_status_icon : feature->photo_status_icon;
             if (!status_icon) continue;
             z72_u32 icon=status_icon();
             if (icon) icons[count++]=icon;
@@ -142,17 +189,17 @@ void z72_live_status_update(z72_u32 output_before)
     }
 
     z72_u32 pool=WORD(LIVE_POOL);
-    if (!ram_range(pool,12) || HALF(pool+4)<STATUS_SLOT+STATUS_LAYOUTS*Z72_PHOTO_STATUS_COUNT) return;
-    z72_u32 slots=WORD(pool+8);
-    if (!ram_range(slots,4*(STATUS_SLOT+STATUS_LAYOUTS*Z72_PHOTO_STATUS_COUNT))) return;
+    z72_u32 slots=status_slots(pool);
+    if (!slots) return;
     int evf=output==Z72_EVF_OUTPUT;
     z72_u32 orientation=evf ? 0 : z72_lcd_live_orientation();
     if (z72_display_work_pending() || !CALL(0x1052336bu,z72_u32,void)()) return;
+    if (count && status_draw_hook==Z72_INLINE_BUSY)
+        status_draw_hook=z72_inline_call_install(&status_draw_site,(z72_u32)draw_live_status);
     z72_u32 page=CALL(0x1063c7d5u,z72_u32,z72_u32)(PHOTO_LCD_PAGE);
     if (page!=last_page || __atomic_exchange_n(&invalidated,0,__ATOMIC_ACQ_REL)) repaint_passes=REPAINT_PASSES;
     last_page=page;
-    int repaint=last_output!=output || last_orientation!=orientation || last_movie_layout!=movie_layout ||
-                repaint_passes;
+    int repaint=last_output!=output || last_orientation!=orientation || last_movie_layout!=movie_layout || repaint_passes;
     if (repaint_passes) --repaint_passes;
     z72_u32 dirty,restore_stock=0;
     if (evf) {

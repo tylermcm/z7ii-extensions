@@ -17,8 +17,9 @@ static z72_u32 local_af_active(void)
      * Do not write the AF mask, AF activation setting or provider state. */
     if (!(LOAD(control)&~7u) || (!LOAD(half_latch) && !LOAD(in_flight) &&
         !destination_phase && !LOAD(release_pending)) || (view_blockers()&0x1fu)) return 0;
-    if (CALL(0x1022bbd5u,z72_u32,void)()!=1 ||
-        !CALL(0x1022cfa7u,z72_u32,z72_u32)(0x5a)) return 0;
+    if (CALL(0x1022bbd5u,z72_u32,void)()!=1) return 0;
+    if (CALL(0x1022cfa7u,z72_u32,z72_u32)(0x5a)!=1 &&
+        (!LOAD(sw1_af_held) || CALL(0x1022cfa7u,z72_u32,z72_u32)(0x58)!=1)) return 0;
     return CALL(0x1022bbd5u,z72_u32,void)()==1;
 }
 

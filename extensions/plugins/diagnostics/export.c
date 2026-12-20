@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "diagnostics.h"
+#include "slave_peer.h"
+#include "exception.h"
 #include "extension_settings.h"
 #include "features.h"
 #include "glyphs.h"
@@ -11,7 +13,11 @@
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
-enum { LOG_BYTES=16*1024, FILE_OK=0x043a0080u, FILE_MISSING=0x043a0084u, ICON_OK=0x84u, ICON_DASHES=0xd7u, MENU_STATE=0xb1824f0cu };
+enum {
+    LOG_BYTES=16*1024,
+    FILE_OK=0x043a0080u, FILE_MISSING=0x043a0084u,
+    ICON_OK=0x84u, ICON_DASHES=0xd7u, MENU_STATE=0xb1824f0cu
+};
 
 struct z72_diagnostic_log {
     _Alignas(64) char bytes[LOG_BYTES];
@@ -87,34 +93,107 @@ static u32 file_status(const char *path)
     return status;
 }
 
+struct export_file {
+    const volatile unsigned char *data;
+    u32 size;
+    char path[Z72_SETTINGS_PATH_BYTES],temp[Z72_SETTINGS_PATH_BYTES];
+};
+
+static const volatile unsigned char *slave_exception(void)
+{
+    if (z72_host_detect()!=Z72_HOST_R5) return 0;
+    const volatile struct z72_isp_peer_directory *peer=(const void *)z72_slave_peer_image();
+    if (!peer) return 0;
+    z72_slave_peer_invalidate(peer,sizeof(*peer));
+    if (peer->marker!=ISP_PEER_DIRECTORY_MAGIC || peer->exception_magic!=EXCEPTION_MAGIC) return 0;
+    const volatile unsigned char *data=z72_slave_peer_alias((u32)peer->exception,EXCEPTION_BYTES);
+    u32 offset=(u32)data-(u32)peer;
+    if (!data || offset<64 || offset>Z72_SLAVE_MAX_IMAGE-EXCEPTION_BYTES) return 0;
+    z72_slave_peer_invalidate(data,64);
+    if (data[0]==0x1b) z72_slave_peer_invalidate(data+64,EXCEPTION_BYTES-64);
+    return data;
+}
+
+static void collect_exception(struct export_file *file,const char *key,
+                              const volatile unsigned char *data)
+{
+    u32 size=data ? exception_length(data) : 0;
+    const char *state=!data ? "unavailable" : !size ? "none" :
+                      size==EXCEPTION_BYTES ? "incomplete" : "present";
+    z72_diagnostics_text(&log,key,state);
+    if (size && size<EXCEPTION_BYTES) {
+        file->data=data;
+        file->size=size;
+    }
+}
+
+static int write_log(int file,const struct export_file *source)
+{
+    /* Card I/O needs local cacheable RAM, including for Flash and peer data. */
+    static _Alignas(64) unsigned char chunk[4096];
+    for (u32 offset=0;offset<source->size;) {
+        u32 size=source->size-offset;
+        u32 actual=0;
+        const void *data;
+        if (source->data==(const volatile unsigned char *)log.bytes) {
+            if (size>65536u) size=65536u;
+            data=log.bytes+offset;
+        } else {
+            if (size>sizeof(chunk)) size=sizeof(chunk);
+            for (u32 i=0;i<size;++i) chunk[i]=source->data[offset+i];
+            data=chunk;
+        }
+        struct { u32 kind; const void *data; u32 capacity; } request={1,data,size};
+        CALL(0x1034f9edu,void,const void *,u32)(data,(size+63u)&~63u);
+        if (CALL(0x105bea79u,u32,int,void *,u32,u32 *)(file,&request,size,&actual) || actual!=size)
+            return 0;
+        offset+=size;
+    }
+    return 1;
+}
+
 static int save_log(char drive)
 {
+    struct export_file files[3]={0};
+    static const char *const names[]={"Z72DG000","EXMAS000","EXSLA000"};
+    append(&log,"\r\n[exception]\r\n");
+    collect_exception(&files[1],"master",(const volatile unsigned char *)0x12960000u);
+    collect_exception(&files[2],"slave",slave_exception());
     if (log.overflow || !extension_settings_directory_ready(drive)) return 0;
-    char path[Z72_SETTINGS_PATH_BYTES],temp[Z72_SETTINGS_PATH_BYTES];
-    char *digits=extension_settings_path(path,"Z72DG000","LOG")+5;
-    char *temp_digits=extension_settings_path(temp,"Z72DG000","TMP")+5;
+    files[0].data=(const volatile unsigned char *)log.bytes;
+    files[0].size=log.size;
     for (u32 i=0;i<1000;++i) {
-        digits[0]=temp_digits[0]=(char)('0'+i/100);
-        digits[1]=temp_digits[1]=(char)('0'+i/10%10);
-        digits[2]=temp_digits[2]=(char)('0'+i%10);
-        u32 status=file_status(path);
-        if (status==FILE_OK) continue;
-        if (status!=FILE_MISSING) return 0;
-        status=file_status(temp);
-        if (status==FILE_OK) continue;
-        if (status!=FILE_MISSING) return 0;
+        u32 j=0;
+        for (;j<3;++j) {
+            /* A previous interrupted export may have left only a sidecar. */
+            char *digits=extension_settings_path(files[j].path,names[j],"LOG")+5;
+            char *temp_digits=extension_settings_path(files[j].temp,names[j],"TMP")+5;
+            digits[0]=temp_digits[0]=(char)('0'+i/100);
+            digits[1]=temp_digits[1]=(char)('0'+i/10%10);
+            digits[2]=temp_digits[2]=(char)('0'+i%10);
+            u32 status=file_status(files[j].path);
+            if (status==FILE_OK) break;
+            if (status!=FILE_MISSING) return 0;
+            status=file_status(files[j].temp);
+            if (status==FILE_OK) break;
+            if (status!=FILE_MISSING) return 0;
+        }
+        if (j<3) continue;
 
-        int file=CALL(0x105beb2bu,int,const char *,u32)(temp,0);
-        if (file<0) return 0;
-        u32 actual=0;
-        struct { u32 kind; const void *data; u32 capacity; } request={1,log.bytes,log.size};
-        CALL(0x1034f9edu,void,const void *,u32)(log.bytes,(log.size+63u)&~63u);
-        u32 wrote=CALL(0x105bea79u,u32,int,void *,u32,u32 *)(file,&request,log.size,&actual);
-        u32 closed=CALL(0x105be9ddu,u32,int)(file);
-        if (!wrote && !closed && actual==log.size &&
-            !CALL(0x105beb5bu,u32,const char *,const char *)(temp,path)) return 1;
-        CALL(0x105beb81u,u32,const char *)(temp);
-        return 0;
+        /* Publish the diagnostic index last, after both optional records. */
+        for (j=3;j>0;--j) {
+            struct export_file *out=&files[j-1];
+            if (!out->size) continue;
+            int file=CALL(0x105beb2bu,int,const char *,u32)(out->temp,0);
+            if (file<0) return 0;
+            int wrote=write_log(file,out);
+            u32 closed=CALL(0x105be9ddu,u32,int)(file);
+            if (!wrote || closed || CALL(0x105beb5bu,u32,const char *,const char *)(out->temp,out->path)) {
+                CALL(0x105beb81u,u32,const char *)(out->temp);
+                return 0;
+            }
+        }
+        return 1;
     }
     return 0;
 }

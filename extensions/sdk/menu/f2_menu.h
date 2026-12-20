@@ -5,7 +5,11 @@
 enum {
     Z72_F2_NATIVE_BUTTONS=5,
     Z72_F2_PLAY_BUTTON=Z72_F2_NATIVE_BUTTONS,
-    Z72_F2_RELEASE_BUTTON, Z72_F2_DELETE_BUTTON, Z72_F2_BUTTONS,
+    Z72_F2_RELEASE_BUTTON, Z72_F2_DELETE_BUTTON,
+    Z72_F2_UP_BUTTON, Z72_F2_DOWN_BUTTON, Z72_F2_LEFT_BUTTON, Z72_F2_RIGHT_BUTTON,
+    Z72_F2_OK_BUTTON, Z72_F2_BUTTONS,
+    Z72_F2_LEGACY_EXTRA_BUTTONS=Z72_F2_UP_BUTTON-Z72_F2_NATIVE_BUTTONS,
+    Z72_F2_NAV_BUTTONS=Z72_F2_BUTTONS-Z72_F2_UP_BUTTON,
     Z72_F2_EXTRA_BUTTONS=Z72_F2_BUTTONS-Z72_F2_NATIVE_BUTTONS,
     Z72_F2_STOCK_ROWS=46 /* Includes both group headings. */
 };
@@ -31,7 +35,7 @@ struct z72_f2_stock_choice {
 };
 struct z72_f2_stock_menu {
     const struct z72_f2_action *action;
-    struct z72_f2_stock_choice (*choice)(z72_u32 row);
+    struct z72_f2_stock_choice (*choice)(z72_u32 button,z72_u32 row);
     z72_u32 (*index)(z72_u32 value);
     int (*ready)(void);
 };

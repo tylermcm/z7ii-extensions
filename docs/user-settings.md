@@ -1,14 +1,14 @@
 # U1、U2、U3 扩展设置
 
-从 v0.35.0 起，原厂「保存用户设定」也会把扩展设置保存到 U1、U2 或 U3。在普通档（例如 M）调好设置后，进入「设定菜单 → 保存用户设定」，选择目标 U 档并确认。拨到该 U 档时，相机会恢复该档的值。在 U 档内直接修改设置，也会保存到当前档。
+从 v0.35.0 起，原厂「保存用户设定」也会把扩展设置保存到 U1、U2 或 U3。在普通档（例如 M）调好设置后，进入「设定菜单 → 保存用户设定」，选择目标 U 档并确认。拨到该 U 档时，相机会恢复该档的值。在 U 档内通过扩展菜单修改设置，也会保存到当前档。
 
 | 菜单 | 随 U 档保存的设置 |
 | --- | --- |
-| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、自定义宽区域 AF、构图辅助、静音拍摄快门声音、星光视图 |
+| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、构图辅助、静音拍摄快门声音、星光视图 |
 | 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate |
 | 设定 | 双击 ISO 快捷切换 |
 
-每个功能单独保存一份 CFG，位置是实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/U1/`、`EXTENSIONS/U2/` 或 `EXTENSIONS/U3/`。FAT32 卡使用 `Z72EXT/`。普通档和全局选项使用顶层设置目录。某个 U 档缺少对应的 CFG 时，该功能沿用普通档设置。升级后重新执行「保存用户设定」即可把新增项目保存到该档。
+每个功能单独保存一份 CFG，位置是实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/U1/`、`EXTENSIONS/U2/` 或 `EXTENSIONS/U3/`。FAT32 卡使用 `Z72EXT/`。普通档和全局选项使用顶层设置目录。缺少 CFG 的 U 档沿用普通档的功能设置及 C1／C2 的尺寸和主体定义，当前 AF 区域由机身保存的设定决定。选好扩展 AF 区域后，通过「保存用户设定」把扩展选项和对应的机身 AF 设置一起保存到所选档位。
 
 原厂「设定菜单 → 重设用户设定」会清除所选档目录下的模块 CFG 和对应的临时文件与备份。其他 U 档和普通档的设置保留。
 
@@ -16,20 +16,59 @@
 
 **实机验证。** 在 Z 7II 上确认预拍摄和 RAW 内录可以随 U 档切换，重设 U1 只清理 U1 的模块 CFG。
 
+### 释放模式
+
+从 v0.37.0 起，可随 U 档保存单张、低速连拍 L、高速连拍 H、高速连拍（延长）和自拍。用机身释放模式按钮选好模式，再用「设定菜单 → 保存用户设定」保存到目标 U 档。在 U 档临时切换释放模式后，需再次确认保存才会更新该档。
+
+释放模式使用该档目录中的 `RELEASE.CFG`，例如模块加载卡上的 `EXTENSIONS/U2/RELEASE.CFG`。AUTO、P、S、A、M 之间切换以及在普通档开机时，模块不设置释放模式。从普通档进入 U 档时，模块将当前释放模式记入顶层设置目录的 `RELEASE.CFG`。U 档之间切换不会改写这份记录。返回任一普通档时恢复进入 U 档前的释放模式。没有记录的 U 档沿用机身当前值。自拍使用机身当前的延时和拍摄张数。
+
 ## English
 
-Starting with v0.35.0, **Setup Menu → Save user settings** also saves extension settings to U1, U2, or U3. Set up the camera in a regular mode such as M, choose a U slot, and confirm. Turning the dial to that slot restores its settings. Editing an extension setting while in a U mode saves it to that slot.
+Starting with v0.35.0, **Setup Menu → Save user settings** also saves extension settings to U1, U2, or U3. Set up the camera in a regular mode such as M, choose a U slot, and confirm. Turning the dial to that slot restores its settings. Changing a setting through an extension menu while in a U mode saves it to that slot.
 
 | Menu | Settings that follow U modes |
 | --- | --- |
-| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, photo highlight display, reacquire after occlusion, enhanced face detection, custom wide-area AF, composition reference, silent shutter sound, and Starlight view |
+| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, photo highlight display, reacquire after occlusion, enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, composition reference, silent shutter sound, and Starlight view |
 | Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, and Open Gate under frame size |
 | Setup | Double-press ISO shortcut |
 
-Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `EXTENSIONS/U3/` on the card that loaded `Z72APP.BIN`. FAT32 cards use `Z72EXT/`. Regular modes and global options use the top-level settings folder. A U mode uses the regular-mode value for any file it does not have. Run **Save user settings** again after upgrading to save the new options to an existing slot.
+Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `EXTENSIONS/U3/` on the card that loaded `Z72APP.BIN`. FAT32 cards use `Z72EXT/`. Regular modes and global options use the top-level settings folder. A U mode with a missing CFG inherits the regular-mode settings, including C1 and C2 dimensions and subject definitions. The camera's saved AF-area mode controls which area is selected when the extension record is missing. After choosing an extended AF area, use **Save user settings** to store it together with its corresponding camera AF settings.
 
 **Setup Menu → Reset user settings** clears the selected slot’s module CFGs and their temporary and backup files. The other U slots and regular-mode settings are preserved.
 
 Pre-capture and pixel shift wait for the current capture to finish. RAW video, movie slow shutter, and Open Gate wait until the recording pipeline can switch. Reference images, shutter WAVs, and pixel-shift calibration files are shared across modes. The composition-reference f2 button assignment is a global custom control.
 
 **Hardware verified.** A Z 7II test confirmed that pre-capture and RAW video follow U modes, and resetting U1 clears only the U1 module settings.
+
+### Release mode
+
+Starting with v0.37.0, U1, U2, and U3 can each store Single frame, Continuous L, Continuous H, Continuous H (extended), or Self-timer. Select a release mode with the camera’s release-mode button, then save it to the desired slot with **Setup Menu → Save user settings**. To keep a release mode you selected while in a U mode, confirm **Save user settings** again.
+
+The slot stores its release mode on the module card in a file such as `EXTENSIONS/U2/RELEASE.CFG`. The module leaves release mode alone at startup in AUTO, P, S, A, or M and when switching between these modes. Entering a U slot from a regular mode saves the current release mode in the top-level settings folder as `RELEASE.CFG`. Switching between U slots preserves that record. Returning to any regular mode restores the release mode in use before entering U. A U slot without a record keeps the current camera setting. Self-timer uses the camera’s current delay and shot count.
+
+## 版本更新 / Version history
+
+### v0.39.0
+
+- U1、U2、U3 现在可以分别保存和恢复[主体识别 AF 防遮挡](subject-af-shield.md)的开关状态。
+- U1, U2 and U3 now save and recall the [Subject AF occlusion guard](subject-af-shield.md#english) setting independently.
+
+### v0.38.0
+
+- 修复从 U 档返回普通档时释放模式被覆盖的问题。例如，M 档设为单张，切到已保存高速连拍的 U3，再回到 M 档时会恢复单张。普通档之间切换沿用机身行为。已通过 Z 7 II 实机验证。
+- Fixed release mode carrying over from a U slot to a regular mode. For example, if M uses single frame and U3 uses Continuous H, returning to M restores single frame. Switching between regular modes still follows the camera’s native behavior. Verified on a Z 7 II.
+
+### v0.37.0
+
+- 单张、连拍和自拍可随 U1、U2、U3 独立保存和恢复。 [释放模式](#释放模式)
+- Single frame, continuous release, and self-timer can be saved and restored independently for U1, U2, and U3. [Release mode](#release-mode)
+
+### v0.36.0
+
+- 鸟类、飞机、车辆、外接识别的独立 AF 区域和对象跟踪可分别保存到 U1、U2、U3。切回照片后会恢复当前档的扩展 AF 选项。已通过 Z 7 II 实机验证。
+- Standalone Bird, Aircraft, Vehicle, and USB recognition AF areas and Subject tracking can be saved separately to U1, U2, and U3. Returning to photo mode restores the current slot’s extension AF selection. Verified on a Z 7 II.
+
+### v0.35.0
+
+- 照片和视频拍摄菜单中的扩展设置可随 U1、U2、U3 保存和恢复，每个功能使用独立 CFG。
+- Photo and movie shooting extension settings can be saved to and restored from U1, U2, and U3. Each extension uses a separate CFG.

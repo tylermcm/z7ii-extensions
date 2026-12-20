@@ -19,8 +19,7 @@ typedef z72_u32 u32;
 #define STORE(v,x) __atomic_store_n(&(v),(x),__ATOMIC_RELEASE)
 #define INC(v) __atomic_add_fetch(&(v),1u,__ATOMIC_RELAXED)
 enum {
-    FRAME_OWNER=0xb25ef020u, JOB_COUNT=0x1c4u, JOB_BOXES=0x1c8u, BOX_BYTES=56u,
-    SHUTTER_HALF=0xb18698e4u, AF_ON=0xb18698f4u
+    FRAME_OWNER=0xb25ef020u, JOB_COUNT=0x1c4u, JOB_BOXES=0x1c8u, BOX_BYTES=56u
 };
 
 /* armed_session is odd while armed; every arm and disarm moves it on. Only
@@ -35,8 +34,9 @@ static u32 focus_frames,focus_afon_frames;
 static struct ac_motion_state motion;
 static struct ac_trigger trigger;
 static struct ac_pause pause;
+static struct ac_frame detections;
 static uint16_t grid[AC_CELLS];
-static u32 seen_session,last_eval,subject_tick,subject_seen,motion_tick,motion_seen;
+static u32 seen_session,seen_manual_epoch;
 
 int auto_available(void) { return trap_available() && LOAD(observer_ready); }
 int auto_armed(void) { return (LOAD(armed_session)&1u)!=0; }
@@ -58,7 +58,7 @@ void auto_disarm(u32 reason)
             STORE(disarm_reason,reason);
             INC(disarms);
             trap_cancel_burst();
-            trap_hold_half(0);
+            trap_hold_half(0,0);
             z72_photo_menu_refresh_status(&auto_menu);
             return;
         }
@@ -81,13 +81,11 @@ static int capture_idle(void) { return BYTE(0xb23f6a80u)==2 && !BYTE(0xb23f6a81u
 /* Pause, never disarm: menus, playback and review, a held shutter button or
  * AF-ON (the user is shooting), or another capture in progress. Our own burst
  * does not count; the trigger already waits for it. */
-static unsigned blocker(void)
+static unsigned blocker(int manual_press)
 {
     if (!z72_f2_photo_context()) return AC_PAUSE_VIEW;
-    /* Our own focus half-press, AF-ON and burst are not the user's: calling
-     * the native callbacks leaves the physical button words alone. */
+    if (manual_press || trap_manual_input()) return AC_PAUSE_HOLD;
     if (trap_burst_busy() || trap_half_ours()) return AC_PAUSE_NONE;
-    if (WORD(SHUTTER_HALF) || WORD(AF_ON)) return AC_PAUSE_HOLD;
     return capture_idle() ? AC_PAUSE_NONE : AC_PAUSE_CAPTURE;
 }
 
@@ -99,16 +97,18 @@ static void auto_observe(u32 job)
     u32 kind=WORD(WORD(job+0x0cu)+4u),frame=WORD(job+0x180u),image=WORD(job+0xdcu);
     if (people_af_frame(job,kind,frame,WORD(FRAME_OWNER),image,BYTE(job+0x178u))!=ASSOC_NO_RESULT) return;
     u32 options=auto_options(),tick=z72_subject_af_tick();
+    u32 manual_epoch=trap_manual_epoch();
     if (session!=seen_session) {
         seen_session=session;
         ac_motion_reset(&motion);
         ac_trigger_reset(&trigger);
         ac_pause_reset(&pause);
-        subject_seen=motion_seen=0;
-        last_eval=tick-AC_MIN_FRAME_MS;
+        detections.hits=0;
+        seen_manual_epoch=manual_epoch;
     }
     INC(frames);
-    unsigned why=blocker(),state=ac_pause_step(&pause,why,tick);
+    unsigned why=blocker(manual_epoch!=seen_manual_epoch),state=ac_pause_step(&pause,why,tick);
+    seen_manual_epoch=manual_epoch;
     if (state==AC_PAUSE_STARTED) {
         why=pause.reason;
         INC(pauses[why]);
@@ -118,43 +118,40 @@ static void auto_observe(u32 job)
     if (state==AC_PAUSE_STARTED) {
         /* Never hold a half-press or AF-ON into a menu or playback. */
         if (ac_trigger_pause(&trigger)) INC(focus_dropped);
-        trap_hold_half(0);
+        trap_hold_half(0,0);
     }
     if (state==AC_PAUSED || state==AC_PAUSE_STARTED) return;
     if (state==AC_RESUMED) {
         /* Back from a menu or a held button: no stale motion or confirmation. */
         ac_motion_reset(&motion);
         ac_trigger_rearm(&trigger);
-        subject_seen=motion_seen=0;
-        last_eval=tick-AC_MIN_FRAME_MS;
+        detections.hits=0;
         INC(resumes);
     }
-    if (ac_subject_size(options)) {
+    unsigned completed=ac_frame_begin(&detections,WORD(job));
+    if (ac_subject_size(options) && !(detections.hits&AC_FRAME_SUBJECT)) {
         struct ac_box boxes[AC_MAX_BOXES];
         unsigned count;
         read_boxes(job,boxes,&count);
         if (ac_subject_hit(boxes,count,ac_subject_size(options),ac_target(options))) {
-            subject_tick=tick;
-            subject_seen=1;
+            detections.hits|=AC_FRAME_SUBJECT;
             INC(subject_frames);
         }
     }
-    /* Jobs 200 and 203 can share a frame: measure motion and decide once. */
-    if (tick-last_eval<AC_MIN_FRAME_MS) return;
-    last_eval=tick;
-    if (ac_motion(options)) {
+    if (completed!=AC_FRAME_REPEAT && ac_motion(options)) {
         ac_grid((const uint8_t *)image,AC_WIDTH,grid);
         struct ac_motion_sample sample=ac_motion_measure(&motion,grid,tick,ac_target(options));
         if (sample.global) INC(global_frames);
         if (ac_motion_update(&motion,&sample,tick,ac_motion(options),ac_speed(options))) {
-            motion_tick=tick;
-            motion_seen=1;
+            detections.hits|=AC_FRAME_MOTION;
             INC(motion_frames);
         }
     }
-    int met=ac_criteria_met(options,tick,subject_tick,subject_seen,motion_tick,motion_seen);
+    if (!(completed&AC_FRAME_SEEN)) return;
+    int met=ac_criteria_met(options,completed);
     z72_u32 when;
-    struct ac_focus focus={trap_focus_report(&when)==TRAP_FOCUS_READY,when};
+    int ready=trap_focus_report(&when)==TRAP_FOCUS_READY;
+    struct ac_focus focus={ready,when};
     unsigned action=ac_trigger_step(&trigger,met,tick,trap_burst_busy(),ac_wait(options),
                                     &focus,ac_fire_unfocused(options));
     if (trigger.phase==AC_FOCUS) {
@@ -166,15 +163,15 @@ static void auto_observe(u32 job)
     switch (action) {
     case AC_ACT_FOCUS:
         INC(focus_waits);
-        trap_hold_half(1);
+        trap_hold_half(1,manual_epoch);
         break;
     case AC_ACT_SKIP:
         INC(focus_timeouts);
         INC(skipped_unfocused);
-        trap_hold_half(0);
+        trap_hold_half(0,0);
         break;
     case AC_ACT_RELEASE:
-        trap_hold_half(0);
+        trap_hold_half(0,0);
         break;
     case AC_ACT_FIRE_UNFOCUSED:
         INC(focus_timeouts);
@@ -182,7 +179,7 @@ static void auto_observe(u32 job)
         /* fall through */
     case AC_ACT_FIRE:
         if (action==AC_ACT_FIRE) INC(focus_ok);
-        if (trap_request_burst(ac_shots(options))) INC(triggers);
+        if (trap_request_burst(ac_shots(options),manual_epoch)) INC(triggers);
         else INC(refused);
         break;
     default:

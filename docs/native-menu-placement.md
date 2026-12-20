@@ -401,3 +401,39 @@ grid list (Follow d13). Opening f2 Custom controls faults in the emulator
 (PC 0x1010000C) for this build, the upstream v0.34.0 release module and the
 pre-merge native-options build alike, so the f2 Screen capture role is not
 shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
+
+## Stage 12: upstream v0.39.4 merge (2026-12-20)
+
+Merged JKWTCN v0.36.0 to v0.39.4 into this fork. The stage 11 rule still
+applies: a new upstream row may only move inside the menu he chose, and only
+where our rule clearly applies.
+
+| New row | Placement | Why |
+| --- | --- | --- |
+| Subject AF occlusion guard | Photo, after AF-area mode (0x22A), order 2: below Enhanced face detection | A subject-detection AF option, placed by the same rule as Enhanced face detection |
+| 3D LUT | No entry: upstream Photo slot | No verified Picture Control anchor in the stage 6 dump; the L slots themselves live in Nikon's own Set Picture Control |
+
+Burst playback, release mode, shoulder countdown and focus distance add no
+root rows. Auto capture stays after Pixel shift shooting (0x673, order 1).
+
+Root-row help moved to upstream's `menu_help.h`: every host calls
+`z72_feature_menu_help()` (features.c) after it copies a placed row and its
+map. It applies `z72_menu_root_help()`, which checks the stock ? routes
+(0x1180B918, 0x117EF188) and the native label limit (0xB1810798). The
+placement binder no longer writes help words. Startup now runs
+`z72_custom_menu_probe()`, `z72_placement_init()` and
+`z72_code_images_plan()` before `z72_features_prepare_hooks()`, because the
+planned code images bound how many value pictures fit under the live view
+image limit (5683).
+
+Image budget (open, needs the owner or a camera). The merged tree needs
+5604 Nikon images + 55 feature icons (upstream added 9 burst playback badges
+and 6 open gate masks) + 10 d15-d19 code images + 31 value pictures = 5700,
+over the 5683 limit. Value pictures only get what is left (14), in recipe
+order: SW1, AFON, ANY, 0.3s, 0.7s, 0s, 32, 11, 12, 14, 10%, 20%, 25%, 30%.
+The other 17 fall back to short text: 40/60/70/75/80/90% (Composition
+reference), d12/d13/d14, 2X2/3X3/4X4/6X6, GOLD (Custom DISP grid) and FIRE,
+UP, DOWN (Auto capture). Upstream v0.39.4 alone needs 5684 and loses only
+GOLD. Fixes: raise the limit after a camera check (7e30eb6: 5701 entries ran,
+5733 froze), drop or reorder pictures in `tools/make_value_pictures.py`, or
+drop d code images. `tests/test_image_budget.py` pins the count.

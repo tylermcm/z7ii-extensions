@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
+#include "menu_font.h"
 #include "diagnostics.h"
 #include "flexible.h"
 #include "i_menu.h"
+#include "photo_capture_state.h"
+#include "color_publisher.h"
+#include "display_state.h"
+#include "../live_lut/full_master.h"
 
-/* C 1.70 photo carousel. B pages reuse the five stock card widgets. The
+/* C 1.70 photo carousel. B and L pages reuse the five stock card widgets. The
  * profile index stays in the module and is never passed to a native setter. */
 #define CLOUD_PC_APP 0xb1823b30u
 #define CLOUD_PC_STATE 0xb1823aecu
@@ -114,11 +119,69 @@ static char *cloud_number(char *label,u32 index)
     return label;
 }
 
-static void cloud_b_label(char *label,u32 index)
+char *cloud_slot_label(char *label,u32 index)
 {
-    label[0]='B';
-    label[1]='-';
-    cloud_number(label+2,index);
+    u32 lut=cloud_lut_slot(index);
+    if(lut) {
+        *label++='L';
+        if(lut<10u) *label++='0';
+        return cloud_number(label,lut);
+    }
+    *label++='B';
+    *label++='-';
+    return cloud_number(label,cloud_profile_number(index));
+}
+
+/* C 1.70 Picture Control HUD. Each base has a normal and an edited
+ * glyph, with separate foreground and outline bitmaps. */
+static const struct z72_inline_site cloud_picture_hud_site={
+    .site=0x10525c7eu,.original=0xfe3df7fdu,.continuation=0x48b4bdf8u,.island=0x100ffe28u
+};
+enum { CLOUD_HUD_WIDGET=26u, CLOUD_HUD_DESCRIPTOR=0xb181f51cu, CLOUD_HUD_CONTROL=0xb181f45cu,
+       CLOUD_HUD_UPDATE=0x10525c01u, CLOUD_HUD_IMAGES=0x1094a6f6u, CLOUD_HUD_OUTLINES=0x1094a7aeu };
+static u32 cloud_picture_hud_ready;
+
+static void cloud_picture_hud_draw(u32 widget,u32 foreground,u32 outline,u32 image,u32 shadow)
+{
+    FN(0x105238fdu,void,u32,u32,u32,u32,u32)(widget,foreground,outline,image,shadow);
+    if(widget!=CLOUD_HUD_WIDGET || foreground!=1 || outline ||
+       cloud_browse || !z72_color_photo_ready() ||
+       !WORD(0xb20287b4u+CLOUD_PAGE_TEXT*12u+4u))
+        return;
+    u32 index=cloud_selected_profile();
+    if(!index) return;
+    u32 offset=4u*cloud_native_base(index);
+    if(image==CLOUD_HALF(CLOUD_HUD_IMAGES+offset+2u)) offset+=2u;
+    if(image!=CLOUD_HALF(CLOUD_HUD_IMAGES+offset) || shadow!=CLOUD_HALF(CLOUD_HUD_OUTLINES+offset))
+        return;
+    u32 object=WORD(CLOUD_HUD_CONTROL+0x54u);
+    if(!CLOUD_BYTE(CLOUD_HUD_CONTROL+0x31u) || !z72_style_ram(object,0x120) || !WORD(object+0x28))
+        return;
+    char label[5];
+    cloud_slot_label(label,index);
+    /* The carousel and live HUD are exclusive. Borrow its backed text
+     * slot for this native text update, then restore the layout byte. */
+    volatile unsigned char *slot=(void *)(CLOUD_HUD_CONTROL+0x5cu);
+    unsigned char original=*slot;
+    *slot=CLOUD_PAGE_TEXT;
+    u32 palette=CLOUD_BYTE(0xb181da91u)==2 ? 0x2f8u : 1u;
+    FN(0x10523b8du,void,u32,u32,u32,const char *,u32)(2,widget,foreground,label,palette);
+    *slot=original;
+    FN(0x1052278du,void,u32,u32,u32)(widget,outline,0x2edu);
+}
+
+static void cloud_picture_hud_refresh(void)
+{
+    static u32 previous,output;
+    if(!__atomic_load_n(&cloud_picture_hud_ready,__ATOMIC_ACQUIRE) || !z72_color_photo_ready())
+        return;
+    u32 current=cloud_selected_profile();
+    u32 target=z72_active_photo_output();
+    if(!target || z72_display_work_pending()) return;
+    if((current!=previous || target!=output) && (current || previous))
+        FN(CLOUD_HUD_UPDATE,void,void)();
+    previous=current;
+    output=target;
 }
 
 static void cloud_widget_content(u32 widget,u32 slot,u32 kind)
@@ -217,10 +280,10 @@ static struct cloud_i_tile {
     u32 text[0x120/4];
 } cloud_i_tiles[2];
 
-static unsigned short cloud_i_wheel_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_CANDIDATES];
+static unsigned short cloud_i_wheel_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_PROFILE_CAPACITY];
 static u32 cloud_i_wheel_stock,cloud_i_wheel_position;
 static u32 cloud_i_wheel_dirty,cloud_i_wheel_changed_at;
-static unsigned short cloud_shortcut_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_CANDIDATES];
+static unsigned short cloud_shortcut_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_PROFILE_CAPACITY];
 static u32 cloud_shortcut_stock,cloud_shortcut_position,cloud_shortcut_pending;
 static int cloud_shortcut_opening;
 static u32 cloud_shortcut_hooks;
@@ -235,7 +298,7 @@ static const struct cloud_f2_view cloud_f2_overlay={
     CLOUD_F2_OVERLAY_SCENE,0xb2030dd8u,0xb2030fdeu,0x104ed427u
 };
 static const struct cloud_f2_view *cloud_f2_bound;
-static unsigned short cloud_f2_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_CANDIDATES];
+static unsigned short cloud_f2_icons[CLOUD_PC_NATIVE_ROWS+CLOUD_PROFILE_CAPACITY];
 static unsigned short cloud_f2_slots[CLOUD_PC_NATIVE_ROWS-CLOUD_I_WHEEL_STOCK_BASES];
 static u32 cloud_f2_stock,cloud_f2_position,cloud_f2_native_position;
 static int cloud_f2_title_pending;
@@ -319,7 +382,7 @@ static u32 cloud_i_apply(u32 root,struct cloud_i_tile *tile,u32 record,u32 index
     if(!painter || painter==(u32)cloud_i_draw)
         return 0;
     char label[5];
-    cloud_b_label(label,cloud_profile_number(index));
+    cloud_slot_label(label,index);
     FN(0x10636a07u,void,const char *,u32,u32)(label,CLOUD_I_TEXT,4);
     u32 *text=tile->text;
     FN(0x10361035u,void,void *,u32)(text,sizeof(tile->text));
@@ -370,8 +433,7 @@ static void cloud_i_refresh(void)
 
 static void cloud_wheel_label(char label[27],u32 index)
 {
-    cloud_b_label(label,index);
-    char *end=label+(index>=10 ? 4 : 3);
+    char *end=cloud_slot_label(label,index);
     *end++=' ';
     const char *name=cloud_catalog->profiles[index-1].native.name;
     for(u32 i=0;i<sizeof(cloud_catalog->profiles[0].native.name) && name[i];++i)
@@ -407,10 +469,18 @@ static void cloud_i_wheel_title(u32 position,u32 unused)
     FN(0x1058c215u,void,u32)(0);
 }
 
+static void cloud_save_current(void)
+{
+    if(cloud_save_selection(cloud_confirmed)) return;
+    cloud_confirmed=cloud_catalog_match();
+    cloud_restore_pending=cloud_confirmed ? CLOUD_RESTORE_NEW : CLOUD_RESTORE_DONE;
+    cloud_preview(cloud_confirmed);
+}
+
 static void cloud_i_wheel_save(void)
 {
     if(cloud_i_wheel_dirty && cloud_photo_mode()) {
-        cloud_save_selection(cloud_confirmed);
+        cloud_save_current();
         cloud_i_wheel_dirty=0;
     }
 }
@@ -681,7 +751,7 @@ void cloud_shortcut_save(void)
             WORD(CLOUD_SHORTCUT_TITLE)=CLOUD_SHORTCUT_NATIVE_TITLE;
     }
     if(cloud_shortcut_pending) {
-        cloud_save_selection(cloud_confirmed);
+        cloud_save_current();
         cloud_shortcut_pending=0;
     }
 }
@@ -845,7 +915,7 @@ static void cloud_show_page(u32 index)
     for(u32 i=0;i<CLOUD_PC_CARDS;++i) {
         char label[5]=" ";
         if(first+i<=cloud_profile_count)
-            cloud_b_label(label,first+i);
+            cloud_slot_label(label,first+i);
         FN(0x10636a07u,void,const char *,u32,u32)(label,0x8cu+i,4);
     }
 
@@ -930,9 +1000,10 @@ static void cloud_confirm(void)
 {
     if(!cloud_photo_picker() || !cloud_browse)
         return;
-    cloud_confirmed=cloud_browse;
-    cloud_restore_pending=CLOUD_RESTORE_NEW;
-    cloud_save_selection(cloud_confirmed);
+    if(cloud_save_selection(cloud_browse)) {
+        cloud_confirmed=cloud_browse;
+        cloud_restore_pending=CLOUD_RESTORE_NEW;
+    } else cloud_preview(cloud_confirmed);
     cloud_leave_page(0);
     /* Restore the original 0x525 value, then let native exit clean up. */
     WORD(CLOUD_PC_PENDING+8)=0;
@@ -1140,8 +1211,38 @@ int cloud_menu_ready(void)
            WORD(CLOUD_PC_APP+0x18)==CLOUD_PC_EVENT;
 }
 
+u32 cloud_shooting_profile(void)
+{
+    u32 index=cloud_confirmed;
+    return index && index<=cloud_profile_count && cloud_photo_mode() &&
+           (cloud_restore_pending || cloud_selected_profile()==index) ? index : 0;
+}
+
+static void cloud_shooting_status(u32 widget,u32 native_icon)
+{
+    enum { STATUS_SLOT=298u, TEXT_KIND=2u };
+    if(!widget) return;
+    u32 index=cloud_shooting_profile();
+    if(index && WORD(0xb20287b8u+12u*STATUS_SLOT)) {
+        char label[50]={0};
+        cloud_slot_label(label,index);
+        FN(0x10636a07u,void,const char *,u32,u32)(label,STATUS_SLOT,2);
+        FN(0x106361c9u,void,u32,u32,u32)(widget,STATUS_SLOT,TEXT_KIND);
+    } else if(WORD(widget+0xc)==TEXT_KIND && WORD(widget+8)==STATUS_SLOT) {
+        /* The stock setter reuses the current kind. Restore the image kind
+         * when a native Picture Control replaces the extension profile. */
+        FN(0x106361c9u,void,u32,u32,u32)(widget,native_icon,0);
+    } else {
+        FN(0x106361cdu,void,u32,u32)(widget,native_icon);
+    }
+}
+
 void cloud_install_menu(void)
 {
+    /* Photo shooting menu refresh, at the value widget for row 0x16f4. */
+    static const struct z72_inline_site shooting_status_site={
+        .site=0x10698776u,.original=0xfd29f79du,.continuation=0x610df241u,.island=0x100ffe40u
+    };
     u32 worker=(u32)cloud_shortcut_worker;
     if(cloud_install_hook(&cloud_shortcut_worker_site,worker,1)) {
         cloud_shortcut_hooks=CLOUD_HOOK_WORKER;
@@ -1155,6 +1256,7 @@ void cloud_install_menu(void)
                 cloud_shortcut_hooks|=CLOUD_HOOK_OVERLAY;
         }
     }
+    cloud_install_hook(&shooting_status_site,(u32)cloud_shooting_status,0);
     __atomic_store_n(&WORD(CLOUD_PC_APP+0xc),(u32)cloud_picker_open,__ATOMIC_RELEASE);
     __atomic_store_n(&WORD(CLOUD_PC_APP+0x10),(u32)cloud_picker_close,__ATOMIC_RELEASE);
     __atomic_store_n(&WORD(CLOUD_PC_APP+0x18),(u32)cloud_picker_event,__ATOMIC_RELEASE);
@@ -1164,12 +1266,107 @@ static const struct z72_photo_i_client photo_i={
     .consume_input=cloud_i_consume,.notify=cloud_i_notify,.consume_picture_key=cloud_picture_key
 };
 
+static u32 lut_label;
+
+static const unsigned short *lut_text(u32 language,u32 offset)
+{
+    static const unsigned short *const text[][3]={
+        {u"Applying 3D LUT...",u"正在应用 3D LUT...",u"正在套用 3D LUT..."},
+        {u"Loading Y3D4...",u"正在加载 Y3D4...",u"正在載入 Y3D4..."},
+        {u"Y3D4 load failed",u"未能加载 Y3D4",u"未能載入 Y3D4"}
+    };
+    return text[offset][language];
+}
+
+static void bind_lut_text(u32 first,u32 icon)
+{
+    (void)icon;
+    lut_label=first;
+}
+
+/* C 1.70 Chinese message faces omit uppercase Y. Use the Latin
+ * outline for Y and keep the supplemental face local to these labels. */
+static const struct z72_menu_glyph lut_glyphs[]={
+    {0x0000,207,0x109f3a34u},
+    {0x0020,14,0x109f3b03u}, /* space */
+    {0x002e,36,0x109f3eb1u}, /* . */
+    {0x0033,172,0x109f4055u}, /* 3 */
+    {0x0034,80,0x109f4101u}, /* 4 */
+    {0x0044,108,0x109f470bu}, /* D */
+    {0x0059,60,0x10b72daeu}, /* Y */
+    {0x5165,151,0x10a17aa8u}, /* 入 */
+    {0x52a0,241,0x1098c752u}, /* 加 */
+    {0x5728,191,0x10a285c0u}, /* 在 */
+    {0x672a,237,0x1098da3au}, /* 未 */
+    {0x6b63,104,0x10a29f75u}, /* 正 */
+    {0x80fd,459,0x10a12eecu}, /* 能 */
+    {0x8f09,537,0x109b629du}, /* 載 */
+    {0x8f7d,468,0x10a2830cu}, /* 载 */
+};
+/* The notices follow the 3D LUT menu label block. */
+static const unsigned short lut_font_labels[]={CLOUD_LUT_MENU_LABEL_COUNT+1,CLOUD_LUT_MENU_LABEL_COUNT+2};
+const struct z72_menu_font cloud_lut_font={
+    lut_glyphs,sizeof(lut_glyphs)/sizeof(*lut_glyphs),
+    lut_font_labels,sizeof(lut_font_labels)/sizeof(*lut_font_labels)
+};
+extern struct z72_menu_dynamic_text cloud_shooting_labels;
+static const struct z72_menu_resources lut_resources={
+    .labels=3,.label=lut_text,.bind=bind_lut_text,.dynamic=&cloud_shooting_labels
+};
+
+/* Same non-modal display service as screenshots. Only the GUI task may
+ * post or dismiss a panel. A native warning always takes precedence. */
+static void cloud_after_live(void)
+{
+    cloud_install_shooting_menu();
+    static u32 panel[8],posted;
+    static enum z72_inline_result hud_hook=Z72_INLINE_BUSY;
+    if(hud_hook==Z72_INLINE_BUSY && cloud_picker_ready() && z72_color_photo_ready() &&
+       WORD(0x1094aa8cu)==CLOUD_HUD_DESCRIPTOR && WORD(0x10949b98u)==CLOUD_HUD_UPDATE &&
+       WORD(CLOUD_HUD_DESCRIPTOR+0x2cu)==CLOUD_HUD_CONTROL) {
+        hud_hook=z72_inline_call_install(&cloud_picture_hud_site,(u32)cloud_picture_hud_draw);
+        if(hud_hook==Z72_INLINE_READY)
+            __atomic_store_n(&cloud_picture_hud_ready,1,__ATOMIC_RELEASE);
+    }
+    cloud_restore_selection();
+    full_update_release();
+    cloud_picture_hud_refresh();
+    if(!lut_label || z72_photo_powering_off()) return;
+    static u32 last_error;
+    u32 status=full_raw_status();
+    u32 now=FN(0x1062e59du,u32,void)();
+    if(status!=2) last_error=0;
+    int grading=full_grading() || status==1 || (status==2 && (!last_error || now-last_error<2000));
+    if(!grading && !posted) return;
+    u32 menu=CLOUD_BYTE(0xb1824f0cu),playback=CLOUD_BYTE(0xb1828174u);
+    int show=grading && cloud_photo_mode() && !(menu>=1 && menu<=3) &&
+             !(playback>=1 && playback<=3) && !cloud_picker_is_active();
+    int visible=FN(0x10712c25u,u32,void)()!=0;
+    if(posted) {
+        int own=visible && FN(0x1071259fu,u32,void)()==posted;
+        if(own) {
+            if(!show || posted!=lut_label+status) {
+                FN(0x107125a5u,void,void)();
+                posted=0;
+            }
+        } else posted=0;
+        return;
+    }
+    if(!show || visible || FN(0x106355a1u,u32,void)()) return;
+    for(u32 i=0;i<8;++i) panel[i]=WORD(0x1094104cu+4*i);
+    if(status==2 && !last_error) last_error=now;
+    panel[0]=posted=lut_label+status;
+    FN(0x10711badu,void,u32,u32,const void *,u32,u32)(1,posted,panel,1,0);
+}
+
 static void cloud_diagnostics(struct z72_diagnostic_log *log)
 {
     z72_diagnostics_u32(log,"picker_ready",cloud_picker_ready());
     z72_diagnostics_u32(log,"profiles",cloud_profile_count);
     z72_diagnostics_u32(log,"selected",cloud_confirmed);
+    z72_diagnostics_u32(log,"selected_lut",cloud_lut_slot(cloud_confirmed));
     z72_diagnostics_u32(log,"shortcut_hooks",cloud_shortcut_hooks);
+    cloud_isp_diagnostics(log);
 }
 
 static const struct z72_diagnostics_source diagnostics={
@@ -1177,10 +1374,14 @@ static const struct z72_diagnostics_source diagnostics={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_flexible_color={
+    .setup=&cloud_lut_menu,
+    .load_settings=cloud_lut_load_settings,
+    .resources=&lut_resources,
     .photo_i=&photo_i,
+    .consume_shutter=full_guard_shutter,
     .diagnostics=&diagnostics,
     .update_live=cloud_before_live_update,
-    .after_live=cloud_restore_selection,
+    .after_live=cloud_after_live,
     .before_live_idle=cloud_before_live_update,
-    .after_live_idle=cloud_restore_selection
+    .after_live_idle=cloud_after_live
 };

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "focal.h"
 #include "display_state.h"
+#include "inline_call.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -11,10 +12,16 @@ typedef z72_u32 u32;
 #define FOCAL_CONTROL 0xb18213a4u
 #define FOCAL_WIDGET 60u
 
-/* The native GUI owns the text object. Keep only the identity of a widget
- * we actually populated, so disabling the extension clears our last text. */
+static const struct z72_inline_site focal_submit_site={
+    .site=0x10528242u,.original=0xfca3f7fbu,.continuation=0xf240bd7fu,.island=0x100ffe50u
+};
+static enum z72_inline_result focal_submit_hook;
+
+/* Track the widget and text we last submitted so the native GUI can retain
+ * its layout and disabling the extension can clear the supplemental text. */
 static u32 focal_value,focal_object,focal_output,focal_layout;
-static u32 gui_depth,output_before,mode_before;
+static char focal_text[16];
+static u32 gui_depth,output_before,mode_before,native_painted;
 
 /* Some adapters report focal length only while the zoom ring is moving.
  * This sample belongs to the observed lens connection, not to a HUD widget. */
@@ -45,13 +52,76 @@ int focal_ready(void)
         WORD(FOCAL_DESCRIPTOR+0x2c)==FOCAL_CONTROL && BYTE(FOCAL_DESCRIPTOR+0x28)==1;
 }
 
+static int focal_text_current(u32 output)
+{
+    /* Native text slot 19 is shared with the stock focal renderer, which can
+     * repaint the same object from the PZ snapshot between live passes. */
+    u32 slot=BYTE(0xb181dc1cu+19u*2u+(output==Z72_EVF_OUTPUT));
+    u32 address=WORD(0xb20287b4u+slot*12u+4u);
+    if (address<0xb1800000u || address>0xc0000000u-sizeof(focal_text)) return 0;
+    const volatile char *current=(const volatile char *)address;
+    for (u32 i=0; i<sizeof(focal_text); ++i) {
+        if (current[i]!=focal_text[i]) return 0;
+        if (!focal_text[i]) return 1;
+    }
+    return 0;
+}
+
+static int native_power_zoom(void)
+{
+    return WORD(DISPLAY_SNAPSHOT+0x31c) && WORD(DISPLAY_SNAPSHOT+0x370);
+}
+
+static int focal_live_context(u32 mode,u32 state)
+{
+    u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),op=BYTE(DISPLAY_SNAPSHOT);
+    return mode<=1 && !BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu &&
+        (op==0 || op==2 || op==5) && !BYTE(DISPLAY_SNAPSHOT+0x1a6) &&
+        (mode==0 ? state==0 : state<=3) && !WORD(0xb181dabcu) &&
+        (menu<1 || menu>3) && (playback<1 || playback>3);
+}
+
+static void submit_focal(u32 value,u32 object,u32 output,u32 layout,u32 style)
+{
+    u32 whole=value/10u,part=value%10u;
+    if (part) CALL(0x103fa101u,u32,char *,const char *,u32,u32)(focal_text,"%d.%dmm",whole,part);
+    else CALL(0x103fa101u,u32,char *,const char *,u32)(focal_text,"%dmm",whole);
+    CALL(0x10523b8du,void,u32,u32,u32,const char *,u32)(19,FOCAL_WIDGET,0,focal_text,style);
+    focal_value=value;
+    focal_object=object;
+    focal_output=output;
+    focal_layout=layout;
+}
+
+/* The native renderer has already checked visibility and prepared the widget.
+ * Substitute the text before it can be submitted from the PZ snapshot. */
+static void submit_native_focal(u32 kind,u32 widget,u32 item,const char *text,u32 style)
+{
+    if (kind==19 && widget==FOCAL_WIDGET && item==0 && !native_power_zoom() && focal_enabled()) {
+        u32 mode=WORD(0xb25519b8u),state=BYTE(DISPLAY_SNAPSHOT+0x1a7);
+        if (focal_live_context(mode,state)) {
+            u32 output=z72_active_live_output();
+            if (output && style==(output==Z72_EVF_OUTPUT ? 0x2f8u : 1u)) {
+                u32 value=sample_lens(1);
+                if (value) {
+                    submit_focal(value,WORD(FOCAL_CONTROL+0x24),output,mode*4+state,style);
+                    native_painted=1;
+                    return;
+                }
+                text="";
+            }
+        }
+    }
+    CALL(0x10523b8du,void,u32,u32,u32,const char *,u32)(kind,widget,item,text,style);
+}
+
 /* Extend only the native focal-length text. The W/T bar and power-zoom
  * capability flags remain under the stock lens controller. Called on the GUI
  * task after the normal pass, so both paths use the same allocated object. */
 __attribute__((noinline)) static void focal_update(u32 output_before)
 {
     /* A power-zoom lens owns the native text, even when the page is hidden. */
-    if (WORD(DISPLAY_SNAPSHOT+0x31c) && WORD(DISPLAY_SNAPSHOT+0x370)) {
+    if (native_power_zoom()) {
         sampled_type=sampled_focal=0;
         focal_object=focal_value=0;
         return;
@@ -67,12 +137,7 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
     }
     u32 output=z72_active_live_output();
     u32 state=BYTE(DISPLAY_SNAPSHOT+0x1a7);
-    u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),op=BYTE(DISPLAY_SNAPSHOT);
-    if (!output || output!=output_before || mode>1 || mode!=mode_before ||
-        BYTE(0xb1821b18u) || WORD(0xb202f728u)!=0xb1821b1cu ||
-        (op!=0 && op!=2 && op!=5) || BYTE(DISPLAY_SNAPSHOT+0x1a6) ||
-        (mode==0 ? state!=0 : state>3) || WORD(0xb181dabcu) ||
-        (menu>=1 && menu<=3) || (playback>=1 && playback<=3)) {
+    if (!output || output!=output_before || mode!=mode_before || !focal_live_context(mode,state)) {
         focal_value=0;
         return;
     }
@@ -91,7 +156,7 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
     u32 layout=mode*4+state;
     if ((!value && !focal_object) ||
         (value && value==focal_value && object==focal_object && output==focal_output && layout==focal_layout &&
-         BYTE(FOCAL_CONTROL+1) && !CALL(0x10551fefu,u32,void)())) return;
+         BYTE(FOCAL_CONTROL+1) && (native_painted || !CALL(0x10551fefu,u32,void)()) && focal_text_current(output))) return;
 
     BYTE(FOCAL_CONTROL)=1;
     BYTE(FOCAL_CONTROL+1)=!!value;
@@ -107,21 +172,9 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
         return;
     }
     if (value && BYTE(FOCAL_CONTROL+1)) {
-        /* Same formatter, dynamic text slot, object and styles as 1052819B.
-         * Read the live property rather than changing the stock snapshot:
-         * that snapshot's PZ field can retain an older focal length. */
-        char text[16];
-        u32 whole=value/10u,part=value%10u;
-        if (part) CALL(0x103fa101u,u32,char *,const char *,u32,u32)(text,"%d.%dmm",whole,part);
-        else CALL(0x103fa101u,u32,char *,const char *,u32)(text,"%dmm",whole);
         WORD(object+0x40)=0x2ed;
         CALL(0x10523373u,void,u32,u32)(FOCAL_WIDGET,0);
-        CALL(0x10523b8du,void,u32,u32,u32,const char *,u32)(19,FOCAL_WIDGET,0,text,
-            output==Z72_EVF_OUTPUT ? 0x2f8 : 1);
-        focal_value=value;
-        focal_object=object;
-        focal_output=output;
-        focal_layout=layout;
+        submit_focal(value,object,output,layout,output==Z72_EVF_OUTPUT ? 0x2f8 : 1);
     } else {
         focal_object=focal_value=0;
     }
@@ -133,6 +186,9 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
 void focal_before_live(void)
 {
     if (++gui_depth==1) {
+        if (focal_submit_hook==Z72_INLINE_BUSY)
+            focal_submit_hook=z72_inline_call_install(&focal_submit_site,(u32)submit_native_focal);
+        native_painted=0;
         output_before=WORD(Z72_ACTIVE_OUTPUT_BITS)&7u;
         mode_before=WORD(0xb25519b8u);
     }

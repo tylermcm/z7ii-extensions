@@ -53,7 +53,7 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
                 event[3]=0x430;
             }
         }
-        if (s->help) z72_menu_help_routes(photo.events[i],EVENTS,EVENTS+Z72_HELP_EXTRA_EVENTS);
+        z72_feature_menu_help(p.feature,photo.rows[row],photo.events[i],EVENTS);
     }
     struct z72_menu_page entry=z72_placement_bind(Z72_HOST_PHOTO,photo.rows,open);
     if (!first->header) *first=entry;

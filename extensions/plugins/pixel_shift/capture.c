@@ -161,8 +161,7 @@ static z72_u32 pixel_card_route(void)
 {
     z72_u32 groups=CALL(0x10496b8bu,z72_u32,void)();
     if (groups==1) return PIXEL_ROUTE_SINGLE;
-    if (groups!=2 || !PIXEL_LOAD(pixel_cal_job) ||
-        CALL(0x1034ffbfu,z72_u32,z72_u32)(0x161a)!=0) return 0;
+    if (groups!=2 || CALL(0x1034ffbfu,z72_u32,z72_u32)(0x161a)!=0) return 0;
     /* Ask the native planner where the current RAW+JPEG pair will go.
      * A split has one file per card; backup has both types on each card. */
     _Alignas(8) z72_u32 plan[10]={2,0,0,0,0,0,1},ids[7]={0};

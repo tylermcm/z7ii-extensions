@@ -81,7 +81,7 @@ static int draw_waveform(u32 orientation)
     if (!output) return 0;
     /* The GUI owns this copy after the producer releases its lock. */
     static waveform_plot plot;
-    if (!waveform_copy(plot,output,orientation,view)) return 0;
+    int have_sample=waveform_copy(plot,output,orientation,view);
     struct z72_lcd_box box=waveform_box(orientation);
     if (!box.w || z72_active_live_output()!=output || histogram_waveform_view()!=view ||
         histogram_lcd_orientation()!=orientation) return 0;
@@ -93,7 +93,8 @@ static int draw_waveform(u32 orientation)
     }
     histogram_rectangle((struct z72_lcd_box){box.x,box.y,1,box.h},orientation,0x2d9);
     histogram_rectangle((struct z72_lcd_box){box.x+box.w-1,box.y,1,box.h},orientation,0x2d9);
-    for (int row=0;row<WAVEFORM_LEVELS;++row) {
+    /* Keep the selected graph visible through gaps in live-frame sampling. */
+    for (int row=0;have_sample && row<WAVEFORM_LEVELS;++row) {
         int y0=box.y+1+(WAVEFORM_LEVELS-1-row)*(box.h-2)/WAVEFORM_LEVELS;
         int y1=box.y+1+(WAVEFORM_LEVELS-row)*(box.h-2)/WAVEFORM_LEVELS;
         for (int col=0;col<WAVEFORM_COLUMNS;) {

@@ -17,6 +17,8 @@ struct z72_photo_af_area {
 };
 int z72_photo_af_prepare(void);
 void z72_photo_af_publish(void);
+int z72_photo_af_movie(void);
+int z72_photo_af_live_ready(void);
 z72_u32 z72_photo_af_count(void);
 z72_u32 z72_photo_af_target(z72_u32 row);
 z72_u32 z72_photo_af_source_row(z72_u32 row);

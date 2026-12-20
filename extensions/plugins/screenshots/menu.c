@@ -13,7 +13,10 @@ typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define BYTE Z72_DISPLAY_BYTE
 #define WORD Z72_DISPLAY_WORD
-enum { SHOT_BUTTONS=(1u<<Z72_F2_NATIVE_BUTTONS)-1u };
+enum {
+    SHOT_BUTTONS=((1u<<Z72_F2_NATIVE_BUTTONS)-1u) |
+        (((1u<<Z72_F2_NAV_BUTTONS)-1u)<<Z72_F2_UP_BUTTON)
+};
 enum { TITLE=0, SAVED=SHOT_SAVED, NO_FRAME=SHOT_NO_FRAME, FAILED=SHOT_FAILED,
        JPEG_UNCONFIRMED=SHOT_JPEG_UNCONFIRMED, BMP_FAILED=SHOT_BMP_FAILED, LABEL_COUNT };
 enum { FORMAT_TITLE, FORMAT_JPEG, FORMAT_BMP, FORMAT_SAVE, FORMAT_LABEL_COUNT };
@@ -47,17 +50,18 @@ static void restore(void)
 
 static u32 target(u32 button)
 {
-    return button<Z72_F2_NATIVE_BUTTONS && (screenshots_buttons()&(1u<<button));
+    return button<Z72_F2_BUTTONS && (screenshots_buttons()&(1u<<button));
 }
 
 static int save(u32 button,u32 assigned)
 {
-    if (button>=Z72_F2_NATIVE_BUTTONS) return 0;
+    if (button>=Z72_F2_BUTTONS || !(SHOT_BUTTONS&(1u<<button))) return 0;
     u32 bit=1u<<button,prior=screenshots_buttons();
     u32 value=assigned ? prior|bit : prior&~bit;
     if (value==prior) return 1;
     if (!extension_settings_save(&config,value)) return 0;
     __atomic_store_n(&buttons,value,__ATOMIC_RELEASE);
+    if (assigned) screenshots_update();
     return 1;
 }
 
@@ -247,7 +251,8 @@ static const struct z72_diagnostics_source diagnostics={"screenshots",screenshot
 static const struct z72_photo_capture_events photo_events={.defer_image=screenshots_defer_image};
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_screenshots={
-    .load_settings=restore,.observe_raw_input=screenshots_input,.observe_display_frame=screenshots_frame,
+    .load_settings=restore,.install_hooks=screenshots_update,
+    .observe_raw_input=screenshots_input,.observe_display_frame=screenshots_frame,
     .after_live=update,.after_live_idle=update,.f2=&action,.resources=&resources,
     .diagnostics=&diagnostics,.photo_events=&photo_events,.setup=&setup
 };

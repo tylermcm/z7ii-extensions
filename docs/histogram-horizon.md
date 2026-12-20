@@ -7,7 +7,7 @@
 - **照片取景**使用 DISP 切到直方图页或水平仪页。启用自定义 DISP 时，后屏仍按每页的「直方图」开关显示所选图表。
 - **视频取景**在待机时用 DISP 切到原厂直方图页。开录和停录后，该页继续显示所选图表。
 
-波形图的横轴对应画面从左到右，纵轴对应从暗到亮。波形读取取景画面的亮度，暂时取不到有效帧时会显示原厂直方图。
+波形图的横轴对应画面从左到右，纵轴对应从暗到亮。波形读取取景画面的亮度。
 
 In **Setup Menu → Exposure graph**, choose **Histogram** or **Waveform**. Histogram is the default. The menu row shows `--`, and the submenu opens on the current selection. Photo and movie modes share the setting stored in `EXTENSIONS/EXPOSURE.CFG` on the card that loaded the module.
 
@@ -42,6 +42,11 @@ On November 10, 2026, the tester confirmed the overlay on the rear screen and in
 ![Histogram, virtual horizon, and framing grid in the Z 7II electronic viewfinder](images/z7ii-histogram-horizon-evf-hardware-2026-11-10.png)
 
 ## 版本更新 / Version history
+
+### v0.36.0
+
+- 修复电子取景器在对焦后偶尔由波形图跳回原厂直方图的问题。取样暂时中断时保留波形图底网，有效采样恢复后继续更新曲线。
+- Fixed an issue where the viewfinder could switch from the waveform to the camera’s histogram after focusing. The waveform grid remains visible during sampling gaps, and the trace resumes when a valid sample arrives.
 
 ### v0.33.1
 

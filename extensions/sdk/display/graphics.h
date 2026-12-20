@@ -15,6 +15,12 @@ int z72_graphics_prepare(void);
 void z72_graphics_publish(void);
 void z72_graphics_native(volatile z72_u32 *message);
 void z72_graphics_draw_content(volatile z72_u32 *message);
+
+/* A synchronous GUI painter can supply its own placement for a group of
+ * LCD graphics commands. The portrait dispatcher consumes only that scope. */
+struct z72_lcd_overlay_layout { z72_u32 orientation; int dx,dy; };
+const struct z72_lcd_overlay_layout *z72_graphics_overlay_layout(void);
+const struct z72_lcd_overlay_layout *z72_graphics_overlay_exchange(const struct z72_lcd_overlay_layout *layout);
 __attribute__((visibility("hidden"))) void z72_graphics_defer_completion(z72_u32 command,z72_u32 result);
 
 /* These operations run inside one synchronous graphics task dispatch. */

@@ -10,6 +10,8 @@
 | 启动方式     | 按住快门释放按钮、按住 AF-ON 按钮、按住快门释放按钮或者 AF-ON 按钮（默认）、持续检测 |
 | 每次拍摄张数 | 1（默认）、2、3、4、5、10、20                                                        |
 
+启动方式右侧的 `AUTO` 表示「持续检测」。在照片拍摄菜单选中「陷阱对焦」并按 `?` 可打开机内帮助。 [菜单帮助与数值显示](menu-help.md)
+
 用 MF 时，把对焦点放在主体上，半按住快门或按住 AF-ON，再转动对焦环。选择「持续检测」时，取景期间无需按住按钮。拍摄一组后，模块等待原厂重新判定失焦并再次合焦。
 
 设置保存在模块加载卡的 `EXTENSIONS/TRAPDEV.CFG`。预拍摄或像素变化拍摄接管快门期间，陷阱对焦暂停。
@@ -23,6 +25,8 @@ At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to 
 | Trap focus        | OFF (default), ON                                                                                      |
 | Start mode        | Hold the shutter button halfway, hold AF-ON, hold either button (default), or use continuous detection |
 | Shots per trigger | 1 (default), 2, 3, 4, 5, 10, 20                                                                        |
+
+`AUTO` in the Start mode value column means continuous detection. Highlight **Trap focus** in the Photo Shooting Menu and press `?` for on-camera help. [Menu help and values](menu-help.md#english)
 
 In MF, place the focus point on the subject. Hold the shutter button halfway or hold AF-ON and turn the focus ring. Continuous detection runs in live view without a held button. After a group of shots, trap focus waits for the camera to register loss of focus and then confirm focus again.
 

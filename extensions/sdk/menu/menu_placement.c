@@ -30,6 +30,8 @@ static const struct z72_placement placements[]={
     P(tracking_reacquire,A,Z72_ANCHOR_END,1),
     P(custom_wide_af,PHOTO,0x22a,0),
     P(people_af,PHOTO,0x22a,1), /* after AF-area mode (Nikon: AF subject detection options) */
+    P(subject_shield,PHOTO,0x22a,2), /* below Enhanced face detection: also a subject-detection AF option */
+    /* 3D LUT: no entry, upstream's Photo slot (no verified Picture Control anchor). */
     /* Starlight view: no entry, upstream's Photo menu slot (owner decision; Nikon
      * has it in Custom d on other bodies, nowhere in the Photo menu). */
     P(screenshots,SETUP,0x795,0), /* after Save/load menu settings (card file utility) */

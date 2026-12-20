@@ -24,10 +24,22 @@ static int bird_fixed_clamp(int value,int low,int high)
 
 static int16_t bird_fixed_activation(int value,int relu)
 {
+#if defined(Z72_BIRD_S4) && defined(__arm__)
+    if (relu) __asm__("usat %0, #13, %1" : "=r"(value) : "r"(value) : "cc");
+    else __asm__("ssat %0, #14, %1" : "=r"(value) : "r"(value) : "cc");
+    return (int16_t)value;
+#else
     return (int16_t)bird_fixed_clamp(value,relu ? 0 : -8192,8191);
+#endif
 }
 
 #ifdef Z72_FIXED_FULL_FRAME
+#ifdef Z72_BIRD_JOINT
+#ifndef BIRD_JOINT_WEIGHTS
+#define BIRD_JOINT_WEIGHTS "bird_joint_weights.h"
+#endif
+#include BIRD_JOINT_WEIGHTS
+#endif
 #ifdef BIRD_CASCADE_TRIAL
 #include "bird_cascade_weights.h"
 #endif

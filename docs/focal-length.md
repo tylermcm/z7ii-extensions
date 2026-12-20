@@ -32,6 +32,11 @@ Local checks execute the native visibility, layout, and formatting paths with mo
 
 ## 版本更新 / Version history
 
+### v0.37.0
+
+- 修复部分转接镜头在照片取景中先显示正确焦距、随后跳回 `0mm` 或反复跳字的问题。原厂控件提交文字前使用实时焦距，镜头短暂上报 `0` 时保留本次连接中最近一次有效读数。已通过 FTZ II 转接 500mm f/5.6 的 Z 7 II 实机验证。
+- Fixed focal length reverting to `0mm` or flickering in photo live view with some adapted lenses. The native widget uses live focal length and keeps the last valid reading for the current lens connection when the adapter briefly reports zero. Verified on a Z 7 II with an FTZ II and a 500mm f/5.6 lens.
+
 ### v0.1.0-preview.54
 
 - 修复自定义水平仪页焦距左侧的防抖图标，图标由「其他信息」控制。[实机记录](custom-disp.md#v010-preview54)

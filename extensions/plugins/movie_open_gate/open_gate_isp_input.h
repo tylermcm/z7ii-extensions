@@ -50,7 +50,7 @@ static int isp_fx_hd_capture(u32 capture)
 {
     return known_ram(capture,0x2796u) && BYTE(capture)==1u && !BYTE(capture+1u) &&
         BYTE(capture+0x168au)==11u && BYTE(capture+0x4d4u)==4u &&
-        BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==5u;
+        BYTE(capture+0x4d5u)==1u && BYTE(capture+0x4d6u)==og_active_rate()->sensor;
 }
 
 /* The calibration builder reads its own dimensions, copied from the
@@ -87,6 +87,7 @@ static void install_isp_calibration_hook(void)
 }
 
 #include "open_gate_mipu.h"
+#include "open_gate_isp_ring.h"
 
 /* 0x102be6b0 uses this ROM row while constructing the ISP's spatial
  * parameters. Keep its origin and node counts and extend the vertical span. */
@@ -162,6 +163,8 @@ static void isp_init_input(u32 engine,u32 config,u32 callback)
                         }
                         mipu_prepare(config,capture);
                         native_pool_prepare(work);
+                        if (load(&mipu_active) && mipu_capture==capture && load(&native_pool_ready))
+                            callback=og_isp_ring_callback(callback);
                     }
                 }
             }

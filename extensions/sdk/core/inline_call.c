@@ -137,7 +137,7 @@ static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 tar
     if (!(target&1u) || (site&1u) || (island&7u) || !code_table() ||
         !mapped(site) || !mapped(site+7u) || !mapped(island) || !mapped(island+7u) ||
         (link ? branch_kind!=0xd000f000u :
-         ((patch->original&0xffffu)!=0xe92du && !narrow_prologue)))
+         ((patch->original&0xffffu)!=0xe92du && branch_kind!=0x9000f000u && !narrow_prologue)))
         return Z72_INLINE_MISMATCH;
 
     /* The entire checked code cache fits within the signed branch range. */

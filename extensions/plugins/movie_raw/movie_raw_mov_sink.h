@@ -14,6 +14,7 @@ static const u32 mov_original[]={
 static u32 mov_sink_state, mov_discarded_bytes;
 
 static u32 mov_open_handle,mov_fs_token;
+static int mov_sink_installed;
 
 /* C 1.70: mirror the mux adapter's lookup at 10474DF2 under its own mutex.
  * The native table initialization clears 0x410 bytes (ten 0x68-byte rows). */
@@ -40,9 +41,10 @@ static int mov_sink_open(const void *context,u32 mode)
 {
     /* The muxer's open wrapper tail-calls this slot. Other open callers pass through. */
     const u32 caller=(u32)__builtin_return_address(0)&~1u;
-    if (caller==MOV_OPEN_RETURN && mode==1u && waiting_for_rec(load(&state)) && !(load(&raw_settings)&1u))
+    const int movie_open=caller==MOV_OPEN_RETURN && mode==1u && movie_selected() && raw_format_supported();
+    if (movie_open && waiting_for_rec(load(&state)) && raw_enabled())
         raw_latch_orientation();
-    if (caller==MOV_OPEN_RETURN && mode==1u &&
+    if (movie_open &&
         waiting_for_rec(load(&state)) && RECORD_ONLY() && !load(&stop_requested)
     ) {
         u32 expected=MOV_SINK_WAITING;
@@ -50,8 +52,8 @@ static int mov_sink_open(const void *context,u32 mode)
                                         __ATOMIC_ACQ_REL,__ATOMIC_RELAXED)) return MOV_SINK_HANDLE;
     }
     const int handle=CALL(mov_original[0],int,const void *,u32)(context,mode);
-    if (caller==MOV_OPEN_RETURN && mode==1u && !(load(&raw_settings)&0x11u)) {
-        publish(&mov_fs_token,handle<0 ? 0u : mov_file_token((u32)handle));
+    if (movie_open && handle>=0 && !(load(&raw_settings)&0x11u)) {
+        publish(&mov_fs_token,mov_file_token((u32)handle));
         publish(&mov_open_handle,(u32)handle+1u);
     }
     return handle;
@@ -93,21 +95,38 @@ static int mov_sink_flush(int handle)
     return load(&mov_sink_state)==MOV_SINK_ACTIVE ? handle : -1;
 }
 
+/* The RAW card worker alone installs and restores this table. */
+static const u32 mov_replacement[]={
+    (u32)mov_sink_open, (u32)mov_sink_close, 0x105adb23u,
+    (u32)mov_sink_write, (u32)mov_sink_seek, (u32)mov_sink_flush
+};
+
 static int mov_sink_install(void)
 {
     u32 *const slots=(u32 *)MOV_FILE_CALLBACKS;
-    const u32 replacement[]={
-        (u32)mov_sink_open, (u32)mov_sink_close, mov_original[2],
-        (u32)mov_sink_write, (u32)mov_sink_seek, (u32)mov_sink_flush
-    };
-    const u32 count=sizeof(replacement)/sizeof(*replacement);
-    const u32 *expected=load(slots)==replacement[0] ? replacement : mov_original;
+    const u32 count=sizeof(mov_replacement)/sizeof(*mov_replacement);
+    const u32 *expected=load(slots)==mov_replacement[0] ? mov_replacement : mov_original;
     for (u32 i=0;i<count;++i)
         if (load(slots+i)!=expected[i]) return 0;
     if (expected==mov_original) {
         /* Publish open last, after a synthetic handle can be served by every writer callback. */
         for (u32 i=count;i>0;--i)
-            if (replacement[i-1]!=mov_original[i-1]) publish(slots+i-1,replacement[i-1]);
+            if (mov_replacement[i-1]!=mov_original[i-1]) publish(slots+i-1,mov_replacement[i-1]);
     }
+    mov_sink_installed=1;
     return 1;
+}
+
+static void mov_sink_uninstall(void)
+{
+    if (!mov_sink_installed) return;
+    /* Restore open first. The card worker calls this after native recording and
+     * any synthetic handle have closed. */
+    u32 *const slots=(u32 *)MOV_FILE_CALLBACKS;
+    for (u32 i=0;i<sizeof(mov_replacement)/sizeof(*mov_replacement);++i) {
+        u32 expected=mov_replacement[i];
+        if (expected!=mov_original[i])
+            __atomic_compare_exchange_n(slots+i,&expected,mov_original[i],0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+    }
+    mov_sink_installed=0;
 }

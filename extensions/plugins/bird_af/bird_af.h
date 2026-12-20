@@ -15,6 +15,9 @@ static inline int bird_af_focus_supported(z72_u32 mode)
 }
 
 extern __attribute__((visibility("hidden"))) const struct z72_subject_af_detector bird_detector;
+#ifdef Z72_BIRD_S4
+extern const struct z72_diagnostics_source bird_timing_diagnostics;
+#endif
 int bird_af_prepare(void);
 static inline void bird_af_set_area(z72_u32 area) { z72_subject_af_set(&bird_detector,area); }
 

@@ -77,17 +77,24 @@ FEATURES = {
     "z72_open_gate_playback": ("movie_open_gate/playback.c",),
     "z72_movie_bitrate": ("movie_bitrate/bitrate.c", "movie_bitrate/settings.c"),
     "z72_inverted_playback": ("inverted_playback/rotation.c", "inverted_playback/menu.c", "inverted_playback/draw.c"),
+    "z72_burst_playback": ("burst_playback/burst.c",),
     "z72_filtered_playback": ("filtered_playback/catalog.c", "filtered_playback/menu.c", "filtered_playback/settings.c"),
     "z72_portrait_display": ("portrait_display/layout.c", "portrait_display/draw.c",
                              "portrait_display/input.c", "portrait_display/menu.c"),
-    "z72_flexible_color": ("flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c"),
+    "z72_flexible_color": (
+        "flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c", "live_lut/isp_peer.c",
+        "flexible_color/shooting_menu.c", "flexible_color/lut_menu.c", "live_lut/full_master.c",
+    ),
     "z72_starlight_view": ("starlight_view/boost.c", "starlight_view/menu.c"),
     "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c"),
+    "z72_release_mode": ("release_mode/settings.c",),
+    "z72_shoulder_countdown": ("shoulder_countdown/countdown.c",),
     "z72_pixel_shift": ("pixel_shift/capture.c", "pixel_shift/menu.c", "pixel_shift/nef.c", "pixel_shift/settings.c"),
     "z72_pre_capture": ("pre_capture/capture.c", "pre_capture/menu.c"),
     "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/settings.c"),
     "z72_photo_highlights": ("photo_highlights/display.c", "photo_highlights/menu.c", "photo_highlights/settings.c"),
     "z72_focal_length": ("focal_length/display.c", "focal_length/menu.c"),
+    "z72_focus_distance": ("focus_distance/display.c",),
     "z72_framing_grid": ("framing_grid/grid.c", "framing_grid/menu.c", "framing_grid/guides.c"),
     "z72_histogram_horizon": ("histogram_horizon/histogram.c", "histogram_horizon/rotation.c",
                               "histogram_horizon/waveform.c", "histogram_horizon/menu.c"),
@@ -114,6 +121,7 @@ FEATURES = {
     # Reacquisition consumes the live session published by subject_tracking.
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
     "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
+    "z72_subject_shield": ("subject_shield/menu.c",),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),
     # Bird AF also supplies a subject option for the custom wide-area presets.
@@ -160,7 +168,7 @@ def build_wireless(directory):
                       for _, _, names in units for name in names)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=()):
+def build(*, defines=("Z72_BIRD_S4",)):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
     with tempfile.TemporaryDirectory(prefix="z72-feature-registry-") as temp:
@@ -213,7 +221,7 @@ def main():
         print(f"{args.slave_output} ({len(slave)} bytes, BSS {slave_report['bss_bytes']} bytes)")
 
 
-def build_slave():
+def build_slave(*, defines=("Z72_BIRD_S4",)):
     plugins = EXTENSIONS / "plugins"
     with tempfile.TemporaryDirectory(prefix="z72-slave-models-") as temp:
         registry = Path(temp) / "slave_models.c"
@@ -222,9 +230,13 @@ def build_slave():
         registry.write_text('#include "subject_af_peer.h"\n' + declarations +
                             "z72_subject_af_infer *const z72_subject_af_slave_models[Z72_SUBJECT_AF_MODEL_COUNT]={\n" +
                             entries + "};\n", encoding="ascii")
+        isp_sources = ()
+        if "z72_flexible_color" in FEATURES:
+            isp_sources = (plugins / "live_lut/direct_isp_slave.c", plugins / "live_lut/still_jpeg.c")
+            defines = (*defines, "Z72_ISP_SLAVE_SERVICE")
         return module.build(SDK / "core/subject_af_slave.c", *(plugins / path for _, path, _ in SLAVE_MODELS),
-                            registry, slave=True, sdk_dir=SDK, include_dirs=(SDK / "core",),
-                            defines=("Z72_SUBJECT_AF_SLAVE",))
+                            registry, *isp_sources, slave=True, sdk_dir=SDK, include_dirs=(SDK / "core",),
+                            defines=("Z72_SUBJECT_AF_SLAVE", *defines))
 
 
 if __name__ == "__main__":

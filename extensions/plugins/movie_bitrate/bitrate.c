@@ -6,6 +6,14 @@
 #include "movie_menu.h"
 #include "settings.h"
 #include "setup_switch.h"
+#include "../movie_open_gate/open_gate.h"
+
+/* The standalone bitrate test does not link the Open Gate feature. */
+__attribute__((weak)) int z72_open_gate_matches_bitrate_rate(z72_u32 rate)
+{
+    (void)rate;
+    return 0;
+}
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -46,6 +54,7 @@ static enum z72_inline_result hook_result;
 static const char *last_profile_change="none";
 static struct {
     u32 valid,mode_index,dimensions,timescale,frame_duration,profile,peak,average;
+    u32 open_gate;
 } last_record;
 static u32 record_lock;
 
@@ -62,9 +71,12 @@ static void *copy_profile(const unsigned char *request,struct video_mode *output
     const struct video_mode *table=(const struct video_mode *)MODE_TABLE;
     void *result=CALL(0x10360f44u,void *,void *,const void *,u32)(output,&table[index],sizeof(*output));
     u32 profile=z72_bitrate_profile();
-    /* Open Gate uses an internal 1080/25 mode while it owns the pipeline. */
+    const int record_lookup=caller==RECORD_LOOKUP_RETURN;
     const int stock_pipeline=!z72_movie_mode_claimed(Z72_MOVIE_OPEN_GATE);
-    if (stock_pipeline && profile && index<sizeof(bitrate_overrides)/sizeof(bitrate_overrides[0]) &&
+    /* Only the recording constructor passes rates to the expanded H.264 encoder. */
+    const int open_gate=record_lookup && !stock_pipeline && request[0]==1u &&
+        z72_open_gate_matches_bitrate_rate(request[1]);
+    if ((stock_pipeline || open_gate) && profile && index<sizeof(bitrate_overrides)/sizeof(bitrate_overrides[0]) &&
         bitrate_overrides[index].peak &&
         request[0]==bitrate_overrides[index].size && request[1]==bitrate_overrides[index].rate &&
         request[2]==0 &&
@@ -74,7 +86,7 @@ static void *copy_profile(const unsigned char *request,struct video_mode *output
         output->average=1000000u*bitrate_overrides[index].average;
     }
     /* The recording format constructor shares this lookup with estimates. */
-    if (stock_pipeline && caller==RECORD_LOOKUP_RETURN &&
+    if ((stock_pipeline || open_gate) && record_lookup &&
         !__atomic_exchange_n(&record_lock,1,__ATOMIC_ACQUIRE)) {
         last_record.valid=1;
         last_record.mode_index=index;
@@ -84,6 +96,7 @@ static void *copy_profile(const unsigned char *request,struct video_mode *output
         last_record.profile=profile;
         last_record.peak=output->peak;
         last_record.average=output->average;
+        last_record.open_gate=open_gate;
         __atomic_store_n(&record_lock,0,__ATOMIC_RELEASE);
     }
     return result;
@@ -197,6 +210,7 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"last_frame_duration",snapshot.frame_duration);
     z72_diagnostics_u32(log,"last_lookup_peak_bps",snapshot.peak);
     z72_diagnostics_u32(log,"last_lookup_average_bps",snapshot.average);
+    z72_diagnostics_u32(log,"last_open_gate",snapshot.open_gate);
 }
 
 static const struct z72_diagnostics_source diagnostics={"video_bitrate",collect};

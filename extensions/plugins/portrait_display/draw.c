@@ -406,10 +406,17 @@ static u32 portrait_text(volatile u32 *message,enum page page,u32 orientation)
         (hint || dial || adjust || toast || tracking_hint) && message[4]==Z72_GRAPHICS_FAMILY+0x34);
 }
 
-static u32 focus_color(u32 color)
+static u32 focus_marker(u32 color,struct z72_lcd_box box)
 {
     u32 r=color>>24, g=(color>>16)&255u, b=(color>>8)&255u;
-    return (r>=0xc0u && g<0x80u && b<0x60u) || (r<0x40u && g>=0xc0u && b<0x40u);
+    if (r>=0xc0u && g<0x80u && b<0x60u) {
+        /* The red low-battery glyph shares the AF colour. Its foreground
+         * and outline occupy the same 60x32 native LCD slot (0xb2bb22e8). */
+        if (box.x>=2 && box.x+box.w<=62 && box.y>=396 && box.y+box.h<=428 &&
+            box.w>32 && box.h>0) return 0;
+        return 1;
+    }
+    return r<0x40u && g>=0xc0u && b<0x40u;
 }
 
 static u32 consume_draw(volatile u32 *message)
@@ -419,19 +426,75 @@ static u32 consume_draw(volatile u32 *message)
     return 1;
 }
 
+static u32 overlay_draw(volatile u32 *message,u32 command,const struct z72_lcd_overlay_layout *layout)
+{
+    u32 words;
+    switch (command) {
+    case 0x13: words=8; break;
+    case 0x16: case 0x17: words=7; break;
+    case 0x19: words=19; break;
+    case 0x1a: words=25; break;
+    default: return 0;
+    }
+    if (message[3]!=Z72_GRAPHICS_COMPLETE || !ram_words(message[5],words)) return 0;
+    const volatile u32 *source=(const volatile u32 *)message[5];
+    struct z72_lcd_box box;
+    u32 image=command==0x19 || command==0x1a,payload[25];
+    for (u32 i=0;i<words;++i) payload[i]=source[i];
+    if (image) {
+        int x=(short)payload[6],y=(short)(payload[6]>>16);
+        int w=(short)payload[7]-x,h=(short)(payload[7]>>16)-y;
+        int sw=(short)payload[5]-(short)payload[4],sh=(short)(payload[5]>>16)-(short)(payload[4]>>16);
+        if (payload[0]>1 || sw<=0 || sh<=0 || sw>LCD_W || sh>LCD_H) return 0;
+        if (payload[0]==1) { w=sw; h=sh; }
+        box=(struct z72_lcd_box){x+layout->dx,y+layout->dy,w,h};
+        box=z72_lcd_rotate_box(box,layout->orientation);
+        u32 angle=(draw_rotation(layout->orientation)+(payload[16]&0xffffu))%360u;
+        if (command==0x19 && (angle==90 || angle==270)) box=quarter_turn_image_box(box,sw,sh,angle);
+        payload[0]=0;
+        payload[6]=(u32)(unsigned short)box.x|((u32)(unsigned short)box.y<<16);
+        payload[7]=(u32)(unsigned short)(box.x+box.w)|((u32)(unsigned short)(box.y+box.h)<<16);
+        payload[16]=(payload[16]&0xffff0000u)|angle;
+    } else {
+        box=(struct z72_lcd_box){(int)payload[0]+layout->dx,
+            LCD_H-(int)payload[1]-(int)payload[3]+layout->dy,(int)payload[2],(int)payload[3]};
+        box=z72_lcd_rotate_box(box,layout->orientation);
+        payload[0]=box.x;
+        payload[1]=LCD_H-box.y-box.h;
+        payload[2]=box.w;
+        payload[3]=box.h;
+    }
+    u32 local[7];
+    for (u32 i=0;i<7;++i) local[i]=message[i];
+    local[3]=(u32)z72_graphics_defer_completion;
+    local[5]=(u32)payload;
+    z72_graphics_draw_content(local);
+    message[6]=local[6];
+    CALL(Z72_GRAPHICS_COMPLETE,void,u32,u32)(0x42010062u,local[6]);
+    return 1;
+}
+
 u32 portrait_draw(volatile u32 *message)
 {
     u32 command=message[4]-Z72_GRAPHICS_FAMILY;
     if (command>=Z72_GRAPHICS_CODE_COUNT) return 0;
-    u32 lcd=(WORD(DISPLAY_OUTPUTS)&7u)==Z72_LCD_OUTPUT && z72_active_live_output()==Z72_LCD_OUTPUT;
+    enum page scene=current_page();
+    u32 lcd=(WORD(DISPLAY_OUTPUTS)&7u)==Z72_LCD_OUTPUT;
+    u32 live_lcd=lcd && z72_active_live_output()==Z72_LCD_OUTPUT;
     u32 target=BYTE(DRAW_TARGET),words;
-    enum page page=lcd ? current_page() : OTHER;
+    const struct z72_lcd_overlay_layout *overlay=z72_graphics_overlay_layout();
+    if (overlay && live_lcd && target==2)
+        return overlay->orientation ? overlay_draw(message,command,overlay) : 0;
+    /* The native display switch can repaint the i menu before restoring
+     * the live-view scene. Route menu drawing by the selected output. */
+    lcd=(grid_page(scene) || setting_page(scene)) ? lcd : live_lcd;
+    enum page page=lcd ? scene : OTHER;
     u32 live_canvas=page==LIVE && target==2;
     if (page!=NATIVE_SCREEN && !rotation_enabled()) page=OTHER;
     u32 grid=grid_page(page);
     u32 adjust=adjustment_orientation();
-    if (page!=LIVE_ADJUST && adjust && (!lcd || page==NATIVE_SCREEN || target==2)) {
-        if (lcd && page!=NATIVE_SCREEN && is_rotated(adjust)) {
+    if (page!=LIVE_ADJUST && adjust && (!live_lcd || page==NATIVE_SCREEN || target==2)) {
+        if (live_lcd && page!=NATIVE_SCREEN && is_rotated(adjust)) {
             struct z72_lcd_box panel={ADJUST_LEFT,ADJUST_TOP,ADJUST_RIGHT-ADJUST_LEFT,ADJUST_BOTTOM-ADJUST_TOP};
             struct z72_lcd_box confirm=adjust_confirm;
             if (is_portrait(adjust)) {
@@ -453,7 +516,9 @@ u32 portrait_draw(volatile u32 *message)
         clear_band(dial_area,dial_orientation);
         dial_orientation=0;
     }
-    if (page==OTHER || page==NATIVE_SCREEN || live_page(page)) reset_menu_layout();
+    /* The output can switch to the EVF while the i menu is still open. */
+    if (scene==NATIVE_SCREEN || live_page(scene) ||
+        (page==OTHER && (!rotation_enabled() || !menu_app_active()))) reset_menu_layout();
     u32 layout=page==LIVE ? z72_lcd_live_orientation() : menu_orientation();
     if (live_canvas) {
         u32 inverted=page==LIVE && layout==UPSIDE_DOWN;
@@ -462,7 +527,7 @@ u32 portrait_draw(volatile u32 *message)
             clear_band((struct z72_lcd_box){0,0,LCD_W,LCD_H},UPSIDE_DOWN);
             live_inverted=inverted;
         }
-    } else if (page==NATIVE_SCREEN || !lcd) live_inverted=0;
+    } else if (page==NATIVE_SCREEN || !live_lcd) live_inverted=0;
     if (grid && is_portrait(layout) && target==1 && command==0x17 &&
         message[3]==Z72_GRAPHICS_COMPLETE && ram_words(message[5],7)) {
         const volatile u32 *rect=(const volatile u32 *)message[5];
@@ -481,7 +546,7 @@ u32 portrait_draw(volatile u32 *message)
             layout=is_rotated(orientation) ? orientation : LANDSCAPE_LAYOUT;
             set_adjustment_orientation(layout);
         }
-    } else if (!layout && (page==SETTING || (grid && orientation==UPSIDE_DOWN))) {
+    } else if (!layout && (page==SETTING || (grid && is_rotated(orientation)))) {
         layout=is_rotated(orientation) ? orientation : LANDSCAPE_LAYOUT;
         set_menu_orientation(layout);
     }
@@ -543,8 +608,8 @@ u32 portrait_draw(volatile u32 *message)
         }
         stock=(struct z72_lcd_box){x,LCD_H-y-h,w,h};
     }
-    if (!toast && live_page(page) && ((image && command!=0x1c && focus_color(source[8])) ||
-        (command==0x13 && focus_color(source[4]))) && !movie_meter_segment(stock)) return 0;
+    if (!toast && live_page(page) && ((image && command!=0x1c && focus_marker(source[8],stock)) ||
+        (command==0x13 && focus_marker(source[4],stock))) && !movie_meter_segment(stock)) return 0;
     struct z72_lcd_box meter;
     if (!toast && page==LIVE && !image && movie_meter_label(stock,&meter,layout)) return 0;
 

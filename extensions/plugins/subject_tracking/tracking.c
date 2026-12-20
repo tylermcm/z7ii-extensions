@@ -54,12 +54,6 @@ static int remember(u32 value)
     return 1;
 }
 
-static void restore(void)
-{
-    stored=extension_settings_select(&cfg)==1;
-    resume_pending=stored;
-}
-
 static int available(void)
 {
     return !WORD(0xb25519b8u) && CALL(0x1063c7d5u,u32,u32)(TRACK_MODE)==TRACK_AF_C;
@@ -93,11 +87,25 @@ static void disarm(void)
     u32 was_selected=is_selected(),owned=owned_reticle;
     set_selected(0);
     owned_reticle=resume_pending=poll_after=0;
-    if (was_selected && !WORD(0xb25519b8u)) {
+    if (was_selected && !z72_photo_af_movie()) {
         if (backed()) CALL(TRACK_EXIT,u32,u32)(TRACK_EXIT_KEY);
         else if (owned) CALL(TRACK_CANCEL,u32,void)();
     }
 }
+
+static int restore(const u32 *words,u32 count)
+{
+    (void)count;
+    disarm();
+    stored=resume_pending=words[0];
+    return 1;
+}
+
+static const u32 defaults[]={0};
+static const struct extension_settings_profile profiles[]={
+    {.file=&cfg,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=1u},
+    {0},
+};
 
 static int leave(void)
 {
@@ -126,16 +134,23 @@ static int select_tracking(void)
 
 static void update(void)
 {
+    if ((is_selected() || resume_pending) && z72_photo_af_movie()) {
+        /* The movie transition owns the native reticle. End only our session. */
+        set_selected(0);
+        owned_reticle=poll_after=0;
+        resume_pending=1;
+        hide_tracking_hints(0);
+        return;
+    }
     if ((!is_selected() && !resume_pending) || !tracking_live()) {
         hide_tracking_hints(0);
         return;
     }
     if (resume_pending) {
         /* Wait for a live photo GUI and the camera's own AF settings. */
-        if (WORD(0xb25519b8u) || !CALL(0x1052336bu,u32,void)()) return;
+        if (!z72_photo_af_live_ready() || !available() || !backed() || z72_photo_af_selected_target()) return;
         resume_pending=0;
-        set_selected(available() && backed());
-        if (!is_selected()) { remember(0); return; }
+        set_selected(1);
     }
     if (!available() || !backed()) {
         hide_tracking_hints(0);
@@ -188,6 +203,6 @@ static const struct z72_icon_resource image={0x100,sizeof(tracking_foreground),{
 static void bind(u32 label,u32 icon) { (void)label; areas[0].icon=icon; }
 static const struct z72_menu_resources resources={.icons=1,.images=&image,.bind=bind};
 __attribute__((visibility("hidden"))) const struct z72_feature z72_subject_tracking={
-    .photo_af=areas,.resources=&resources,.load_settings=restore,.prepare_hooks=ready,
+    .photo_af=areas,.resources=&resources,.settings_profiles=profiles,.prepare_hooks=ready,
     .update_live=update,.consume_live_key=handle_key
 };

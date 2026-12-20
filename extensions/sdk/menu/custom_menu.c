@@ -321,7 +321,7 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
                  * none. Reuse its Setup-only (already inert) 0x148 slot. */
                 if (event[0]==0x148 && !event[1]) { event[0]=0x2cc; event[1]=(u32)touch; event[3]=0x430; }
             }
-            if (s->help) z72_menu_help_routes(custom.events[ordinal],Z72_MENU_EVENTS,Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
+            z72_feature_menu_help(p.feature,custom.rows[p.row],custom.events[ordinal],Z72_MENU_EVENTS);
             custom.maps[p.row]=(u32)custom.events[ordinal++];
         }
         struct z72_menu_page p=z72_placement_bind(h,custom.rows,open_custom_child);

@@ -174,16 +174,14 @@ static u32 portrait_nav(u32 direction)
     u32 current=CALL(0x10601e77,u32,void)();
     if (current>=12) return stock(direction);
 
-    /* Stock direction order is up, down, right, left. */
-    int x=(int)(current%4), y=(int)(current/4);
+    /* Stock direction order is up, down, right, left. In portrait,
+     * horizontal movement follows item order across row boundaries. */
     int sign=layout==2 ? 1 : -1;
-    int dx=direction==0 ? sign : direction==1 ? -sign : 0;
-    int dy=direction==2 ? sign : direction==3 ? -sign : 0;
-    u32 target;
+    int step=(direction<2 ? 1 : 4)*sign;
+    if (direction&1u) step=-step;
+    u32 target=current;
     for (;;) {
-        x=(x+dx+4)%4;
-        y=(y+dy+3)%3;
-        target=(u32)(y*4+x);
+        target=(u32)(((int)target+step+12)%12);
         if (target==current) break;
         u32 item[2];
         CALL(0x1060262b,void,u32 *,u32)(item,target);

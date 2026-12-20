@@ -21,7 +21,7 @@ static const unsigned char option_arguments[][OPTION_ROWS]={
     {0,1,2},{0,1,2},{6,5,4,3,2,1,0}
 };
 static const u32 option_headers[]={0xb1850b7cu,0xb1850b94u,0xb1850bacu};
-static u32 assignments,button,option_group,option_role;
+static u32 assignments,nav_assignments[Z72_F2_NAV_BUTTONS],button,option_group,option_role;
 
 struct fn_menu_header {
     u32 header[6],title[24],callbacks[5];
@@ -55,30 +55,50 @@ static const u32 *stock_row(u32 row)
     return (const u32 *)WORD(header+12)+7*index;
 }
 
+static int valid_value(u32 value)
+{
+    if (!value) return 1;
+    u32 role=(value&Z72_FN_ROLE_MASK)-1,aux=value>>Z72_FN_ARGUMENT_SHIFT;
+    u32 kind=option_kind(role);
+    return role_row(role)!=Z72_F2_STOCK_ROWS && aux<(kind<3 ? option_counts[kind] : 1u);
+}
+
 static int valid(u32 word)
 {
-    if (word>>(Z72_FN_FIELD_BITS*Z72_F2_EXTRA_BUTTONS)) return 0;
-    for (u32 i=0;i<Z72_F2_EXTRA_BUTTONS;++i) {
+    if (word>>(Z72_FN_FIELD_BITS*Z72_F2_LEGACY_EXTRA_BUTTONS)) return 0;
+    for (u32 i=0;i<Z72_F2_LEGACY_EXTRA_BUTTONS;++i) {
         u32 value=(word>>(Z72_FN_FIELD_BITS*i))&((1u<<Z72_FN_FIELD_BITS)-1);
-        if (!value) continue;
-        u32 role=(value&Z72_FN_ROLE_MASK)-1,aux=value>>Z72_FN_ARGUMENT_SHIFT;
-        u32 kind=option_kind(role);
-        if (role_row(role)==Z72_F2_STOCK_ROWS || aux>=(kind<3 ? option_counts[kind] : 1u)) return 0;
+        if (!valid_value(value)) return 0;
     }
     return 1;
 }
 
+static int valid_nav(const u32 *values,u32 count)
+{
+    if (count!=Z72_F2_NAV_BUTTONS) return 0;
+    for (u32 i=0;i<count;++i)
+        if (!valid_value(values[i]) || z72_fn_image_role((values[i]&Z72_FN_ROLE_MASK)-1)) return 0;
+    return 1;
+}
+
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("FNKEYS",0x314e464bu,valid);
+static struct extension_settings_file nav_settings=Z72_EXTENSION_SETTINGS("NAVKEYS",0x3156414eu,0);
 
 void z72_fn_load(void)
 {
     int value=extension_settings_select(&settings);
     __atomic_store_n(&assignments,value<0 ? 0 : (u32)value,__ATOMIC_RELEASE);
+    u32 nav[Z72_F2_NAV_BUTTONS]={0};
+    extension_settings_load_record(&nav_settings,nav,Z72_F2_NAV_BUTTONS,valid_nav);
+    for (u32 i=0;i<Z72_F2_NAV_BUTTONS;++i)
+        __atomic_store_n(&nav_assignments[i],nav[i],__ATOMIC_RELEASE);
 }
 
 static u32 target(u32 key)
 {
     if (key<Z72_F2_NATIVE_BUTTONS || key>=Z72_F2_BUTTONS) return 0;
+    if (key>=Z72_F2_UP_BUTTON)
+        return __atomic_load_n(&nav_assignments[key-Z72_F2_UP_BUTTON],__ATOMIC_ACQUIRE);
     u32 shift=Z72_FN_FIELD_BITS*(key-Z72_F2_NATIVE_BUTTONS);
     return (__atomic_load_n(&assignments,__ATOMIC_ACQUIRE)>>shift)&((1u<<Z72_FN_FIELD_BITS)-1);
 }
@@ -86,6 +106,16 @@ static u32 target(u32 key)
 static int save(u32 key,u32 value)
 {
     if (key<Z72_F2_NATIVE_BUTTONS || key>=Z72_F2_BUTTONS) return 0;
+    if (key>=Z72_F2_UP_BUTTON) {
+        u32 index=key-Z72_F2_UP_BUTTON,nav[Z72_F2_NAV_BUTTONS];
+        for (u32 i=0;i<Z72_F2_NAV_BUTTONS;++i)
+            nav[i]=__atomic_load_n(&nav_assignments[i],__ATOMIC_ACQUIRE);
+        if (nav[index]==value) return 1;
+        nav[index]=value;
+        if (!extension_settings_save_record(&nav_settings,nav,Z72_F2_NAV_BUTTONS,valid_nav)) return 0;
+        __atomic_store_n(&nav_assignments[index],value,__ATOMIC_RELEASE);
+        return 1;
+    }
     u32 shift=Z72_FN_FIELD_BITS*(key-Z72_F2_NATIVE_BUTTONS);
     u32 old=__atomic_load_n(&assignments,__ATOMIC_ACQUIRE);
     u32 next=(old&~(((1u<<Z72_FN_FIELD_BITS)-1)<<shift))|(value<<shift);
@@ -145,9 +175,10 @@ static u32 open_options(u32 key,u32 value)
     return z72_setup_menu_open(option_page.header,option_page.callbacks);
 }
 
-static struct z72_f2_stock_choice stock_choice(u32 row)
+static struct z72_f2_stock_choice stock_choice(u32 key,u32 row)
 {
     u32 role=roles[row];
+    if (key>=Z72_F2_UP_BUTTON && z72_fn_image_role(role)) return (struct z72_f2_stock_choice){0};
     return (struct z72_f2_stock_choice){
         .row=stock_row(row),.value=role==HEADING ? 0 : role+1,
         .open=option_kind(role)<3 ? open_options : 0

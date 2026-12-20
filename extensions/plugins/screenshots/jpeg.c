@@ -378,12 +378,9 @@ int screenshots_save_jpeg(unsigned char *bitmap,u32 width,u32 height,int gui_onl
     if (year<1980 || year>2107 || !date[2] || date[2]>12 || !date[3] || date[3]>31 ||
         date[4]>23 || date[5]>59 || date[6]>59) return jpeg_result(JPEG_DATE,0);
 
-    /* After composing, unused space after the bitmap can host the codec. */
-    u32 used=(SHOT_HEADER+width*height*4+63u)&~63u;
-    void *owner=0;
-    struct jpeg_workspace *work=used<=SHOT_BMP_CAPACITY &&
-        sizeof(*work)<=SHOT_BMP_CAPACITY-used ? (void *)(bitmap+used) : nx_alloc(sizeof(*work),&owner);
-    if (!work) return jpeg_result(JPEG_WORKSPACE,0);
+    struct shot_buffer workspace;
+    if (!screenshots_alloc(&workspace,sizeof(struct jpeg_workspace))) return jpeg_result(JPEG_WORKSPACE,0);
+    struct jpeg_workspace *work=(void *)workspace.pixels;
     const struct jpeg_pixels pixels={bitmap+SHOT_HEADER,width,height,gui_only};
     u32 thumb=shot_preview(work,&pixels,&metadata,160,120,work->thumb,sizeof(work->thumb));
     u32 small=thumb ? shot_preview(work,&pixels,&metadata,640,424,work->small,sizeof(work->small)) : 0;
@@ -406,7 +403,7 @@ int screenshots_save_jpeg(unsigned char *bitmap,u32 width,u32 height,int gui_onl
         success=shot_store(work->context,&metadata,segments,drive,gui_only);
     } else jpeg_result(JPEG_ENCODE,0);
     stream.data=0;
-    if (owner) CALL(0x1034fe7fu,void,void *)(owner);
+    screenshots_free(&workspace);
     return success;
 }
 

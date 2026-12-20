@@ -1,0 +1,1 @@
+enum { BF_RADIUS=32, BF_HOLD=0, BF_WEAK=64 };

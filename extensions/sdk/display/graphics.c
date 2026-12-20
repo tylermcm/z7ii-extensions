@@ -11,6 +11,17 @@ static int has_draw;
 static u32 content_count;
 static u32 (*content[Z72_FEATURE_COUNT])(volatile u32 *);
 static u32 (*lcd_layout)(volatile u32 *);
+static const struct z72_lcd_overlay_layout *overlay_layout;
+
+const struct z72_lcd_overlay_layout *z72_graphics_overlay_layout(void)
+{
+    return __atomic_load_n(&overlay_layout,__ATOMIC_ACQUIRE);
+}
+
+const struct z72_lcd_overlay_layout *z72_graphics_overlay_exchange(const struct z72_lcd_overlay_layout *layout)
+{
+    return __atomic_exchange_n(&overlay_layout,layout,__ATOMIC_ACQ_REL);
+}
 
 void z72_graphics_native(volatile u32 *message)
 {

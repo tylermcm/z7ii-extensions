@@ -1,16 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 #include "filter.h"
+#include "../burst_playback/burst.h"
 #define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
 #define WORD(a) (*(volatile z72_u32 *)(a))
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 enum {
-    METADATA_FILTER=0x8000, NATIVE_ATTRIBUTES=0xfff,
-    NATIVE_FOUND=0x042b0080, NATIVE_NO_MATCH=0x042b0083
+    METADATA_FILTER=0x8000, CHECK_PROTECTION=0x4000, NATIVE_ATTRIBUTES=0xfff,
+    NATIVE_FOUND=0x042b0080, NATIVE_NO_MATCH=0x042b0083,
+    DATE_FOUND=0x043a0080, DATE_NO_MATCH=0x043a0084, DATE_FALLBACK=0
 };
 
 /* Image-control dispatch is serialized. All queries in one request use the same settings. */
 static z72_u32 playback_settings;
+static int grouping;
 static z72_u32 ordinal_in_progress;
 static _Alignas(4) unsigned char ordinal_view[0x3f0];
 
@@ -21,6 +24,7 @@ static _Alignas(4) unsigned char ordinal_view[0x3f0];
  * slideshows and capture-source playback retain their original conditions. */
 static z72_u32 ordinary_query(const unsigned char *spec)
 {
+    if (grouping) return burst_browsing(spec[0x1a]);
     return (playback_settings&Z72_FILTER_ENABLED) && spec[0x1a]==1 &&
            (spec[0x26]==0 || spec[0x26]==4) && !WORD(0xb188b580u);
 }
@@ -29,6 +33,7 @@ static void query_filter(unsigned char *spec)
 {
     if ((z72_u32)spec<0xb0000000u || (z72_u32)spec>0xbfffffcfu || !ordinary_query(spec))
         return;
+    if (grouping && spec[0x26]!=0 && spec[0x26]!=4) return;
     unsigned short *rating=(unsigned short *)(spec+0x28);
     z72_u32 mask=(playback_settings>>Z72_RATING_SHIFT)&RATING_ALL;
     z72_u32 media=(playback_settings>>Z72_MEDIA_SHIFT)&3;
@@ -43,15 +48,35 @@ static void query_filter(unsigned char *spec)
     }
 }
 
-static void build_filter(unsigned char *spec,void *descriptor,unsigned short *filter)
+static int use_native_protection(unsigned char *descriptor,z72_u32 protection)
+{
+    unsigned char mode=descriptor[0x10],flags=descriptor[0x11];
+    /* Mode 3 includes unmarked and protected items. Mode 7 includes all
+     * attribute classes. Intersect those queries with the protection bit. */
+    if (mode!=3 && mode!=7) return 0;
+    if (protection==1) {
+        descriptor[0x10]=2;
+        if (mode==7) descriptor[0x11]=flags&~4u;
+    } else {
+        descriptor[0x10]=mode==3 ? 1 : 5;
+        descriptor[0x11]=flags|2u;
+    }
+    return 1;
+}
+
+static void build_filter(unsigned char *spec,unsigned char *descriptor,unsigned short *filter)
 {
     NATIVE(z72_playback_translate(0x1063e777u),void,unsigned char *,void *,unsigned short *)(spec,descriptor,filter);
-    if (ordinary_query(spec) && (((playback_settings>>Z72_PROTECTION_SHIFT)&3) ||
-        playback_settings>>Z72_DATE_SHIFT)) filter[1]|=METADATA_FILTER;
+    if (!ordinary_query(spec)) return;
+    if (grouping || playback_settings>>Z72_DATE_SHIFT) filter[1]|=METADATA_FILTER;
+    z72_u32 protection=(playback_settings>>Z72_PROTECTION_SHIFT)&3;
+    if (protection && !use_native_protection(descriptor,protection))
+        filter[1]|=METADATA_FILTER|CHECK_PROTECTION;
 }
 
 static z72_u32 metadata_matches(z72_u32 id)
 {
+    if (grouping) return burst_visible(id);
     z72_u32 protection=(playback_settings>>Z72_PROTECTION_SHIFT)&3;
     z72_u32 date=playback_settings>>Z72_DATE_SHIFT;
     /* Read the native catalogue object's protection bit and packed capture date. */
@@ -65,19 +90,77 @@ static z72_u32 metadata_matches(z72_u32 id)
     return matches;
 }
 
-static z72_u32 seek_filtered(const void *descriptor,const unsigned short *filter,z72_u32 direction,z72_u32 *id)
+static z72_u32 catalogue_seek(const void *descriptor,const unsigned short *filter,z72_u32 direction,z72_u32 *id)
 {
-    const z72_u32 seek=0x106d3285u;
-    if (!filter || !(filter[1]&METADATA_FILTER))
-        return NATIVE(seek,z72_u32,const void *,const unsigned short *,z72_u32,z72_u32 *)(descriptor,filter,direction,id);
-    const unsigned short native_filter[]={filter[0],filter[1]&~METADATA_FILTER};
-    const unsigned short *predicate=(native_filter[0]==RATING_ALL && native_filter[1]==NATIVE_ATTRIBUTES) ?
-        0 : native_filter;
+    return NATIVE(0x106d3285u,z72_u32,const void *,const unsigned short *,z72_u32,z72_u32 *)(
+        descriptor,filter,direction,id);
+}
+
+struct date_query {
+    _Alignas(4) unsigned char descriptor[0x14];
+    unsigned short captured[3];
+};
+
+static int make_date_query(struct date_query *query,const unsigned char *descriptor,
+                           const unsigned short *filter)
+{
+    z72_u32 date=playback_settings>>Z72_DATE_SHIFT;
+    unsigned short folder=*(const unsigned short *)(descriptor+2);
+    if (!date || grouping || (filter[1]&CHECK_PROTECTION) || descriptor[0]>=2 ||
+        folder<100 || folder>=1000 || descriptor[4] || descriptor[0x12] ||
+        (*(const z72_u32 *)(descriptor+0xc)&~0xffu)) return 0;
+
+    for (z72_u32 i=0;i<sizeof(query->descriptor);++i) query->descriptor[i]=descriptor[i];
+    /* Date services number the physical cards from one. They cache results
+     * using the folder, file types and native protection class. */
+    ++query->descriptor[0];
+    query->captured[0]=(unsigned short)date;
+    query->captured[1]=query->captured[2]=0;
+    return 1;
+}
+
+static z72_u32 seek_date(const struct date_query *query,const void *descriptor,
+                         const unsigned short *rating,z72_u32 direction,z72_u32 *id)
+{
     z72_u32 candidate=*id;
     for (;;) {
         z72_u32 previous=candidate;
-        z72_u32 result=NATIVE(seek,z72_u32,const void *,const unsigned short *,z72_u32,z72_u32 *)(
-            descriptor,predicate,direction,&candidate);
+        z72_u32 result=NATIVE(0x105681bbu,z72_u32,const void *,z72_u32,const void *,z72_u32 *)(
+            query->descriptor,direction,query->captured,&candidate);
+        if (result==DATE_NO_MATCH) return NATIVE_NO_MATCH;
+        if (result!=DATE_FOUND || !candidate || (direction==0 && candidate<=previous) ||
+            (direction==1 && previous && candidate>=previous) ||
+            (direction==2 && (candidate&~31u)!=(previous&~31u))) return DATE_FALLBACK;
+        if (rating) {
+            z72_u32 matched=candidate;
+            result=catalogue_seek(descriptor,rating,2,&matched);
+            if (result==NATIVE_NO_MATCH) {
+                if (direction==2) return NATIVE_NO_MATCH;
+                continue;
+            }
+            if (result!=NATIVE_FOUND || matched!=candidate) return DATE_FALLBACK;
+        }
+        *id=candidate;
+        return NATIVE_FOUND;
+    }
+}
+
+static z72_u32 seek_filtered(const void *descriptor,const unsigned short *filter,z72_u32 direction,z72_u32 *id)
+{
+    if (!filter || !(filter[1]&METADATA_FILTER))
+        return catalogue_seek(descriptor,filter,direction,id);
+    const unsigned short native_filter[]={filter[0],filter[1]&~(METADATA_FILTER|CHECK_PROTECTION)};
+    const unsigned short *predicate=(native_filter[0]==RATING_ALL && native_filter[1]==NATIVE_ATTRIBUTES) ?
+        0 : native_filter;
+    struct date_query query;
+    if (make_date_query(&query,descriptor,filter)) {
+        z72_u32 result=seek_date(&query,descriptor,predicate,direction,id);
+        if (result!=DATE_FALLBACK) return result;
+    }
+    z72_u32 candidate=*id;
+    for (;;) {
+        z72_u32 previous=candidate;
+        z72_u32 result=catalogue_seek(descriptor,predicate,direction,&candidate);
         if (result!=NATIVE_FOUND) return result;
         if ((direction==0 && candidate<=previous) ||
             (direction==1 && previous && candidate>=previous)) return NATIVE_NO_MATCH;
@@ -89,11 +172,43 @@ static z72_u32 seek_filtered(const void *descriptor,const unsigned short *filter
     }
 }
 
+static int count_bursts(const unsigned char *descriptor,const unsigned short *filter,z72_u32 *count)
+{
+    unsigned short folder=*(const unsigned short *)(descriptor+2);
+    if (filter[0]!=RATING_ALL || filter[1]!=(METADATA_FILTER|NATIVE_ATTRIBUTES) ||
+        descriptor[0]>=2 || folder<100 || folder>=1000 || descriptor[4] || descriptor[0x12]) return 0;
+
+    /* The stock count and exact seek select one entry per DCF number when
+     * the split-file flag is clear. Only probe indexed non-cover numbers.
+     * An old index can still contain a file that was deleted from the card. */
+    z72_u32 total=NATIVE(0x106d32cdu,z72_u32,const void *,const unsigned short *)(descriptor,0);
+    z72_u32 directory=((z72_u32)descriptor[0]<<29)|((z72_u32)folder<<19);
+    z72_u32 cursor=0,key,hidden=0;
+    while (hidden<total && (key=burst_next_hidden(directory,&cursor))) {
+        z72_u32 id=key;
+        z72_u32 result=catalogue_seek(descriptor,0,2,&id);
+        if (result==NATIVE_NO_MATCH) continue;
+        if (result!=NATIVE_FOUND || (id&~31u)!=key) return 0;
+        if ((id&15u)<=3) ++hidden;
+    }
+    *count=total-hidden;
+    return 1;
+}
+
 static z72_u32 count_filtered(const void *descriptor,const unsigned short *filter)
 {
     if (!filter || !(filter[1]&METADATA_FILTER))
         return NATIVE(0x106d32cdu,z72_u32,const void *,const unsigned short *)(descriptor,filter);
     z72_u32 id=0,count=0;
+    if (grouping && count_bursts(descriptor,filter,&count)) return count;
+    struct date_query query;
+    if (filter[0]==RATING_ALL && filter[1]==(METADATA_FILTER|NATIVE_ATTRIBUTES) &&
+        make_date_query(&query,descriptor,filter)) {
+        z72_u32 result=NATIVE(0x1050878fu,z72_u32,const void *,const void *,z72_u32 *)(
+            query.descriptor,query.captured,&count);
+        if (result==DATE_FOUND) return count;
+        count=0;
+    }
     while (seek_filtered(descriptor,filter,0,&id)==NATIVE_FOUND) ++count;
     return count;
 }
@@ -182,5 +297,12 @@ static int configure(void)
         z72_playback_patch_calls(requested,COUNT(requested),(z72_u32)requested_ordinal);
 }
 
-void filter_snapshot(void) { playback_settings=filter_value(); }
+void filter_snapshot(void)
+{
+    /* A rating/date filter can match a member without matching its cover.
+     * Let the filtered catalogue show every match individually. */
+    playback_settings=filter_value();
+    grouping=burst_snapshot(!(playback_settings&Z72_FILTER_ENABLED));
+    if (grouping) playback_settings=0;
+}
 const struct z72_playback_client filter_client={filter_target,configure};

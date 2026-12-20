@@ -36,6 +36,10 @@ The movie portrait layout, including the audio meters, WIDE indicator, and track
 
 ## Portrait i menu / 竖拍 i 菜单
 
+从 v0.39.1 起，行末按右进入下一行首项，行首按左进入上一行末项。到达菜单首尾时循环。
+
+Starting with v0.39.1, pressing Right at the end of a row moves to the first item of the next row. Pressing Left at the start of a row moves to the last item of the previous row. Navigation wraps at the ends of the menu.
+
 ![4×3 i menu in portrait orientation](images/z7ii-portrait-i-menu.png)
 
 ## Command-dial quick adjustment / 波轮快速调整
@@ -55,6 +59,18 @@ The movie portrait layout, including the audio meters, WIDE indicator, and track
 ![Hardware-verified portrait movie display with upright WIDE, audio meters, and OK hint / 已实机验证的视频竖拍画面，WIDE、音频电平和 OK 提示均已转正](images/z7ii-portrait-video.jpg)
 
 ## 版本更新 / Version history
+
+### v0.39.1
+
+- 竖拍 i 菜单的左右键可跨行移动，已在 Z 7II 实机验证。
+- Left and right now move across rows in the portrait i menu, verified on a Z 7II.
+- 眼感应器切到取景器再切回后屏时，i 菜单保持竖屏布局。已在 Z 7II 实机确认切回后仍可左右跨行。
+- The i menu stays in portrait layout when the eye sensor switches to the viewfinder and back to the rear monitor. Left/right navigation across rows still works after switching back, as verified on a Z 7II.
+
+### v0.38.0
+
+- 照片竖拍时，红色低电量图标现在与后屏左下角的电池轮廓对齐，不再遮挡 ISO 栏。已在 Z 7 II 实机验证。
+- In portrait photo live view, the red low-battery warning now aligns with the battery outline at the lower left of the rear screen and leaves the ISO display clear. Verified on a Z 7 II.
 
 ### v0.32.0
 

@@ -63,7 +63,7 @@ static void refresh_page(u32 page)
     if (page==ROOT) {
         static const char *const counts[]={"4","8","16","32"};
         const u32 count_images[]={z72_value_digit(4),z72_value_digit(8),
-                                  z72_value_picture_id(Z72_PICTURE_16),z72_value_picture_id(Z72_PICTURE_32)};
+                                  Z72_VALUE_16,z72_value_picture_id(Z72_PICTURE_32)};
         static const char *const times[]={"0 s","1 s","2 s","3 s","5 s","10 s","OFF"};
         const u32 time_images[]={
             z72_value_picture_id(Z72_PICTURE_0S),Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF

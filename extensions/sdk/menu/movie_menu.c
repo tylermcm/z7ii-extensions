@@ -60,7 +60,7 @@ int z72_movie_menu_prepare(struct z72_menu_page *first)
                 event[3]=0x430u;
             }
         }
-        if (s->help) z72_menu_help_routes(movie.events[i],ROOT_EVENTS,ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS);
+        z72_feature_menu_help(p.feature,item,movie.events[i],ROOT_EVENTS);
         movie.maps[row]=(u32)movie.events[i];
     }
     /* Children open through the setup menu's choice slot: the former type-2

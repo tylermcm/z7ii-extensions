@@ -75,15 +75,18 @@ EXPORT int t_motion(const uint8_t *image,uint32_t tick,unsigned target,unsigned 
 }
 EXPORT unsigned t_last(unsigned which) { return which==0 ? last.valid : which==1 ? last.cells : last.global; }
 EXPORT int t_trigger(int met,uint32_t tick,int busy,uint32_t wait) { return (int)ac_trigger_step(&trigger,met,tick,busy,wait,&focus,unfocused); }
-EXPORT int t_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subject_seen,uint32_t motion_tick,int motion_seen)
-{
-    return ac_criteria_met(settings,tick,subject_tick,subject_seen,motion_tick,motion_seen);
-}
+static struct ac_frame detections;
+EXPORT int t_met(uint32_t settings,unsigned hits) { return ac_criteria_met(settings,hits); }
+/* capture.c: a job's boxes join the open frame until a new sequence closes it. */
+EXPORT unsigned t_frame_begin(uint32_t sequence) { return ac_frame_begin(&detections,sequence); }
+EXPORT void t_frame_hit(unsigned hit) { detections.hits|=hit; }
+EXPORT void t_frame_reset(void) { detections=(struct ac_frame){0,0}; }
 '''
 
 ANY, LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4, 5
 NONE, VIEW, HOLD, CAPTURE, GAP = 0, 1, 2, 3, 4
 WATCHING, PAUSED, PAUSE_STARTED, RESUMED = 0, 1, 2, 3
+FRAME_SEEN, FRAME_SUBJECT, FRAME_MOTION, FRAME_REPEAT = 1, 2, 4, 8
 ACT_NONE, ACT_FOCUS, ACT_RELEASE, ACT_FIRE, ACT_FIRE_UNFOCUSED, ACT_SKIP = 0, 1, 2, 3, 4, 5
 
 
@@ -120,7 +123,10 @@ class AutoCaptureLogicTests(unittest.TestCase):
         source.write_text(HARNESS, encoding='ascii')
         library = Path(cls.temp.name) / ('harness.dll' if os.name == 'nt' else 'harness.so')
         subprocess.run([*cc, '-shared', '-O2', '-std=c11', '-Wall', '-Werror', '-Wno-unused-const-variable',
-                        '-I', str(ROOT / 'extensions/sdk/core'), '-I', str(ROOT / 'extensions/plugins/auto_capture'),
+                        # -iquote: <stdint.h> pulls in glibc's <features.h>, which
+                        # sdk/core/features.h would shadow on a plain -I path.
+                        '-iquote', str(ROOT / 'extensions/sdk/core'),
+                        '-iquote', str(ROOT / 'extensions/plugins/auto_capture'),
                         str(source), '-o', str(library)], check=True)
         cls.lib = ctypes.CDLL(str(library))
         for name in ('t_default', 't_fields'):
@@ -328,12 +334,24 @@ class AutoCaptureLogicTests(unittest.TestCase):
 
     def test_criteria_combination(self):
         both = settings(subject=2, motion=ANY)
-        self.assertTrue(self.lib.t_met(both, 1000, 950, 1, 900, 1))
-        self.assertFalse(self.lib.t_met(both, 1000, 950, 1, 800, 1))   # motion result too old
-        self.assertFalse(self.lib.t_met(both, 1000, 950, 0, 950, 1))
-        self.assertTrue(self.lib.t_met(settings(subject=2), 1000, 990, 1, 0, 0))
-        self.assertTrue(self.lib.t_met(settings(motion=LEFT), 1000, 0, 0, 990, 1))
-        self.assertFalse(self.lib.t_met(settings(), 1000, 990, 1, 990, 1))
+        self.assertTrue(self.lib.t_met(both, FRAME_SEEN | FRAME_SUBJECT | FRAME_MOTION))
+        self.assertFalse(self.lib.t_met(both, FRAME_SEEN | FRAME_SUBJECT))   # no motion on this frame
+        self.assertFalse(self.lib.t_met(both, FRAME_SEEN | FRAME_MOTION))
+        self.assertTrue(self.lib.t_met(settings(subject=2), FRAME_SEEN | FRAME_SUBJECT))
+        self.assertTrue(self.lib.t_met(settings(motion=LEFT), FRAME_SEEN | FRAME_MOTION))
+        self.assertFalse(self.lib.t_met(settings(), FRAME_SEEN | FRAME_SUBJECT | FRAME_MOTION))
+
+    def test_frame_closes_on_a_new_sequence(self):
+        """Jobs 200 and 203 can report one frame separately: both count for it."""
+        self.lib.t_frame_reset()
+        self.assertEqual(self.lib.t_frame_begin(7), 0)                  # nothing open yet
+        self.lib.t_frame_hit(FRAME_SUBJECT)
+        self.assertEqual(self.lib.t_frame_begin(7), FRAME_REPEAT)       # same frame, second job
+        self.lib.t_frame_hit(FRAME_MOTION)
+        hits = self.lib.t_frame_begin(8)                                # next frame closes frame 7
+        self.assertEqual(hits, FRAME_SEEN | FRAME_SUBJECT | FRAME_MOTION)
+        self.assertTrue(self.lib.t_met(settings(subject=2, motion=ANY), hits))
+        self.assertEqual(self.lib.t_frame_begin(9), FRAME_SEEN)         # frame 8 had no hits
 
 
     # Arming and pausing
@@ -437,8 +455,13 @@ class AutoCaptureLogicTests(unittest.TestCase):
         ours = trap[trap.index('int trap_half_ours(void)'):]
         self.assertIn('trap_afon_owned', ours[:ours.index('}')])
         capture = (ROOT / 'extensions/plugins/auto_capture/capture.c').read_text(encoding='utf-8')
-        blocker = capture[capture.index('static unsigned blocker(void)'):]
-        self.assertLess(blocker.index('trap_half_ours()'), blocker.index('WORD(AF_ON)'))
+        # v0.39.x: a manual press is counted by trap focus (manual epoch), so our own
+        # half-press/AF-ON is not mistaken for the user holding the button.
+        blocker = capture[capture.index('static unsigned blocker(int manual_press)'):]
+        blocker = blocker[:blocker.index('\n}\n')]
+        self.assertNotIn('WORD(AF_ON)', blocker)
+        self.assertLess(blocker.index('trap_manual_input()'), blocker.index('trap_half_ours()'))
+        self.assertIn('return AC_PAUSE_HOLD', blocker[:blocker.index('trap_half_ours()')])
 
     def test_status_icons_repaint_only_on_page_change(self):
         """Builds 04/05 repainted while AF ran and made the icon flash: repaint

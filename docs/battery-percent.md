@@ -66,6 +66,11 @@ Local checks cover default-off behavior, menu selection and cancellation, persis
 
 ## 版本更新 / Version history
 
+### v0.35.0
+
+- 修复安装电池手柄后，开启电量百分比却显示 0% 或原厂电量条的问题。后屏显示当前供电槽的百分比，保留原厂 A／B 标记。 [实机记录](#battery-grip--手柄电量)
+- Fixed incorrect percentage display with a battery grip attached. The rear monitor shows the active battery's percentage beside the stock A or B label. [On-camera verification](#battery-grip--手柄电量)
+
 ### v0.1.0-preview.44
 
 - 取景中调整 ISO 或曝光补偿时保留电量百分比。

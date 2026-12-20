@@ -5,7 +5,7 @@
 1. 从相机的[浏览器相册](browser-gallery.md#上传构图参考图)编辑 JPG 或 PNG，并保存到 1 至 6 号槽位。也可打开[离线转换工具](../releases/composition_reference.html)，下载 `Z72REF1.RFG` 至 `Z72REF6.RFG` 中的任一文件，放到加载模块的卡根目录。
 2. 在照片拍摄菜单底部的「静音拍摄」之后找到「构图辅助」，打开「参考图片」。有图的槽位直接显示缩略图。用方向键移动后按 OK，或触摸缩略图选定。空槽位留空。
 3. 在「照片拍摄菜单 → 构图辅助 → 不透明度」选择 10%～100%、每 10% 一档，另保留 25% 和 75%，共十二档，默认为 50%。列表可滚动，进入时聚焦当前档位；PNG 自带透明度与所选不透明度相乘，透明区域保留。
-4. 在照片模式的「自定义设定菜单 → f2 自定义控制」下选择 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、播放键、释放模式键或删除键，进入「构图辅助」，选择「按一下切换」或「按住显示」。回到后屏取景后使用该按键。
+4. 在照片模式的「自定义设定菜单 → f2 自定义控制」下选择 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、播放键、释放模式键、删除键、四个方向按钮或 OK，进入「构图辅助」，选择「按一下切换」或「按住显示」。回到后屏取景后使用该按键。
 
 构图辅助同一时间绑定一个按键，分配会替换该按键的原厂功能或 AF 区域快捷切换。选择「无」、新增键的「原厂功能」或其他功能即可取消分配。从 v0.35.0 起，`REFDEV.CFG` 中的参考图片槽位、不透明度和开机开关可随 U 档恢复。f2 快捷键是全局设置，修改后保存在顶层配置目录的 `REFKEY.CFG`。升级时会沿用以前的按键分配。 [U 档扩展设置](user-settings.md)
 
@@ -22,7 +22,7 @@ Show a reference image over photo live view on the rear screen of the Nikon Z 7I
 1. Edit a JPG or PNG in the [browser gallery](browser-gallery.md#english) and save it to slot 1–6. You can also use the [offline converter](../releases/composition_reference.html) to download a `Z72REFn.RFG` file and place it at the root of the card that loads the module.
 2. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Composition reference** and open **Reference image**. Use the direction buttons and **OK**, or tap a thumbnail. Empty slots are left blank.
 3. Under **Composition reference → Opacity**, choose from twelve levels: 10% to 100% in 10% steps, plus 25% and 75%. The default is 50%. The list scrolls and focuses the saved level. The selected opacity multiplies the PNG's own alpha, preserving transparent areas.
-4. In photo mode, open **Custom Settings Menu → f2 Custom controls**. Choose Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, or one of the playback, release mode, and delete buttons. Select **Composition reference**, then **Press to toggle** or **Show while held**. Use the chosen button in rear-screen live view.
+4. In photo mode, open **Custom Settings Menu → f2 Custom controls**. Choose Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, the playback, release mode, or delete button, one of the four multi-selector directions, or OK. Select **Composition reference**, then **Press to toggle** or **Show while held**. Use the chosen button in rear-screen live view.
 
 The reference shortcut uses one button at a time and replaces that button's native function or AF-area shortcut. Choose **None**, **Default function** for an added button, or another assignment to clear the shortcut. Starting with v0.35.0, the reference slot, opacity, and startup switch in `REFDEV.CFG` can follow U modes. The f2 shortcut is global. Changes are saved to `REFKEY.CFG` in the top-level settings folder, and existing assignments carry over. [U-mode extension settings](user-settings.md#english)
 
@@ -33,6 +33,11 @@ On the first save, the camera creates `Z72EXT/` on FAT32 or `EXTENSIONS/` on exF
 Browser editing and upload, camera thumbnails, and the live-view overlay passed camera testing.
 
 ## 版本更新 / Version history
+
+### v0.38.0
+
+- 四个方向按钮和 OK 也可分配构图辅助。 [照片 f2 按钮自定义](f2-custom-controls.md#v0380)
+- Composition reference can be assigned to the four multi-selector directions and OK. [Photo f2 Custom controls](f2-custom-controls.md#v0380)
 
 ### v0.33.0
 

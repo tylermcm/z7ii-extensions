@@ -14,7 +14,8 @@ enum {
     OG_CODED_WIDTH=2080u, OG_CODED_HEIGHT=1392u, OG_LUMA_BYTES=OG_CODED_WIDTH*OG_CODED_HEIGHT,
     NIKON_METADATA_BUFFER=0xb28f3dd0u,
     /* Value offsets within the Nikon NCTG of playback_preview.udta. */
-    PREVIEW_FRAMES=140u, PREVIEW_WIDTH=208u, PREVIEW_HEIGHT=218u,
+    PREVIEW_FRAMES=140u, PREVIEW_CAPTURE_RATE=156u, PREVIEW_PLAYBACK_RATE=172u,
+    PREVIEW_WIDTH=208u, PREVIEW_HEIGHT=218u,
     PREVIEW_AUDIO_FORMAT=238u, PREVIEW_AUDIO_CHANNELS=248u,
     PREVIEW_AUDIO_BITS=258u, PREVIEW_AUDIO_RATE=268u,
     RETRY_CAPACITY=8u,
@@ -118,21 +119,32 @@ static u32 classify_box(u32 context,const unsigned char *type,unsigned char *cla
     return result;
 }
 
-static u32 preview_frames(u32 context,u32 id,u32 destination)
+struct og_playback_rate { u32 numerator,denominator; };
+
+static const struct og_playback_rate *preview_rate(u32 context,u32 id,u32 destination)
 {
+    static const struct og_playback_rate rates[]={{25000u,1000u},{30000u,1001u},{50000u,1000u}};
     if (id!=0x40u || !context || context!=og_context || !destination ||
         destination!=WORD(NIKON_METADATA_BUFFER) || BYTE(context+0xcu)) return 0;
     const u32 width=WORD(context+0x92cu),height=WORD(context+0x930u);
     const u32 duration=WORD(context+0x934u),frames=WORD(context+0x938u);
     const u32 delta=WORD(context+0x944u),timescale=WORD(context+0x948u);
-    if (!og_dimensions(width,height) || !frames || frames>~0u/40u || frames*40u!=duration ||
-        !delta || delta>~0u/25u || delta*25u!=timescale) return 0;
-    return frames;
+    if (!og_dimensions(width,height) || !frames || !delta || !timescale) return 0;
+    for (unsigned i=0;i<sizeof(rates)/sizeof(*rates);++i) {
+        const struct og_playback_rate *rate=&rates[i];
+        if ((unsigned long long)delta*rate->numerator!=(unsigned long long)timescale*rate->denominator) continue;
+        /* The native mvhd reader truncates the movie duration to milliseconds. */
+        const u32 divisor=rate->numerator/1000u;
+        const unsigned long long frame_ticks=(unsigned long long)frames*rate->denominator;
+        const unsigned long long duration_ticks=(unsigned long long)duration*divisor;
+        if (frame_ticks>=duration_ticks && frame_ticks-duration_ticks<divisor) return rate;
+    }
+    return 0;
 }
 
 __attribute__((used,noinline)) static u32 metadata_box_size(u32 context,u32 id,u32 *size,u32 destination)
 {
-    if (playback_ready() && size && preview_frames(context,id,destination)) {
+    if (playback_ready() && size && preview_rate(context,id,destination)) {
         *size=sizeof(preview_data);
         return 0;
     }
@@ -151,7 +163,13 @@ static void write_be16(unsigned char *to,u32 value)
     to[1]=(unsigned char)value;
 }
 
-static int has_stereo_aac(u32 context)
+static void write_be32(unsigned char *to,u32 value)
+{
+    write_be16(to,value>>16);
+    write_be16(to+2u,value);
+}
+
+static u32 preview_audio_format(u32 context)
 {
     if (WORD(context+0x924u)!=1u || !WORD(context+0x93cu)) return 0;
     const u32 moov=WORD(context+0x318u), entry=WORD(context+0x208u);
@@ -160,24 +178,31 @@ static int has_stereo_aac(u32 context)
     if (offset>size || size-offset<36u) return 0;
 
     const unsigned char *audio=(const unsigned char *)entry;
-    const u32 bytes=be32(audio);
-    return bytes>=36u && bytes<=size-offset && be32(audio+4)==0x6d703461u && /* mp4a */
-        be32(audio+24)==0x00020010u && be32(audio+32)==(48000u<<16);
+    const u32 bytes=be32(audio),type=be32(audio+4u);
+    if (bytes<36u || bytes>size-offset || be32(audio+24)!=0x00020010u || be32(audio+32)!=(48000u<<16))
+        return 0;
+    if (type==0x736f7774u) return 1u; /* sowt: 16-bit little-endian PCM */
+    if (type==0x6d703461u) return 2u; /* mp4a: AAC */
+    return 0;
 }
 
 static u32 metadata_copy(u32 context,u32 id,unsigned char *destination)
 {
-    const u32 frames=playback_ready() ? preview_frames(context,id,(u32)destination) : 0;
-    if (!frames) return CALL(0x1054e069u,u32,u32,u32,unsigned char *)(context,id,destination);
+    const struct og_playback_rate *rate=playback_ready() ? preview_rate(context,id,(u32)destination) : 0;
+    if (!rate) return CALL(0x1054e069u,u32,u32,u32,unsigned char *)(context,id,destination);
     /* The native worker checked this destination's capacity after the size request. */
     const u32 width=WORD(context+0x92cu),height=WORD(context+0x930u);
     for (u32 i=0;i<sizeof(preview_data);++i) destination[i]=preview_data[i];
-    write_be16(destination+PREVIEW_FRAMES,frames>>16);
-    write_be16(destination+PREVIEW_FRAMES+2u,frames);
+    write_be32(destination+PREVIEW_FRAMES,WORD(context+0x938u));
+    write_be32(destination+PREVIEW_CAPTURE_RATE,rate->numerator);
+    write_be32(destination+PREVIEW_CAPTURE_RATE+4u,rate->denominator);
+    write_be32(destination+PREVIEW_PLAYBACK_RATE,rate->numerator);
+    write_be32(destination+PREVIEW_PLAYBACK_RATE+4u,rate->denominator);
     write_be16(destination+PREVIEW_WIDTH,width);
     write_be16(destination+PREVIEW_HEIGHT,height);
-    if (has_stereo_aac(context)) {
-        write_be16(destination+PREVIEW_AUDIO_FORMAT,2);
+    const u32 audio=preview_audio_format(context);
+    if (audio) {
+        write_be16(destination+PREVIEW_AUDIO_FORMAT,audio);
         write_be16(destination+PREVIEW_AUDIO_CHANNELS,2);
         write_be16(destination+PREVIEW_AUDIO_BITS,16);
         write_be16(destination+PREVIEW_AUDIO_RATE,48000);
@@ -217,7 +242,8 @@ static u32 decoder_init(const unsigned char *config)
     u32 result;
     if (og) {
         const u32 count=config[0x18], base=WORD((u32)config+0x1cu);
-        const int ready=config[0]==1u && config[1]==3u && decoder_has_4k_slots(count,base);
+        /* The native driver uses 1, 2 and 3 for 50, 29.97 and 25 fps. */
+        const int ready=config[0]==1u && config[1]>=1u && config[1]<=3u && decoder_has_4k_slots(count,base);
         result=0;
         if (ready) {
             _Alignas(4) unsigned char local[0x24];

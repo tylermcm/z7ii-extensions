@@ -14,6 +14,14 @@
 
 ![对焦提示音选择页显示仅 AF-S、仅 AF-C 和全部](images/z7ii-focus-beep-modes.png)
 
+## AF-C 仅响一次 / AF-C beep once
+
+自 v0.39.0 起，「设定菜单 → 蜂鸣音选项 → AF-C 仅响一次」默认开启。持续半按快门或按住 AF-ON 时，首次合焦会响一次，随后重新合焦只更新对焦框。两个按键都松开后，再按任意一个即可在首次合焦时再响一次。
+
+设为 OFF 后，同一次按住期间失焦再合焦时可以再次响。设置保存在加载模块的卡上。
+
+![Z 7 II 蜂鸣音选项中「AF-C 仅响一次」显示 ON](images/z7ii-afc-beep-once.png)
+
 ## 实机照片 / On-camera photo
 
 2026-12-10，Z 7II 实机验收通过。照片下方偏左的绿框是 AF-C 合焦时的对焦点。
@@ -30,7 +38,18 @@ Starting with v0.35.0, choose **AF-S only**, **AF-C only**, or **All** under **S
 
 Verified on a Z 7II on December 10, 2026. The green box in the photo above shows the active AF-C focus point.
 
+### AF-C beep once
+
+Starting with v0.39.0, **Setup Menu → Beep options → AF-C beep once** is on by default. The camera beeps at the first focus confirmation while you half-press the shutter button or hold AF-ON. Further confirmations update the focus box. Release both buttons, then press either one to hear the tone again on the next focus acquisition.
+
+Set the option to **OFF** to allow the tone to repeat when focus is lost and reacquired during the same hold. The setting is saved on the module card. The screenshot above shows the option enabled.
+
 ## 版本更新 / Version history
+
+### v0.39.0
+
+- 新增「AF-C 仅响一次」，默认开启，支持半按快门和 AF-ON。已通过 Z 7 II 实机验证。
+- Added **AF-C beep once**, enabled by default for shutter half-press and AF-ON. Verified on a Z 7 II.
 
 ### v0.35.0
 
