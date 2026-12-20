@@ -23,6 +23,13 @@ stage does:
 | Card writer busy time approaches the burst length before the rate drops | the card |
 | The rate changes between Single-point and other AF-area modes with identical images | the AF scheduler |
 
+Since this module was built, the firmware reading found the period the camera
+requests for each setting (see [burst rate research](burst-rate-research.md),
+round 2). The test is now sharper: compare each burst's `raw` interval with
+the requested period in the shot list. A mean a few ms above it in every
+burst means that timer is the gate; a longer interval that tracks bit depth
+means readout or processing gates first.
+
 ## What it records
 
 Six hook points, each passing the event on to Nikon's handler unchanged:
@@ -98,18 +105,23 @@ To run the emulator checks: `pip install unicorn`, then
    `EXTENSIONS\Z72DGnnn.LOG` from it.
 6. Rename `Z72APP.NORMAL` back to `Z72APP.BIN` (and restore `Z72SLV.BIN`).
 
-| Burst | Release | Silent | Image | AF | Notes |
-| --- | --- | --- | --- | --- | --- |
-| 1 | C H extended | off | RAW 12-bit lossless | AF-C Single-point | Nikon: 10 fps |
-| 2 | C H extended | off | RAW 14-bit lossless | AF-C Single-point | Nikon: 9 fps |
-| 3 | C H extended | off | RAW 12-bit lossless | AF-C Wide-area L | Nikon: about 9 fps |
-| 4 | C H extended | off | JPEG fine L | AF-C Single-point | |
-| 5 | C H extended | off | RAW 12-bit lossless | MF | |
-| 6 | C H extended | on | RAW 12-bit lossless | AF-C Single-point | Nikon: 8 fps |
-| 7 | C H extended | on | RAW 14-bit lossless | AF-C Single-point | Nikon: 6.5 fps |
-| 8 | C H | off | RAW 12-bit lossless | AF-C Single-point | Nikon: 5.5 fps |
-| 9 | C H extended | off | RAW 12-bit lossless | AF-C Single-point | Shutter type: electronic front-curtain |
-| 10 | C H extended | off | RAW 12-bit lossless | AF-C Single-point | Hold until the rate drops (buffer full) |
+| Burst | Release | Silent | Image | AF | Notes | Requested period |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | C H extended | off | RAW 12-bit lossless | AF-C Single-point | Nikon: 10 fps | 100 ms |
+| 2 | C H extended | off | RAW 14-bit lossless | AF-C Single-point | Nikon: 9 fps | 111 ms |
+| 3 | C H extended | off | RAW 12-bit lossless | AF-C Wide-area L | Nikon: about 9 fps | 111 ms |
+| 4 | C H extended | off | JPEG fine L | AF-C Single-point | | 100 ms if JPEG counts as 12-bit |
+| 5 | C H extended | off | RAW 12-bit lossless | MF | | 100 or 111 ms (unknown) |
+| 6 | C H extended | on | RAW 12-bit lossless | AF-C Single-point | Nikon: 8 fps | 125 ms |
+| 7 | C H extended | on | RAW 14-bit lossless | AF-C Single-point | Nikon: 6.5 fps | 154 ms |
+| 8 | C H | off | RAW 12-bit lossless | AF-C Single-point | Nikon: 5.5 fps | 182 ms |
+| 9 | C H extended | off | RAW 12-bit lossless | AF-C Single-point | Shutter type: electronic front-curtain | 100 ms |
+| 10 | C H extended | off | RAW 12-bit lossless | AF-C Single-point | Hold until the rate drops (buffer full) | 100 ms |
+
+Requested period: what the rate selector and interval function ask for,
+read from the firmware, not measured. Which flag means 14-bit, silent or
+Single-point AF is inferred from the fit with Nikon's rates; MF is not
+decoded.
 
 ## Reading the log
 
@@ -145,3 +157,13 @@ python extensions/tools/find_interval_constants.py Z7_2_0170.bin 100000 111111 1
 Checked on the C 1.70 master: its instruction decoder agrees with Capstone on
 6,000 sampled instructions, and 100000/125000 µs find the shutter-speed table
 at `0x119EAE08`. Hits are leads to read, not answers. Needs `numpy`.
+
+It does not find the burst periods themselves: they are 8- and 16-bit
+`movs`/`movw` immediates inside a `tbb` switch. `extensions/tools/decode_burst_periods.py`
+reads those directly from either original C 1.70 package (Z 7II or Z 6II)
+and prints the index → ms table and the period requested per C H extended
+setting:
+
+```
+python extensions/tools/decode_burst_periods.py Z7_2_0170.bin
+```
