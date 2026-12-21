@@ -143,7 +143,25 @@ FRAME_TIMING_FEATURES = {
     "z72_firmware_info": ("firmware_info/menu.c",),
     "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
 }
-FRAME_TIMING_DEFINES = ('Z72_MODULE_VERSION="v0.39.4-ft1"', "Z72_DIAGNOSTIC_LOG_BYTES=(4*1024*1024)")
+FRAME_TIMING_VERSION = "v0.39.4-ft1"
+FRAME_TIMING_DEFINES = (f'Z72_MODULE_VERSION="{FRAME_TIMING_VERSION}"', "Z72_DIAGNOSTIC_LOG_BYTES=(4*1024*1024)")
+# Burst period test (docs/burst-period-test.md): the logger plus one changed
+# period, C H extended 12-bit Single-point (Nikon 100 ms). One step at a time.
+BURST_PERIODS = (90, 83, 76, 71)
+
+
+def frame_timing_config(burst_period=None):
+    """Features and defines of the frame timing module, with or without the burst period test."""
+    features = dict(FRAME_TIMING_FEATURES)
+    if burst_period is None:
+        return features, FRAME_TIMING_DEFINES
+    if burst_period not in BURST_PERIODS:
+        raise ValueError(f"burst period must be one of {BURST_PERIODS}")
+    features["z72_frame_timing"] = (*features["z72_frame_timing"], "frame_timing/burst_period.c")
+    defines = (f'Z72_MODULE_VERSION="{FRAME_TIMING_VERSION}-bp{burst_period}"', *FRAME_TIMING_DEFINES[1:],
+               f"Z72_BURST_PERIOD_MS={burst_period}")
+    return features, defines
+
 # Every feature the full build knows. A reduced build (frame timing) still
 # compiles the core's placement table, so absent features get an ID that no
 # registry index matches.
@@ -217,16 +235,22 @@ def main():
     parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
     parser.add_argument("--frame-timing", action="store_true",
                         help="Build the frame timing measurement module instead of the feature set")
+    parser.add_argument("--burst-period", type=int, choices=BURST_PERIODS, metavar="MS",
+                        help="With --frame-timing: experimental burst period test, C H extended "
+                             "12-bit Single-point asks for MS instead of 100 ms (90, 83, 76 or 71)")
     args = parser.parse_args()
     if args.frame_timing and args.slave_output:
         parser.error("--frame-timing builds no companion")
+    if args.burst_period is not None and not args.frame_timing:
+        parser.error("--burst-period needs --frame-timing")
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
         if args.frame_timing:
+            features, defines = frame_timing_config(args.burst_period)
             FEATURES.clear()
-            FEATURES.update(FRAME_TIMING_FEATURES)
-            image, report = build(defines=("Z72_BIRD_S4", *FRAME_TIMING_DEFINES))
+            FEATURES.update(features)
+            image, report = build(defines=("Z72_BIRD_S4", *defines))
         else:
             image, report = build()
     except inline_hooks.HookConflict as error:

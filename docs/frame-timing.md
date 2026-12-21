@@ -30,6 +30,11 @@ the requested period in the shot list. A mean a few ms above it in every
 burst means that timer is the gate; a longer interval that tracks bit depth
 means readout or processing gates first.
 
+The [burst period test](burst-period-test.md) is this module with one
+experimental change (C H extended 12-bit Single-point asks for 90, 83, 76 or
+71 ms instead of 100 ms), built with `--burst-period`. Run this plain logger
+first.
+
 ## What it records
 
 Six hook points, each passing the event on to Nikon's handler unchanged:

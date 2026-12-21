@@ -8,12 +8,19 @@
  *
  * The RAW and photo notices, the capture stream and the card writer are also
  * hooked by shutter sound and pre-capture, so this file is only built into
- * the dedicated frame timing module (build_modules.py --frame-timing). */
+ * the dedicated frame timing module (build_modules.py --frame-timing).
+ *
+ * With --burst-period MS the same module also carries the burst period test
+ * (burst_period.c): every call of Nikon's interval function is recorded as
+ * source 'period', and each burst line adds Nikon's release state words. */
 #include "features.h"
 #include "diagnostics.h"
 #include "photo_capture_hooks.h"
 #include "photo_capture_state.h"
 #include "shutter_input.h"
+#ifdef Z72_BURST_PERIOD_MS
+#include "burst_period.h"
+#endif
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -34,13 +41,25 @@ enum {
     AFON_DOWN=0x1022d0a7u, AFON_UP=0x1022d08fu,
     PROPERTY_PERIOD_US=250000u, SESSION_TAIL_US=5000000u
 };
+#ifdef Z72_BURST_PERIOD_MS
+/* Release state (literal at 0x1022B84C, read by 0x1022B520): period of the
+ * selected index at +0x48, clamped index (byte) at +0x4c, its period at +0x50. */
+enum { RELEASE_STATE=0xb23f7e64u };
+#endif
 
 enum source {
     SRC_SHUTTER=1, SRC_PHOTO, SRC_RAW, SRC_STREAM, SRC_FILE, SRC_IMAGE, SRC_CARD_PEER,
-    SRC_CARD_IN, SRC_CARD_OUT, SRC_COUNT
+    SRC_CARD_IN, SRC_CARD_OUT,
+#ifdef Z72_BURST_PERIOD_MS
+    SRC_PERIOD,
+#endif
+    SRC_COUNT
 };
 static const char source_name[SRC_COUNT][8]={
-    "", "shutter", "photo", "raw", "stream", "file", "image", "peer", "card_in", "card_out"
+    "", "shutter", "photo", "raw", "stream", "file", "image", "peer", "card_in", "card_out",
+#ifdef Z72_BURST_PERIOD_MS
+    "period",
+#endif
 };
 
 enum { HOOK_PHOTO=1u, HOOK_RAW=2u, HOOK_STREAM=4u, HOOK_CARD=8u, HOOK_SHUTTER=16u };
@@ -69,7 +88,20 @@ static const char *const property_name[PROPERTIES]={
     "release_mode","continuous_mode","silent","self_timer","af_activation","vr_mode","drive_mode"
 };
 static u32 property_value[PROPERTIES],property_time;
+#ifdef Z72_BURST_PERIOD_MS
+/* Release state words at the full press [0] and at its release [1]. */
+struct release_state { u32 period,index,clamped; };
+static struct burst_info { u32 start,properties[PROPERTIES]; struct release_state state[2]; } bursts[MAX_BURSTS];
+
+static struct release_state release_state(void)
+{
+    /* Plain loads of three aligned RAM fields; nothing is written. */
+    return (struct release_state){WORD(RELEASE_STATE+0x48u),*(volatile u8 *)(RELEASE_STATE+0x4cu),
+                                  WORD(RELEASE_STATE+0x50u)};
+}
+#else
 static struct burst_info { u32 start,properties[PROPERTIES]; } bursts[MAX_BURSTS];
+#endif
 
 static u32 now_us(void)
 {
@@ -111,10 +143,16 @@ static void shutter(u32 callback)
         if (b<MAX_BURSTS) {
             bursts[b].start=t;
             for (u32 i=0;i<PROPERTIES;++i) bursts[b].properties[i]=LOAD(property_value[i]);
+#ifdef Z72_BURST_PERIOD_MS
+            bursts[b].state[0]=release_state();
+#endif
         }
         STORE(burst,b);
         STORE(full_down,1u);
     } else if (callback==FULL_UP) {
+#ifdef Z72_BURST_PERIOD_MS
+        if (full_down && burst<MAX_BURSTS) bursts[burst].state[1]=release_state();
+#endif
         STORE(full_down,0u);
         STORE(last_up,t|1u);
     } else if (callback==HALF_DOWN) STORE(half_down,1u);
@@ -170,12 +208,23 @@ static void card_peer(u32 event,u32 packet)
     observe(SRC_CARD_PEER,event,packet,0);
 }
 
+#ifdef Z72_BURST_PERIOD_MS
+/* Called on whichever task asks for the period; same gating as the hooks. */
+void z72_frame_timing_period(u32 caller,u32 index,u32 nikon_ms,u32 returned_ms)
+{
+    observe(SRC_PERIOD,caller,index,(nikon_ms<<16)|(returned_ms&0xffffu));
+}
+#endif
+
 /* Settings are read on the GUI task, outside a burst, a few times a second. */
 static void update(void)
 {
     u32 t=now_us();
     if (session_active(t) || t-property_time<PROPERTY_PERIOD_US || z72_photo_powering_off()) return;
     property_time=t;
+#ifdef Z72_BURST_PERIOD_MS
+    z72_burst_period_install(); /* Only retries if the startup attempt was busy. */
+#endif
     for (u32 i=0;i<PROPERTIES;++i)
         STORE(property_value[i],property_id[i] ? z72_photo_property(property_id[i]) :
                                                  CALL(DRIVE_MODE_NATIVE,u32,void)());
@@ -210,6 +259,9 @@ static void install(void)
     if (stream) { WORD(STREAM_SLOT)=(u32)stream_event; installed|=HOOK_STREAM; }
     if (card) { WORD(CARD_SLOT)=(u32)card_dispatch; installed|=HOOK_CARD; }
     STORE(hooks,installed);
+#ifdef Z72_BURST_PERIOD_MS
+    z72_burst_period_install();
+#endif
 }
 
 /* ---- Export: formatting only, on the manual export path. ---- */
@@ -276,8 +328,13 @@ static void summarize(struct z72_diagnostic_log *log,u32 b,u32 records)
         s->last=r->t;
         ++s->count;
     }
-    /* Worst case: the burst line with every number at ten digits is under 230 bytes. */
+    /* Worst case: the burst line with every number at ten digits is under 230
+     * bytes, under 370 with the release state words. */
+#ifdef Z72_BURST_PERIOD_MS
+    char key[24],value[448];
+#else
     char key[24],value[320];
+#endif
     char *p=put_dec(put_text(key,"burst"),b);
     *p=0;
     p=put_text(value,"start_us=");
@@ -286,6 +343,15 @@ static void summarize(struct z72_diagnostic_log *log,u32 b,u32 records)
         p=put_text(put_text(put_text(p," "),property_name[i]),"=");
         p=put_dec(p,bursts[b].properties[i]);
     }
+#ifdef Z72_BURST_PERIOD_MS
+    static const char *const state_name[2]={" press_"," release_"};
+    for (u32 i=0;i<2;++i) {
+        const struct release_state *s=&bursts[b].state[i];
+        p=put_dec(put_text(put_text(p,state_name[i]),"period_ms="),s->period);
+        p=put_dec(put_text(put_text(p,state_name[i]),"index="),s->index);
+        p=put_dec(put_text(put_text(p,state_name[i]),"clamped_ms="),s->clamped);
+    }
+#endif
     p=put_dec(put_text(p," card_busy_us="),card_busy);
     p=put_dec(put_text(p," key_overflow="),overflow);
     *p=0;
@@ -317,6 +383,14 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_text(log,"hook_stream",installed&HOOK_STREAM ? "on" : "missing");
     z72_diagnostics_text(log,"hook_card",installed&HOOK_CARD ? "on" : "missing");
     z72_diagnostics_text(log,"hook_shutter",installed&HOOK_SHUTTER ? "on" : "missing");
+#ifdef Z72_BURST_PERIOD_MS
+    static const char *const period_status[3]={"missing","on","mismatch"};
+    enum z72_burst_period_status period=z72_burst_period_status();
+    z72_diagnostics_text(log,"hook_period",period_status[period<=Z72_BURST_PERIOD_MISMATCH ? period : 0]);
+    z72_diagnostics_u32(log,"burst_period_target_ms",Z72_BURST_PERIOD_MS);
+    z72_diagnostics_text(log,"burst_period_case",
+                         "index 9 (C H extended, 12-bit, Single-point, not silent): Nikon 100 ms");
+#endif
     z72_diagnostics_u32(log,"records",records);
     z72_diagnostics_u32(log,"capacity",CAPACITY);
     z72_diagnostics_u32(log,"dropped",LOAD(dropped));

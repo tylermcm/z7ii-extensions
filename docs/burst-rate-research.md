@@ -3,7 +3,8 @@
 December 2026. Desk research and firmware reading only; nothing here has been
 measured on a camera yet. Round 2 (below) found the code that requests the
 burst period. The [frame timing logger](frame-timing.md) is the
-next step.
+next step; the [burst period test](burst-period-test.md) is prepared for
+after it.
 
 ## Stock rates (Nikon, Z 7II)
 
@@ -218,6 +219,16 @@ How to test, in order:
    pass every other case to Nikon's function unchanged, and change one step at
    a time. Mechanical shutter first, short bursts, logger on. Stop at the
    first sign of a missed frame, a stalled burst or a shutter error.
+   Prepared: [burst period test](burst-period-test.md)
+   (`build_modules.py --frame-timing --burst-period 90`, then 83, 76, 71),
+   which partly does step 2: state `+0x48`, `+0x4c`, `+0x50` sampled at the
+   full press and at its release (not at each RAW notice), and one `period`
+   record per call; no sensor period words. Reading for it (2026-12-21): index 9 has
+   no source but the C H extended 12-bit Single-point branch; the interval
+   function has two more callers through the clamp wrapper `0x1035A87C`
+   (`0x1031F0BA`, which divides 1,000,000 by the period, and the capture
+   sequence at `0x10398E5C`) and two through the selector wrapper
+   (`0x1032A106`, `0x103F5820`).
 
 Risk, inference: the Z 6II drives what is very likely the same shutter at
 71 ms, but the Z 7II reads out more lines; asking for a period shorter than
@@ -249,7 +260,9 @@ right, the readout).
    `[r4+0x18]` in the wait function, to see which other events gate the next
    release.
 4. Decode properties `0x1625`, `0x1669`, `0x200` and `0x494`.
-5. Only then: the guarded 90 ms experiment above, as a separate build.
+5. Only then: the guarded 90 ms experiment above, as a separate build
+   ([burst period test](burst-period-test.md), built and emulator-checked,
+   not yet run on a camera).
 6. For reduced resolution: Open Gate's window at 50/59.94p as a movie-path
    test, then a stills trigger.
 
