@@ -20,6 +20,9 @@ static const struct z72_placement placements[]={
     P(battery_percent,SETUP,0x3fe,0),
     P(firmware_info,SETUP,Z72_ANCHOR_END,0),
     P(diagnostics,SETUP,Z72_ANCHOR_END,1),
+#ifdef Z72_TOP_DISPLAY_TEST
+    /* --top-display-test only: below Export log. */ P(top_display_histogram,SETUP,Z72_ANCHOR_END,2),
+#endif
     P(pixel_shift,PHOTO,0x673,0),
     P(auto_capture,PHOTO,0x673,1), /* after Pixel shift shooting, last Photo item on the Z 8/Z 9 */
     P(pre_capture,D,0x26c,0), /* after d2 Max. continuous release (Nikon d3) */

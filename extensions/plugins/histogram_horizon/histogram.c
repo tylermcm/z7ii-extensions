@@ -3,6 +3,9 @@
 #include "display_state.h"
 #include "histogram.h"
 #include "lcd_presets.h"
+#ifdef Z72_TOP_DISPLAY_TEST
+#include "../top_display_histogram/tdh.h"
+#endif
 
 typedef z72_u32 u32;
 typedef unsigned char u8;
@@ -106,6 +109,9 @@ static void update_histogram(u32 page,int custom)
     CALL(0x106b8dcf,void,void *)(readiness);
     if (readiness[0x28] || readiness[0x29]) return;
     if (!CALL(0x1063d397,u32,u32 *)(histogram_samples)) return;
+#ifdef Z72_TOP_DISPLAY_TEST
+    tdh_offer_samples(histogram_samples);
+#endif
 
     u32 peak=0,total=0,count=0;
     for (u32 i=0;i<256;++i) {

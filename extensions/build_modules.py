@@ -162,6 +162,24 @@ def frame_timing_config(burst_period=None):
                f"Z72_BURST_PERIOD_MS={burst_period}")
     return features, defines
 
+# Top display histogram camera test (docs/top-display-histogram-plan.md,
+# section 8): the normal feature set plus the MAIN half of the top-display
+# histogram. Z72_TOP_DISPLAY_TEST also lets histogram_horizon offer its
+# samples. Without the flag the normal build is unchanged byte for byte.
+TOP_DISPLAY_TEST_FEATURE = ("z72_top_display_histogram",
+                            ("top_display_histogram/tdh_core.c", "top_display_histogram/tdh_menu.c"))
+TOP_DISPLAY_TEST_VERSION = "v0.39.4-tdh1"
+TOP_DISPLAY_TEST_DEFINES = (f'Z72_MODULE_VERSION="{TOP_DISPLAY_TEST_VERSION}"', "Z72_TOP_DISPLAY_TEST",
+                            "Z72_DIAGNOSTIC_LOG_BYTES=(64*1024)")
+
+
+def top_display_test_config():
+    """Features and defines of the top display histogram test build."""
+    features = dict(FEATURES)
+    name, files = TOP_DISPLAY_TEST_FEATURE
+    features[name] = files
+    return features, TOP_DISPLAY_TEST_DEFINES
+
 # Every feature the full build knows. A reduced build (frame timing) still
 # compiles the core's placement table, so absent features get an ID that no
 # registry index matches.
@@ -238,7 +256,12 @@ def main():
     parser.add_argument("--burst-period", type=int, choices=BURST_PERIODS, metavar="MS",
                         help="With --frame-timing: experimental burst period test, C H extended "
                              "12-bit Single-point asks for MS instead of 100 ms (90, 83, 76 or 71)")
+    parser.add_argument("--top-display-test", action="store_true",
+                        help="Build the feature set plus the top display histogram camera test "
+                             f"({TOP_DISPLAY_TEST_VERSION})")
     args = parser.parse_args()
+    if args.top_display_test and args.frame_timing:
+        parser.error("--top-display-test and --frame-timing are separate builds")
     if args.frame_timing and args.slave_output:
         parser.error("--frame-timing builds no companion")
     if args.burst_period is not None and not args.frame_timing:
@@ -248,6 +271,11 @@ def main():
     try:
         if args.frame_timing:
             features, defines = frame_timing_config(args.burst_period)
+            FEATURES.clear()
+            FEATURES.update(features)
+            image, report = build(defines=("Z72_BIRD_S4", *defines))
+        elif args.top_display_test:
+            features, defines = top_display_test_config()
             FEATURES.clear()
             FEATURES.update(features)
             image, report = build(defines=("Z72_BIRD_S4", *defines))
