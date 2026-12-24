@@ -82,7 +82,12 @@ FEATURES = {
                              "portrait_display/input.c", "portrait_display/menu.c"),
     "z72_flexible_color": ("flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c"),
     "z72_starlight_view": ("starlight_view/boost.c", "starlight_view/menu.c"),
-    "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c"),
+    "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c",
+                        # ps_core (advanced DNG formats, see docs/advanced-pixel-shift/CAMERA_INTEGRATION.md)
+                        "pixel_merge/core/ps_common.c", "pixel_merge/core/ps_align.c",
+                        "pixel_merge/core/ps_merge.c", "pixel_merge/core/ps_dng.c",
+                        # lens table: MIT code + CC BY-SA 3.0 data (core/ps_lens_db.h, Lensfun)
+                        "pixel_merge/core/ps_lens.c"),
     "z72_pixel_shift": ("pixel_shift/capture.c", "pixel_shift/menu.c", "pixel_shift/nef.c", "pixel_shift/settings.c"),
     "z72_pre_capture": ("pre_capture/capture.c", "pre_capture/menu.c"),
     "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/settings.c"),
@@ -127,6 +132,8 @@ FEATURES = {
     "z72_custom_reset": ("custom_reset/reset.c",),
     # Fires through the trap focus release engine; watches subject AF recognition jobs.
     "z72_auto_capture": ("auto_capture/capture.c", "auto_capture/settings.c", "auto_capture/menu.c"),
+    # Opt-in Exif lens names for Viltrox NEFs (docs/advanced-pixel-shift/LENS_METADATA.md).
+    "z72_lens_exif": ("lens_exif/rewrite.c", "lens_exif/service.c", "lens_exif/menu.c"),
 }
 AUXILIARY = {
     "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),

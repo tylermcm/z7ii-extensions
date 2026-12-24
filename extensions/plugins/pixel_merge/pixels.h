@@ -10,22 +10,11 @@ _Static_assert(MERGE_LEFT>=1+MERGE_HALO && MERGE_LEFT+MERGE_WIDTH+MERGE_HALO<=ME
                MERGE_TOP>=MERGE_HALO && MERGE_TOP+MERGE_HEIGHT+2+MERGE_HALO<=MERGE_RAW_HEIGHT &&
                MERGE_HEIGHT%MERGE_ROWS==0,"Shifted merge bands stay inside the RAW strip");
 
-static inline unsigned merge_interpolate(const unsigned short *p,int xstep,int ystep,
-                                         unsigned a,unsigned b,unsigned c,unsigned d)
-{
-    return (a*p[0]+b*p[xstep]+c*p[ystep]+d*p[ystep+xstep]+512)>>10;
-}
-
 static void merge_accumulate(unsigned short *band,const unsigned short *pixels,
                              const struct merge_alignment *plan,unsigned scale)
 {
     static const unsigned char channels[2][2]={{0,1},{1,2}};
     unsigned xphase=(unsigned)plan->x&1u, yphase=(unsigned)plan->y&1u;
-    unsigned wx=merge_abs(plan->fx),wy=merge_abs(plan->fy);
-    /* Neighbors are two RAW pixels apart, on the same Bayer color. */
-    int xstep=wx ? (plan->fx<0 ? -MERGE_HALO : MERGE_HALO) : 0;
-    int ystep=wy ? (plan->fy<0 ? -MERGE_HALO : MERGE_HALO)*MERGE_RAW_WIDTH : 0;
-    unsigned a=(32-wx)*(32-wy),b=wx*(32-wy),c=(32-wx)*wy,d=wx*wy;
     unsigned step=3*scale,stride=MERGE_WIDTH*step;
 
     for (unsigned y=0;y<MERGE_ROWS;++y) {
@@ -33,16 +22,9 @@ static void merge_accumulate(unsigned short *band,const unsigned short *pixels,
         unsigned short *pixel=band+(y*scale+plan->suby)*stride+3*plan->subx;
         const unsigned char *cfa=channels[(y+yphase)&1u];
         unsigned first=cfa[xphase],second=step+cfa[xphase^1u];
-        if (!wx && !wy) {
-            for (unsigned x=0;x<MERGE_WIDTH;x+=2,pixel+=2*step) {
-                pixel[first]+=row[x];
-                pixel[second]+=row[x+1];
-            }
-        } else {
-            for (unsigned x=0;x<MERGE_WIDTH;x+=2,pixel+=2*step) {
-                pixel[first]+=(unsigned short)merge_interpolate(row+x,xstep,ystep,a,b,c,d);
-                pixel[second]+=(unsigned short)merge_interpolate(row+x+1,xstep,ystep,a,b,c,d);
-            }
+        for (unsigned x=0;x<MERGE_WIDTH;x+=2,pixel+=2*step) {
+            pixel[first]+=row[x];
+            pixel[second]+=row[x+1];
         }
     }
 }

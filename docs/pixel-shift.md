@@ -17,6 +17,17 @@
 | 开始拍摄延迟     | 关闭、1 秒、2 秒、3 秒、5 秒、10 秒       | 10 秒 |
 | 拍摄间隔         | 0 秒、1 秒、2 秒、3 秒、5 秒、10 秒、关闭 | 0 秒 |
 
+拍摄组未能完成时，取景画面会显示原因，持续十秒。其中的数字为出错的那一张。
+
+| 提示 | 处理方法 |
+| --- | --- |
+| 未开始拍摄：照相机未准备完成 | 检查上述设置，等待写卡结束后重试 |
+| 第 7/16 张：照相机未准备完成 | 照相机未能准备好下一张，请重拍整组 |
+| 第 7/16 张：传感器未就位 | 多次尝试后传感器仍未到位，请重拍整组 |
+| 第 7/16 张：未能保存 | 照片未拍摄或未写入，请检查存储卡剩余空间 |
+| 照片已保存，但未能编组 | 照片都在卡上，但无法列为照片组，可在电脑上合成 |
+| 拍摄设置恢复失败 | 检查静音拍摄、释放模式、NEF 记录和减震设置 |
+
 「开启（连续）」下，每次全按快门启动一组。「开启（单组）」仅启动一组，结束后自动关闭。拍摄间隔设为「0 秒」或「关闭」时，等上一张写卡完成并且传感器移到下一位置后立即拍摄。连续模式开关、张数、延迟和间隔保存在加载模块的卡上的 `EXTENSIONS/PIXELDEV.CFG` 中，开机时恢复。单组模式每次开机后可重新启用。
 
 启用后，取景会显示当前张数。 [照片拍摄状态图标](photo-capture-status.md)
@@ -32,7 +43,7 @@
 | JPEG | 14 位未压缩或早期 14 位无损压缩 NEF | 全尺寸 8 位 sRGB JPEG，保留可用的 EXIF 和方向 |
 | DNG | 14 位未压缩或早期 14 位无损压缩 NEF | 未压缩的 16 位线性 RGB DNG，保留拍摄白平衡供后期调整 |
 
-机内合成会先对齐原片。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度百分比下方会提示「请不要退出此界面」。需要取消时，按 MENU 或点右上角的返回键。
+机内合成会检查每张原片的位置，再按预定位移合成。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度百分比下方会提示「退出此页后停止合成」：打开其他菜单页、回放或拍摄都会停止合成，并删除未完成的文件。需要取消时，按 MENU 或点右上角的返回键。输出 TIF、NEFX、JPEG 或 DNG 时，若显示「已保存，部分照片位置有误」，表示文件已保存，但部分照片与预定位置不符，画面可能出现重影。下方数字为位置正确的张数和总张数。
 
 四张一组的实机合成耗时为 TIF **74.411 秒**、NEFX **75.011 秒**。
 
@@ -68,6 +79,17 @@ Pixel shift shooting on the Nikon Z 7II C 1.70 moves the sensor between exposure
 | Start delay      | Off, 1 s, 2 s, 3 s, 5 s, 10 s         | 10 s    |
 | Shot interval    | 0 s, 1 s, 2 s, 3 s, 5 s, 10 s, Off    | 0 s     |
 
+If a series stops before it is complete, live view shows the reason for ten seconds. The number is the shot that failed.
+
+| Message | What to do |
+| --- | --- |
+| Not started: camera busy | Check the settings above, wait for the card to finish writing and try again |
+| Shot 7/16: camera busy | The camera was not ready for the next shot. Shoot the series again |
+| Shot 7/16: sensor error | The sensor did not reach its position after several attempts. Shoot the series again |
+| Shot 7/16: not saved | The picture was not taken or not written. Check the space on the card |
+| Saved, photos not grouped | All the pictures are on the card, but the camera cannot list them as a series. Merge them on a computer |
+| Restore settings failed | Check silent photography, release mode, NEF recording and vibration reduction |
+
 In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `EXTENSIONS/PIXELDEV.CFG` on the card that loads the module. Single-set mode can be armed again after power-up.
 
 ### In-camera merge
@@ -81,7 +103,7 @@ Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and s
 | JPEG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Full-resolution 8-bit sRGB JPEG with available EXIF and orientation |
 | DNG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Uncompressed 16-bit linear RGB DNG with the as-shot white balance available for editing |
 
-The camera aligns the originals before merging. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. A message below the percentage asks you to stay on the progress screen. Press MENU or tap the back button in the top-right corner to cancel.
+The camera checks where each original was taken and merges it at its planned position. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. The message below the percentage says that leaving the progress screen cancels the merge: opening another menu page, playback or shooting stops it and deletes the unfinished file. Press MENU or tap the back button in the top-right corner to cancel. With TIF, NEFX, JPEG and DNG, **Saved, some frames misplaced** means that the file was saved, but some shots do not match their planned position and the picture may show double edges. The numbers below give the shots in place and the shots in the series. A series whose shots differ in ISO, shutter speed, aperture, focal length or lens is not merged.
 
 On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.011 seconds** for NEFX.
 

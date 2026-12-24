@@ -24,6 +24,9 @@ static void progress(unsigned percent)
     if (percent!=LOAD(job.percent)) STORE(job.percent,percent);
 }
 
+/* Leaving the progress screen (any other menu page, playback or shooting) cancels the
+ * merge like the cancel button: the worker stops and deletes the temporary file. The
+ * progress screen says so (menu.c MERGE_STAY). */
 int merge_stop_requested(void)
 {
     return LOAD(job.cancel) || z72_photo_powering_off() || !merge_menu_current();
@@ -37,10 +40,12 @@ static void merge_worker(void *arg)
         if (state==MERGE_SCANNING) {
             merge_gallery_scan(scan_gallery,merge_stop_requested);
         } else if (state==MERGE_WRITING) {
-            unsigned ca=0;
+            unsigned ca=0,used=0;
             unsigned result=merge_write_image(selected_group.ids,selected_group.count,merge_stop_requested,
-                                              &ca,output_format,progress);
+                                              &ca,&used,output_format,progress);
             STORE(job.ca,ca);
+            STORE(job.used,used);
+            STORE(job.frames,selected_group.count);
             STORE(job.result,result);
         } else {
             merge_sleep(50);
@@ -114,6 +119,8 @@ void merge_output(const struct merge_group *group,unsigned format)
     output_format=format;
     STORE(job.percent,0);
     STORE(job.result,0);
+    STORE(job.used,0);
+    STORE(job.frames,0);
     STORE(job.state,MERGE_WRITING);
 }
 
@@ -122,7 +129,8 @@ void merge_set_cancel(int cancel) { STORE(job.cancel,(unsigned)cancel); }
 struct merge_status merge_get_status(void)
 {
     unsigned state=LOAD(job.state);
-    return (struct merge_status){state,LOAD(job.cancel),LOAD(job.percent),LOAD(job.result),LOAD(job.ca)};
+    return (struct merge_status){state,LOAD(job.cancel),LOAD(job.percent),LOAD(job.result),LOAD(job.ca),
+                                 LOAD(job.used),LOAD(job.frames)};
 }
 
 static int owns_photo(void)

@@ -1,0 +1,8 @@
+run1 start load averages: 2.15 5.84 20.27
+run1 end load averages: 3.96 5.98 19.99
+run2 start load averages: 3.96 5.98 19.99
+run2 end load averages: 3.94 5.87 19.70
+run3 start load averages: 3.94 5.87 19.70
+run3 end load averages: 4.32 5.85 19.45
+write start load averages: 4.06 5.77 19.34
+write end load averages: 4.49 5.74 19.01

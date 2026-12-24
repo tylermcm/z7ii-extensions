@@ -1,0 +1,13 @@
+
+16 frames, chart, pixel shift, ISO 100, output 16512x11008 (scale 2), border 32 px, truth MTF50 0.198 c/px
+algorithm     PSNR PSNR-BL  PSNR-Y   SSIM-Y  falseC  PSNRst  PSNRmo   ghost  MTF50 alignRMS alignMax  gridRMS  time_s   MP/s  used
+legacy       46.65   47.04   47.05  0.99620  0.0283   46.65     nan  0.0000  0.192   0.2067   0.4531        -    6.15  29.57 16/16
+fast         51.92   51.24   53.73  0.99737  0.0234   51.92     nan  0.0000  0.196   0.0149   0.0334   0.0149  143.32   1.27 16/16
+adaptive     52.16   51.84   52.86  0.99830  0.0131   52.16     nan  0.0000  0.195   0.0317   0.1078   0.0282   34.48   5.27 16/16
+handheld     52.14   51.82   52.84  0.99829  0.0131   52.14     nan  0.0000  0.195   0.0785   0.1625   0.0273   34.56   5.26 16/16
+reference    34.94   35.49   33.90  0.95588  0.0400   34.94     nan  0.0000  0.169  17.8334  40.9180        -   76.96   2.36 16/16
+PSNR-BL: against the truth band-limited by a 0.30 output px Gaussian (whole image).
+PSNRst/PSNRmo: outside/inside the motion mask (nan without --motion); alignment errors in raw px
+(alignRMS/Max at the image centre vs truth; gridRMS: core field over a 9x9 grid).
+
+/usr/bin/time -l: 453.24 s real, maximum resident set size 6737707008 bytes, peak memory footprint 7362920704 bytes

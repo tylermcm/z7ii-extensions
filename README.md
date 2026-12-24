@@ -46,6 +46,8 @@ Nikon Z 7II C 1.70 的原生 C 扩展框架，开机自动加载卡上的模块�
 | [鸟类 AF](docs/bird-af.md)                                | 照片 AF-S／AF-C 的自动／宽区域鸟类识别，支持 AF-ON 和可调整尺寸的 C1／C2                                                                      | 已实机验证  |
 | [遮挡后找回主体](docs/focus-improvements.md)              | 主体短暂遮挡后辅助找回，照片拍摄菜单提供开关，默认关闭                                                                                        | 已实机验证  |
 | [像素变化拍摄](docs/pixel-shift.md)                       | 机身防抖移位拍摄 4／8／16／32 张 NEF，支持机内和尼康工坊合成                                                                                  | 已实机验证  |
+| [高级像素偏移合成](docs/advanced-pixel-shift/README.md) | 合成菜单新增「DNG advanced: fast」和「DNG advanced: adaptive」两种格式（亚像素对齐、抗运动合成），并提供 Z 7II NEF 桌面工具。实验性功能（文档为英文）。| 未经实机测试 |
+| [Viltrox 镜头元数据](docs/advanced-pixel-shift/LENS_METADATA.md) | 高级 DNG 为 Viltrox AF 35mm F1.2 LAB Z 和 AF 14mm F4.0 Air Z 写入规范镜头名称、LensInfo 及基于 Lensfun 的 DNG 操作码；可选设置 `lens_exif`「Viltrox lens name in NEF」（默认关闭）将 Exif 镜头名称写入 NEF。实验性功能。| 未经实机测试 |
 | [WiFi 设置](docs/wifi-settings.md)                        | 统一子菜单，包含地区选择与80 MHz热点开关，支持5 GHz STA与Wi-Fi 5 AP                                                                           | 已实机验证  |
 | [FTP 上传](docs/ftp-upload.md)                            | 在同一六宫格勾选两张卡的照片和视频，批量上传，支持 4 MiB 发送缓冲                                                                             | 已实机验证  |
 | [浏览器相册](docs/browser-gallery.md)                     | 浏览 CFexpress／XQD 和 SD 照片，按卡槽、星级、保护状态和日期筛选，下载 JPG／NEF 原文件                                                        | 已实机验证  |
@@ -140,4 +142,4 @@ python -B tools/build.py --stock-package "path/to/original/Z7_2_0170.bin" --outp
 
 ## 许可证
 
-采用 [MIT 许可证](LICENSE)，版权所有 © 2026 JKWTCN。「陷阱对焦」「静音拍摄快门声音」「筛选的播放」和「浏览器相册」使用的补充字形采用单独的[字体许可证](releases/menu-font-license.txt)。
+采用 [MIT 许可证](LICENSE)，版权所有 © 2026 JKWTCN。「陷阱对焦」「静音拍摄快门声音」「筛选的播放」和「浏览器相册」使用的补充字形采用单独的[字体许可证](releases/menu-font-license.txt)。高级像素偏移合成的镜头表含有源自 Lensfun 数据库的数据，采用 CC BY-SA 3.0 许可，详见 [NOTICE](NOTICE)。

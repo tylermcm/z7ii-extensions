@@ -1,0 +1,20 @@
+{
+  "tool": "z7ii-pixelshift",
+  "runs": [
+    {"label": "legacy", "algorithm": "legacy", "frames": 4, "scale": 1, "out_width": 8256, "out_height": 5504, "input_mode": "NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed",
+     "stages_s": {"nef_read": 0.027251, "raw_decompression": 0.099427, "sample_normalisation": 0, "displacement_estimation": 0.000209, "alignment": null, "reconstruction": 0.095629, "demosaicing": null, "colour_processing": null, "dng_generation": 2.3e-05, "storage_write": null},
+     "total_s": 0.223045, "mp_per_s": 203.73, "process_peak_rss_bytes": 376193024, "peak_rss_rise_bytes": 49152, "arena_reserved_bytes": 0, "arena_peak_bytes": 1151872, "allocations": 5, "bytes_read": 340964352, "bytes_written": 0, "storage_wait_s": 0.027251},
+    {"label": "fast", "algorithm": "fast", "frames": 4, "scale": 1, "out_width": 8256, "out_height": 5504, "input_mode": "NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed",
+     "stages_s": {"nef_read": 0.027251, "raw_decompression": 0.109526, "sample_normalisation": 0.06477, "displacement_estimation": 0.001845, "alignment": 0.0945, "reconstruction": 1.3848, "demosaicing": null, "colour_processing": null, "dng_generation": 2e-05, "storage_write": null},
+     "total_s": 1.68378, "mp_per_s": 26.9876, "process_peak_rss_bytes": 395968512, "peak_rss_rise_bytes": 19775488, "arena_reserved_bytes": 22905088, "arena_peak_bytes": 19867520, "allocations": 55, "bytes_read": 340964352, "bytes_written": 0, "storage_wait_s": 0.027251},
+    {"label": "adaptive", "algorithm": "adaptive", "frames": 4, "scale": 1, "out_width": 8256, "out_height": 5504, "input_mode": "NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed",
+     "stages_s": {"nef_read": 0.027251, "raw_decompression": 0.114245, "sample_normalisation": 0.288123, "displacement_estimation": 0.004752, "alignment": 0.285984, "reconstruction": 3.54407, "demosaicing": null, "colour_processing": null, "dng_generation": 2.3e-05, "storage_write": null},
+     "total_s": 4.26565, "mp_per_s": 10.6528, "process_peak_rss_bytes": 422494208, "peak_rss_rise_bytes": 26525696, "arena_reserved_bytes": 33050624, "arena_peak_bytes": 28155840, "allocations": 68, "bytes_read": 340964352, "bytes_written": 0, "storage_wait_s": 0.027251},
+    {"label": "handheld", "algorithm": "handheld", "frames": 4, "scale": 1, "out_width": 8256, "out_height": 5504, "input_mode": "NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed",
+     "stages_s": {"nef_read": 0.027251, "raw_decompression": 0.115115, "sample_normalisation": 0.382371, "displacement_estimation": 0.077688, "alignment": 0.284527, "reconstruction": 3.52176, "demosaicing": null, "colour_processing": null, "dng_generation": 3.40001e-05, "storage_write": null},
+     "total_s": 4.41899, "mp_per_s": 10.2831, "process_peak_rss_bytes": 450707456, "peak_rss_rise_bytes": 28213248, "arena_reserved_bytes": 47290688, "arena_peak_bytes": 28263360, "allocations": 76, "bytes_read": 340964352, "bytes_written": 0, "storage_wait_s": 0.027251},
+    {"label": "reference", "algorithm": "reference", "frames": 4, "scale": 1, "out_width": 8256, "out_height": 5504, "input_mode": "NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed",
+     "stages_s": {"nef_read": 0.027251, "raw_decompression": 0.113786, "sample_normalisation": 0.372032, "displacement_estimation": 1.18055, "alignment": null, "reconstruction": 5.02764, "demosaicing": null, "colour_processing": null, "dng_generation": 2.79999e-05, "storage_write": null},
+     "total_s": 6.75867, "mp_per_s": 6.72337, "process_peak_rss_bytes": 2416312320, "peak_rss_rise_bytes": 1965604864, "arena_reserved_bytes": 0, "arena_peak_bytes": 2022123144, "allocations": 423, "bytes_read": 340964352, "bytes_written": 0, "storage_wait_s": 0.027251}
+  ]
+}

@@ -1,0 +1,77 @@
+
+benchmark legacy: legacy, 4 frames, scale 1, output 8256x5504 (NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed)
+   1 nef_read                    0.028 s
+   2 raw_decompression           0.171 s
+   3 sample_normalisation        0.000 s
+   4 displacement_estimation     0.000 s
+   5 alignment                    n/a  (included in displacement_estimation: one global shift per frame)
+   6 reconstruction              0.210 s
+   7 demosaicing                  n/a  (joint with reconstruction: nearest-site placement)
+   8 colour_processing            n/a  (none: the DNG keeps camera RGB; normalisation is in reconstruction)
+   9 dng_generation              0.009 s
+  10 storage_write               0.100 s
+     total                       0.520 s   87.39 MP/s (output MP / total)
+     arena reserved 0.0 MB, arena/heap peak 1.2 MB; process peak RSS 390.4 MB (high-water mark incl. inputs and earlier runs), rise in this run 9.6 MB
+     allocations 6, bytes read 341.0 MB, written 272.6 MB, storage wait 0.128 s
+
+benchmark fast: fast, 4 frames, scale 1, output 8256x5504 (NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed)
+   1 nef_read                    0.028 s
+   2 raw_decompression           0.193 s
+   3 sample_normalisation        0.130 s
+   4 displacement_estimation     0.005 s
+   5 alignment                   0.314 s
+   6 reconstruction              3.952 s
+   7 demosaicing                  n/a  (joint with reconstruction: kernel regression on the CFA)
+   8 colour_processing            n/a  (none: the DNG keeps camera RGB; normalisation is in reconstruction)
+   9 dng_generation              0.017 s
+  10 storage_write               0.740 s
+     total                       5.381 s   8.44 MP/s (output MP / total)
+     arena reserved 22.9 MB, arena/heap peak 19.9 MB; process peak RSS 418.6 MB (high-water mark incl. inputs and earlier runs), rise in this run 28.2 MB
+     allocations 56, bytes read 341.0 MB, written 272.6 MB, storage wait 0.768 s
+
+benchmark adaptive: adaptive, 4 frames, scale 1, output 8256x5504 (NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed)
+   1 nef_read                    0.028 s
+   2 raw_decompression           0.197 s
+   3 sample_normalisation        0.535 s
+   4 displacement_estimation     0.008 s
+   5 alignment                   0.881 s
+   6 reconstruction              7.799 s
+   7 demosaicing                  n/a  (joint with reconstruction: kernel regression on the CFA)
+   8 colour_processing            n/a  (none: the DNG keeps camera RGB; normalisation is in reconstruction)
+   9 dng_generation              0.019 s
+  10 storage_write               0.123 s
+     total                       9.594 s   4.74 MP/s (output MP / total)
+     arena reserved 29.3 MB, arena/heap peak 26.0 MB; process peak RSS 444.4 MB (high-water mark incl. inputs and earlier runs), rise in this run 25.7 MB
+     allocations 61, bytes read 341.0 MB, written 272.6 MB, storage wait 0.151 s
+
+benchmark handheld: handheld, 4 frames, scale 1, output 8256x5504 (NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed)
+   1 nef_read                    0.028 s
+   2 raw_decompression           0.209 s
+   3 sample_normalisation        0.695 s
+   4 displacement_estimation     0.253 s
+   5 alignment                   0.388 s
+   6 reconstruction              3.638 s
+   7 demosaicing                  n/a  (joint with reconstruction: kernel regression on the CFA)
+   8 colour_processing            n/a  (none: the DNG keeps camera RGB; normalisation is in reconstruction)
+   9 dng_generation              0.018 s
+  10 storage_write               0.444 s
+     total                       5.698 s   7.97 MP/s (output MP / total)
+     arena reserved 41.9 MB, arena/heap peak 26.1 MB; process peak RSS 478.8 MB (high-water mark incl. inputs and earlier runs), rise in this run 34.5 MB
+     allocations 69, bytes read 341.0 MB, written 272.6 MB, storage wait 0.473 s
+
+benchmark reference: reference, 4 frames, scale 1, output 8256x5504 (NEF preload: fread timed (page cache may be warm), then decode (page-cache re-read) timed)
+   1 nef_read                    0.028 s
+   2 raw_decompression           0.182 s
+   3 sample_normalisation        0.443 s
+   4 displacement_estimation     1.536 s
+   5 alignment                    n/a  (applied inside reconstruction: per-tile flow used by the gather)
+   6 reconstruction              6.384 s
+   7 demosaicing                  n/a  (joint with reconstruction: kernel regression on the CFA)
+   8 colour_processing            n/a  (none: the DNG keeps camera RGB; normalisation is in reconstruction)
+   9 dng_generation              0.010 s
+  10 storage_write               0.093 s
+     total                       8.721 s   5.21 MP/s (output MP / total)
+     arena reserved 0.0 MB, arena/heap peak 2022.1 MB; process peak RSS 2467.8 MB (high-water mark incl. inputs and earlier runs), rise in this run 1988.9 MB
+     allocations 424, bytes read 341.0 MB, written 272.6 MB, storage wait 0.122 s
+
+note: nef_read and raw_decompression are shared by all algorithms (done once, counted in each total).

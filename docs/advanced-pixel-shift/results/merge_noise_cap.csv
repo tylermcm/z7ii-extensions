@@ -1,0 +1,30 @@
+part,case,algorithm,variant,noise_alpha,noise_beta,metric,value
+realdata,k3_mc,adaptive,no_cap,18.2823,0.25,static_block_mask_mean,254.97
+realdata,k3_mc,adaptive,alpha_cap_k4 (kept),14.0167,0.25,static_block_mask_mean,254.96
+realdata,k3_mc,adaptive,alpha_beta_cap_k2,7.0084,0.25,static_block_mask_mean,254.76
+realdata,k3_mc,adaptive,alpha_beta_cap_k1,3.5042,0.25,static_block_mask_mean,253.37
+realdata,k3_mc,adaptive,no_cap,18.2823,0.25,static_blocks_below_250,0.0010
+realdata,k3_mc,adaptive,alpha_cap_k4 (kept),14.0167,0.25,static_blocks_below_250,0.0012
+realdata,k3_mc,adaptive,alpha_beta_cap_k2,7.0084,0.25,static_blocks_below_250,0.0039
+realdata,k3_mc,adaptive,alpha_beta_cap_k1,3.5042,0.25,static_blocks_below_250,0.0992
+realdata,k3_mc,handheld,no_cap,18.2823,0.25,static_block_mask_mean,254.98
+realdata,k3_mc,handheld,alpha_cap_k4 (kept),14.0167,0.25,static_block_mask_mean,254.97
+realdata,k3_nomc,adaptive,no_cap,14.4598,0.25,static_block_mask_mean,254.96
+realdata,k3_nomc,adaptive,alpha_cap_k4 (kept),14.0167,0.25,static_block_mask_mean,254.95
+realdata,k3_nomc,adaptive,alpha_beta_cap_k1,3.5042,0.25,static_blocks_below_250,0.0833
+realdata,k3_nomc,handheld,alpha_cap_k4 (kept),14.0167,0.25,static_block_mask_mean,254.98
+realdata,sony_a7r3,adaptive,no_cap = alpha_cap_k4 (kept),0.3523,0.75,static_block_mask_mean,234.46
+realdata,sony_a7r3,adaptive,no_cap = alpha_cap_k4 (kept),0.3523,0.75,static_blocks_below_250,0.7792
+realdata,sony_a7r3,adaptive,diagnostic rob_s1 = rob_s2 (not kept),0.3523,0.75,static_block_mask_mean,254.54
+realdata,sony_a7r3,handheld,no_cap = alpha_cap_k4 (kept),0.3523,0.75,static_block_mask_mean,233.86
+realdata,k1_drift,handheld,no_cap = alpha_cap_k4 (kept),0.6508,433.19,region_mask_mean,179.90
+realdata,k1_drift,handheld,alpha_beta_cap_k4,0.6508,34.30,region_mask_mean,180.17
+realdata,k1_drift,handheld,no_cap = alpha_cap_k4 (kept),0.6508,433.19,branches_mask_mean,252.62
+realdata,k1_drift,handheld,no_cap = alpha_cap_k4 (kept),0.6508,433.19,mountain_mask_mean,206.39
+synthetic,360 runs,adaptive,alpha_cap_k4 (kept),,,runs_changed,0
+synthetic,360 runs,handheld,alpha_cap_k4 (kept),,,runs_changed,0
+synthetic,360 runs,adaptive,alpha_beta_cap_k4,,,psnr_static_db mean / worst run,-0.0260 / -0.1906
+synthetic,360 runs,adaptive,alpha_beta_cap_k4,,,psnr_motion_db mean / worst run / best run,+0.0052 / -0.0167 / +0.0662
+synthetic,360 runs,adaptive,alpha_beta_cap_k4,,,ghosting mean / max,-0.00000 / +0.00002
+synthetic,360 runs,handheld,alpha_beta_cap_k4,,,psnr_static_db mean / worst run,-0.0260 / -0.1906
+synthetic,360 runs,handheld,alpha_beta_cap_k4,,,psnr_motion_db mean / worst run / best run,+0.0058 / -0.0167 / +0.0661

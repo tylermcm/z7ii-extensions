@@ -1,0 +1,10 @@
+
+16 frames, chart, pixel shift, ISO 100, output 16512x11008 (scale 2), border 32 px, truth MTF50 0.198 c/px
+algorithm     PSNR  PSNR-Y   SSIM-Y  falseC  PSNRst  PSNRmo   ghost  MTF50 alignRMS alignMax  gridRMS  time_s   MP/s  used
+legacy       46.65   47.05  0.99620  0.0283   46.65     nan  0.0000  0.147   0.2067   0.4531        -    1.05 173.81 16/16
+fast         51.92   53.73  0.99737  0.0234   51.92     nan  0.0000  0.151   0.0149   0.0334   0.0149   41.98   4.33 16/16
+adaptive     51.76   52.46  0.99785  0.0162   51.76     nan  0.0000  0.188   0.0317   0.1078   0.0282   54.93   3.31 16/16
+handheld     51.73   52.44  0.99784  0.0163   51.73     nan  0.0000  0.189   0.0785   0.1625   0.0273   32.97   5.51 16/16
+reference    34.94   33.90  0.95588  0.0400   34.94     nan  0.0000  0.169  17.8334  40.9180        -   89.56   2.03 16/16
+PSNRst/PSNRmo: outside/inside the motion mask (nan without --motion); alignment errors in raw px
+(alignRMS/Max at the image centre vs truth; gridRMS: core field over a 9x9 grid).

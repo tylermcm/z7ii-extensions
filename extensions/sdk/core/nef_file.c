@@ -133,6 +133,13 @@ z72_u32 nx_find_note(unsigned char *nx_scan,z72_u32 *file,z72_u32 *where,z72_u32
 
 void nx_insert(unsigned char *ifd,unsigned tag,z72_u32 size,z72_u32 offset)
 {
+    nx_insert_typed(ifd,tag,7,size,offset);
+}
+
+/* Insert a sorted entry of any TIFF type. The caller owns the space for one
+ * more entry and rewrites the next-IFD word after its last insertion. */
+void nx_insert_typed(unsigned char *ifd,unsigned tag,unsigned kind,z72_u32 count_or_size,z72_u32 value)
+{
     unsigned count=nx_u16(ifd),i=count;
     unsigned char *e=ifd+2+NX_ENTRY*count;
     while (i && nx_u16(e-NX_ENTRY)>tag) {
@@ -141,9 +148,9 @@ void nx_insert(unsigned char *ifd,unsigned tag,z72_u32 size,z72_u32 offset)
         --i;
     }
     nx_put(e,tag,2);
-    nx_put(e+2,7,2);
-    nx_put(e+4,size,4);
-    nx_put(e+8,offset,4);
+    nx_put(e+2,kind,2);
+    nx_put(e+4,count_or_size,4);
+    nx_put(e+8,value,4);
     nx_put(ifd,count+1,2);
 }
 
