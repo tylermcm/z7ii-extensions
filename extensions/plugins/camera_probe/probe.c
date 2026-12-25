@@ -4,10 +4,14 @@
  *
  * 1. Does the camera orientation update with the viewfinder and while focusing?
  * 2. Which property holds the exposure compensation? Export one log at +1.0
- *    and one at -0.7, then compare the p1f0-p228 lines. */
+ *    and one at -0.7, then compare the p1f0-p228 lines. Do this after
+ *    switching on, before the first RAW photo.
+ * 3. How is a RAW file laid out in memory before it is written? raw_files.c */
 #include "diagnostics.h"
 #include "display_state.h"
 #include "features.h"
+#include "photo_capture_hooks.h"
+#include "raw_files.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -75,6 +79,14 @@ static void collect(struct z72_diagnostic_log *log)
         *out=0;
         z72_diagnostics_text(log,"turn",line);
     }
+    probe_raw_collect(log);
+
+    /* Nothing has asked the camera for all of these properties before. The RAW
+     * notes are only in memory, so never risk them for this. */
+    if (probe_raw_files()) {
+        z72_diagnostics_text(log,"properties","skipped after RAW files, restart the camera first");
+        return;
+    }
     /* Read through the camera's own property getter. */
     for (u32 row=0;row<PROPERTIES;row+=PER_LINE) {
         char key[]="p000",*out=line;
@@ -87,7 +99,14 @@ static void collect(struct z72_diagnostic_log *log)
     }
 }
 
+static const struct z72_photo_capture_events photo_events={
+    .notices={
+        [Z72_PHOTO_FILE_NOTICE]={.before=probe_raw_local},
+        [Z72_PHOTO_IMAGE_NOTICE]={.before=probe_raw_closed}
+    }
+};
 static const struct z72_diagnostics_source diagnostics={"camera_probe",collect};
 __attribute__((visibility("hidden"))) const struct z72_feature z72_camera_probe={
-    .update_live=sample,.before_live_idle=sample,.diagnostics=&diagnostics
+    .update_live=sample,.before_live_idle=sample,.diagnostics=&diagnostics,
+    .before_card_peer=probe_raw_peer,.photo_events=&photo_events
 };
