@@ -115,6 +115,7 @@ FEATURES = {
                           "non_cpu_focus/phase.c", "non_cpu_focus/rangefinder.c", "non_cpu_focus/ring.c"),
     "z72_afc_feedback": ("afc_feedback/feedback.c", "afc_feedback/menu.c"),
     "z72_subject_boxes": ("subject_boxes/display.c", "subject_boxes/settings.c"),
+    "z72_camera_probe": ("camera_probe/probe.c",),
     "z72_af_area_shortcut": ("af_area_shortcut/input.c", "af_area_shortcut/hold.c",
                              "af_area_shortcut/menu.c", "af_area_shortcut/settings.c"),
     "z72_f2_controls": ("f2_controls/controls.c", "f2_controls/native_input.c", "f2_controls/native_menu.c"),

@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: MIT */
+/* Test builds only. Records what two planned features need to know about the
+ * camera and adds it to Setup Menu > Export log. It changes no setting.
+ *
+ * 1. Does the camera orientation update with the viewfinder and while focusing?
+ * 2. Which property holds the exposure compensation? Export one log at +1.0
+ *    and one at -0.7, then compare the p1f0-p228 lines. */
+#include "diagnostics.h"
+#include "display_state.h"
+#include "features.h"
+
+typedef z72_u32 u32;
+#define WORD Z72_DISPLAY_WORD
+#define BYTE Z72_DISPLAY_BYTE
+#define HALF(a) (*(const volatile unsigned short *)(a))
+#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
+
+enum { LCD_IDLE, LCD_AF, EVF_IDLE, EVF_AF, PICTURE, SITUATIONS, TURNS=16,
+       HORIZON=0xb1821664u, FIRST_PROPERTY=0x1f0, PROPERTIES=64, PER_LINE=8 };
+
+static struct { u32 passes,poses,turns,tilts,longest_gap; } seen[SITUATIONS];
+static struct { u32 when,what; } turns[TURNS];
+static u32 turn_count,last_pose=~0u,last_tilt,last_pass,ran;
+
+/* GUI task: the live pass and the idle pass. */
+static void sample(void)
+{
+    const u32 now=CALL(0x1062e59du,u32,void)();
+    const u32 pose=CALL(0x103d4097u,u32,void)(),tilt=HALF(HORIZON+0x20)|((u32)BYTE(HORIZON+0x26)<<16);
+    const unsigned playback=BYTE(0xb1828174u);
+    const int focusing=WORD(0xb18698e4u) || WORD(0xb18698f4u) || BYTE(0xb23f6a80u)==4;
+    u32 now_in=(WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)==Z72_EVF_OUTPUT ? EVF_IDLE : LCD_IDLE;
+    if (focusing) ++now_in;
+    if (WORD(0xb181dabcu) || (playback>=1 && playback<=3)) now_in=PICTURE;
+    ++seen[now_in].passes;
+    seen[now_in].poses|=1u<<(pose<31u ? pose : 31u);
+    if (tilt!=last_tilt) ++seen[now_in].tilts;
+    if (ran && now-last_pass>seen[now_in].longest_gap) seen[now_in].longest_gap=now-last_pass;
+    if (pose!=last_pose) {
+        ++seen[now_in].turns;
+        turns[turn_count%TURNS].when=now;
+        turns[turn_count%TURNS].what=(now_in<<8)|(pose&255u);
+        ++turn_count;
+    }
+    last_pose=pose;
+    last_tilt=tilt;
+    last_pass=now;
+    ran=1;
+}
+
+static char *hex(char *out,u32 value,u32 digits)
+{
+    for (u32 i=digits;i;--i) *out++="0123456789abcdef"[(value>>(4*(i-1)))&15u];
+    return out;
+}
+
+static void collect(struct z72_diagnostic_log *log)
+{
+    static const char *const names[SITUATIONS]={"screen","screen_focusing","viewfinder","viewfinder_focusing","picture"};
+    char line[PER_LINE*9+1];
+    z72_diagnostics_text(log,"columns","passes poses turns tilts longest_gap_ms (hex)");
+    for (u32 i=0;i<SITUATIONS;++i) {
+        const u32 values[]={seen[i].passes,seen[i].poses,seen[i].turns,seen[i].tilts,seen[i].longest_gap};
+        char *out=line;
+        for (u32 j=0;j<5;++j) {
+            out=hex(out,values[j],8);
+            *out++=j<4 ? ' ' : 0;
+        }
+        z72_diagnostics_text(log,names[i],line);
+    }
+    for (u32 i=turn_count>TURNS ? turn_count-TURNS : 0;i<turn_count;++i) {
+        char *out=hex(line,turns[i%TURNS].when,8);
+        *out++=' ';
+        out=hex(out,turns[i%TURNS].what,4);
+        *out=0;
+        z72_diagnostics_text(log,"turn",line);
+    }
+    /* Read through the camera's own property getter. */
+    for (u32 row=0;row<PROPERTIES;row+=PER_LINE) {
+        char key[]="p000",*out=line;
+        hex(key+1,FIRST_PROPERTY+row,3);
+        for (u32 i=0;i<PER_LINE;++i) {
+            out=hex(out,CALL(0x1063c7d5u,u32,u32)(FIRST_PROPERTY+row+i),8);
+            *out++=i<PER_LINE-1 ? ' ' : 0;
+        }
+        z72_diagnostics_text(log,key,line);
+    }
+}
+
+static const struct z72_diagnostics_source diagnostics={"camera_probe",collect};
+__attribute__((visibility("hidden"))) const struct z72_feature z72_camera_probe={
+    .update_live=sample,.before_live_idle=sample,.diagnostics=&diagnostics
+};
