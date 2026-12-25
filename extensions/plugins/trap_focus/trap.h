@@ -21,6 +21,9 @@ int trap_burst_busy(void);
 void trap_hold_half(int on,z72_u32 manual_epoch);
 int trap_half_ours(void);
 int trap_afon_ours(void);
+/* AF-ON follows af_hold_wants_focus() (af_area_shortcut). Call after it changes. */
+void trap_button_focus(void);
+int trap_button_focus_down(void);
 /* Physical shutter/AF-ON state and the latest manual press generation. */
 int trap_manual_input(void);
 z72_u32 trap_manual_epoch(void);

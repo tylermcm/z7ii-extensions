@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include "trap.h"
+#include "../af_area_shortcut/shortcut.h"
 #include "../auto_capture/auto_capture.h"
 #include "../non_cpu_focus/focus_assist.h"
-#include "f2_menu.h"
 #include "photo_menu.h"
 #include "shutter_input.h"
 #include "status_icons.h"
@@ -39,6 +39,9 @@ static z72_u32 trap_auto_batch,trap_manual_presses;
 /* With the half-press it also holds AF-ON, so AF starts even when Custom
  * Setting a "AF activation" is AF-ON only (half-press AF off). */
 static z72_u32 trap_afon_owned;
+/* AF-ON held for the AF-area hold button. As with the real AF-ON button, it
+ * neither claims the capture nor ends when the shutter is pressed. */
+static z72_u32 trap_button_afon;
 /* Latest decoded AF report for other features: (tick << 2) | FOCUS_*. */
 static z72_u32 trap_focus_seen;
 static z72_u32 trap_shutter_half(void) { return WORD(0xb18698e4u); }
@@ -100,7 +103,7 @@ static void trap_release_half(void)
 
 static void trap_press_afon(void)
 {
-    if (trap_af_on() || trap_afon_owned || WORD(AFON_GATE)) return;
+    if (trap_af_on() || trap_afon_owned || trap_button_afon || WORD(AFON_GATE)) return;
     CALL(AFON_DOWN,void,void)();
     trap_afon_owned=1;
 }
@@ -114,6 +117,26 @@ static void trap_release_afon(void)
         CALL(AFON_UP,void,void)();
     }
     trap_afon_owned=0;
+}
+
+struct trap_auto_request { z72_u32 value,manual_epoch; };
+
+/* Compares what the button wants with the state of AF-ON, so a release that
+ * arrives before or during the press is never lost. Input task. */
+static void trap_follow_button(const struct trap_auto_request *unused)
+{
+    (void)unused;
+    if (af_hold_wants_focus()) {
+        if (trap_button_afon || trap_afon_owned || trap_af_on() || WORD(AFON_GATE)) return;
+        CALL(AFON_DOWN,void,void)();
+        STORE(trap_button_afon,1);
+    } else if (trap_button_afon) {
+        if (!trap_af_on()) {
+            if (WORD(AFON_GATE)) return;
+            CALL(AFON_UP,void,void)();
+        }
+        STORE(trap_button_afon,0);
+    }
 }
 
 static void trap_release_focus(void)
@@ -235,9 +258,10 @@ static int trap_shutter_event(z72_u32 callback)
     } else if (callback==HALF_DOWN && trap_half_owned) {
         trap_half_owned=0;
         return 1;
-    } else if (callback==AFON_DOWN && trap_afon_owned) {
+    } else if (callback==AFON_DOWN && (trap_afon_owned || trap_button_afon)) {
         /* Already down: the user's press takes it over. */
         trap_afon_owned=0;
+        STORE(trap_button_afon,0);
         return 1;
     }
     return 0;
@@ -286,6 +310,7 @@ static void trap_consider_focus(const struct trap_focus_sample *sample)
 
 static void trap_poll_input(void *unused)
 {
+    trap_follow_button(0);
     trap_maintain_input(unused);
     z72_u32 session=mf_session(),options=trap_options();
     if (!session || !trap_focus_available(options)) {
@@ -329,8 +354,6 @@ static void trap_native_focus_result(z72_u32 event,const unsigned char *report)
     CALL(0x10228d3bu,void,void (*)(const struct trap_focus_sample *),const void *,z72_u32)
         (trap_consider_focus,&sample,sizeof(sample));
 }
-
-struct trap_auto_request { z72_u32 value,manual_epoch; };
 
 static int trap_auto_can_start(const struct trap_auto_request *request)
 {
@@ -413,6 +436,13 @@ int trap_half_ours(void)
 
 int trap_afon_ours(void) { return LOAD(trap_afon_owned)!=0; }
 
+void trap_button_focus(void)
+{
+    if (trap_available()) trap_post(trap_follow_button,0,0);
+}
+
+int trap_button_focus_down(void) { return LOAD(trap_button_afon)!=0; }
+
 int trap_focus_report(z72_u32 *when)
 {
     z72_u32 seen=LOAD(trap_focus_seen);
@@ -424,7 +454,7 @@ static void trap_timer(void *arg)
 {
     (void)arg;
     for (;;) {
-        z72_u32 enabled=trap_options()&TRAP_ENABLED;
+        z72_u32 enabled=(trap_options()&TRAP_ENABLED) || af_hold_down() || LOAD(trap_button_afon);
         if (LOAD(trap_ready) && (enabled || LOAD(trap_maintenance)))
             CALL(0x10228d59u,void,void (*)(void *),const void *,z72_u32)(trap_poll_input,0,0);
         CALL(0x103dc539u,void,z72_u32)(enabled || LOAD(trap_maintenance) ? 10 : 80);

@@ -19,6 +19,7 @@ static struct extension_settings_file extra_configs[]={
 
 void af_shortcut_load(void)
 {
+    af_hold_load();
     int word=extension_settings_select(&config);
     __atomic_store_n(&assignments,word<0 ? 0u : (z72_u32)word,__ATOMIC_RELEASE);
     for (unsigned slot=0;slot<2;++slot) {
@@ -62,5 +63,46 @@ int af_shortcut_save(z72_u32 button,z72_u32 target)
     if (previous==updated) return 1;
     if (!extension_settings_save(&config,updated)) return 0;
     __atomic_store_n(&assignments,updated,__ATOMIC_RELEASE);
+    return 1;
+}
+
+/* Five buttons per word, five bits each, with room for the extension areas. */
+enum { HOLD_WORDS=3, HOLD_PER_WORD=5, HOLD_BITS=5 };
+_Static_assert(Z72_F2_BUTTONS<=HOLD_WORDS*HOLD_PER_WORD,"Hold assignments do not fit");
+static z72_u32 hold_assignments[HOLD_WORDS];
+static struct extension_settings_file hold_config=Z72_EXTENSION_SETTINGS("AFHOLD",0x31424641u,0);
+static int hold_valid(const z72_u32 *words,z72_u32 count)
+{
+    if (count!=HOLD_WORDS) return 0;
+    for (z72_u32 i=0;i<HOLD_WORDS*HOLD_PER_WORD;++i) {
+        z72_u32 target=(words[i/HOLD_PER_WORD]>>(HOLD_BITS*(i%HOLD_PER_WORD)))&31u;
+        if (target>Z72_AF_NATIVE || (target && i>=Z72_F2_BUTTONS)) return 0;
+    }
+    return !((words[0]|words[1]|words[2])>>(HOLD_BITS*HOLD_PER_WORD));
+}
+
+void af_hold_load(void)
+{
+    z72_u32 words[HOLD_WORDS]={0};
+    if (extension_settings_load_record(&hold_config,words,HOLD_WORDS,hold_valid)!=HOLD_WORDS) return;
+    for (z72_u32 i=0;i<HOLD_WORDS;++i) __atomic_store_n(&hold_assignments[i],words[i],__ATOMIC_RELEASE);
+}
+
+z72_u32 af_hold_target(z72_u32 button)
+{
+    if (button>=Z72_F2_BUTTONS) return 0;
+    z72_u32 word=__atomic_load_n(&hold_assignments[button/HOLD_PER_WORD],__ATOMIC_ACQUIRE);
+    return (word>>(HOLD_BITS*(button%HOLD_PER_WORD)))&31u;
+}
+
+int af_hold_save(z72_u32 button,z72_u32 target)
+{
+    if (button>=Z72_F2_BUTTONS || target>Z72_AF_NATIVE) return 0;
+    if (af_hold_target(button)==target) return 1;
+    z72_u32 words[HOLD_WORDS],slot=button/HOLD_PER_WORD,shift=HOLD_BITS*(button%HOLD_PER_WORD);
+    for (z72_u32 i=0;i<HOLD_WORDS;++i) words[i]=__atomic_load_n(&hold_assignments[i],__ATOMIC_ACQUIRE);
+    words[slot]=(words[slot]&~(31u<<shift))|(target<<shift);
+    if (!extension_settings_save_record(&hold_config,words,HOLD_WORDS,hold_valid)) return 0;
+    __atomic_store_n(&hold_assignments[slot],words[slot],__ATOMIC_RELEASE);
     return 1;
 }

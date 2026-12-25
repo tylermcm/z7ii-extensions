@@ -35,4 +35,19 @@ void z72_photo_af_hud_after(void);
 void z72_photo_af_dial_update(void);
 int z72_photo_af_leave_extensions(void);
 int z72_photo_af_select(z72_u32 target);
+/* Only the camera's own ten areas, without touching the extension areas. */
+int z72_photo_af_select_native(z72_u32 target);
+z72_u32 z72_photo_af_current(void); /* Target ID of the area in use, or zero. */
+
+/* Use another native area for a while. Extension areas are suspended as they
+ * are in movie mode, so nothing is written to the card, and they resume once
+ * the photographer's own area is back. GUI task. */
+enum z72_photo_af_borrow { Z72_AF_BORROW_NO, Z72_AF_BORROW_WAIT, Z72_AF_BORROW_READY };
+enum z72_photo_af_borrow z72_photo_af_borrow(z72_u32 target); /* Repeat each live pass while it waits. */
+int z72_photo_af_give_back(void); /* Nonzero once nothing is borrowed. */
+int z72_photo_af_borrowed(void);
+void z72_photo_af_borrow_update(void); /* Each photo live view pass. */
+void z72_photo_af_borrow_menu(void); /* Before a menu reads or saves settings. */
+void z72_photo_af_borrow_keep(void); /* The photographer chose an area: do not go back. */
+int z72_photo_af_suspended(void); /* Movie mode or a borrowed area. */
 #endif

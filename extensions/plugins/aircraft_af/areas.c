@@ -94,7 +94,7 @@ static int leave(void)
 static void update(void)
 {
     if (changing) return;
-    int movie=(active || pending) && z72_photo_af_movie();
+    int movie=(active || pending) && z72_photo_af_suspended();
     if (active && (movie || !matches(active))) {
         z72_subject_af_set(&aircraft_detector,0);
         if (movie) pending=active;

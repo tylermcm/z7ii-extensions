@@ -67,6 +67,7 @@ int z72_f2_photo_context(void);
 int z72_f2_pressed(z72_u32 packet,z72_u32 button);
 int z72_f2_held(z72_u32 packet,z72_u32 button);
 int z72_f2_was_held(z72_u32 packet,z72_u32 button);
+int z72_f2_released(z72_u32 packet,z72_u32 button);
 void z72_f2_clear_key(z72_u32 *packet,z72_u32 button);
 void z72_f2_project_directions(z72_u32 *packet,const struct z72_f2_directions *directions);
 z72_u32 z72_f2_active_target(const struct z72_f2_action *action,z72_u32 button);

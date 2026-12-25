@@ -28,8 +28,11 @@ int z72_photo_af_movie(void)
 
 int z72_photo_af_live_ready(void)
 {
-    return WORD(0xb202f728u)==0xb1821b1cu && CALL(0x1052336bu,u32,void)();
+    /* A borrowed area can look like the one an extension waits for. */
+    return !z72_photo_af_borrowed() && WORD(0xb202f728u)==0xb1821b1cu && CALL(0x1052336bu,u32,void)();
 }
+
+int z72_photo_af_suspended(void) { return z72_photo_af_borrowed() || z72_photo_af_movie(); }
 
 u32 z72_photo_af_count(void) { return count; }
 u32 z72_photo_af_target(u32 row) { return row<count ? targets[row] : 0; }
@@ -111,9 +114,43 @@ u32 z72_photo_af_sync_icon(void)
 
 int z72_photo_af_leave_extensions(void)
 {
+    z72_photo_af_borrow_keep();
     int ok=leave_others(0);
     z72_photo_af_sync_icon();
     return ok;
+}
+
+static const unsigned char native_areas[Z72_AF_NATIVE]={0,1,2,3,4,4,4,6,6,6};
+static const unsigned char native_subjects[Z72_AF_NATIVE]={0,0,0,0,0,1,2,0,1,2};
+
+static int native_blocked(u32 id)
+{
+    return (id==1 && CALL(0x10580591u,u32,u32,u32)(0x45,0)) || (id==3 && CALL(0x10580591u,u32,u32,u32)(0x46,0));
+}
+
+static int set_native(u32 id)
+{
+    u32 area=native_areas[id-1];
+    CALL(0x1063c7e1u,u32,u32,u32)(0x56c,area);
+    if (CALL(0x1063c7d5u,u32,u32)(0x56c)!=area) return 0;
+    if (area==4 || area==6) CALL(0x1063c7e1u,u32,u32,u32)(area==4 ? 0x58a : 0x58b,native_subjects[id-1]);
+    return 1;
+}
+
+int z72_photo_af_select_native(u32 id)
+{
+    return id && id<=Z72_AF_NATIVE && !native_blocked(id) && set_native(id);
+}
+
+u32 z72_photo_af_current(void)
+{
+    u32 id=z72_photo_af_selected_target();
+    if (id) return id;
+    u32 area=CALL(0x1063c7d5u,u32,u32)(0x56c);
+    u32 subject=area==4 || area==6 ? CALL(0x1063c7d5u,u32,u32)(area==4 ? 0x58a : 0x58b) : 0;
+    for (id=1;id<=Z72_AF_NATIVE;++id)
+        if (native_areas[id-1]==area && native_subjects[id-1]==subject) return id;
+    return 0;
 }
 
 /* Called from the shared GUI pass after the f2 availability check. */
@@ -121,18 +158,12 @@ int z72_photo_af_select(u32 id)
 {
     if (!id || id>Z72_AF_MAX) return 0;
     if (id>Z72_AF_NATIVE) {
+        z72_photo_af_borrow_keep();
         int ok=extra[id] && extra[id]->available() && leave_others(id) && extra[id]->select();
         z72_photo_af_sync_icon();
         return ok;
     }
-    if ((id==1 && CALL(0x10580591u,u32,u32,u32)(0x45,0)) ||
-        (id==3 && CALL(0x10580591u,u32,u32,u32)(0x46,0)) || !z72_photo_af_leave_extensions()) return 0;
-    static const unsigned char areas[]={0,1,2,3,4,4,4,6,6,6},subjects[]={0,0,0,0,0,1,2,0,1,2};
-    u32 area=areas[id-1];
-    CALL(0x1063c7e1u,u32,u32,u32)(0x56c,area);
-    if (CALL(0x1063c7d5u,u32,u32)(0x56c)!=area) return 0;
-    if (area==4 || area==6) CALL(0x1063c7e1u,u32,u32,u32)(area==4 ? 0x58a : 0x58b,subjects[id-1]);
-    return 1;
+    return !native_blocked(id) && z72_photo_af_leave_extensions() && set_native(id);
 }
 
 /* Bind confirmation to a row, including touch when the cursor has not moved. */

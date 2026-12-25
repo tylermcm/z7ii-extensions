@@ -6,6 +6,7 @@ static volatile z72_u32 af_shortcut_pending;
 
 static void af_shortcut_input(z72_u32 packet)
 {
+    af_hold_input(packet);
     /* The input callback precedes the GUI task. Capture only; never change
      * properties or write the CFG here. Native assignment None still reaches
      * this callback. +10/+38/+24 are press edges, not the held-state words. */
@@ -24,6 +25,7 @@ static void af_shortcut_input(z72_u32 packet)
  * it, so a menu, playback or movie transition cannot apply a stale shortcut. */
 static void af_shortcut_update(void)
 {
+    af_hold_update();
     if (!__atomic_load_n(&af_shortcut_pending,__ATOMIC_ACQUIRE)) return;
     if (!z72_f2_photo_context()) {
         __atomic_store_n(&af_shortcut_pending,0,__ATOMIC_RELEASE);
@@ -43,5 +45,6 @@ static void af_shortcut_update(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut={
     .f2=&af_action,.load_settings=af_shortcut_load,
+    .resources=&af_hold_resources,.diagnostics=&af_hold_diagnostics,
     .observe_input=af_shortcut_input,.update_live=af_shortcut_update
 };

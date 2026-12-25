@@ -149,6 +149,11 @@ int z72_f2_was_held(u32 packet,u32 button)
     return packet && button<Z72_F2_BUTTONS && (WORD(packet+held_offsets[button]+4)&button_masks[button]);
 }
 
+int z72_f2_released(u32 packet,u32 button)
+{
+    return packet && button<Z72_F2_BUTTONS && (WORD(packet+held_offsets[button]+0x10)&button_masks[button]);
+}
+
 void z72_f2_clear_key(u32 *packet,u32 button)
 {
     u32 *group=packet+held_offsets[button]/4;

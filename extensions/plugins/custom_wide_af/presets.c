@@ -204,7 +204,7 @@ static void update(void)
 {
     wide_display_update();
     if (changing) return;
-    int movie=(active || pending_boot) && z72_photo_af_movie();
+    int movie=(active || pending_boot) && z72_photo_af_suspended();
     if (active && (movie || !matches(active))) {
         if (movie) pending_boot=active;
         deactivate();

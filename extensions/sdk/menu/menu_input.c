@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
 #include "menu_input.h"
+#include "photo_af.h"
 #include "user_settings.h"
 
 enum { INPUT_SLOT=0xb1824f14u, INPUT_NATIVE=0x1044f6e1u };
@@ -8,6 +9,7 @@ static int installed_clients;
 
 static z72_u32 dispatch(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 d)
 {
+    z72_photo_af_borrow_menu();
     z72_user_settings_update();
     const struct z72_menu_input_client *client=0;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {

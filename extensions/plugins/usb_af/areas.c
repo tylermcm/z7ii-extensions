@@ -105,7 +105,7 @@ static int selected(u32 area)
 static void update(void)
 {
     if (changing) return;
-    int movie=(active || pending) && z72_photo_af_movie();
+    int movie=(active || pending) && z72_photo_af_suspended();
     if (active && (movie || !matches(active))) {
         z72_subject_af_set(&usb_detector,0);
         if (movie) pending=active;
