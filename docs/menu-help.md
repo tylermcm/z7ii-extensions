@@ -6,7 +6,7 @@
 
 在照片拍摄菜单中选中带 `?` 图标的扩展项目，按机身的 `?` 键打开原厂帮助页。用上下方向键滚动正文。帮助支持简体中文、繁体中文和英文，其他菜单语言显示英文帮助。
 
-支持帮助的项目有[陷阱对焦](trap-focus.md)、[预拍摄](jpeg-pre-capture.md)、[像素变化拍摄](pixel-shift.md)、[构图辅助](composition-reference.md)和[星光视图](starlight-view.md)。
+支持帮助的项目有[陷阱对焦](trap-focus.md)、[预拍摄](jpeg-pre-capture.md)、[像素变化拍摄](pixel-shift.md)、[构图辅助](composition-reference.md)、[星光视图](starlight-view.md)和[数码增距](digital-teleconverter.md)。
 
 ## 菜单右侧数值
 
@@ -30,7 +30,7 @@
 
 In the Photo Shooting Menu, highlight an extension row showing a `?` icon and press the camera’s `?` button. Use the up and down controls to scroll. Help is available in Simplified Chinese, Traditional Chinese, and English. Other menu languages show English help.
 
-Help is available for [Trap focus](trap-focus.md#english), [Pre-capture](jpeg-pre-capture.md), [Pixel shift shooting](pixel-shift.md#english), [Composition reference](composition-reference.md#english), and [Starlight view](starlight-view.md#english).
+Help is available for [Trap focus](trap-focus.md#english), [Pre-capture](jpeg-pre-capture.md), [Pixel shift shooting](pixel-shift.md#english), [Composition reference](composition-reference.md#english), [Starlight view](starlight-view.md#english), and [Digital teleconverter](digital-teleconverter.md#english).
 
 ### Menu values
 

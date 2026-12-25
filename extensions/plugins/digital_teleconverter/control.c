@@ -22,8 +22,7 @@ static int valid_buttons(const u32 *words,u32 count)
     return 1;
 }
 
-/* Settings are applied before load_settings, and the menu asks on every
- * redraw. The check hashes the host code, so do it once. */
+/* The menu asks on every redraw. The check hashes the host code, so do it once. */
 int tele_supported(void)
 {
     static u32 checked;

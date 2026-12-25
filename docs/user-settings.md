@@ -4,7 +4,7 @@
 
 | 菜单 | 随 U 档保存的设置 |
 | --- | --- |
-| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、构图辅助、静音拍摄快门声音、星光视图 |
+| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、构图辅助、静音拍摄快门声音、星光视图、[数码增距](digital-teleconverter.md) |
 | 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate |
 | 设定 | 双击 ISO 快捷切换 |
 
@@ -28,7 +28,7 @@ Starting with v0.35.0, **Setup Menu → Save user settings** also saves extensio
 
 | Menu | Settings that follow U modes |
 | --- | --- |
-| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), photo highlight display, reacquire after occlusion, enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, composition reference, silent shutter sound, and Starlight view |
+| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), photo highlight display, reacquire after occlusion, enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, composition reference, silent shutter sound, Starlight view, and [Digital teleconverter](digital-teleconverter.md#english) |
 | Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, and Open Gate under frame size |
 | Setup | Double-press ISO shortcut |
 

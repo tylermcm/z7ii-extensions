@@ -53,8 +53,8 @@ void z72_xpan_set_teleconverter(u32 area)
         __atomic_store_n(&teleconverter_request,area,__ATOMIC_RELEASE);
 }
 
-/* The encoders change crops only between pictures, so the teleconverter frame
- * follows the crop they use now, not the one requested. The saved shape stays
+/* The crop changes only once earlier pictures are finished, so the frame
+ * follows the crop in use now, not the one requested. The saved shape stays
  * visible until then, and whenever the teleconverter cannot crop. */
 u32 z72_xpan_area(void)
 {
@@ -514,6 +514,6 @@ int z72_xpan_save_crop(u32 enabled)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_xpan={
     .setup=&z72_xpan_menu,.load_settings=load,.after_live=update,.after_live_idle=update,
-    .before_card_peer=z72_xpan_nef_xmp_peer,
+    .before_card_peer=z72_xpan_nef_xmp_peer,.photo_events=&z72_xpan_photo_events,
     .draw_content=draw
 };

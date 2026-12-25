@@ -20,6 +20,9 @@ SDK = ROOT / 'extensions/sdk'
 
 BASE, STACK, STOP = 0x20000000, 0x30000000, 0x31000000
 NATIVE_XMP, GUI_BUSY, PROPERTY, ENCODER = 0x104f6f2d, 0x106355a1, 0x10100491, 0x10116001
+CLOCK, MODE_DIAL, SAVE_USER = 0x1062e59d, 0x1063c7d5, 0x103e3e1d
+DRAIN_MS = 2000  # jpeg.c
+MODE_M, U1, U2 = 3, 7, 8
 WORK = 0xb2a00000
 OFF, X14, X20 = 0, 1, 2                                # TELECONV.CFG and the menu rows
 AREA_SQUARE, AREA_WIDE, AREA_14, AREA_20 = 2, 5, 8, 9  # aspect.h
@@ -29,12 +32,15 @@ AREAS = {0: FX, 4: WIDE, 1: DX}
 # FX and 16:9 are the image sizes from the camera manual, with the RAW margin added.
 RAW = {FX: (8288, 5520), WIDE: (8288, 4656)}
 STOCK_JPEG = {(8256, 5504), (6192, 4128), (4128, 2752), (5408, 3600), (4048, 2696), (2704, 1800),
-              (5504, 5504), (4128, 4128), (2752, 2752), (8256, 4640), (6192, 3480), (4128, 2320)}
+              (5504, 5504), (4128, 4128), (2752, 2752), (8256, 4640), (6192, 3480), (4128, 2320), (6880, 5504)}
 
 CROP = r'''#include "../plugins/photo_xpan/jpeg_crop.h"
 unsigned int test_crop(unsigned a,unsigned w,unsigned h,struct z72_aspect_crop *c) { return z72_aspect_crop(a,w,h,c); }
 unsigned int test_jpeg(unsigned request,unsigned native,unsigned area)
 { return z72_xpan_crop_jpeg(request,native,0xb1800000u,0xb5f00000u,area); }
+'''
+USER = r'''#include "../sdk/settings/user_settings.c"
+u32 test_save_user(u32 slot) { return save_slot(slot); }
 '''
 NEF = r'''#include "../plugins/photo_xpan/nef_xmp.c"
 u32 test_writer(const u8 *settings,u8 *packet) { return write_nef_xmp(1,0,settings,XMP_BYTES,packet); }
@@ -49,17 +55,42 @@ void test_bands(u32 w,u32 h,u32 area,struct rect *mask)
 STUBS = r'''#include "../plugins/digital_teleconverter/teleconverter.h"
 #include "host_version.h"
 #include "photo_menu.h"
+#include "extension_settings_internal.h"
 z72_u32 host_r5=1,live=1,hook_result,pressed,encoder_area,stored[3],stored_count,saves,save_ok=1;
 z72_u32 owner=~0u;
 enum z72_host_revision test_host(void);
 enum z72_host_revision test_host(void) { return host_r5 ? Z72_HOST_R5 : (enum z72_host_revision)0; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 z72_u32 saved_choice=~0u;
+/* The menu factor on the card, for the regular modes and U1 to U3, as value+1. */
+z72_u32 cards[4];
+static extension_settings_save_route route;
+void extension_settings_route_saves(extension_settings_save_route r) { route=r; }
+int extension_settings_record_valid(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
+{ (void)valid; return n==1 && s->valid(w[0]); }
+int extension_settings_slot_exists(z72_u32 slot) { return cards[slot]!=0; }
+int extension_settings_clear_slot(z72_u32 slot) { cards[slot]=0; return 1; }
+char extension_settings_module_drive(void) { return 'B'; }
+z72_u32 extension_settings_read_slot(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid valid,z72_u32 slot)
+{ (void)s; (void)n; (void)valid; if (!cards[slot]) return 0; w[0]=cards[slot]-1; return 1; }
+int extension_settings_write_slot(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid,z72_u32 slot)
+{
+    if (!save_ok || !extension_settings_record_valid(s,w,n,valid)) return 0;
+    cards[slot]=w[0]+1; saved_choice=w[0]; ++saves; return 1;
+}
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v)
 {
-    if (!save_ok || !s->valid(v)) return 0;
-    saved_choice=v; ++saves; return 1;
+    int result=route ? route(s,&v,1,0) : -1;
+    return result>=0 ? result : extension_settings_write_slot(s,&v,1,0,0);
 }
+int z72_photo_capture_owned(const struct z72_feature *except) { (void)except; return 0; }
+void z72_movie_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
+void z72_setup_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
+int z72_inline_entry_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter;
+const struct z72_feature *const z72_feature_registry[]={&z72_digital_teleconverter};
+z72_u32 grading;
+z72_u32 full_jpeg_activity(void) { return grading; }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
 {
     (void)s;
@@ -69,7 +100,7 @@ int extension_settings_save_record(const struct extension_settings_file *s,const
 }
 z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid valid)
 {
-    (void)s;
+    if (s->valid) return extension_settings_read_slot(s,w,n,valid,0);
     if (!stored_count || stored_count>n || !valid(stored,stored_count)) return 0;
     for (z72_u32 i=0;i<stored_count;++i) w[i]=stored[i];
     return stored_count;
@@ -115,7 +146,7 @@ class Camera:
             here = ROOT / 'extensions/tools'
             Path(folder, 'feature_registry.h').write_text('enum { Z72_FEATURE_COUNT=1 };\n')
             objects = []
-            units = {'crop': CROP, 'nef': NEF, 'xpan': XPAN, 'stubs': STUBS,
+            units = {'crop': CROP, 'nef': NEF, 'user': USER, 'xpan': XPAN, 'stubs': STUBS,
                      'jpeg': '#include "../plugins/photo_xpan/jpeg.c"\n',
                      'menu': '#include "../plugins/digital_teleconverter/menu.c"\n',
                      'control': '#include "host_version.h"\nenum z72_host_revision test_host(void);\n'
@@ -133,7 +164,8 @@ class Camera:
                             *(f'--undefined={n}' for n in ('test_crop', 'test_jpeg', 'test_writer', 'test_raw', 'test_update',
                               'test_shape', 'test_bands', 'tele_load', 'tele_input', 'tele_apply', 'tele_choice', 'tele_button',
                               'tele_save_button', 'z72_xpan_area', 'z72_xpan_selection', 'z72_xpan_capture_area', 'z72_xpan_live_source', 'saves', 'saved_choice', 'opened',
-                              'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible')),
+                              'cards', 'grading', 'z72_user_settings_load', 'z72_user_settings_update', 'test_save_user',
+                              'z72_xpan_photo_events', 'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible')),
                             *objects, '-o', str(elf)], check=True)
             data = elf.read_bytes()
         offset, sections = struct.unpack_from('<I', data, 0x20)[0], []
@@ -159,9 +191,10 @@ class Camera:
             uc.mem_map(start, length)
         for address, data in self.image:
             uc.mem_write(address, data)
-        self.busy, self.image_area = 0, 0
+        self.busy, self.image_area, self.clock, self.dial = 0, 0, 0xffffff00, MODE_M  # the clock wraps soon
         self.native = {GUI_BUSY & ~1: lambda r: self.busy,
-                       PROPERTY & ~1: lambda r: self.image_area if r[0] == 0x169e else 0}
+                       PROPERTY & ~1: lambda r: self.image_area if r[0] == 0x169e else 0,
+                       CLOCK & ~1: lambda r: self.clock, MODE_DIAL & ~1: lambda r: self.dial, SAVE_USER & ~1: lambda r: 1}
         uc.hook_add(UC_HOOK_CODE, self._native, begin=0x10000000, end=0x10ffffff)
         self.poke(0xb202f728, 0xb1821b1c)  # photo live view
         self.poke(0xb181d3a4, 1)           # on the monitor, settled
@@ -206,6 +239,16 @@ class Camera:
         if not self.call('test_crop', area, *size, WORK):
             return None
         return struct.unpack('<4H', self.uc.mem_read(WORK, 8))
+
+    def quiet(self):
+        """Nothing taken or written for long enough to change the crop."""
+        self.clock = (self.clock + DRAIN_MS + 2) & 0xffffffff
+        self.frame()
+
+    def notice(self, kind, event):
+        handler = self.peek(self.symbols['z72_xpan_photo_events'] + 8 * kind)[0]
+        self.symbols = {**self.symbols, 'notice': handler & ~1}
+        assert self.call('notice', event, WORK) == 0
 
     def bind(self, role, button): return self.call('tele_save_button', role, button, 1)
 
@@ -475,7 +518,7 @@ class Frame(unittest.TestCase):
         cam.frame(0)
         self.assertEqual(cam.call('z72_xpan_area'), 0)  # still recording full frames
         cam.shooting(False)
-        cam.frame()
+        cam.quiet()
         self.assertEqual(cam.call('z72_xpan_area'), AREA_14)
         cam.shooting(True)
         cam.frame(1)
@@ -483,7 +526,7 @@ class Frame(unittest.TestCase):
         cam.frame(1)
         self.assertEqual((cam.call('tele_choice'), cam.call('z72_xpan_area')), (OFF, AREA_14))
         cam.shooting(False)
-        cam.frame()
+        cam.quiet()
         self.assertEqual((cam.call('z72_xpan_area'), cam.get('encoder_area')), (0, 0))
 
     def test_shape_stays_visible_until_the_teleconverter_takes_over(self):
@@ -495,8 +538,60 @@ class Frame(unittest.TestCase):
         cam.frame(0)
         self.assertEqual((cam.call('z72_xpan_area'), cam.get('encoder_area')), (AREA_SQUARE, AREA_SQUARE))
         cam.shooting(False)
-        cam.frame()
+        cam.quiet()
         self.assertEqual((cam.call('z72_xpan_area'), cam.get('encoder_area')), (AREA_14, AREA_14))
+
+    def test_photos_still_being_processed_keep_their_crop(self):
+        """The crop is read when a file is encoded, after the shutter is idle."""
+        busy = {'exposure': lambda cam: (cam.shooting(True), cam.frame(), cam.shooting(False)),
+                'file': lambda cam: cam.notice(0, 0x041b0090), 'raw file': lambda cam: cam.notice(0, 0x041b0030),
+                'other file': lambda cam: cam.notice(0, 0x041b0095), 'closed file': lambda cam: cam.notice(1, 0x041f0002),
+                'effects': lambda cam: (cam.set('grading', 1), cam.frame(), cam.set('grading', 0))}
+        for name, happen in busy.items():
+            for button, before, after in ((0, 0, AREA_14), (1, AREA_14, AREA_20), (0, AREA_14, 0)):
+                cam = Camera()
+                cam.bind(ROLE_14, 0)
+                cam.bind(ROLE_20, 1)
+                if before:
+                    cam.frame(0)
+                self.assertEqual(cam.get('encoder_area'), before)
+                happen(cam)
+                cam.frame(button)
+                for _ in range(3):  # more files keep arriving
+                    cam.clock = (cam.clock + DRAIN_MS - 200) & 0xffffffff
+                    cam.frame()
+                    self.assertEqual((cam.get('encoder_area'), cam.call('z72_xpan_area')), (before, before), name)
+                    happen(cam)
+                cam.quiet()
+                self.assertEqual((cam.get('encoder_area'), cam.call('z72_xpan_area')), (after, after), name)
+
+    def test_waits_the_full_time_at_any_clock_value(self):
+        for start in (0, 1, 2, 7, 1000, 0x7fffffff, 0x80000000, 0xfffff900, 0xfffffffe, 0xffffffff):
+            cam = Camera()
+            cam.bind(ROLE_14, 0)
+            cam.clock = start
+            cam.notice(0, 0x041b0090)
+            cam.frame(0)
+            for passed, area in ((0, 0), (1, 0), (DRAIN_MS - 1, 0), (DRAIN_MS + 1, AREA_14)):
+                cam.clock = (start + passed) & 0xffffffff
+                cam.frame()
+                self.assertEqual(cam.get('encoder_area'), area, (hex(start), passed))
+
+    def test_change_is_immediate_when_nothing_was_taken(self):
+        cam = Camera()
+        cam.bind(ROLE_14, 0)
+        for event in (0x041b0001, 0x041f0001):  # unrelated notices do not delay it
+            cam.notice(0, event)
+            cam.notice(1, event)
+        cam.frame(0)
+        self.assertEqual(cam.get('encoder_area'), AREA_14)
+
+    def test_viewfinder_area_crop_keeps_its_own_timing(self):
+        cam = Camera()
+        cam.notice(0, 0x041b0090)
+        cam.call('test_shape', AREA_SQUARE, 1)
+        cam.call('test_update')
+        self.assertEqual(cam.get('encoder_area'), AREA_SQUARE)
 
     def test_shape_stays_visible_if_the_teleconverter_cannot_crop(self):
         for reason in ('companion', 'image area'):
@@ -560,9 +655,53 @@ class Frame(unittest.TestCase):
                     self.assertAlmostEqual(top[3], view[1] - bottom[1], delta=1)
 
 
+class UserModes(unittest.TestCase):
+    """The real U1-U3 code, with the menu factor saved for M, U1 and U2 (None: never saved)."""
+    def camera(self, m, u1, u2=None):
+        cam = Camera()
+        cam.poke(cam.symbols['cards'], *(0 if v is None else v + 1 for v in (m, u1, u2, None)))
+        cam.bind(ROLE_14, 0)
+        cam.bind(ROLE_20, 1)
+        cam.call('z72_user_settings_load')
+        cam.call('z72_user_settings_update')
+        return cam
+
+    def turn(self, cam, mode):
+        cam.dial = mode
+        cam.call('z72_user_settings_update')
+        return cam.call('tele_choice')
+
+    def test_power_on_restores_the_menu_factor(self):
+        for factor in (OFF, X14, X20):
+            self.assertEqual(self.camera(factor, None).call('tele_choice'), factor)
+
+    def test_dial_restores_the_saved_factor_after_a_button(self):
+        for m, u1, button in ((OFF, OFF, 0), (OFF, None, 0), (X20, X20, 1), (OFF, X20, 0), (X14, OFF, 1)):
+            cam = self.camera(m, u1)
+            cam.frame(button)
+            self.assertNotEqual(cam.call('tele_choice'), m)
+            self.assertEqual(self.turn(cam, U1), m if u1 is None else u1, (m, u1))
+            cam.frame(button)
+            self.assertEqual(self.turn(cam, MODE_M), m, (m, u1))
+
+    def test_button_factor_stays_between_regular_modes_and_between_photos(self):
+        cam = self.camera(OFF, X20)
+        cam.frame(0)
+        self.assertEqual([self.turn(cam, mode) for mode in (0, 1, 2, 3)], [X14] * 4)
+        for _ in range(10):
+            cam.call('z72_user_settings_update')
+        self.assertEqual(cam.call('tele_choice'), X14)
+
+    def test_save_user_settings_stores_the_menu_factor(self):
+        cam = self.camera(X20, OFF)
+        cam.frame(0)
+        self.assertEqual(cam.call('test_save_user', 1), 1)
+        self.assertEqual(cam.get('cards', 4)[:2], (X20 + 1, X20 + 1))
+
+
 class Menu(unittest.TestCase):
     COPY, TEXT, STOCK, MAP = 0x10360fac, 0x10636a06, 0xb18545fc, 0xb2d00000
-    SLOT = 0xb20287b8 + 12 * 288
+    SLOT = 0xb20287b8 + 12 * 289
 
     def setUp(self):
         self.cam = cam = Camera()
@@ -590,8 +729,8 @@ class Menu(unittest.TestCase):
         cam.poke(self.SLOT, WORK)
         for choice, label in ((OFF, 'OFF'), (X14, '1.4x'), (X20, '2.0x')):
             cam.call('tele_apply', choice)
-            self.assertEqual(cam.call('test_text'), 288)
-            self.assertEqual(self.texts[-1], (label, 288, 2))
+            self.assertEqual(cam.call('test_text'), 289)
+            self.assertEqual(self.texts[-1], (label, 289, 2))
 
     def test_choice_page(self):
         cam = self.cam

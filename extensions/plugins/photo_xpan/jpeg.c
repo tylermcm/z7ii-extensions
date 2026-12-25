@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "photo_capture_hooks.h"
 #include "photo_capture_state.h"
 #include "xpan.h"
 #include "../live_lut/full_master.h"
@@ -7,6 +8,52 @@ static z72_u32 active_area,live_source,playback_ready,nef_ready;
 
 z72_u32 z72_xpan_capture_area(void) { return __atomic_load_n(&active_area,__ATOMIC_ACQUIRE); }
 z72_u32 z72_xpan_live_source(void) { return __atomic_load_n(&live_source,__ATOMIC_ACQUIRE); }
+
+/* Both processors read the crop when they encode or tag a file, which can be
+ * well after the shutter is idle again. Pictures waiting in the buffer must
+ * keep the crop they were framed with, so the teleconverter changes it only
+ * after the camera has been quiet for a while. Zero means nothing taken yet. */
+enum { DRAIN_MS=2000 };
+static z72_u32 last_activity;
+
+static z72_u32 clock_ms(void) { return ((z72_u32 (*)(void))0x1062e59du)(); }
+static void note_activity(void)
+{
+    const z72_u32 now=clock_ms();
+    __atomic_store_n(&last_activity,now ? now : ~0u,__ATOMIC_RELEASE);
+}
+
+static int buffer_quiet(void)
+{
+    const z72_u32 last=__atomic_load_n(&last_activity,__ATOMIC_ACQUIRE);
+    if (!last) return 1;
+    if (clock_ms()-last<=DRAIN_MS) return 0;
+    /* Forget it, so that a wrapped clock cannot bring the wait back. A notice
+     * that arrives meanwhile stays. */
+    z72_u32 seen=last;
+    return __atomic_compare_exchange_n(&last_activity,&seen,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+}
+
+static z72_u32 file_written(z72_u32 event,z72_u32 argument)
+{
+    (void)argument;
+    if (event==0x041b0030u || event==0x041b0090u || event==0x041b0095u) note_activity();
+    return 0;
+}
+
+static z72_u32 image_done(z72_u32 event,z72_u32 argument)
+{
+    (void)argument;
+    if (event==0x041f0002u) note_activity();
+    return 0;
+}
+
+const struct z72_photo_capture_events z72_xpan_photo_events={
+    .notices={
+        [Z72_PHOTO_FILE_NOTICE]={.before=file_written},
+        [Z72_PHOTO_IMAGE_NOTICE]={.before=image_done}
+    }
+};
 
 int z72_xpan_jpeg_update(void)
 {
@@ -17,7 +64,10 @@ int z72_xpan_jpeg_update(void)
     const z72_u32 tele=z72_xpan_teleconverter();
     const z72_u32 area=tele ? tele : z72_xpan_crop_enabled() ? z72_xpan_selection() : Z72_VIEW_ORIGINAL;
     const z72_u32 previous=z72_xpan_capture_area();
-    if (area!=previous && playback_ready && nef_ready && z72_photo_capture_idle() &&
+    const int idle=z72_photo_capture_idle();
+    if (!idle || full_jpeg_activity()!=FULL_JPEG_IDLE) note_activity();
+    const int quiet=(area<Z72_VIEW_COUNT && previous<Z72_VIEW_COUNT) || buffer_quiet();
+    if (area!=previous && playback_ready && nef_ready && idle && quiet &&
         (!area || full_master_grain_install()) &&
         full_xpan_jpeg_set(area))
         __atomic_store_n(&active_area,area,__ATOMIC_RELEASE);

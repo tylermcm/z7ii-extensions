@@ -6,7 +6,7 @@
 
 typedef z72_u32 u32;
 enum { TITLE, NAME_1_4, NAME_2_0, HELP, LABEL_COUNT };
-enum { FIRST_ROW=0x37d0u, STOCK_OFF_LABEL=0x17au, STOCK_THREE_ROWS=0x1187c510u, STATUS_SLOT=288u };
+enum { FIRST_ROW=0x37d0u, STOCK_OFF_LABEL=0x17au, STOCK_THREE_ROWS=0x1187c510u, STATUS_SLOT=289u };
 
 static struct {
     u32 header[6],title[24],rows[TELE_CHOICES][7],maps[TELE_CHOICES];
@@ -18,9 +18,11 @@ static z72_open_setup_choice open_page;
 static int valid(u32 value) { return value<TELE_CHOICES; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("TELECONV",0x31435444u,valid);
 static const u32 defaults[]={TELE_OFF};
-static void apply(const u32 *words,u32 count) { (void)count; tele_apply(words[0]); }
+/* Restore also runs when the slot holds the value saved before. Turning the
+ * mode dial to or from U1, U2 or U3 must undo a factor chosen with a button. */
+static int restore(const u32 *words,u32 count) { (void)count; tele_apply(words[0]); return 1; }
 const struct extension_settings_profile tele_profiles[]={
-    {.file=&config,.defaults=defaults,.count=1,.apply=apply},
+    {.file=&config,.defaults=defaults,.count=1,.restore=restore},
     {0},
 };
 
