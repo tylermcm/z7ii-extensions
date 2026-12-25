@@ -4,7 +4,10 @@
 #include "aspect.h"
 #include "features.h"
 
-z72_u32 z72_xpan_area(void);
+z72_u32 z72_xpan_area(void); /* Frame currently shown in live view. */
+z72_u32 z72_xpan_selection(void); /* Saved Viewfinder area, also while the teleconverter replaces it. */
+z72_u32 z72_xpan_teleconverter(void);
+void z72_xpan_set_teleconverter(z72_u32 area); /* Z72_VIEW_TELE_* or Z72_VIEW_ORIGINAL. */
 int z72_xpan_save(z72_u32 value);
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_xpan_menu;
 
@@ -12,7 +15,7 @@ int z72_xpan_crop_enabled(void);
 int z72_xpan_save_crop(z72_u32 enabled);
 int z72_xpan_jpeg_update(void);
 z72_u32 z72_xpan_capture_area(void);
-z72_u32 z72_xpan_live_source_height(void);
+z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */
 int z72_xpan_jpeg_playback_ready(void);
 int z72_xpan_nef_xmp_ready(void);
 void z72_xpan_nef_xmp_peer(z72_u32 event,z72_u32 packet);

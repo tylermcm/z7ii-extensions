@@ -46,4 +46,6 @@ Each submenu opens on the saved selection. Press OK to save and refresh the valu
 
 The framing selection and switch are saved in `XPANVIEW.CFG` and `XPANCROP.CFG` on the card that loaded `Z72APP.BIN`, under `EXTENSIONS/` on exFAT or `Z72EXT/` on FAT32. Existing framing settings on that card carry over.
 
+While the [Digital teleconverter](digital-teleconverter.md#english) is on, its frame replaces the selected framing.
+
 See the [camera screenshots](#实机截图).

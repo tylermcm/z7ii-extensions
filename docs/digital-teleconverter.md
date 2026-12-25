@@ -1,0 +1,79 @@
+# 数码增距 / Digital teleconverter
+
+> 尚未经过实机验证。目前只在电脑上用 ARM 仿真运行过编译后的代码。 Not tested on a camera yet. So far the compiled code has only run in an ARM emulator on a computer.
+
+**照片拍摄菜单 → 数码增距**可选**关闭、1.4x、2.0x**，把照片裁切到画面中央，视角接近使用更长焦距的镜头。
+
+- **这是裁切**，不会增加细节，也不会像光学增距镜那样损失光圈。倍率以当前「选择影像区域」为基准，因此可以与 DX 叠加。
+- **JPEG** 直接按裁切后的尺寸保存。**NEF（RAW）**保留全部像素，并写入可在 Lightroom 中取消的裁切框。
+- **实时取景**用遮幅标出会被记录的范围，画面本身不放大。遮幅只在裁切真正生效时显示。连拍中按键时，倍率在这组连拍结束后切换。
+
+| 影像区域 | 1.4x | 2.0x |
+| --- | --- | --- |
+| FX | 5952 × 3968（2360 万） | 4032 × 2688（1080 万） |
+| 16:9 | 5952 × 3344（1990 万） | 4032 × 2264（910 万） |
+| DX | 3872 × 2576（1000 万），约为 FX 的 2.1 倍 | 2720 × 1808（490 万），约为 FX 的 3 倍 |
+
+## 按键切换
+
+在**自定设定菜单 → f2 自定义控制**中选择 Fn1、Fn2 或其他按键，然后在「按下」中选择：
+
+| 功能 | 按一次 | 再按一次 |
+| --- | --- | --- |
+| **数码增距 1.4x** | 开启 1.4x | 关闭 |
+| **数码增距 2.0x** | 开启 2.0x | 关闭 |
+| **数码增距 切换** | 关闭 → 1.4x → 2.0x → 关闭 | 下一档 |
+
+无需按住。1.4x 开启时按下 2.0x 键会直接切换到 2.0x，反之亦然。按键选择的倍率保持到关机，菜单中保存的倍率会在下次开机时恢复。菜单设置可分别保存到 U1、U2、U3。
+
+## 使用条件
+
+- 宿主固件 `1.70-r5`，以及同一张卡上配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。旧宿主不显示此菜单。
+- 图像尺寸 **L**，影像区域 **FX、DX 或 16:9**。选择 M 或 S 时遮幅仍会显示，但 JPEG 不会被裁切。选择 1:1 时不显示遮幅，也不裁切。
+- 对焦点和测光仍使用整个影像区域。请把对焦点放在遮幅以内。
+- 开启时会暂时取代[取景区域](viewfinder-area.md)的画幅，关闭后恢复。
+- 机内回放可能先显示未裁切的内嵌预览，放大后显示裁切后的 JPEG。
+- DX 的 RAW 尺寸没有公开样片可核对。如果尺寸与预期不符，NEF 将不写入裁切框，照片本身不受影响。
+
+设置保存在 `TELECONV.CFG`，按键保存在 `TELEKEYS.CFG`。
+
+## English
+
+**Photo Shooting Menu → Digital teleconverter** offers **Off, 1.4x, and 2.0x**. It crops photos to the center of the frame for the angle of view of a longer lens.
+
+- **It is a crop.** It adds no detail, and unlike an optical teleconverter it costs no light. The factor multiplies the current **Choose image area** setting, so it can be combined with DX.
+- **JPEG** pictures are saved at the cropped size. **NEF (RAW)** pictures keep every pixel and carry a crop you can undo in Lightroom.
+- **Live view** marks the recorded area with a frame. The picture itself is not enlarged. The frame appears only while the crop is really in effect. If you press the button during a burst, the factor changes when the burst ends.
+
+| Image area | 1.4x | 2.0x |
+| --- | --- | --- |
+| FX | 5952 × 3968 (23.6 MP) | 4032 × 2688 (10.8 MP) |
+| 16:9 | 5952 × 3344 (19.9 MP) | 4032 × 2264 (9.1 MP) |
+| DX | 3872 × 2576 (10.0 MP), about 2.1x compared with FX | 2720 × 1808 (4.9 MP), about 3x compared with FX |
+
+### Switching with a button
+
+In **Custom Settings Menu → f2 Custom controls**, pick Fn1, Fn2, or another button, then choose one of these under **Press**:
+
+| Function | First press | Next press |
+| --- | --- | --- |
+| **Teleconverter 1.4x** | 1.4x on | Off |
+| **Teleconverter 2.0x** | 2.0x on | Off |
+| **Teleconverter cycle** | Off → 1.4x → 2.0x → Off | Next step |
+
+Nothing needs to be held. With 1.4x on, the 2.0x button switches straight to 2.0x, and the other way around. A factor chosen with a button lasts until the camera is turned off. The factor saved in the menu returns at the next power-on. The menu setting can differ between U1, U2, and U3.
+
+### Requirements and limits
+
+- Host firmware `1.70-r5`, with matching `Z72APP.BIN` and `Z72SLV.BIN` on the same card. Older hosts do not show the menu item.
+- Image size **Large** with image area **FX, DX, or 16:9**. At size M or S the frame still appears, but JPEGs are not cropped. With 1:1 there is no frame and no crop.
+- Focus points and metering still cover the whole image area. Keep the focus point inside the frame.
+- While it is on, it replaces the [Viewfinder area](viewfinder-area.md#english) shape, which returns when you turn it off.
+- Camera playback may first show the uncropped embedded preview. Zoom in to see the cropped JPEG.
+- No public DX sample was available to confirm the DX RAW dimensions. If they differ from what is expected, the NEF is saved without the crop tag, and the picture itself is unaffected.
+
+Settings are saved in `TELECONV.CFG` and buttons in `TELEKEYS.CFG`.
+
+## Tests
+
+`tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, and the live view frame. It needs clang, lld, and `pip install unicorn`.

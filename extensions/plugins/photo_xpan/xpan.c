@@ -42,7 +42,26 @@ static u32 crop_enabled;
 static int valid_crop(u32 value) { return value<=1u; }
 static struct extension_settings_file crop_config=Z72_EXTENSION_SETTINGS("XPANCROP",0x31504358u,valid_crop);
 
-u32 z72_xpan_area(void) { return __atomic_load_n(&selected,__ATOMIC_ACQUIRE); }
+static u32 teleconverter_request,teleconverter;
+
+u32 z72_xpan_selection(void) { return __atomic_load_n(&selected,__ATOMIC_ACQUIRE); }
+u32 z72_xpan_teleconverter(void) { return __atomic_load_n(&teleconverter,__ATOMIC_ACQUIRE); }
+
+void z72_xpan_set_teleconverter(u32 area)
+{
+    if (area==Z72_VIEW_ORIGINAL || (area>=Z72_VIEW_COUNT && area<Z72_CROP_COUNT))
+        __atomic_store_n(&teleconverter_request,area,__ATOMIC_RELEASE);
+}
+
+/* The encoders change crops only between pictures. Keep the frame of the crop
+ * they use now, so pressing a button in a burst never hides a crop that is
+ * still being recorded or shows one that is not. */
+u32 z72_xpan_area(void)
+{
+    const u32 capture=z72_xpan_capture_area();
+    if (capture>=Z72_VIEW_COUNT) return z72_xpan_live_source() ? capture : Z72_VIEW_ORIGINAL;
+    return z72_xpan_teleconverter() ? Z72_VIEW_ORIGINAL : z72_xpan_selection();
+}
 
 static int photo_live(void)
 {
@@ -138,10 +157,10 @@ static __attribute__((target("hwdiv"))) void bands(const struct viewport *view,u
     const u32 x0=(u16)view->origin,x1=(u16)view->end,y0=view->origin>>16,y1=view->end>>16;
     const u32 left=x0*w/x_scale,right=(x1*w+x_scale/2u)/x_scale;
     const u32 top=y0*h/y_scale,bottom=(y1*h+y_scale/2u)/y_scale;
-    const u32 source_height=z72_xpan_live_source_height();
+    const u32 source=z72_xpan_live_source(),source_width=(u16)source,source_height=source>>16;
     struct z72_aspect_crop window;
-    if (z72_aspect_crop(area,Z72_XPAN_SOURCE_WIDTH,source_height,&window)) {
-        const u32 sx=(window.left*(right-left)+Z72_XPAN_SOURCE_WIDTH/2u)/Z72_XPAN_SOURCE_WIDTH;
+    if (z72_aspect_crop(area,source_width,source_height,&window)) {
+        const u32 sx=(window.left*(right-left)+source_width/2u)/source_width;
         const u32 sy=(window.top*(bottom-top)+source_height/2u)/source_height;
         mask[0]=(struct rect){left,top,right,top+sy};
         mask[1]=(struct rect){left,bottom-sy,right,bottom};
@@ -150,6 +169,10 @@ static __attribute__((target("hwdiv"))) void bands(const struct viewport *view,u
         return;
     }
     mask[2]=mask[3]=(struct rect){0};
+    if (area>=Z72_VIEW_COUNT) {
+        mask[0]=mask[1]=(struct rect){0};
+        return;
+    }
     const u32 across=(x1-x0)*ratios[area][1],down=(y1-y0)*ratios[area][0];
     /* Fit the ratio inside the native photo viewport before projecting to the
      * OSD. Its horizontal and vertical pixel scales can differ. */
@@ -423,8 +446,19 @@ static void load(void)
     __atomic_store_n(&crop_enabled,extension_settings_select(&crop_config)==1,__ATOMIC_RELEASE);
 }
 
+static void update_teleconverter(void)
+{
+    const u32 request=__atomic_load_n(&teleconverter_request,__ATOMIC_ACQUIRE);
+    if (request==z72_xpan_teleconverter()) return;
+    /* Cropped pictures need a visible frame. Install its display hook first. */
+    if (request && (!z72_settled_output() || !photo_live() || !prepare_display())) return;
+    __atomic_store_n(&teleconverter,request,__ATOMIC_RELEASE);
+    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
+}
+
 static void update(void)
 {
+    update_teleconverter();
     if (z72_xpan_jpeg_update())
         __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
     if (!restore_area && !__atomic_load_n(&redraw_pending,__ATOMIC_ACQUIRE)) return;
@@ -459,7 +493,7 @@ static void update(void)
 int z72_xpan_save(u32 value)
 {
     if (!valid(value)) return 0;
-    if (!restore_area && value==z72_xpan_area()) return 1;
+    if (!restore_area && value==z72_xpan_selection()) return 1;
     if ((value && !prepare_display()) || !extension_settings_save(&config,value)) return 0;
     restore_area=Z72_VIEW_ORIGINAL;
     __atomic_store_n(&selected,value,__ATOMIC_RELEASE);
