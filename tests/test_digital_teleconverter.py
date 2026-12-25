@@ -53,6 +53,16 @@ void test_bands(u32 w,u32 h,u32 area,struct rect *mask)
 { struct viewport v={0,packed(w,h),packed(w,h)}; bands(&v,packed(w,h),area,mask); }
 '''
 STUBS = r'''#include "../plugins/digital_teleconverter/teleconverter.h"
+#include "../plugins/digital_teleconverter/live_zoom.h"
+/* The enlarged live view is a test of its own. Here, the cycle button has the released order. */
+z72_u32 tele_zoom_next(z72_u32 factor) { return factor+1u<TELE_CHOICES ? factor+1u : TELE_OFF; }
+void tele_zoom_stop(void) {}
+z72_u32 tele_zoom_step(void) { return 0; }
+int tele_zoom_running(void) { return 0; }
+void tele_zoom_update(void) {}
+void tele_zoom_frame(z72_u32 r,z72_u32 f) { (void)r; (void)f; }
+void tele_zoom_before(enum z72_display_channel c,void *m) { (void)c; (void)m; }
+void tele_zoom_after(z72_u32 c,z72_u32 r) { (void)c; (void)r; }
 #include "host_version.h"
 #include "photo_menu.h"
 #include "extension_settings_internal.h"

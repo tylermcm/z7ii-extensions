@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "teleconverter.h"
+#include "live_zoom.h"
 #include "host_version.h"
 #include "photo_menu.h"
 #include "../photo_xpan/xpan.h"
@@ -100,7 +101,8 @@ void tele_input(u32 packet)
  * straight to its own factor. */
 static u32 after_press(u32 current,u32 role)
 {
-    if (role==TELE_STEP) return current+1u<TELE_CHOICES ? current+1u : TELE_OFF;
+    if (role==TELE_STEP) return tele_zoom_next(current);
+    tele_zoom_stop();
     const u32 factor=role==TELE_TOGGLE_1_4 ? TELE_1_4 : TELE_2_0;
     return current==factor ? TELE_OFF : factor;
 }
@@ -135,5 +137,7 @@ void tele_update(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter={
     .setup=&tele_menu,.resources=&tele_resources,.settings_profiles=tele_profiles,.f2=tele_actions,
-    .load_settings=tele_load,.observe_input=tele_input,.update_live=tele_update
+    .load_settings=tele_load,.observe_input=tele_input,.update_live=tele_update,
+    .after_live=tele_zoom_update,.after_live_idle=tele_zoom_update,.observe_display_frame=tele_zoom_frame,
+    .before_display_packet=tele_zoom_before,.after_secondary_packet=tele_zoom_after
 };

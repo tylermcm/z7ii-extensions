@@ -6,12 +6,14 @@
  * 2. Which property holds the exposure compensation? Export one log at +1.0
  *    and one at -0.7, then compare the p1f0-p228 lines. Do this after
  *    switching on, before the first RAW photo.
- * 3. How is a RAW file laid out in memory before it is written? raw_files.c */
+ * 3. How is a RAW file laid out in memory before it is written? raw_files.c
+ * 4. How does the camera enlarge a picture on its displays? zoom_log.c */
 #include "diagnostics.h"
 #include "display_state.h"
 #include "features.h"
 #include "photo_capture_hooks.h"
 #include "raw_files.h"
+#include "zoom_log.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -50,6 +52,7 @@ static void sample(void)
     last_tilt=tilt;
     last_pass=now;
     ran=1;
+    probe_zoom_live();
 }
 
 static char *hex(char *out,u32 value,u32 digits)
@@ -80,6 +83,7 @@ static void collect(struct z72_diagnostic_log *log)
         z72_diagnostics_text(log,"turn",line);
     }
     probe_raw_collect(log);
+    probe_zoom_collect(log);
 
     /* Nothing has asked the camera for all of these properties before. The RAW
      * notes are only in memory, so never risk them for this. */
@@ -108,5 +112,6 @@ static const struct z72_photo_capture_events photo_events={
 static const struct z72_diagnostics_source diagnostics={"camera_probe",collect};
 __attribute__((visibility("hidden"))) const struct z72_feature z72_camera_probe={
     .update_live=sample,.before_live_idle=sample,.diagnostics=&diagnostics,
-    .before_card_peer=probe_raw_peer,.photo_events=&photo_events
+    .observe_display_frame=probe_zoom_frame,.before_display_packet=probe_zoom_before,
+    .after_secondary_packet=probe_zoom_after,.before_card_peer=probe_raw_peer,.photo_events=&photo_events
 };

@@ -6,6 +6,7 @@
 #include "photo_capture_state.h"
 #include "photo_menu.h"
 #include "xpan.h"
+#include "../digital_teleconverter/live_zoom.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -22,7 +23,8 @@ enum {
     OSD_RAM_START=0xbd200000u, OSD_RAM_END=0xc3e00000u,
     MASTER_PAGE_TABLE=0xb2b74000u, UNCACHED_RAM_SECTION=0x14422u,
     SHADE=0x81010101u,
-    MASK_BANDS=4
+    /* Four shades and up to three small squares that number a zoom test step. */
+    SHADES=4, MASK_BANDS=SHADES+ZOOM_STEPS-1
 };
 struct rect { u32 x0,y0,x1,y1; };
 struct viewport { u32 origin,end,extent; };
@@ -62,7 +64,7 @@ u32 z72_xpan_area(void)
     return capture>=Z72_VIEW_COUNT && z72_xpan_live_source() ? capture : z72_xpan_selection();
 }
 
-static int photo_live(void)
+int z72_xpan_photo_live(void)
 {
     const u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),operation=BYTE(0xb202be70u);
     if (z72_photo_powering_off() || WORD(0xb25519b8u) ||
@@ -188,6 +190,22 @@ static __attribute__((target("hwdiv"))) void bands(const struct viewport *view,u
         mask[0]=(struct rect){left,top,left+shade,bottom};
         mask[1]=(struct rect){right-shade,top,right,bottom};
     }
+}
+
+/* While a zoom test runs, the picture is the crop and needs no shade. */
+static __attribute__((target("hwdiv"))) void frame(const struct viewport *view,u32 size,u32 area,
+                                                   struct rect mask[MASK_BANDS])
+{
+    const u32 w=(u16)size,h=size>>16,x_scale=(u16)view->extent,y_scale=view->extent>>16;
+    const u32 step=area>=Z72_VIEW_COUNT ? tele_zoom_step() : 0;
+    if (step && tele_zoom_running())
+        for (u32 i=0;i<SHADES;++i) mask[i]=(struct rect){0};
+    else bands(view,size,area,mask);
+    const u32 x0=(u16)view->origin*w/x_scale,x1=(u16)view->end*w/x_scale;
+    const u32 y0=(view->origin>>16)*h/y_scale,y1=(view->end>>16)*h/y_scale;
+    const u32 side=(x1-x0)/32u,x=x0+(x1-x0)*5u/16u,y=y0+(y1-y0)*5u/16u;
+    for (u32 i=0;i<ZOOM_STEPS-1u;++i)
+        mask[SHADES+i]=i<step ? (struct rect){x+i*3u*side/2u,y,x+i*3u*side/2u+side,y+side} : (struct rect){0};
 }
 
 static int ram(u32 address,u32 bytes)
@@ -320,7 +338,7 @@ static u32 draw(volatile u32 *message)
     const u32 output=z72_settled_output();
     if (!output) return 0;
     const u32 area=z72_xpan_area();
-    int paint=area!=Z72_VIEW_ORIGINAL && photo_live();
+    int paint=area!=Z72_VIEW_ORIGINAL && z72_xpan_photo_live();
     u32 size=0;
     struct rect mask[MASK_BANDS];
     const u32 address=active_canvas(&size);
@@ -339,7 +357,7 @@ static u32 draw(volatile u32 *message)
     if (paint) {
         struct viewport view;
         if (!viewport(output,size,&view)) return 0;
-        bands(&view,size,area,mask);
+        frame(&view,size,area,mask);
         paint=visible_mask(mask);
     }
     if (!paint && !last->address) return 0;
@@ -408,7 +426,7 @@ static u32 clear_osd(const void *request,u32 timeout)
     const u32 area=z72_xpan_area();
     if (result!=1u || area==Z72_VIEW_ORIGINAL) return result;
     const u32 output=z72_settled_output();
-    if (!output || !photo_live()) return result;
+    if (!output || !z72_xpan_photo_live()) return result;
     const u16 *dma=request;
     const u32 address=((const u32 *)request)[2],width=dma[1]/4u,height=dma[3];
     if (!osd_buffer(address)) return result;
@@ -417,7 +435,7 @@ static u32 clear_osd(const void *request,u32 timeout)
     const u32 size=width|(height<<16);
     if (dma[0] || dma[1]!=dma[2] || (dma[1]&3u) || dma[6] || dma[7] ||
         !viewport(output,size,&view)) return result;
-    bands(&view,size,area,mask);
+    frame(&view,size,area,mask);
     if (!visible_mask(mask)) return result;
     volatile u32 *pixels=osd_pixels(address,size);
     if (!pixels) return result;
@@ -450,7 +468,7 @@ static void update_teleconverter(void)
     const u32 request=__atomic_load_n(&teleconverter_request,__ATOMIC_ACQUIRE);
     if (request==z72_xpan_teleconverter()) return;
     /* Cropped pictures need a visible frame. Install its display hook first. */
-    if (request && (!z72_settled_output() || !photo_live() || !prepare_display())) return;
+    if (request && (!z72_settled_output() || !z72_xpan_photo_live() || !prepare_display())) return;
     __atomic_store_n(&teleconverter,request,__ATOMIC_RELEASE);
     __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
 }
@@ -458,11 +476,17 @@ static void update_teleconverter(void)
 static void update(void)
 {
     update_teleconverter();
+    static u32 zoom;
+    const u32 zoom_now=tele_zoom_step()|(tele_zoom_running() ? ZOOM_STEPS : 0u);
+    if (zoom_now!=zoom) {
+        zoom=zoom_now;
+        __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
+    }
     if (z72_xpan_jpeg_update())
         __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
     if (!restore_area && !__atomic_load_n(&redraw_pending,__ATOMIC_ACQUIRE)) return;
     const u32 output=z72_settled_output();
-    if (!output || !photo_live()) return;
+    if (!output || !z72_xpan_photo_live()) return;
     if (restore_area) {
         if (!prepare_display()) {
             if (activation!=Z72_INLINE_BUSY) restore_area=Z72_VIEW_ORIGINAL;

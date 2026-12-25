@@ -115,14 +115,15 @@ FEATURES = {
                           "non_cpu_focus/phase.c", "non_cpu_focus/rangefinder.c", "non_cpu_focus/ring.c"),
     "z72_afc_feedback": ("afc_feedback/feedback.c", "afc_feedback/menu.c"),
     "z72_subject_boxes": ("subject_boxes/display.c", "subject_boxes/settings.c"),
-    "z72_camera_probe": ("camera_probe/probe.c", "camera_probe/raw_files.c"),
+    "z72_camera_probe": ("camera_probe/probe.c", "camera_probe/raw_files.c", "camera_probe/zoom_log.c"),
     "z72_af_area_shortcut": ("af_area_shortcut/input.c", "af_area_shortcut/hold.c",
                              "af_area_shortcut/menu.c", "af_area_shortcut/settings.c"),
     "z72_f2_controls": ("f2_controls/controls.c", "f2_controls/native_input.c", "f2_controls/native_menu.c"),
     "z72_photo_xpan": ("photo_xpan/xpan.c", "photo_xpan/menu.c", "photo_xpan/jpeg.c",
                        "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c"),
     # Uses the crop, frame and file tags of z72_photo_xpan.
-    "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c"),
+    "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c",
+                                  "digital_teleconverter/live_zoom.c"),
     "z72_composition_reference": (
         "composition_reference/overlay.c", "composition_reference/menu.c",
         "composition_reference/picker.c", "composition_reference/settings.c",
