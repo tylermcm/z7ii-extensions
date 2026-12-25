@@ -39,7 +39,7 @@ static struct {
 
 static int wide_afc_held(int af_on)
 {
-    return WORD(WIDE_SHUTTER_FULL) || af_on || NATIVE(0x1022cfa7u,u32,u32)(0x58u);
+    return WORD(WIDE_SHUTTER_FULL) || af_on || trap_button_focus_down() || NATIVE(0x1022cfa7u,u32,u32)(0x58u);
 }
 
 /* Mild motion blur lowers contrast without necessarily moving the

@@ -42,7 +42,7 @@ On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assi
 - It works in AF-S and AF-C, not in MF. Pinpoint needs AF-S and Dynamic-area needs AF-C. With the wrong focus mode the hold does nothing. It also does nothing while Auto capture or Pre-capture is on.
 - You can take pictures while holding. The area does not change during an exposure, so a hold that starts during a burst takes effect after it, and a release during a burst stops focusing at once and restores the area after it.
 - If you hold two such buttons, the one pressed last counts.
-- Opening the MENU or switching to movie mode ends the hold. Press again to continue. The i menu, the information display, and playback only pause focusing, and the i menu shows the temporary area until you release the button and close it. Image review after a shot does not stop focusing.
+- Opening the MENU or switching to movie mode ends the hold. Press again to continue. The i menu, the information display, and playback only pause focusing, and the i menu shows the temporary area until you release the button and close it. Image review after a shot does not stop focusing. A new press during image review takes effect when live view is back, if you still hold the button.
 - In magnified view a new press does nothing. If you zoom in during a hold and release the button there, focusing stops and your own area returns when the normal view is back.
 - If you choose another area yourself during a hold, that choice stays after release.
 - If the focus mode changes during a hold and your own Pinpoint or Dynamic area is no longer allowed, Single-point is selected.
@@ -50,7 +50,7 @@ On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assi
 - If your own area is an extension area and you press MENU during a hold, the AF-area menu shows the camera area behind it. Leave that menu without choosing an area to keep yours.
 - While you hold an added button that has one of the camera's own functions, a hold on Fn1 may start only after you release that button.
 - Trap focus started with AF-ON also starts with this function.
-- If you turn the mode dial to or from U1, U2, or U3 during a hold, your own area returns the next time you use the mode you came from.
+- If you switch to movie mode or turn the mode dial to or from U1, U2, or U3 during a hold, your own area returns when you go back to the mode you came from. **Go back before you turn the camera off**, or the temporary area may stay selected there.
 
 **按住 AF 区域 + AF-ON** 是「按下」中的另一个项目。按住按键期间，相机使用为该键选择的区域，并像按下 AF-ON 一样对焦。松开后停止对焦，回到原来的区域。例如平时使用单点 AF，按住 Fn1 时使用自动区域 AF（人物）。
 
@@ -59,7 +59,7 @@ On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assi
 - 适用于 AF-S 和 AF-C，不适用于 MF。微点需要 AF-S，动态区域需要 AF-C。对焦模式不符时按住不起作用。自动拍摄或预拍摄开启时，按住也不起作用。
 - 按住时可以拍摄。曝光过程中不会切换区域：连拍中开始按住，会在连拍结束后生效；连拍中松开，会立即停止对焦，并在连拍结束后恢复区域。
 - 同时按住两个这样的按键时，以最后按下的为准。
-- 按 MENU 打开菜单或切换到视频模式会结束按住，需要重新按下。i 菜单、信息显示和回放只会暂停对焦；松开按键并关闭 i 菜单之前，i 菜单显示临时区域。拍摄后的照片查看不会停止对焦。
+- 按 MENU 打开菜单或切换到视频模式会结束按住，需要重新按下。i 菜单、信息显示和回放只会暂停对焦；松开按键并关闭 i 菜单之前，i 菜单显示临时区域。拍摄后的照片查看不会停止对焦。在照片查看期间新按下并保持按住，会在回到取景后生效。
 - 放大显示时按下不起作用。如果按住期间放大显示并在那里松开，会停止对焦，回到正常显示后恢复原来的区域。
 - 按住期间自行选择的其他区域，松开后会保留。
 - 如果按住期间对焦模式改变，原来的微点或动态区域不再可用，则改为单点。
@@ -67,7 +67,7 @@ On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assi
 - 如果原来使用扩展区域，并在按住时按 MENU，AF 区域菜单会显示它所基于的相机区域。不选择任何区域直接退出，即可保留原来的区域。
 - 按住设有相机原厂功能的新增按键时，Fn1 的按住功能可能要等松开该键后才开始。
 - 设为由 AF-ON 启动的陷阱对焦，也会由此功能启动。
-- 按住时把模式拨盘转到 U1、U2、U3 或从这些档位转出，原来的区域会在下次使用原模式时恢复。
+- 按住时切换到视频模式，或把模式拨盘转到 U1、U2、U3 或从这些档位转出，原来的区域会在回到原模式时恢复。**请先回到原模式再关机**，否则那里可能会保留临时区域。
 
 Assignments are stored in `EXTENSIONS/AFHOLD.CFG`. 分配保存在 `EXTENSIONS/AFHOLD.CFG`。
 

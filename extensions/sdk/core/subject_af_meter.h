@@ -207,7 +207,7 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
     if (!kind && (epoch&AREA_MASK)!=area) return;
     u32 focus=property(Z72_SUBJECT_AF_FOCUS);
     if (!subject_photo(area,focus) ||
-        !((focus==2u && WORD(WIDE_SHUTTER_FULL)) || z72_photo_af_borrowed() ||
+        !((focus==2u && WORD(WIDE_SHUTTER_FULL)) || trap_button_focus_down() ||
           NATIVE(0x1022cfa7u,u32,u32)(0x5au) || NATIVE(0x1022cfa7u,u32,u32)(0x58u))) return;
     u32 subject=property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
     if (subject!=Z72_SUBJECT_AF_BACKING && subject!=2u) return;

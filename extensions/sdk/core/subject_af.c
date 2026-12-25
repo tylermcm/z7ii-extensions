@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "subject_af.h"
-#include "photo_af.h"
+#include "../../plugins/trap_focus/trap.h"
 #include "features.h"
 #include "host_version.h"
 #ifdef Z72_BIRD_S4

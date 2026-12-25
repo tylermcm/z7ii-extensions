@@ -24,7 +24,7 @@ _Static_assert(Z72_F2_BUTTONS<=BUTTON_MASK,"Button number does not fit a press")
 #define KEYS_KNOWN 0x80000000u
 static u32 press,focusing; /* focusing is the press that may hold AF-ON. */
 static u32 physical; /* Keys that are down, or zero before the first report. */
-static u32 press_time,holds,refused,refused_reason,lost_releases,focus_delay;
+static u32 press_time,holds,refused,refused_reason,ended_by_key,focus_delay;
 enum { REFUSED_UNASSIGNED=1, REFUSED_FOCUS_MODE, REFUSED_AREA_LOCKED, REFUSED_AF_ON_ROLE, REFUSED_BUSY, REFUSED_AREA };
 
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
@@ -53,7 +53,7 @@ void af_hold_input(u32 packet)
     u32 word=LOAD(press);
     if ((word&DOWN) && !z72_f2_held(packet,button_of(word)) &&
         (z72_f2_released(packet,button_of(word)) || z72_f2_was_held(packet,button_of(word)))) let_go(word);
-    if (!z72_f2_photo_view()) return;
+    if (!z72_f2_photo_view_or_review()) return;
     for (u32 button=0;button<Z72_F2_BUTTONS;++button) {
         /* The newest press wins. A tap that is already over does nothing. */
         if (!z72_f2_pressed(packet,button) || !z72_f2_held(packet,button) ||
@@ -68,12 +68,13 @@ void af_hold_input(u32 packet)
     }
 }
 
-/* A release report can get lost. The key itself has the last word. */
+/* A release report can get lost. The key itself has the last word. It can also
+ * be up just before its report arrives, so the count is not one of losses. */
 static int still_held(u32 button)
 {
     const u32 keys=LOAD(physical);
     if (!keys || (keys&(1u<<button))) return 1;
-    COUNT(lost_releases);
+    COUNT(ended_by_key);
     return 0;
 }
 
@@ -96,11 +97,12 @@ int af_hold_wants_focus(void)
     return LOAD(focusing)==word && !(playback>=1 && playback<=3) && !BYTE(0xb1821b18u);
 }
 
-/* Phase 2 is idle and 4 is focusing. The area stays put during an exposure. */
+/* Phase 2 is idle and 4 is focusing. The area stays put during an exposure
+ * and between the shots of a trap-focus burst. */
 static int exposing(void)
 {
     const unsigned phase=BYTE(0xb23f6a80u);
-    return (phase!=2 && phase!=4) || BYTE(0xb1869364u) || BYTE(0xb1869365u) || BYTE(0xb186936bu) ||
+    return trap_burst_busy() || (phase!=2 && phase!=4) || BYTE(0xb1869364u) || BYTE(0xb1869365u) || BYTE(0xb186936bu) ||
            WORD(0xb18693a8u) || WORD(0xb18693acu);
 }
 
@@ -168,7 +170,7 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"refused",LOAD(refused));
     z72_diagnostics_u32(log,"refused_reason",LOAD(refused_reason));
     z72_diagnostics_u32(log,"press_to_focus_ms",LOAD(focus_delay));
-    z72_diagnostics_u32(log,"lost_releases",LOAD(lost_releases));
+    z72_diagnostics_u32(log,"ended_by_key",LOAD(ended_by_key));
     z72_diagnostics_u32(log,"af_on_role",z72_f2_native_assignment(AF_ON_BUTTON));
     z72_diagnostics_u32(log,"borrowed",(u32)z72_photo_af_borrowed());
 }

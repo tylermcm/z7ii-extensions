@@ -142,7 +142,7 @@ int test_tracking_saved(z72_u32 on) { return z72_subject_tracking.settings_profi
 ''',
 }
 EXPORTS = ('test_start', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
-           'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_button_afon', 'lost_releases', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
+           'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_remaining', 'trap_button_afon', 'ended_by_key', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
            'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
            'geometry', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
@@ -527,6 +527,24 @@ class Hold(unittest.TestCase):
             cam.release(FN1)
             self.rest(cam, SINGLE)
 
+    def test_trap_focus_burst_stays_in_one_area(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.set('trap_remaining', 2)  # between two shots of three
+        cam.release(FN1)
+        for _ in range(5):
+            cam.input_task()
+            cam.gui()
+        self.assertEqual((cam.down, cam.area()), (False, AUTO_PEOPLE))
+        cam.press(FN1)
+        cam.gui()
+        cam.input_task()
+        self.assertFalse(cam.down)
+        cam.release(FN1)
+        cam.set('trap_remaining', 0)
+        self.rest(cam, SINGLE)
+
     def test_menu_ends_the_hold_and_restores_before_settings_are_saved(self):
         cam = Camera(BIRD_WIDE)
         cam.press(FN1)
@@ -575,6 +593,18 @@ class Hold(unittest.TestCase):
         self.assertTrue(cam.down)
         cam.release(FN1)
         self.rest(cam, SINGLE)  # also while the picture is still shown
+
+    def test_press_while_a_picture_is_shown(self):
+        cam = Camera()
+        cam.poke(REVIEW, 1)
+        cam.press(FN1)
+        cam.steps(4)
+        self.assertEqual(cam.log, [])
+        cam.poke(REVIEW, 0)
+        cam.steps(3)
+        self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+        cam.release(FN1)
+        self.rest(cam, SINGLE)
 
     def test_release_while_a_picture_is_shown(self):
         """The camera may be turned off right there."""
@@ -877,7 +907,7 @@ class Hold(unittest.TestCase):
         cam.steps(3)
         cam.report(released=(FN1,), lost=True)
         self.rest(cam, SINGLE)
-        self.assertEqual(cam.get('lost_releases'), 1)
+        self.assertEqual(cam.get('ended_by_key'), 1)
 
     def test_other_buttons_during_a_hold(self):
         """A stock dial role on Delete borrows an Fn button's place in the report."""

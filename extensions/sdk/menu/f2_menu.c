@@ -118,13 +118,18 @@ u32 z72_f2_route_input(u32 packet,u32 a,u32 b,u32 c)
     return Z72_INPUT_NATIVE(packet,a,b,c);
 }
 
-int z72_f2_photo_view(void)
+int z72_f2_photo_view_or_review(void)
 {
     u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
     return !Z72_DISPLAY_BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu &&
-        !Z72_DISPLAY_BYTE(0xb202be70u) && !WORD(0xb25519b8u) && !WORD(0xb181dabcu) &&
+        !Z72_DISPLAY_BYTE(0xb202be70u) && !WORD(0xb25519b8u) &&
         !Z72_DISPLAY_BYTE(0xb202c016u) && !Z72_DISPLAY_BYTE(0xb202c017u) &&
         !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+}
+
+int z72_f2_photo_view(void)
+{
+    return !WORD(0xb181dabcu) && z72_f2_photo_view_or_review();
 }
 
 int z72_f2_photo_context(void)
