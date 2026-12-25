@@ -12,7 +12,8 @@ import subprocess
 import tempfile
 import unittest
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP
+from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP,
+                               UC_CPU_ARM_CORTEX_A15)
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK = ROOT / 'extensions/sdk'
@@ -53,7 +54,12 @@ z72_u32 owner=~0u;
 enum z72_host_revision test_host(void);
 enum z72_host_revision test_host(void) { return host_r5 ? Z72_HOST_R5 : (enum z72_host_revision)0; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
-int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; return 1; }
+z72_u32 saved_choice=~0u;
+int extension_settings_save(const struct extension_settings_file *s,z72_u32 v)
+{
+    if (!save_ok || !s->valid(v)) return 0;
+    saved_choice=v; ++saves; return 1;
+}
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
 {
     (void)s;
@@ -72,17 +78,25 @@ int z72_f2_photo_context(void) { return (int)live; }
 int z72_f2_pressed(z72_u32 packet,z72_u32 b) { (void)packet; return (pressed>>b)&1; }
 z72_u32 z72_f2_active_target(const struct z72_f2_action *a,z72_u32 b) { return owner==~0u || owner==b ? a->target(b) : 0; }
 void z72_photo_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
-const struct z72_feature_setup tele_menu={0},z72_xpan_menu={0};
-const struct z72_menu_resources tele_resources={0};
-const struct extension_settings_profile tele_profiles[1]={{0}};
-static z72_u32 t0(z72_u32 b) { return tele_button(0,b); }
-static z72_u32 t1(z72_u32 b) { return tele_button(1,b); }
-static z72_u32 t2(z72_u32 b) { return tele_button(2,b); }
-struct z72_f2_action tele_actions[TELE_ROLES]={{.target=t0},{.target=t1},{.target=t2}};
+const struct z72_feature_setup z72_xpan_menu={0};
+z72_u32 opened;
+static z72_u32 opener(const z72_u32 *header,const z72_u32 *callbacks) { (void)callbacks; opened=(z72_u32)header; return 7; }
+void test_bind(void) { tele_resources.bind(100,0); }
+z72_u32 test_role(z72_u32 role,z72_u32 what)
+{
+    const struct z72_f2_action *a=&tele_actions[role];
+    return what==0 ? a->title : what==1 ? a->name(1) : what==2 ? a->buttons : (z72_u32)(a->next ? a->next-tele_actions : 99);
+}
+z72_u32 test_page(void) { return (z72_u32)tele_menu.bind_page(200,(z72_open_setup_choice)opener).header; }
+z72_u32 test_open(void) { return tele_menu.open(0,0,0,0); }
+z72_u32 test_value(void) { return tele_menu.value(); }
+z72_u32 test_text(void) { return tele_menu.value_text_slot(); }
+z72_u32 test_visible(void) { return tele_menu.visible(); }
 int z72_card_peer_active(void) { return 1; }
 int z72_xpan_jpeg_playback_ready(void) { return 1; }
 int full_master_grain_install(void) { return 1; }
-int full_xpan_jpeg_set(z72_u32 area) { encoder_area=area; return 1; }
+z72_u32 encoder_ok=1;
+int full_xpan_jpeg_set(z72_u32 area) { if (encoder_ok) encoder_area=area; return (int)encoder_ok; }
 /* hook_result is the live view frame. The RAW tag writer has its own site and is always ready. */
 int z72_inline_call_install(const z72_u32 *site,z72_u32 target) { (void)target; return site[0]==0x104f70a0u ? 1 : (int)hook_result; }
 '''
@@ -103,6 +117,7 @@ class Camera:
             objects = []
             units = {'crop': CROP, 'nef': NEF, 'xpan': XPAN, 'stubs': STUBS,
                      'jpeg': '#include "../plugins/photo_xpan/jpeg.c"\n',
+                     'menu': '#include "../plugins/digital_teleconverter/menu.c"\n',
                      'control': '#include "host_version.h"\nenum z72_host_revision test_host(void);\n'
                                 '#define z72_host_detect test_host\n#include "../plugins/digital_teleconverter/control.c"\n'}
             jobs = []
@@ -117,7 +132,8 @@ class Camera:
             subprocess.run(['ld.lld', '-Ttext', hex(BASE), '--gc-sections', '-e', 'tele_update', '-z', 'max-page-size=4096',
                             *(f'--undefined={n}' for n in ('test_crop', 'test_jpeg', 'test_writer', 'test_raw', 'test_update',
                               'test_shape', 'test_bands', 'tele_load', 'tele_input', 'tele_apply', 'tele_choice', 'tele_button',
-                              'tele_save_button', 'z72_xpan_area', 'z72_xpan_selection', 'z72_xpan_capture_area', 'z72_xpan_live_source', 'saves')),
+                              'tele_save_button', 'z72_xpan_area', 'z72_xpan_selection', 'z72_xpan_capture_area', 'z72_xpan_live_source', 'saves', 'saved_choice', 'opened',
+                              'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible')),
                             *objects, '-o', str(elf)], check=True)
             data = elf.read_bytes()
         offset, sections = struct.unpack_from('<I', data, 0x20)[0], []
@@ -136,7 +152,8 @@ class Camera:
 
     def __init__(self):
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
-        uc.ctl_set_cpu_model(8)  # Cortex-A15: Thumb-2 with the divide instructions of the EXPEED 6 cores.
+        # The Cortex-A9 of the main processor, plus the divide instructions its Nikon core has.
+        uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         for start, length in ((BASE, 0x200000), (STACK - 0x100000, 0x200000), (STOP, 0x1000),
                               (0x10000000, 0x1000000), (0xb0000000, 0x6000000)):
             uc.mem_map(start, length)
@@ -157,7 +174,9 @@ class Camera:
     def _native(self, uc, address, size, user):
         regs = [uc.reg_read(UC_ARM_REG_R0 + i) for i in range(4)]
         uc.reg_write(UC_ARM_REG_R0, self.native[address](regs) & 0xffffffff)
-        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+        back = uc.reg_read(UC_ARM_REG_LR)  # memcpy is ARM code, its callers are Thumb
+        uc.reg_write(UC_ARM_REG_CPSR, uc.reg_read(UC_ARM_REG_CPSR) | 0x20)
+        uc.reg_write(UC_ARM_REG_PC, back)
 
     def call(self, name, *args):
         for i, value in enumerate(args):
@@ -386,6 +405,28 @@ class Buttons(unittest.TestCase):
         cam.frame()
         self.assertEqual(cam.call('tele_choice'), X14)
 
+    def test_quick_presses_are_all_counted(self):
+        for presses, expected in (((self.FN1, self.FN1), OFF), ((self.OK, self.OK), X20), ((self.FN1, self.FN2), X20),
+                                  ((self.FN2, self.FN1, self.FN1), OFF), ((self.OK,) * 8, X20)):
+            cam = self.camera()
+            cam.busy = 1
+            for button in presses:
+                cam.frame(button)
+            cam.busy = 0
+            cam.frame()
+            self.assertEqual(cam.call('tele_choice'), expected, presses)
+
+    def test_opening_a_menu_drops_a_waiting_press(self):
+        cam = self.camera()
+        cam.busy = 1
+        cam.frame(self.FN1)
+        cam.set('live', 0)
+        cam.call('tele_input', WORK)  # the GUI task does not run here
+        cam.set('live', 1)
+        cam.busy = 0
+        cam.frame()
+        self.assertEqual(cam.call('tele_choice'), OFF)
+
     def test_other_buttons_and_reassigned_keys_do_nothing(self):
         cam = self.camera()
         cam.frame(5)
@@ -396,6 +437,8 @@ class Buttons(unittest.TestCase):
     def test_assignments_are_saved_and_restored(self):
         cam = self.camera()
         self.assertEqual(cam.get('stored', 3), (1, 2, 1 << 12))
+        saves = cam.get('saves')
+        self.assertEqual((cam.bind(ROLE_14, self.FN1), cam.get('saves')), (1, saves))  # nothing changed, no card write
         self.assertEqual(cam.call('tele_save_button', ROLE_14, self.FN1, 0), 1)
         self.assertEqual(cam.call('tele_button', ROLE_14, self.FN1), 0)
         again = Camera()
@@ -442,6 +485,28 @@ class Frame(unittest.TestCase):
         cam.shooting(False)
         cam.frame()
         self.assertEqual((cam.call('z72_xpan_area'), cam.get('encoder_area')), (0, 0))
+
+    def test_shape_stays_visible_until_the_teleconverter_takes_over(self):
+        cam = Camera()
+        cam.bind(ROLE_14, 0)
+        cam.call('test_shape', AREA_SQUARE, 1)
+        cam.call('test_update')
+        cam.shooting(True)
+        cam.frame(0)
+        self.assertEqual((cam.call('z72_xpan_area'), cam.get('encoder_area')), (AREA_SQUARE, AREA_SQUARE))
+        cam.shooting(False)
+        cam.frame()
+        self.assertEqual((cam.call('z72_xpan_area'), cam.get('encoder_area')), (AREA_14, AREA_14))
+
+    def test_shape_stays_visible_if_the_teleconverter_cannot_crop(self):
+        for reason in ('companion', 'image area'):
+            cam = Camera()
+            cam.set('encoder_ok', reason != 'companion')
+            cam.image_area = 8 if reason == 'image area' else 0
+            cam.call('test_shape', AREA_SQUARE, 0)
+            cam.call('tele_apply', X14)
+            cam.call('test_update')
+            self.assertEqual(cam.call('z72_xpan_area'), AREA_SQUARE, reason)
 
     def test_no_crop_without_a_frame(self):
         cam = Camera()
@@ -493,6 +558,73 @@ class Frame(unittest.TestCase):
                     self.assertAlmostEqual((bottom[1] - top[3]) / view[1], h / size[1], delta=0.005)
                     self.assertAlmostEqual(left[2] - left[0], view[0] - right[0], delta=1)
                     self.assertAlmostEqual(top[3], view[1] - bottom[1], delta=1)
+
+
+class Menu(unittest.TestCase):
+    COPY, TEXT, STOCK, MAP = 0x10360fac, 0x10636a06, 0xb18545fc, 0xb2d00000
+    SLOT = 0xb20287b8 + 12 * 288
+
+    def setUp(self):
+        self.cam = cam = Camera()
+        self.texts = []
+
+        def copy(r):
+            cam.uc.mem_write(r[0], bytes(cam.uc.mem_read(r[1], r[2])))
+            return r[0]
+
+        def text(r):
+            raw = bytes(cam.uc.mem_read(r[0], 8))
+            self.texts.append((raw[:raw.index(0)].decode(), r[1], r[2]))
+            return 0
+        cam.native.update({self.COPY: copy, self.TEXT: text})
+        title, rows, maps, events = (self.MAP + n for n in (0, 0x100, 0x200, 0x300))
+        cam.poke(self.STOCK, 1, 2, title, rows, maps, 0x70002)
+        cam.poke(maps, events)
+        for i, event in enumerate((0x257, 0x25c, 0x27d, 0x252, 0x27f, 0x31a)):
+            cam.poke(events + 16 * i, event, 0x1111, 0x2222, 0x3333)
+
+    def test_value_shows_the_factor_as_text(self):
+        cam = self.cam
+        self.assertEqual(cam.call('test_text'), 0)  # no slot on this camera: pictures instead
+        self.assertEqual((cam.call('test_value'), self.texts), (0xd1, []))
+        cam.poke(self.SLOT, WORK)
+        for choice, label in ((OFF, 'OFF'), (X14, '1.4x'), (X20, '2.0x')):
+            cam.call('tele_apply', choice)
+            self.assertEqual(cam.call('test_text'), 288)
+            self.assertEqual(self.texts[-1], (label, 288, 2))
+
+    def test_choice_page(self):
+        cam = self.cam
+        header = cam.call('test_page')
+        rows, maps, count = cam.peek(header + 12, 3)
+        self.assertEqual(count, 0x30003)
+        self.assertEqual([cam.peek(rows + 28 * i)[0] for i in range(3)], [0x17a, 201, 202])
+        self.assertEqual([cam.peek(rows + 28 * i + 24)[0] for i in range(3)], [0x37d0, 0x37d1, 0x37d2])
+        for row in (X14, X20, OFF):
+            events = cam.peek(maps + 4 * row)[0]
+            confirm = {cam.peek(events + 16 * i + 4)[0] for i in range(3)}
+            self.assertEqual(len(confirm), 1)
+            cam.symbols = {**cam.symbols, 'confirm': confirm.pop() & ~1}
+            self.assertEqual(cam.call('confirm', 0, 0, 0, 0), 0)
+            self.assertEqual((cam.call('tele_choice'), cam.get('saved_choice')), (row, row))
+            for i in (3, 4):
+                self.assertEqual(cam.peek(events + 16 * i, 4)[1:], (0, 0, 0x430))
+        cam.set('save_ok', 0)
+        cam.symbols['confirm'] = cam.peek(cam.peek(maps + 4 * X20)[0] + 4)[0] & ~1
+        self.assertEqual((cam.call('confirm', 0, 0, 0, 0), cam.call('tele_choice')), (1, OFF))
+        self.assertEqual((cam.call('test_open'), cam.get('opened')), (7, header))
+
+    def test_button_roles(self):
+        cam = self.cam
+        cam.call('test_bind')
+        roles = [[cam.call('test_role', role, what) for what in range(4)] for role in range(3)]
+        self.assertEqual(roles, [[100, 100, 0, 1], [101, 101, 0, 2], [102, 102, 0, 99]])
+        self.assertTrue(cam.call('test_visible'))
+        old = Camera()
+        old.set('host_r5', 0)
+        old.call('test_bind')
+        self.assertFalse(old.call('test_visible'))
+        self.assertEqual([old.call('test_role', role, 2) for role in range(3)], [1 << 31] * 3)
 
 
 if __name__ == '__main__':

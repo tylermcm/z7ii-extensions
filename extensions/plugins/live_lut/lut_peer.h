@@ -14,7 +14,7 @@ enum {
 };
 
 enum { LUT_PEER_PROTOCOL=0x4c32375au,
-       LUT_PEER_VERSION=47,
+       LUT_PEER_VERSION=48,
        FULL_ROWS=16, FULL_WIDTH=8256, LUT_STRENGTH_MAX=10, LUT_WEIGHT_FULL=256 };
 
 static inline unsigned lut_strength_weight(unsigned step)

@@ -3,11 +3,10 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
-#include "value_pictures.h"
 
 typedef z72_u32 u32;
 enum { TITLE, NAME_1_4, NAME_2_0, HELP, LABEL_COUNT };
-enum { FIRST_ROW=0x37d0u, STOCK_OFF_LABEL=0x17au, STOCK_THREE_ROWS=0x1187c510u };
+enum { FIRST_ROW=0x37d0u, STOCK_OFF_LABEL=0x17au, STOCK_THREE_ROWS=0x1187c510u, STATUS_SLOT=288u };
 
 static struct {
     u32 header[6],title[24],rows[TELE_CHOICES][7],maps[TELE_CHOICES];
@@ -25,12 +24,16 @@ const struct extension_settings_profile tele_profiles[]={
     {0},
 };
 
-static u32 value(void)
+static u32 value(void) { return tele_choice()==TELE_OFF ? Z72_VALUE_OFF : Z72_VALUE_ON; }
+
+/* The row keeps the kind of value it was bound with, so Off is text as well.
+ * The ON and OFF pictures remain for a camera without the text slot. */
+static u32 value_text(void)
 {
-    const u32 choice=tele_choice();
-    if (choice==TELE_OFF) return Z72_VALUE_OFF;
-    const u32 picture=z72_value_picture_id(choice==TELE_1_4 ? Z72_PICTURE_1_4X : Z72_PICTURE_2_0X);
-    return picture ? picture : Z72_VALUE_ON;
+    static const char *const texts[TELE_CHOICES]={[TELE_OFF]="OFF", [TELE_1_4]="1.4x", [TELE_2_0]="2.0x"};
+    if (!Z72_SWITCH_WORD(0xb20287b8u+12u*STATUS_SLOT)) return 0;
+    Z72_SWITCH_CALL(0x10636a07u,void,const char *,u32,u32)(texts[tele_choice()],STATUS_SLOT,2);
+    return STATUS_SLOT;
 }
 
 static void init(const u32 *view)
@@ -135,7 +138,7 @@ static const unsigned short *label(u32 language,u32 offset)
 
 const struct z72_feature_setup tele_menu={
     .group=Z72_PHOTO_GROUP,.label_count=LABEL_COUNT,.label=label,.help=HELP,
-    .open=open,.value=value,.bind_page=bind_page,.visible=tele_supported
+    .open=open,.value=value,.value_text_slot=value_text,.bind_page=bind_page,.visible=tele_supported
 };
 
 /* Three separate roles, so Fn1 and Fn2 can each switch their own factor. */
@@ -168,8 +171,13 @@ struct z72_f2_action tele_actions[TELE_ROLES]={
 
 static void bind(u32 label_id,u32 icon_id)
 {
+    enum { NO_BUTTON=1u<<31 };
     (void)icon_id;
     first_role=label_id;
-    for (u32 role=0;role<TELE_ROLES;++role) tele_actions[role].title=label_id+role;
+    for (u32 role=0;role<TELE_ROLES;++role) {
+        tele_actions[role].title=label_id+role;
+        /* Zero offers the role on every button. Older hosts cannot crop. */
+        tele_actions[role].buttons=tele_supported() ? 0u : NO_BUTTON;
+    }
 }
 const struct z72_menu_resources tele_resources={.labels=TELE_ROLES,.label=role_name,.bind=bind};

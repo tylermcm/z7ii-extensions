@@ -92,10 +92,6 @@ RECIPES = [
     ('3X3', '3X3', [piece(0x117, 0, x=10), piece(0xe, 1, x=29), piece(0x117, 0, x=46)]),
     ('4X4', '4X4', [piece(0x121, 0, x=8), piece(0xe, 1, x=29), piece(0x121, 0, x=46)]),
     ('GOLD', 'GOLD', [piece(0xce, 2, x=1), piece(0xd1, 0, x=20), piece(0xcf, 0, x=39), piece(0xe, 3, x=58)]),
-    # Digital teleconverter. The point from Nikon's 0.3m keeps its distance to
-    # the digits on both sides, X from XQD as in 2X2, 3-4 px after the digit.
-    ('1.4X', '1.4X', [piece(0xf8, 0, x=8), piece(0xa92, 1, x=23), piece(0x121, 0, x=30), piece(0xe, 1, x=51)]),
-    ('2.0X', '2.0X', [piece(0x105, 0, x=7), piece(0xa92, 1, x=24), piece(0xe8, 0, x=31), piece(0xe, 1, x=50)]),
 ]
 
 

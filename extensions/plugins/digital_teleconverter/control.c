@@ -7,7 +7,11 @@
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
-static u32 choice,buttons[TELE_ROLES],pending;
+static u32 choice,buttons[TELE_ROLES];
+/* Presses in order, oldest in the low four bits, as button+1. */
+static u32 pending;
+enum { PRESS_BITS=4, PRESS_MASK=(1u<<PRESS_BITS)-1u };
+_Static_assert(Z72_F2_BUTTONS<PRESS_MASK,"Button number does not fit a queued press");
 
 static struct extension_settings_file button_config=Z72_EXTENSION_SETTINGS("TELEKEYS",0x314b5444u,0);
 static int valid_buttons(const u32 *words,u32 count)
@@ -66,17 +70,31 @@ void tele_load(void)
     for (u32 i=0;i<TELE_ROLES;++i) __atomic_store_n(&buttons[i],words[i],__ATOMIC_RELEASE);
 }
 
-/* Input task: note press edges only. Holding a button does nothing more. */
+/* The input task adds presses while the GUI task may take all of them. */
+static void queue_press(u32 button)
+{
+    u32 old=__atomic_load_n(&pending,__ATOMIC_ACQUIRE),next;
+    do {
+        u32 shift=0;
+        while (shift<32u && (old>>shift)&PRESS_MASK) shift+=PRESS_BITS;
+        if (shift>=32u) return;
+        next=old|((button+1u)<<shift);
+    } while (!__atomic_compare_exchange_n(&pending,&old,next,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
+}
+
+/* Input task: note press edges only. Holding a button does nothing more.
+ * Leaving live view drops presses the screen has not caught up with. */
 void tele_input(u32 packet)
 {
-    const u32 assigned=bound(TELE_TOGGLE_1_4)|bound(TELE_TOGGLE_2_0)|bound(TELE_STEP);
-    if (!assigned || !packet || !z72_f2_photo_context()) return;
-    u32 pressed=0;
-    for (u32 bits=assigned;bits;bits&=bits-1u) {
-        const u32 button=__builtin_ctz(bits);
-        if (z72_f2_pressed(packet,button)) pressed|=1u<<button;
+    if (!z72_f2_photo_context()) {
+        __atomic_store_n(&pending,0,__ATOMIC_RELEASE);
+        return;
     }
-    if (pressed) __atomic_fetch_or(&pending,pressed,__ATOMIC_RELEASE);
+    if (!packet) return;
+    for (u32 bits=bound(TELE_TOGGLE_1_4)|bound(TELE_TOGGLE_2_0)|bound(TELE_STEP);bits;bits&=bits-1u) {
+        const u32 button=__builtin_ctz(bits);
+        if (z72_f2_pressed(packet,button)) queue_press(button);
+    }
 }
 
 /* Pressing the key of the active factor turns it off. The other key switches
@@ -88,9 +106,15 @@ static u32 after_press(u32 current,u32 role)
     return current==factor ? TELE_OFF : factor;
 }
 
-/* GUI task. A busy screen delays the press; leaving live view drops it. The
- * factor set by a button lasts until power-off. The menu choice is the one
- * restored at the next power-on, so a press never has to wait for the card. */
+static u32 role_of(u32 button)
+{
+    u32 role=0;
+    while (role<TELE_ROLES && !z72_f2_active_target(&tele_actions[role],button)) ++role;
+    return role;
+}
+
+/* GUI task. A busy screen delays presses without losing any. Buttons do not
+ * write the card: the menu choice is the one restored at the next power-on. */
 void tele_update(void)
 {
     if (!__atomic_load_n(&pending,__ATOMIC_ACQUIRE)) return;
@@ -99,14 +123,15 @@ void tele_update(void)
         return;
     }
     if (CALL(0x106355a1u,u32,void)()) return;
-    const u32 pressed=__atomic_exchange_n(&pending,0,__ATOMIC_ACQ_REL);
-    for (u32 role=0;role<TELE_ROLES;++role)
-        for (u32 bits=pressed&bound(role);bits;bits&=bits-1u) {
-            if (!z72_f2_active_target(&tele_actions[role],__builtin_ctz(bits))) continue;
-            tele_apply(after_press(tele_choice(),role));
-            z72_photo_menu_refresh_status(&tele_menu);
-            return;
-        }
+    const u32 before=tele_choice();
+    u32 next=before;
+    for (u32 presses=__atomic_exchange_n(&pending,0,__ATOMIC_ACQ_REL);presses;presses>>=PRESS_BITS) {
+        const u32 role=role_of((presses&PRESS_MASK)-1u);
+        if (role<TELE_ROLES) next=after_press(next,role);
+    }
+    if (next==before) return;
+    tele_apply(next);
+    z72_photo_menu_refresh_status(&tele_menu);
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter={

@@ -23,10 +23,13 @@ int z72_xpan_jpeg_update(void)
         __atomic_store_n(&active_area,area,__ATOMIC_RELEASE);
 
     z72_u32 packed=0;
-    if (area || z72_xpan_capture_area()) {
+    const z72_u32 capture=z72_xpan_capture_area();
+    if (area || capture>=Z72_VIEW_COUNT) {
         const struct z72_crop_source *source=z72_crop_image_area(z72_photo_property(0x169eu));
         if (source) packed=source->width|((z72_u32)source->height<<16);
     }
     const int moved=__atomic_exchange_n(&live_source,packed,__ATOMIC_ACQ_REL)!=packed;
-    return moved || z72_xpan_capture_area()!=previous;
+    /* A saved shape is drawn before its crop is ready. Only the teleconverter
+     * frame waits for it. */
+    return moved || (capture!=previous && (capture>=Z72_VIEW_COUNT || previous>=Z72_VIEW_COUNT));
 }

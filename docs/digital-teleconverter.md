@@ -6,7 +6,7 @@
 
 - **这是裁切**，不会增加细节，也不会像光学增距镜那样损失光圈。倍率以当前「选择影像区域」为基准，因此可以与 DX 叠加。
 - **JPEG** 直接按裁切后的尺寸保存。**NEF（RAW）**保留全部像素，并写入可在 Lightroom 中取消的裁切框。
-- **实时取景**用遮幅标出会被记录的范围，画面本身不放大。遮幅只在裁切真正生效时显示。连拍中按键时，倍率在这组连拍结束后切换。
+- **实时取景**用遮幅标出会被记录的范围，画面本身不放大。遮幅在图像尺寸为 L 且影像区域受支持时与裁切一致。连拍中按键时，倍率在这组连拍结束后切换。
 
 | 影像区域 | 1.4x | 2.0x |
 | --- | --- | --- |
@@ -24,11 +24,11 @@
 | **数码增距 2.0x** | 开启 2.0x | 关闭 |
 | **数码增距 切换** | 关闭 → 1.4x → 2.0x → 关闭 | 下一档 |
 
-无需按住。1.4x 开启时按下 2.0x 键会直接切换到 2.0x，反之亦然。按键选择的倍率保持到关机，菜单中保存的倍率会在下次开机时恢复。菜单设置可分别保存到 U1、U2、U3。
+无需按住。1.4x 开启时按下 2.0x 键会直接切换到 2.0x，反之亦然。按键选择的倍率不写入存储卡，保持到关机，或转动模式拨盘切换到保存了不同倍率的 U1、U2、U3 时为止。菜单中保存的倍率会在下次开机时恢复。
 
 ## 使用条件
 
-- 宿主固件 `1.70-r5`，以及同一张卡上配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。旧宿主不显示此菜单。
+- 宿主固件 `1.70-r5`，以及同一张卡上配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。更新时请同时替换两个文件，否则数码增距、图片裁切和 3D LUT 都不会生效。旧宿主不显示此菜单和按键功能。
 - 图像尺寸 **L**，影像区域 **FX、DX 或 16:9**。选择 M 或 S 时遮幅仍会显示，但 JPEG 不会被裁切。选择 1:1 时不显示遮幅，也不裁切。
 - 对焦点和测光仍使用整个影像区域。请把对焦点放在遮幅以内。
 - 开启时会暂时取代[取景区域](viewfinder-area.md)的画幅，关闭后恢复。
@@ -43,7 +43,7 @@
 
 - **It is a crop.** It adds no detail, and unlike an optical teleconverter it costs no light. The factor multiplies the current **Choose image area** setting, so it can be combined with DX.
 - **JPEG** pictures are saved at the cropped size. **NEF (RAW)** pictures keep every pixel and carry a crop you can undo in Lightroom.
-- **Live view** marks the recorded area with a frame. The picture itself is not enlarged. The frame appears only while the crop is really in effect. If you press the button during a burst, the factor changes when the burst ends.
+- **Live view** marks the recorded area with a frame. The picture itself is not enlarged. At image size Large, the frame matches the recorded crop. If you press the button during a burst, the factor changes when the burst ends.
 
 | Image area | 1.4x | 2.0x |
 | --- | --- | --- |
@@ -61,11 +61,11 @@ In **Custom Settings Menu → f2 Custom controls**, pick Fn1, Fn2, or another bu
 | **Teleconverter 2.0x** | 2.0x on | Off |
 | **Teleconverter cycle** | Off → 1.4x → 2.0x → Off | Next step |
 
-Nothing needs to be held. With 1.4x on, the 2.0x button switches straight to 2.0x, and the other way around. A factor chosen with a button lasts until the camera is turned off. The factor saved in the menu returns at the next power-on. The menu setting can differ between U1, U2, and U3.
+Nothing needs to be held. With 1.4x on, the 2.0x button switches straight to 2.0x, and the other way around. A factor chosen with a button is not written to the card. It lasts until the camera is turned off, or until you turn the mode dial to U1, U2, or U3 with a different saved factor. The factor saved in the menu returns at the next power-on.
 
 ### Requirements and limits
 
-- Host firmware `1.70-r5`, with matching `Z72APP.BIN` and `Z72SLV.BIN` on the same card. Older hosts do not show the menu item.
+- Host firmware `1.70-r5`, with matching `Z72APP.BIN` and `Z72SLV.BIN` on the same card. Replace both files together when updating. With a mismatched pair, the teleconverter, Image crop, and 3D LUTs do not take effect. Older hosts do not show the menu item or the button functions.
 - Image size **Large** with image area **FX, DX, or 16:9**. At size M or S the frame still appears, but JPEGs are not cropped. With 1:1 there is no frame and no crop.
 - Focus points and metering still cover the whole image area. Keep the focus point inside the frame.
 - While it is on, it replaces the [Viewfinder area](viewfinder-area.md#english) shape, which returns when you turn it off.

@@ -53,14 +53,13 @@ void z72_xpan_set_teleconverter(u32 area)
         __atomic_store_n(&teleconverter_request,area,__ATOMIC_RELEASE);
 }
 
-/* The encoders change crops only between pictures. Keep the frame of the crop
- * they use now, so pressing a button in a burst never hides a crop that is
- * still being recorded or shows one that is not. */
+/* The encoders change crops only between pictures, so the teleconverter frame
+ * follows the crop they use now, not the one requested. The saved shape stays
+ * visible until then, and whenever the teleconverter cannot crop. */
 u32 z72_xpan_area(void)
 {
     const u32 capture=z72_xpan_capture_area();
-    if (capture>=Z72_VIEW_COUNT) return z72_xpan_live_source() ? capture : Z72_VIEW_ORIGINAL;
-    return z72_xpan_teleconverter() ? Z72_VIEW_ORIGINAL : z72_xpan_selection();
+    return capture>=Z72_VIEW_COUNT && z72_xpan_live_source() ? capture : z72_xpan_selection();
 }
 
 static int photo_live(void)
