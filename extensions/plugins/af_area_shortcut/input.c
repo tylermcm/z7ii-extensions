@@ -46,5 +46,5 @@ static void af_shortcut_update(void)
 __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut={
     .f2=&af_action,.load_settings=af_shortcut_load,
     .resources=&af_hold_resources,.diagnostics=&af_hold_diagnostics,
-    .observe_input=af_shortcut_input,.update_live=af_shortcut_update
+    .observe_raw_input=af_hold_raw,.observe_input=af_shortcut_input,.update_live=af_shortcut_update
 };

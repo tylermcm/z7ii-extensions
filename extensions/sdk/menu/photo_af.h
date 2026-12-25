@@ -46,8 +46,9 @@ enum z72_photo_af_borrow { Z72_AF_BORROW_NO, Z72_AF_BORROW_WAIT, Z72_AF_BORROW_R
 enum z72_photo_af_borrow z72_photo_af_borrow(z72_u32 target); /* Repeat each live pass while it waits. */
 int z72_photo_af_give_back(void); /* Nonzero once nothing is borrowed. */
 int z72_photo_af_borrowed(void);
-void z72_photo_af_borrow_update(void); /* Each photo live view pass. */
+int z72_photo_af_temporary(void); /* The camera does not have the photographer's own area now. */
+void z72_photo_af_borrow_update(int idle); /* Each live pass. Idle allows an area change. */
 void z72_photo_af_borrow_menu(void); /* Before a menu reads or saves settings. */
 void z72_photo_af_borrow_keep(void); /* The photographer chose an area: do not go back. */
-int z72_photo_af_suspended(void); /* Movie mode or a borrowed area. */
+int z72_photo_af_suspended(void); /* Movie mode or a temporary area. */
 #endif

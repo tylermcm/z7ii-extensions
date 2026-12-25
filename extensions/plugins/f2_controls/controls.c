@@ -103,7 +103,6 @@ static u32 route(u32 packet,u32 a,u32 b,u32 c,const struct z72_f2_directions *di
     static u32 nav_claimed;
     static u32 rear_bindings[2];
     int shooting=packet && z72_f2_photo_context();
-    if (!shooting) nav_claimed=0;
     if (!packet) return Z72_INPUT_NATIVE(packet,a,b,c);
     const u32 *source=(const u32 *)packet;
     u32 menu_delete=shooting ? z72_fn_menu_switches(packet) : 0;
@@ -117,9 +116,17 @@ static u32 route(u32 packet,u32 a,u32 b,u32 c,const struct z72_f2_directions *di
     int rear_context=shooting || rear_shortcut_context();
     for (u32 button=0;button<Z72_F2_BUTTONS;++button) {
         int rear=button==Z72_F2_PLAY_BUTTON || button==Z72_F2_RELEASE_BUTTON;
-        if ((!shooting && !rear) || ((borrowed|consumed_directions)&(1u<<button))) continue;
+        u32 key=1u<<button;
+        if ((borrowed|consumed_directions)&key) continue;
         int down=z72_f2_held(packet,button),was_down=z72_f2_was_held(packet,button);
         if (!down && !was_down) continue;
+        if (!was_down) nav_claimed&=~key;
+        if (!shooting && !rear) {
+            /* Keep a claimed press from the camera through its release. */
+            consumed|=nav_claimed&key;
+            if (!down) nav_claimed&=~key;
+            continue;
+        }
         u32 binding=button>=Z72_F2_NATIVE_BUTTONS ? z72_f2_active_target(&z72_fn_action,button) : 0;
         int direct_play=(rear || button>=Z72_F2_UP_BUTTON) && binding==Z72_FN_PLAYBACK+1;
         u32 bit=rear && was_down ? rear_bindings[button-Z72_F2_PLAY_BUTTON] : 0;
@@ -136,15 +143,13 @@ static u32 route(u32 packet,u32 a,u32 b,u32 c,const struct z72_f2_directions *di
         if (!bit && (!shooting || binding)) continue;
         int assigned=bit || (button>=Z72_F2_NATIVE_BUTTONS && z72_f2_has_assignment(button));
         if (button>=Z72_F2_UP_BUTTON) {
-            u32 key=1u<<button;
-            if (!was_down) nav_claimed&=~key;
             if (assigned && z72_f2_pressed(packet,button)) nav_claimed|=key;
             assigned=!!(nav_claimed&key);
             if (!down) nav_claimed&=~key;
             if (!assigned) continue;
         }
         if (assigned)
-            consumed|=1u<<button;
+            consumed|=key;
         if (down) held|=bit;
         if (was_down) previous|=bit;
     }

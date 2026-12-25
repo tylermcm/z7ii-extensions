@@ -11,7 +11,7 @@ struct own_area { u32 slot,area,wide,automatic; };
 /* own is given back when the button is released. owed belongs to the regular
  * modes and waits until the mode dial comes back from U1, U2 or U3. */
 static struct own_area own,owed;
-static u32 borrowed,owing,last_slot,slot_changed,busy;
+static u32 borrowed,owing,last_slot,slot_moving,slot_changed,busy;
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
 
 static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
@@ -31,11 +31,30 @@ static u32 dial_slot(void)
 /* The dial position and the settings behind it can change on different passes. */
 static int dial_settled(u32 slot)
 {
-    return slot==last_slot && clock_ms()-slot_changed>=SLOT_SETTLE_MS;
+    if (slot!=last_slot) return 0;
+    if (slot_moving && clock_ms()-slot_changed>=SLOT_SETTLE_MS) slot_moving=0;
+    return !slot_moving;
 }
 
 int z72_photo_af_borrowed(void) { return __atomic_load_n(&borrowed,__ATOMIC_ACQUIRE)!=0; }
-void z72_photo_af_borrow_keep(void) { __atomic_store_n(&borrowed,0,__ATOMIC_RELEASE); }
+int z72_photo_af_temporary(void) { return z72_photo_af_borrowed() || (owing && !dial_slot()); }
+static void end_borrow(void) { __atomic_store_n(&borrowed,0,__ATOMIC_RELEASE); }
+
+/* The camera reloads the saved area of a U mode by itself. */
+static void owe(void)
+{
+    if (!borrowed || own.slot) return;
+    owed=own;
+    owing=1;
+}
+
+void z72_photo_af_borrow_keep(void)
+{
+    /* A choice made in a U mode says nothing about the regular modes. */
+    if (dial_slot()) owe();
+    else owing=0;
+    end_borrow();
+}
 
 /* Live view and the menus can run on different tasks. */
 static int lock(void) { return !__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE); }
@@ -55,7 +74,7 @@ static int give_back(void)
 {
     if (!borrowed) return 1;
     if (dial_slot()!=own.slot || z72_photo_af_movie() || !restore(&own)) return 0;
-    z72_photo_af_borrow_keep();
+    end_borrow();
     z72_photo_af_sync_icon();
     return 1;
 }
@@ -96,23 +115,20 @@ enum z72_photo_af_borrow z72_photo_af_borrow(u32 target)
     return result;
 }
 
-void z72_photo_af_borrow_update(void)
+void z72_photo_af_borrow_update(int idle)
 {
     if (z72_photo_af_movie() || !lock()) return;
     u32 slot=dial_slot();
     if (slot!=last_slot) {
         last_slot=slot;
+        slot_moving=1;
         slot_changed=clock_ms();
     }
     if (borrowed && slot!=own.slot) {
-        /* The camera reloads the saved area of a U mode by itself. */
-        if (!own.slot) {
-            owed=own;
-            owing=1;
-        }
-        z72_photo_af_borrow_keep();
+        owe();
+        end_borrow();
     }
-    if (owing && !slot && !borrowed && dial_settled(slot) && restore(&owed)) {
+    if (idle && owing && !slot && !borrowed && dial_settled(slot) && restore(&owed)) {
         owing=0;
         z72_photo_af_sync_icon();
     }
@@ -122,4 +138,5 @@ void z72_photo_af_borrow_update(void)
 void z72_photo_af_borrow_menu(void)
 {
     if (z72_photo_af_borrowed()) (void)z72_photo_af_give_back();
+    z72_photo_af_borrow_update(1);
 }

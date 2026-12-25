@@ -20,9 +20,10 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
 ROOT = Path(__file__).resolve().parents[1]
 SDK = ROOT / 'extensions/sdk'
 BASE, STACK, STOP = 0x20000000, 0x30000000, 0x31000000
-PACKET, ARGS = 0xb2a00000, 0xb2a01000
-FN1, FN2, AF_ON, PLAY = 0, 1, 2, 5
-GROUPS = {FN1: (0x04, 0x4000), FN2: (0x2c, 0x4000), AF_ON: (0x04, 0x200000), PLAY: (0x18, 2)}
+PACKET, REPORT, ARGS = 0xb1f7a5ac, 0xb2a00000, 0xb2a01000
+FN1, FN2, AF_ON, PLAY, DELETE, UP, OK = 0, 1, 2, 5, 7, 8, 12
+GROUPS = dict(enumerate(((0x04, 0x4000), (0x2c, 0x4000), (0x04, 0x200000), (0x2c, 0x8000), (0x18, 0x2000), (0x18, 2),
+                        (0x18, 0x08000000), (0x18, 0x4000), (0x04, 0x20), (0x04, 0x10), (0x04, 0x40), (0x04, 0x80), (0x18, 1))))
 PINPOINT, SINGLE, DYNAMIC, WIDE_S, WIDE_L, WIDE_PEOPLE, WIDE_ANIMALS, AUTO, AUTO_PEOPLE, AUTO_ANIMALS = range(1, 11)
 C1, TRACKING, BIRD_WIDE, BIRD_AUTO = 11, 13, 14, 15
 AREA, WIDE_SUBJECT, AUTO_SUBJECT, FOCUS_MODE = 0x56c, 0x58a, 0x58b, 0x56b
@@ -32,6 +33,7 @@ AF_S, AF_C, MF = 1, 2, 4
 MODE_M, U1 = 3, 7
 MENU, PLAYBACK, REVIEW, MOVIE, OUTPUT, SCENE = 0xb1824f0c, 0xb1828174, 0xb181dabc, 0xb25519b8, 0xb181d3a4, 0xb181da91
 PHASE, AFON_GATE, AFON_KEY, POWER_OFF = 0xb23f6a80, 0xb23f7ee0, 0xb18698f4, 0xb2098509
+MAGNIFIED = 0xb202c016
 AFON_DOWN, AFON_UP = 0x1022d0a7, 0x1022d08f
 SEEDS = int(os.environ.get('SEEDS', 60))
 
@@ -39,11 +41,14 @@ UNITS = {
     'photo_af': '#include "../sdk/menu/photo_af.c"\n',
     'borrow': '#include "../sdk/menu/photo_af_borrow.c"\n',
     'f2': r'''
-#define z72_f2_active_target real_active_target
 #include "../sdk/menu/f2_menu.c"
-#undef z72_f2_active_target
-u32 z72_f2_active_target(const struct z72_f2_action *a,u32 b) { return available(a,b) ? a->target(b) : 0; }
+void test_f2(void) { struct z72_menu_page page={0}; (void)z72_f2_prepare(&page); }
+void test_dispatch(u32 packet) { z72_f2_observe_input(packet); (void)z72_f2_route_input(packet,0,0,0); }
 ''',
+    'controls': '#include "../plugins/f2_controls/controls.c"\nvoid test_controls(void) { bind(0x5000,0x6000); }\n',
+    'native_input': '#include "../plugins/f2_controls/native_input.c"\nvoid test_map(u32 packet) { my_menu_installed=1; map_packet(packet); }\n',
+    'native_menu': '#include "../plugins/f2_controls/native_menu.c"\n',
+    'beep': '#include "../plugins/afc_feedback/feedback.c"\nu32 test_focus_hold(void) { return sample_focus_hold(); }\n',
     'input': '#include "../plugins/af_area_shortcut/input.c"\n',
     'hold': '#include "../plugins/af_area_shortcut/hold.c"\n',
     'settings': '#include "../plugins/af_area_shortcut/settings.c"\n',
@@ -57,6 +62,7 @@ void test_poll(void) { trap_poll_input(0); }
 z72_u32 test_shutter(z72_u32 callback) { return (z72_u32)trap_shutter_event(callback); }
 void test_ready(void) { STORE(trap_ready,1); }
 z72_u32 test_claimed(void) { return (z72_u32)trap_capture_owned(); }
+z72_u32 test_trap_focus(z72_u32 options) { return trap_detection_enabled(options); }
 ''',
     'stubs': r'''
 #include "photo_af.h"
@@ -66,9 +72,11 @@ z72_u32 test_claimed(void) { return (z72_u32)trap_capture_owned(); }
 #include "../plugins/trap_focus/trap.h"
 #include "../plugins/bird_af/bird_af.h"
 #include "diagnostics.h"
-extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af;
-const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af};
-z72_u32 saves,save_ok=1,armed,stored[3],stored_count,geometry,bird_area;
+#include "raw_input.h"
+#include "f2_menu.h"
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_f2_controls;
+const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_f2_controls};
+z72_u32 saves,save_ok=1,armed,pre_capture,stored[3],stored_count,geometry,bird_area;
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; if (!save_ok) return 0; ++saves; return 1; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
@@ -101,6 +109,7 @@ extern __attribute__((visibility("hidden"))) const struct z72_feature_setup wide
 const struct z72_feature_setup wide_menu={0};
 int z72_photo_af_hud_ready(void) { return 1; }
 int auto_armed(void) { return (int)armed; }
+z72_u32 pre_capture_switch_on(void) { return pre_capture; }
 z72_u32 trap_options(void) { return TRAP_DEFAULT; }
 const struct z72_feature_setup trap_menu={0};
 const struct extension_settings_profile trap_settings_profiles[]={{0}};
@@ -111,12 +120,19 @@ void z72_photo_menu_refresh_status(const struct z72_feature_setup *s) { (void)s;
 void z72_shutter_notify(z72_u32 e) { (void)e; }
 int z72_shutter_input_ready(void) { return 1; }
 int z72_shutter_input_install(void) { return 1; }
-void z72_features_observe_input(z72_u32 p) { (void)p; }
+void z72_features_observe_input(z72_u32 packet) { z72_af_area_shortcut.observe_input(packet); }
+enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,z72_u32 c) { (void)s; (void)c; return Z72_INLINE_READY; }
+enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,z72_u32 c) { (void)s; (void)c; return Z72_INLINE_READY; }
+enum z72_inline_result z72_property_reader_hook_install(z72_u32 c) { (void)c; return Z72_INLINE_READY; }
+enum z72_inline_result z72_raw_input_install(void) { return Z72_INLINE_READY; }
+void z72_raw_input_route(void (*map)(z72_u32)) { (void)map; }
 z72_u32 z72_setup_menu_open(const z72_u32 *h,const z72_u32 *c) { (void)c; return (z72_u32)h; }
 void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 value) { (void)log; (void)key; (void)value; }
 void test_start(void) { (void)z72_photo_af_prepare(); z72_af_area_shortcut.load_settings(); }
-void test_input(z72_u32 packet) { z72_af_area_shortcut.observe_input(packet); }
-void test_gui(void) { for (z72_u32 i=0;i<sizeof(z72_feature_registry)/sizeof(*z72_feature_registry);++i) z72_feature_registry[i]->update_live(); }
+void test_raw(z72_u32 packet) { z72_af_area_shortcut.observe_raw_input(packet); }
+void test_gui(void) { for (z72_u32 i=0;i<4;++i) z72_feature_registry[i]->update_live(); }
+extern __attribute__((visibility("hidden"))) const struct z72_f2_action z72_fn_action;
+int test_stock_role(z72_u32 button,z72_u32 binding) { return z72_fn_action.save(button,binding); }
 int af_hold_save(z72_u32,z72_u32); z72_u32 af_hold_target(z72_u32); void af_hold_load(void);
 int test_bind(z72_u32 button,z72_u32 target) { return af_hold_save(button,target); }
 z72_u32 test_bound(z72_u32 button) { return af_hold_target(button); }
@@ -125,7 +141,8 @@ int test_bird_saved(z72_u32 area) { return z72_bird_af.settings_profiles[0].rest
 int test_tracking_saved(z72_u32 on) { return z72_subject_tracking.settings_profiles[0].restore(&on,1); }
 ''',
 }
-EXPORTS = ('test_start', 'test_input', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
+EXPORTS = ('test_start', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
+           'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_button_afon', 'lost_releases', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
            'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
            'geometry', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
@@ -133,6 +150,7 @@ EXPORTS = ('test_start', 'test_input', 'test_gui', 'test_poll', 'test_shutter', 
 
 class Camera:
     image = symbols = None
+    twice, raw = False, True
 
     @classmethod
     def build(cls):
@@ -140,7 +158,7 @@ class Camera:
                  '-fno-builtin', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
                  *(f'-I{path}' for path in sorted(SDK.iterdir()) if path.is_dir())]
         with tempfile.TemporaryDirectory() as folder:
-            Path(folder, 'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 4u\n')
+            Path(folder, 'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 5u\n')
             jobs, objects = [], []
             for name, text in UNITS.items():
                 source, out = Path(folder, name + '.c'), Path(folder, name + '.o')
@@ -177,18 +195,23 @@ class Camera:
             uc.mem_write(address, data)
         self.banks = {slot: {AREA: 1, WIDE_SUBJECT: 1, AUTO_SUBJECT: 1} for slot in ('M', 'U1')}
         self.shared = {FOCUS_MODE: focus, 0x114f: 9}
-        self.mode, self.busy, self.clock = mode, 0, 0xfffffe00  # the clock wraps soon
+        self.mode = self.bank_mode = mode
+        self.busy, self.clock = 0, 0xfffffe00  # the clock wraps soon
+        self.seen = {}
         self.down, self.log, self.posted, self.keys = False, [], [], set()
         self.native = {0x1063c7d4: self._get, 0x1063c7e0: self._set, 0x10580590: self._blocked,
                        0x106355a0: lambda r: self.busy, 0x1062e59c: lambda r: self.clock, 0x1052336a: lambda r: 1,
                        AFON_DOWN & ~1: lambda r: self._af_on(True), AFON_UP & ~1: lambda r: self._af_on(False),
                        0x10228d3a: self._post, 0x1061dcbe: lambda r: 0, 0x10633290: lambda r: 1,
-                       0x10554cf8: lambda r: 0, 0x10553eec: lambda r: 0, 0x106332fe: lambda r: 0}
+                       0x10554cf8: lambda r: 0, 0x10553eec: lambda r: 0, 0x106332fe: lambda r: 0,
+                       0x1053d50e: self._stock_input, 0x10385d76: lambda r: 0}
         uc.hook_add(UC_HOOK_CODE, self._native, begin=0x10000000, end=0x10ffffff)
         self.poke(0xb202f728, 0xb1821b1c)
         self.poke(OUTPUT, 1)
         self.byte(PHASE, 2)
         self.call('test_start')
+        self.call('test_controls')
+        self.call('test_f2')
         self.call('test_ready')
         self.pick(area)
         for button, target in ((FN1, fn1), (FN2, fn2)):
@@ -200,7 +223,19 @@ class Camera:
 
     # Native stand-ins
     @property
-    def bank(self): return self.banks['U1' if self.mode == U1 else 'M']
+    def bank(self): return self.banks['U1' if self.bank_mode == U1 else 'M']
+    def dial(self, mode, bank=True):
+        """The settings can follow the dial position a little later."""
+        self.mode = mode
+        if bank:
+            self.bank_mode = mode
+
+    def _stock_input(self, r):
+        """What the camera itself gets to see of the buttons."""
+        self.seen = {key: tuple(struct.unpack('<I', self.uc.mem_read(r[0] + offset + 4 * i, 4))[0] & mask != 0 for i in range(5))
+                     for key, (offset, mask) in GROUPS.items()} if r[0] else {}
+        return 0
+
     def _get(self, r):
         return self.mode if r[0] == 0 else self.bank[r[0]] if r[0] in self.bank else self.shared.get(r[0], 0)
 
@@ -216,7 +251,8 @@ class Camera:
         return self.shared[FOCUS_MODE] != (AF_S if r[0] == 0x45 else AF_C)
 
     def _af_on(self, down):
-        assert down != self.down, 'AF-ON sent twice'
+        assert not down or self.get('trap_button_afon'), 'the area is not protected yet'
+        assert self.twice or down != self.down, 'AF-ON sent twice'
         self.down = down
         self.log.append(('focus', self.native_area()) if down else ('stop', None))
         return 0
@@ -274,22 +310,26 @@ class Camera:
     @property
     def menu_open(self): return self.uc.mem_read(MENU, 1)[0] == 1
 
-    def report(self, pressed=(), released=(), omit=False):
-        """One input report. The held state of the other keys can be missing."""
-        words = [0] * (0x100 // 4)
+    def report(self, pressed=(), released=(), omit=False, lost=False):
+        """One report through the shipped input path. Some reports skip the
+        keys, and the camera can lose one after the keys were read."""
+        words = [0] * (0x174 // 4)
         before = set(self.keys)
         self.keys = (self.keys | set(pressed)) - set(released)
+        if omit:
+            self.poke(REPORT, *words)
+            self.call('test_dispatch', REPORT)
+            return
         for key, (offset, mask) in GROUPS.items():
-            at = offset // 4
             now, was = key in self.keys, key in before
-            if omit:
-                continue
-            words[at] |= mask * now
-            words[at + 1] |= mask * was
-            words[at + 3] |= mask * (key in pressed)
-            words[at + 4] |= mask * (key in released)
+            for i, state in enumerate((now, was, now != was, key in pressed, key in released)):
+                words[offset // 4 + i] |= mask * state
         self.poke(PACKET, *words)
-        self.call('test_input', PACKET)
+        if self.raw:
+            self.call('test_raw', PACKET)
+            self.call('test_map', PACKET)
+        if not lost:
+            self.call('test_dispatch', PACKET)
 
     def press(self, *keys): self.report(pressed=keys)
     def release(self, *keys): self.report(released=keys)
@@ -297,12 +337,12 @@ class Camera:
     def af_on_button(self, down):
         """The real button: its handler runs unless the engine claims the edge."""
         self.poke(AFON_KEY, int(down))
-        if down:
-            if not self.call('test_shutter', AFON_DOWN):
-                assert not self.down
-                self.down = True
-        else:
-            self.down = False
+        self.af_on_event(down)
+
+    def af_on_event(self, down):
+        if not self.call('test_shutter', AFON_DOWN if down else AFON_UP) and not self.uc.mem_read(AFON_GATE, 1)[0]:
+            assert self.twice or not (down and self.down), 'AF-ON sent twice'
+            self.down = down
 
     def pick(self, target): assert self.call('z72_photo_af_select', target) == 1
     def area(self): return self.call('z72_photo_af_current')
@@ -413,8 +453,30 @@ class Hold(unittest.TestCase):
     def test_tap_in_one_report_does_nothing(self):
         cam = Camera()
         cam.report(pressed=(FN1,), released=(FN1,))
+        cam.gui()
         cam.steps(5)
         self.assertEqual(cam.log, [])
+
+    def test_repeated_press_edge_does_not_restart_it(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.keys.clear()
+        cam.press(FN1)
+        cam.steps(3)
+        self.assertEqual((cam.down, len(cam.log)), (True, 2))
+        cam.release(FN1)
+        self.rest(cam, SINGLE)
+
+    def test_without_the_physical_keys(self):
+        """Their hook is optional. The release report is then enough."""
+        cam = Camera()
+        cam.raw = False
+        cam.press(FN1)
+        cam.steps(3)
+        self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+        cam.release(FN1)
+        self.rest(cam, SINGLE)
 
     def test_quick_second_press_keeps_the_own_area(self):
         for gap in range(4):
@@ -486,7 +548,7 @@ class Hold(unittest.TestCase):
         cam.press(FN1)
         cam.steps(3)
         cam.menu(True)
-        cam.mode = U1
+        cam.dial(U1)
         cam.steps(2)
         cam.call('z72_photo_af_borrow_menu')
         self.assertEqual(cam.banks['U1'][AREA], 3)
@@ -494,7 +556,7 @@ class Hold(unittest.TestCase):
         cam.menu(False)
         cam.steps(30)
         self.assertEqual(cam.area(), WIDE_S)
-        cam.mode = MODE_M
+        cam.dial(MODE_M)
         cam.steps(30)
         self.rest(cam, SINGLE)
 
@@ -512,9 +574,34 @@ class Hold(unittest.TestCase):
         cam.steps(2)
         self.assertTrue(cam.down)
         cam.release(FN1)
+        self.rest(cam, SINGLE)  # also while the picture is still shown
+
+    def test_release_while_a_picture_is_shown(self):
+        """The camera may be turned off right there."""
+        for home in (SINGLE, C1, BIRD_AUTO):
+            cam = Camera(home)
+            own = dict(cam.bank)
+            for show in (lambda on: cam.poke(REVIEW, on), lambda on: cam.byte(PLAYBACK, on)):
+                cam.press(FN1)
+                cam.steps(4)
+                show(1)
+                cam.release(FN1)
+                cam.steps(4)
+                self.assertEqual((cam.bank, cam.down), (own, False))
+                show(0)
+                self.rest(cam, home)
+
+    def test_magnified_view_waits(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.byte(MAGNIFIED, 1)
         cam.steps(2)
+        self.assertTrue(cam.down)
+        cam.release(FN1)
+        cam.steps(4)
         self.assertEqual((cam.down, cam.area()), (False, AUTO_PEOPLE))
-        cam.poke(REVIEW, 0)
+        cam.byte(MAGNIFIED, 0)
         self.rest(cam, SINGLE)
 
     def test_viewfinder_switch_keeps_the_hold(self):
@@ -545,7 +632,7 @@ class Hold(unittest.TestCase):
         cam.banks['U1'].update({AREA: 3})
         cam.press(FN1)
         cam.steps(3)
-        cam.mode = U1
+        cam.dial(U1)
         cam.steps(3)
         self.assertEqual(cam.banks['U1'][AREA], 3)
         cam.release(FN1)
@@ -557,7 +644,7 @@ class Hold(unittest.TestCase):
         cam.release(FN1)
         cam.steps(5)
         self.assertEqual(cam.area(), WIDE_S)
-        cam.mode = MODE_M
+        cam.dial(MODE_M)
         cam.steps(3)
         self.assertEqual(cam.area(), AUTO_PEOPLE)  # waits for the dial to settle
         cam.steps(25)
@@ -579,6 +666,82 @@ class Hold(unittest.TestCase):
             cam.release(FN1)
             cam.steps(5)
             self.assertEqual((cam.area(), cam.down), (BIRD_AUTO, False))
+
+    def test_refused_choice_during_a_hold(self):
+        for home in (DYNAMIC, C1, BIRD_WIDE):
+            cam = Camera(home)
+            cam.press(FN1)
+            cam.steps(4)
+            self.assertEqual(cam.call('z72_photo_af_select', 20), 0)  # not available in this fixture
+            self.assertEqual(cam.call('z72_photo_af_select', PINPOINT), 0)
+            cam.steps(3)
+            self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+            cam.release(FN1)
+            self.rest(cam, home)
+
+    def test_choice_that_the_card_refuses_during_a_hold(self):
+        cam = Camera(BIRD_WIDE)
+        cam.press(FN1)
+        cam.steps(4)
+        cam.set('save_ok', 0)
+        self.assertEqual(cam.call('z72_photo_af_select', DYNAMIC), 0)
+        cam.steps(3)
+        cam.release(FN1)
+        self.rest(cam, BIRD_WIDE)
+
+    def test_choice_after_the_dial_was_turned(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.dial(U1)
+        cam.pick(WIDE_L)  # belongs to U1 only
+        cam.release(FN1)
+        cam.steps(30)
+        self.assertEqual(cam.area(), WIDE_L)
+        cam.dial(MODE_M)
+        cam.steps(30)
+        self.assertEqual(cam.area(), SINGLE)
+        cam.press(FN1)
+        cam.steps(3)
+        cam.dial(U1)
+        cam.steps(3)
+        cam.release(FN1)
+        cam.dial(MODE_M)
+        cam.steps(2)
+        cam.pick(DYNAMIC)  # before the old area is back
+        cam.steps(30)
+        self.rest(cam, DYNAMIC)
+
+    def test_settings_that_follow_the_dial_late(self):
+        for home in (SINGLE, C1, BIRD_AUTO):
+            for lag in (0, 1, 3, 8):
+                cam = Camera(home)
+                cam.banks['U1'].update(cam.banks['M'])  # the extension area is on in U1 as well
+                cam.press(FN1)
+                cam.steps(4)
+                for mode in (U1, MODE_M):
+                    cam.dial(mode, bank=False)
+                    cam.steps(lag)
+                    cam.dial(mode)
+                    cam.steps(3)
+                    cam.release(*cam.keys)
+                    cam.steps(30)
+                    self.assertEqual((cam.area(), cam.down, cam.get('saves')), (home, False, 0), (home, lag, mode))
+
+    def test_own_area_does_not_return_during_a_burst(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.dial(U1)
+        cam.steps(3)
+        cam.release(FN1)
+        cam.dial(MODE_M)
+        cam.steps(2)
+        cam.shooting(8)
+        cam.steps(40)
+        self.assertEqual(cam.area(), AUTO_PEOPLE)
+        cam.shooting(2)
+        self.rest(cam, SINGLE)
 
     def test_focus_mode_change_during_a_hold(self):
         for home, before, after, expected in ((PINPOINT, AF_S, AF_C, SINGLE), (DYNAMIC, AF_C, AF_S, SINGLE),
@@ -620,6 +783,43 @@ class Hold(unittest.TestCase):
         self.assertNotIn(('stop', None), cam.log)
         self.assertEqual(cam.area(), SINGLE)
 
+    def test_real_af_on_events_that_arrive_late(self):
+        cam = Camera()
+        cam.twice = True  # the camera ignores a repeated edge
+        cam.press(FN1)
+        cam.steps(3)
+        cam.af_on_button(True)
+        cam.poke(AFON_KEY, 0)
+        cam.steps(2)
+        cam.af_on_event(False)
+        cam.steps(2)
+        self.assertTrue(cam.down)  # Fn1 is still held
+        cam.release(FN1)
+        self.rest(cam, SINGLE)
+        cam.af_on_button(True)
+        cam.press(FN1)
+        cam.steps(3)
+        cam.poke(AFON_KEY, 0)
+        cam.steps(2)
+        cam.af_on_event(False)
+        cam.steps(2)
+        self.assertTrue(cam.down)
+        cam.release(FN1)
+        self.rest(cam, SINGLE)
+
+    def test_real_af_on_tap_while_it_cannot_change(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.poke(AFON_GATE, 1)
+        cam.af_on_button(True)
+        cam.af_on_button(False)
+        cam.release(FN1)
+        cam.steps(3)
+        self.assertTrue(cam.down)
+        cam.poke(AFON_GATE, 0)
+        self.rest(cam, SINGLE)
+
     def test_af_on_that_cannot_change_yet_is_retried(self):
         cam = Camera()
         cam.poke(AFON_GATE, 1)
@@ -660,23 +860,113 @@ class Hold(unittest.TestCase):
         self.rest(cam, SINGLE)
 
     def test_reports_that_leave_the_button_out(self):
+        for pause in (2, 200):  # turning a dial for a while, or two clicks 3 s apart
+            cam = Camera()
+            cam.press(FN1)
+            cam.steps(3)
+            for _ in range(200 // pause + 2):
+                cam.report(omit=True)
+                cam.steps(pause)
+                self.assertTrue(cam.down)
+            cam.release(FN1)
+            self.rest(cam, SINGLE)
+
+    def test_lost_release(self):
         cam = Camera()
         cam.press(FN1)
         cam.steps(3)
-        for _ in range(20):  # turning a dial
-            cam.report(omit=True)
-            cam.steps(2)
-            self.assertTrue(cam.down)
-        cam.report()
-        cam.release(FN1)
+        cam.report(released=(FN1,), lost=True)
         self.rest(cam, SINGLE)
+        self.assertEqual(cam.get('lost_releases'), 1)
+
+    def test_other_buttons_during_a_hold(self):
+        """A stock dial role on Delete borrows an Fn button's place in the report."""
+        for other in (PLAY, DELETE, UP, OK):
+            for role in (0, 5, 0x1b):
+                cam = Camera()
+                self.assertEqual(cam.call('test_stock_role', other, role), 1)
+                cam.press(FN1)
+                cam.steps(3)
+                for action in (cam.press, cam.release):
+                    action(other)
+                    cam.steps(3)
+                    self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+                    self.assertEqual(len(cam.log), 2)  # not restarted
+                cam.release(FN1)
+                self.rest(cam, SINGLE, saves=int(role != 0))
+
+    def test_direction_button_stays_hidden_from_the_camera(self):
+        for key in (UP, OK):
+            for change in (MAGNIFIED, PLAYBACK, MENU):
+                cam = Camera(fn1=None)
+                cam.call('test_bind', key, AUTO)
+                cam.press(key)
+                cam.steps(3)
+                self.assertEqual(cam.log[-1:], [('focus', AUTO)])
+                cam.byte(change, 1)
+                for action in (cam.report, lambda: cam.report(omit=True), cam.report, lambda: cam.release(key)):
+                    action()
+                    self.assertFalse(any(cam.seen[key]), (key, hex(change)))
+                cam.press(key)  # a new press there is the camera's own
+                self.assertTrue(cam.seen[key][0])
+                cam.release(key)
+                self.assertTrue(cam.seen[key][4])
+                cam.byte(change, 0)
+                self.assertEqual(cam.call('af_hold_down'), 0)
+                cam.press(key)
+                cam.report(released=(key,), lost=True)
+                cam.byte(change, 1)
+                cam.press(key)
+                self.assertTrue(cam.seen[key][0])
+
+    def test_button_with_a_stock_role_in_this_mode(self):
+        """The hold roles are shared by all modes, the camera's own roles are not."""
+        cam = Camera(fn2=WIDE_L)
+        cam.shared[0x114a] = 4
         cam.press(FN1)
         cam.steps(3)
-        cam.keys.clear()  # the release report never came
-        for _ in range(80):
-            cam.report(omit=True)
-            cam.steps(2)
+        cam.press(FN2)
+        cam.steps(3)
+        self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+
+    def test_press_while_the_viewfinder_switches(self):
+        cam = Camera()
+        cam.poke(OUTPUT, 4)
+        cam.press(FN1)
+        cam.steps(4)
+        self.assertEqual(cam.log, [])
+        cam.byte(SCENE, 2)
+        cam.steps(3)
+        self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+        cam.release(FN1)
         self.rest(cam, SINGLE)
+
+    def test_pre_capture_ends_it(self):
+        cam = Camera()
+        cam.press(FN1)
+        cam.steps(3)
+        cam.set('pre_capture', 1)
+        self.rest(cam, SINGLE)
+        cam.release(FN1)
+        cam.log.clear()
+        cam.press(FN1)
+        cam.gui()
+        cam.steps(3)
+        self.assertEqual(cam.log, [])
+
+    def test_beep_and_trap_focus_follow_it_like_af_on(self):
+        cam = Camera()
+        numbers = [cam.call('test_focus_hold')]
+        for _ in range(2):
+            starts = [cam.call('test_trap_focus', 1 | start << 1) for start in range(3)]  # shutter, AF-ON, either
+            cam.press(FN1)
+            cam.steps(3)
+            starts += [cam.call('test_trap_focus', 1 | start << 1) for start in range(3)]
+            self.assertEqual(starts, [0, 0, 0, 0, 1, 1])
+            numbers.append(cam.call('test_focus_hold'))
+            cam.release(FN1)
+            cam.steps(3)
+        self.assertEqual(numbers, [0, 1, 3])  # odd while held, new for each hold
 
     def test_shutter_press_does_not_end_it_and_it_claims_nothing(self):
         cam = Camera()
@@ -709,7 +999,7 @@ class Hold(unittest.TestCase):
         cam.call('test_bind', AF_ON, AUTO)
         cam.press(AF_ON)
         cam.steps(4)
-        self.assertEqual((cam.log, cam.get('refused_reason')), ([], 1))
+        self.assertEqual((cam.log, cam.call('af_hold_down')), ([], 0))
 
     def test_random_use_always_ends_in_the_own_area(self):
         areas = [SINGLE, DYNAMIC, WIDE_S, WIDE_L, WIDE_PEOPLE, AUTO, AUTO_PEOPLE, C1, BIRD_WIDE, BIRD_AUTO]
@@ -719,8 +1009,10 @@ class Hold(unittest.TestCase):
             cam = Camera(home, AF_C, *holds)
             picked = 0
             af_on = False
+            own = {MODE_M: home, U1: WIDE_S}
+            cam.banks['U1'].update({AREA: 3})
             for _ in range(120):
-                event = rng.randrange(16)
+                event = rng.randrange(18)
                 if event < 5:
                     key = rng.choice((FN1, FN2))
                     (cam.release if key in cam.keys else cam.press)(key)
@@ -740,18 +1032,31 @@ class Hold(unittest.TestCase):
                 elif event == 13:
                     cam.poke(OUTPUT, 4 if rng.randrange(2) else 1)
                 elif event == 14 and rng.randrange(4) == 0 and not cam.menu_open and not cam.uc.mem_read(MOVIE, 1)[0]:
-                    home, picked = rng.choice(areas), 1
-                    cam.pick(home)
+                    own[cam.mode], picked = rng.choice(areas if own[MODE_M] > 10 else areas[:7]), 1
+                    cam.pick(own[cam.mode])
+                elif event == 15 and home <= 10 and rng.randrange(3) == 0:
+                    if cam.mode == MODE_M:  # a U mode starts with its saved area
+                        own[U1] = WIDE_S
+                        cam.banks['U1'].update({AREA: 3, WIDE_SUBJECT: 1, AUTO_SUBJECT: 1})
+                    cam.dial(U1 if cam.mode == MODE_M else MODE_M, bank=False)
+                    cam.steps(rng.randrange(4))
+                    cam.dial(cam.mode)
+                elif event == 16:
+                    cam.byte(MAGNIFIED, rng.randrange(2))
+                elif event == 17 and cam.keys:
+                    cam.report(released=(rng.choice(sorted(cam.keys)),), lost=True)
                 else:
                     cam.report(omit=True)
                 rng.choice((cam.step, cam.poll, cam.input_task, cam.gui if not cam.menu_open else cam.poll))()
                 for entry in cam.log:
                     if entry[0] == 'focus' and not picked:
                         self.assertIn(entry[1], holds, seed)
+                cam.log.clear()
+            cam.poke(AFON_GATE, 0)  # the camera itself drops a real AF-ON release while this is set
             if af_on:
                 cam.af_on_button(False)
             cam.menu(False)
-            for address in (PLAYBACK, SCENE):
+            for address in (PLAYBACK, SCENE, MAGNIFIED):
                 cam.byte(address, 0)
             for address in (REVIEW, MOVIE, AFON_GATE):
                 cam.poke(address, 0)
@@ -759,9 +1064,9 @@ class Hold(unittest.TestCase):
             cam.shooting(2)
             cam.busy = 0
             cam.release(*cam.keys)
-            cam.steps(8)
+            cam.steps(30)
             with self.subTest(seed=seed, home=home, holds=holds):
-                self.assertEqual((cam.area(), cam.down, cam.call('z72_photo_af_borrowed')), (home, False, 0))
+                self.assertEqual((cam.area(), cam.down, cam.call('z72_photo_af_borrowed')), (own[cam.mode], False, 0))
                 if not picked:
                     self.assertEqual(cam.get('saves'), 0)
 

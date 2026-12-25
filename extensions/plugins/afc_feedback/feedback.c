@@ -2,6 +2,7 @@
 #include "feedback.h"
 #include "extension_settings.h"
 #include "focus_feedback.h"
+#include "../trap_focus/trap.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -87,20 +88,22 @@ static int gpio_down(u32 gpio)
     return gpio && CALL(0x10385d77u,u32,u32)(gpio);
 }
 
-/* Either button can keep the same focus hold active. A new hold starts
- * when a button is pressed after both were released. */
+/* Any of these buttons can keep the same focus hold active. A new hold starts
+ * when a button is pressed after all were released. */
 static u32 sample_focus_hold(void)
 {
     u32 sw1=__atomic_load_n(&sw1_gpio,__ATOMIC_ACQUIRE);
     u32 af_on=__atomic_load_n(&af_on_gpio,__ATOMIC_ACQUIRE);
     u32 state=__atomic_load_n(&focus_hold_state,__ATOMIC_RELAXED);
     for (;;) {
-        u32 down=gpio_down(sw1) || gpio_down(af_on);
+        u32 down=gpio_down(sw1) || gpio_down(af_on) || trap_button_focus_down();
         if ((state&1u)==down) return state;
         if (__atomic_compare_exchange_n(&focus_hold_state,&state,state+1,1,__ATOMIC_RELAXED,__ATOMIC_RELAXED))
             return state+1;
     }
 }
+
+void focus_beep_hold_changed(void) { sample_focus_hold(); }
 
 static void focus_gpio_event(u32 key,u32 down)
 {

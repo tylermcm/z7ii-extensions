@@ -12,6 +12,7 @@ extern __attribute__((visibility("hidden"))) const struct z72_f2_action af_actio
 z72_u32 af_hold_target(z72_u32 button);
 int af_hold_save(z72_u32 button,z72_u32 target);
 void af_hold_load(void);
+void af_hold_raw(z72_u32 packet); /* Physical keys. */
 void af_hold_input(z72_u32 packet); /* Input task. */
 void af_hold_update(void); /* GUI task. */
 int af_hold_down(void);

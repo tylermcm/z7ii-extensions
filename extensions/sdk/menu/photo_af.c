@@ -28,11 +28,11 @@ int z72_photo_af_movie(void)
 
 int z72_photo_af_live_ready(void)
 {
-    /* A borrowed area can look like the one an extension waits for. */
-    return !z72_photo_af_borrowed() && WORD(0xb202f728u)==0xb1821b1cu && CALL(0x1052336bu,u32,void)();
+    /* A temporary area can look like the one an extension waits for. */
+    return !z72_photo_af_temporary() && WORD(0xb202f728u)==0xb1821b1cu && CALL(0x1052336bu,u32,void)();
 }
 
-int z72_photo_af_suspended(void) { return z72_photo_af_borrowed() || z72_photo_af_movie(); }
+int z72_photo_af_suspended(void) { return z72_photo_af_temporary() || z72_photo_af_movie(); }
 
 u32 z72_photo_af_count(void) { return count; }
 u32 z72_photo_af_target(u32 row) { return row<count ? targets[row] : 0; }
@@ -114,8 +114,8 @@ u32 z72_photo_af_sync_icon(void)
 
 int z72_photo_af_leave_extensions(void)
 {
-    z72_photo_af_borrow_keep();
     int ok=leave_others(0);
+    if (ok) z72_photo_af_borrow_keep();
     z72_photo_af_sync_icon();
     return ok;
 }
@@ -158,8 +158,8 @@ int z72_photo_af_select(u32 id)
 {
     if (!id || id>Z72_AF_MAX) return 0;
     if (id>Z72_AF_NATIVE) {
-        z72_photo_af_borrow_keep();
         int ok=extra[id] && extra[id]->available() && leave_others(id) && extra[id]->select();
+        if (ok) z72_photo_af_borrow_keep();
         z72_photo_af_sync_icon();
         return ok;
     }

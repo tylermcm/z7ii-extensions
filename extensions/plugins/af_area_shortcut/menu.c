@@ -92,9 +92,11 @@ static struct z72_menu_page hold_choice_prepare(void)
     return choice_prepare(&hold_choice,Z72_AF_NATIVE,hold_choice_pick,hold_choice_init);
 }
 
+/* The overview already shows the area as an icon. */
+static u32 hold_name(u32 target) { (void)target; return af_hold_action.title; }
 struct z72_f2_action af_hold_action={
     .prepare_choice=hold_choice_prepare,.open=hold_menu_open,.target=af_hold_target,.save=af_hold_save,
-    .icon=z72_photo_af_icon,.name=z72_photo_af_name,
+    .icon=z72_photo_af_icon,.name=hold_name,
     /* The AF-ON button itself has to stay AF-ON. */
     .buttons=((1u<<Z72_F2_BUTTONS)-1u)&~(1u<<2)
 };

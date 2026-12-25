@@ -6,6 +6,7 @@
 #include "diagnostics.h"
 #include "photo_capture_state.h"
 #include "../auto_capture/auto_capture.h"
+#include "../pre_capture/pre_capture.h"
 #include "../trap_focus/trap.h"
 
 typedef z72_u32 u32;
@@ -18,11 +19,12 @@ typedef z72_u32 u32;
 
 /* One word names one press: counter, button, and whether it is still down. A
  * new press gets a new word, so a late reply to an old one does nothing. */
-enum { DOWN=1u, BUTTON_SHIFT=1, BUTTON_MASK=15u, PRESS_SHIFT=5, SILENT_MS=2000, AF_ON_BUTTON=2 };
+enum { DOWN=1u, BUTTON_SHIFT=1, BUTTON_MASK=15u, PRESS_SHIFT=5, AF_ON_BUTTON=2 };
 _Static_assert(Z72_F2_BUTTONS<=BUTTON_MASK,"Button number does not fit a press");
+#define KEYS_KNOWN 0x80000000u
 static u32 press,focusing; /* focusing is the press that may hold AF-ON. */
-static u32 silent_since; /* Input task only. */
-static u32 press_time,holds,refused,refused_reason,silent_releases,focus_delay;
+static u32 physical; /* Keys that are down, or zero before the first report. */
+static u32 press_time,holds,refused,refused_reason,lost_releases,focus_delay;
 enum { REFUSED_UNASSIGNED=1, REFUSED_FOCUS_MODE, REFUSED_AREA_LOCKED, REFUSED_AF_ON_ROLE, REFUSED_BUSY, REFUSED_AREA };
 
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
@@ -35,40 +37,48 @@ static void let_go(u32 word)
     trap_button_focus();
 }
 
-/* Reports about other keys can leave a held button out. Only its release edge
- * ends the hold, unless reports keep leaving it out for a long time. */
-static void watch_release(u32 packet,u32 word)
+/* The physical keys, before f2 roles and dials change the report. Every report
+ * has all keys here, while the later one can leave a held button out. */
+void af_hold_raw(u32 packet)
 {
-    const u32 button=button_of(word);
-    if (z72_f2_held(packet,button)) silent_since=0;
-    else if (z72_f2_released(packet,button) || z72_f2_was_held(packet,button)) let_go(word);
-    else {
-        const u32 now=clock_ms();
-        if (!silent_since) silent_since=now ? now : 1u;
-        else if (now-silent_since>=SILENT_MS) {
-            COUNT(silent_releases);
-            let_go(word);
-        }
-    }
+    u32 keys=KEYS_KNOWN;
+    for (u32 button=0;button<Z72_F2_BUTTONS;++button)
+        if (z72_f2_held(packet,button)) keys|=1u<<button;
+    STORE(physical,keys);
 }
 
 void af_hold_input(u32 packet)
 {
     if (!packet) return;
     u32 word=LOAD(press);
-    if (word&DOWN) watch_release(packet,word);
-    if (!z72_f2_photo_context()) return;
+    if ((word&DOWN) && !z72_f2_held(packet,button_of(word)) &&
+        (z72_f2_released(packet,button_of(word)) || z72_f2_was_held(packet,button_of(word)))) let_go(word);
+    if (!z72_f2_photo_view()) return;
     for (u32 button=0;button<Z72_F2_BUTTONS;++button) {
         /* The newest press wins. A tap that is already over does nothing. */
-        if (!af_hold_target(button) || !z72_f2_pressed(packet,button) || !z72_f2_held(packet,button)) continue;
-        silent_since=0;
-        press_time=clock_ms();
+        if (!z72_f2_pressed(packet,button) || !z72_f2_held(packet,button) ||
+            !z72_f2_active_target(&af_hold_action,button)) continue;
         word=LOAD(press);
+        /* After a dial role gives Fn1 or Fn2 back, a held key can look new. */
+        if ((word&DOWN) && button_of(word)==button) continue;
+        press_time=clock_ms();
         STORE(press,(((word>>PRESS_SHIFT)+1u)<<PRESS_SHIFT)|(button<<BUTTON_SHIFT)|DOWN);
         trap_button_focus();
         return;
     }
 }
+
+/* A release report can get lost. The key itself has the last word. */
+static int still_held(u32 button)
+{
+    const u32 keys=LOAD(physical);
+    if (!keys || (keys&(1u<<button))) return 1;
+    COUNT(lost_releases);
+    return 0;
+}
+
+/* Pre-capture and Auto capture work the shutter and AF-ON themselves. */
+static int capture_busy(void) { return auto_armed() || pre_capture_switch_on(); }
 
 /* Input task, every 10 ms while a button is down. A menu or movie mode ends
  * the hold. Playback and image review only pause focusing. */
@@ -77,7 +87,8 @@ int af_hold_wants_focus(void)
     const u32 word=LOAD(press);
     if (!(word&DOWN)) return 0;
     const unsigned menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
-    if (WORD(0xb25519b8u) || (menu>=1 && menu<=3) || auto_armed() || z72_photo_powering_off()) {
+    if (WORD(0xb25519b8u) || (menu>=1 && menu<=3) || capture_busy() || z72_photo_powering_off() ||
+        !still_held(button_of(word))) {
         u32 expected=word;
         __atomic_compare_exchange_n(&press,&expected,word&~DOWN,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
         return 0;
@@ -108,23 +119,31 @@ static u32 refusal(u32 button)
     if (focus!=1 && focus!=2) return REFUSED_FOCUS_MODE;
     if (CALL(0x10580591u,u32,u32,u32)(0x44,0)) return REFUSED_AREA_LOCKED;
     if (af_on_reassigned()) return REFUSED_AF_ON_ROLE;
-    return auto_armed() || !trap_available() ? REFUSED_BUSY : 0;
+    return capture_busy() || !trap_available() ? REFUSED_BUSY : 0;
+}
+
+/* While a picture is shown the area can go back at once, so that it is right
+ * when the camera is turned off there. Magnified view waits. */
+static int showing_picture(void)
+{
+    const unsigned playback=BYTE(0xb1828174u);
+    return WORD(0xb181dabcu) || (playback>=1 && playback<=3);
 }
 
 void af_hold_update(void)
 {
-    if (!z72_f2_photo_context()) return;
-    z72_photo_af_borrow_update();
-    const u32 word=LOAD(press);
-    if (!(word&DOWN) && !z72_photo_af_borrowed()) return;
-    if (CALL(0x106355a1u,u32,void)() || exposing()) return;
-    if ((word&DOWN) && LOAD(focusing)==word) return;
+    const int live=z72_f2_photo_context();
     /* AF-ON from an earlier press must be up before the area changes. */
-    if (trap_button_focus_down()) return;
+    const int idle=!CALL(0x106355a1u,u32,void)() && !exposing() && !trap_button_focus_down();
+    z72_photo_af_borrow_update(live && idle);
+    const u32 word=LOAD(press);
+    if (!idle || (!(word&DOWN) && !z72_photo_af_borrowed())) return;
+    if ((word&DOWN) && LOAD(focusing)==word) return;
     if (!(word&DOWN)) {
-        (void)z72_photo_af_give_back();
+        if (live || showing_picture()) (void)z72_photo_af_give_back();
         return;
     }
+    if (!live) return;
     u32 reason=refusal(button_of(word));
     if (!reason) {
         const enum z72_photo_af_borrow result=z72_photo_af_borrow(af_hold_target(button_of(word)));
@@ -149,7 +168,7 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"refused",LOAD(refused));
     z72_diagnostics_u32(log,"refused_reason",LOAD(refused_reason));
     z72_diagnostics_u32(log,"press_to_focus_ms",LOAD(focus_delay));
-    z72_diagnostics_u32(log,"released_without_edge",LOAD(silent_releases));
+    z72_diagnostics_u32(log,"lost_releases",LOAD(lost_releases));
     z72_diagnostics_u32(log,"af_on_role",z72_f2_native_assignment(AF_ON_BUTTON));
     z72_diagnostics_u32(log,"borrowed",(u32)z72_photo_af_borrowed());
 }

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "trap.h"
 #include "../af_area_shortcut/shortcut.h"
+#include "../afc_feedback/feedback.h"
 #include "../auto_capture/auto_capture.h"
 #include "../non_cpu_focus/focus_assist.h"
 #include "photo_menu.h"
@@ -40,7 +41,8 @@ static z72_u32 trap_auto_batch,trap_manual_presses;
  * Setting a "AF activation" is AF-ON only (half-press AF off). */
 static z72_u32 trap_afon_owned;
 /* AF-ON held for the AF-area hold button. As with the real AF-ON button, it
- * neither claims the capture nor ends when the shutter is pressed. */
+ * neither claims the capture nor ends when the shutter is pressed. The real
+ * button changes nothing meanwhile. */
 static z72_u32 trap_button_afon;
 /* Latest decoded AF report for other features: (tick << 2) | FOCUS_*. */
 static z72_u32 trap_focus_seen;
@@ -85,8 +87,8 @@ static z72_u32 trap_detection_enabled(z72_u32 options)
         auto_armed()) return 0;
     switch ((options>>TRAP_START_SHIFT)&TRAP_START_MASK) {
     case TRAP_SHUTTER: return trap_shutter_half();
-    case TRAP_AF_ON: return trap_af_on();
-    case TRAP_EITHER: return trap_shutter_half() || trap_af_on();
+    case TRAP_AF_ON: return trap_af_on() || LOAD(trap_button_afon);
+    case TRAP_EITHER: return trap_shutter_half() || trap_af_on() || LOAD(trap_button_afon);
     default: return 1;
     }
 }
@@ -128,14 +130,21 @@ static void trap_follow_button(const struct trap_auto_request *unused)
     (void)unused;
     if (af_hold_wants_focus()) {
         if (trap_button_afon || trap_afon_owned || trap_af_on() || WORD(AFON_GATE)) return;
-        CALL(AFON_DOWN,void,void)();
+        /* Claim it first. The area may only change while this is clear. */
         STORE(trap_button_afon,1);
+        if (!af_hold_wants_focus()) {
+            STORE(trap_button_afon,0);
+            return;
+        }
+        CALL(AFON_DOWN,void,void)();
+        focus_beep_hold_changed();
     } else if (trap_button_afon) {
         if (!trap_af_on()) {
             if (WORD(AFON_GATE)) return;
             CALL(AFON_UP,void,void)();
         }
         STORE(trap_button_afon,0);
+        focus_beep_hold_changed();
     }
 }
 
@@ -258,10 +267,11 @@ static int trap_shutter_event(z72_u32 callback)
     } else if (callback==HALF_DOWN && trap_half_owned) {
         trap_half_owned=0;
         return 1;
-    } else if (callback==AFON_DOWN && (trap_afon_owned || trap_button_afon)) {
+    } else if ((callback==AFON_DOWN || callback==AFON_UP) && trap_button_afon) {
+        return 1;
+    } else if (callback==AFON_DOWN && trap_afon_owned) {
         /* Already down: the user's press takes it over. */
         trap_afon_owned=0;
-        STORE(trap_button_afon,0);
         return 1;
     }
     return 0;
