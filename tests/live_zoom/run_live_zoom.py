@@ -60,7 +60,7 @@ if '--matrix' in sys.argv:
 if '--random' in sys.argv:
     first=int(sys.argv[sys.argv.index('--random')+1]); t0=time.time(); runs=first; refreshes=0; small=0
     while time.time()-t0<20:
-        rng=random.Random(2000+runs); model=rng.choice(MODELS); refuses=rng.choice(REFUSES); c=start(model=model,refuses=refuses,keeps=runs&1); runs+=1; flags={}; exact=model in ('camera','resets') and refuses not in ('submit','latch','last')
+        rng=random.Random(2000+runs); model=rng.choice(MODELS); refuses=rng.choice(REFUSES); c=start(model=model,refuses=refuses,keeps=runs&1,gap=(0,0,115,170,300)[runs%5]); runs+=1; flags={}; exact=model in ('camera','resets') and refuses not in ('submit','latch','last')
         for ev in range(rng.randrange(8,30)):
             k=rng.randrange(15)
             if k<4: c.press()
@@ -144,21 +144,32 @@ assert c.trial(0,1)['ended']==1; c.live(6); assert c.kind()=='normal' and c.call
 c=start(1); c.live(30)
 for i in range(300): c.us+=16000; c.message(0); c.call('test_gui'); assert c.kind()=='scaler'
 assert c.live(3)[-1]=='scaler'
-c=start(); real=c.submit; c.native[0x102692ca]=lambda r: 0x1234; c.choose(1); c.live(90); assert c.trial(0,1)['ended']==3 and not c.call('test_running') and c.call('test_why',1)==32; c.native[0x102692ca]=real; assert set(c.live(6)[2:])=={'normal'}; c.choose(0); c.live(2); c.choose(1); assert set(c.live(8)[4:])=={'scaler'} and c.trial(0,1)['ended']==0
+for gap in (0,115,170,250): c=start(gap=gap); real=c.submit; c.native[0x102692ca]=lambda r: 0x1234; c.choose(1); c.live(230 if gap else 90); assert c.trial(0,1)['ended']==3 and not c.call('test_running') and c.call('test_why',1)==32; c.native[0x102692ca]=real; assert set(c.live(6)[2:])=={'normal'}; c.choose(0); c.live(2); c.choose(1); assert set(c.live(8)[4:])=={'scaler'} and c.trial(0,1)['ended']==0
 c=start(1,d=1); c.d=0; c.display(1); [c.produce(0) for _ in range(40)]; c.queue[0].clear(); c.display(0); assert set(c.live(8)[4:])=={'scaler'} and c.call('test_refused',0)==0
 print('P frames that stop, or never arrive, end the step until the next press; a long exposure does not')
 # the viewfinder of the owner's log used the registers of the screen, and an earlier build never enlarged there
 for f in (1,2):
     c=Cam(split=False); c.live(5); c.display(1); c.live(5); c.choose(f); out=c.live(60); t=c.trial(1,f); v=c.view(1)
     assert finish(out,'scaler') and t['written']==1 and t['kept']>100 and v['bank']==c.banks[1]==0x20144000 and v['blind']==0 and c.call('test_running'),(t,v)
-# whatever keeps a display from enlarging: a small picture for at most a third of a second, three times, then normal frames
+# whatever keeps a display from enlarging: a small picture for a short time, three times, then normal frames
 for d in (0,1):
     for f in (1,2):
-        c=Cam(); c.display(d); c.live(5); c.driver[d]=0xb1801288; c.names(d); c.choose(f); out=c.live(130); runs=[len(x) for x in re.findall('s+',''.join('s' if x=='small' else '-' for x in out))]
-        assert only(out,'small','normal') and len(runs)==3 and max(runs)<=20 and set(out[-60:])=={'normal'} and c.trial(d,f)['ended']==3 and c.call('test_why',f)==32 and not c.call('test_running') and c.view(d)['blind']>200,(runs,c.view(d))
+      for gap in (0,115,170,250):
+        c=Cam(gap=gap); c.display(d); c.live(5); c.driver[d]=0xb1801288; c.names(d); c.choose(f); out=c.live(250 if gap else 130); runs=[len(x) for x in re.findall('s+',''.join('s' if x=='small' else '-' for x in out))]
+        assert only(out,'small','normal') and len(runs)==3 and max(runs)<=20+gap*.06*1.2 and set(out[-60:])=={'normal'} and c.trial(d,f)['ended']==3 and c.call('test_why',f)==32 and not c.call('test_running') and c.view(d)['blind']>200,(runs,c.view(d))
         c.choose(0); c.live(4); c.driver[d]=Cam().driver[d]; c.names(d); c.choose(f); assert set(c.live(8)[4:])=={'scaler'} and c.call('test_running')
         # only for a while: the next attempt works
-        c=Cam(); c.display(d); c.live(5); good=c.driver[d]; c.driver[d]=0xb1801288; c.names(d); c.choose(f); out=c.live(12); assert not c.call('test_running'); c.driver[d]=good; c.names(d); out=c.live(40); assert only(out,'normal','small','scaler') and set(out[-10:])=={'scaler'} and c.call('test_running') and c.call('test_refused',d)==0,out
+        for wait in (3,8,12,30,200):
+            c=Cam(gap=gap); c.display(d); c.live(5); good=c.driver[d]; c.driver[d]=0xb1801288; c.names(d); c.choose(f); c.live(wait); assert wait<30 or not c.call('test_running'); c.driver[d]=good; c.names(d); out=c.live(10+int(gap*.06)); assert only(out,'normal','small','scaler') and set(out[4:])=={'scaler'} and c.call('test_running') and c.call('test_refused',d)==0,(gap,wait,out)
+        # it worked, then no longer
+        c=start(f,d=d,gap=gap); c.live(10); c.driver[d]=0xb1801288; c.names(d); out=c.live(330 if gap else 160); assert out.count('small')+out.count('scaler')<=100+gap*.25 and set(out[-60:])=={'normal'} and not c.call('test_running') and c.call('test_why',f)==32,(gap,out)
+        # frames come, but no picture is on display yet
+        for wait in (10,30,200): c=Cam(gap=gap); c.display(d); c.poke(c.banks[d]+0x110,0); c.live(5); c.choose(f); c.live(wait); assert c.call('test_refused',d)==0; c.poke(c.banks[d]+0x110,1); assert set(c.live(12)[4:])=={'scaler'},(gap,wait)
+    # the photo is the first picture on the other display, which still has our scaler
+    for early in (0,1):
+        c=start(f,d=d); c.poke(0xb181d3a4,0) if early else c.names(1-d)
+        if not early: c.message(1-d)
+        c.message(d,2); c.us+=2000000; c.names(1-d); c.byte(0xb1828174,2); c.message(1-d,9); c.picture(0); out=[(setattr(c,'us',c.us+16667),c.message(1-d),c.kind())[2] for _ in range(20)]; assert set(out[2:])=={'still'},(d,f,early,out)
 print('Y the viewfinder enlarges with the registers of the screen; a display that cannot enlarge soon shows the whole picture again')
 # registers of a display that is off, foreign scaler
 for d in (0,1):
@@ -244,4 +255,4 @@ for d in (0,1):  # xpan.c must not take the size of the crop for that of the scr
     c=start(d=d); g=c.geo[d]; b=c.banks[d]; [c.poke(b+o,v) for o,v in ((0x2110,1),(0x2200,6),(0x2204,(g['h']+g['y0']*2)<<16|g['w']),(0x132c,g['w']),(0x1328,g['h']+g['y0']*2))]; c.poke(b+0x1100,1 if d==0 else 3); assert c.call('test_scanout',4 if d else 1)==1
     for f in (1,2):
         c.choose(f); c.live(4); assert c.call('test_scanout',4 if d else 1)==0; real=c.program; seen=[]; c.program=lambda *a: (seen.append((c.reg(d,0x400),c.call('test_scanout',4 if d else 1))),real(*a)); c.choose(0); c.message(d); c.program=real; assert seen==[(0,0)],seen; c.live(3); assert c.call('test_scanout',4 if d else 1)==1
-print('V no flash of the dark frame; it appears if live view cannot be enlarged, after a quarter of a second')
+print('V no flash of the dark frame; it appears soon if live view cannot be enlarged')

@@ -30,7 +30,7 @@ enum {
     DRIVER=0xb180856cu, DRIVER_0=0xb1801250u, DRIVER_1=0xb180126cu, BANK=0x20140000u, LAYER_ON=0x110, SIZE=0x204, PLANE=0x210, PLANE_IN_USE=0x260,
     SCALER=0x400, SCALE_X=0x404, SCALE_Y=0x408, PLACE=0x600,
     RATIO_BITS=0x1f1f, SAME_SIZE=0x101, SIZE_BITS=0x3fffffff,
-    MOST_BORDER=48, SENT=16, PROVEN_FRAMES=20, SEEN_REFRESHES=8, MOST_ATTEMPTS=3, NO_FRAMES_MS=1000, PASS_MS=100,
+    MOST_BORDER=48, SENT=16, PROVEN_FRAMES=20, SEEN_REFRESHES=8, MISSED_REFRESHES=16, MOST_ATTEMPTS=3, NO_FRAMES_MS=1000, PASS_MS=100,
     MOST_BEHIND=8,  /* The display shows an older frame than this: something holds it. */
     /* A new picture is on its way to the display. If ours stays on it for
      * longer than this, the scaler stays off: refreshes after a frame of
@@ -38,7 +38,9 @@ enum {
      * 143 ms after the camera had switched to playback. */
     CHANGE_REFRESHES=3, LEAVE_MS=100,
     STILL_MS=200,   /* The camera shows a still picture some messages after it was announced. */
-    START_MS=250,   /* Time to enlarge the picture before normal frames with the dark frame are shown instead. */
+    /* Time to enlarge the picture. The next GUI pass after it, on the camera
+     * some 100 to 200 ms apart, shows normal frames with the dark frame instead. */
+    START_MS=250,
     TRACE_MESSAGES=12
 };
 enum { OURS=1, LEFT };  /* The scaler: on for our frame, or off for good although that frame is still on display. */
@@ -72,6 +74,10 @@ static u32 refused[ZOOM_DISPLAYS];  /* Steps that did not work here, as bits. */
 static u32 failed[ZOOM_DISPLAYS];   /* Enlarging was possible for START_MS, but has not started. */
 static u32 stopped[ZOOM_DISPLAYS];  /* And the display was refreshed: it gets normal frames until the next attempt. */
 static u32 changing;                /* One frame at a time. */
+/* The first enlarged frame of the attempt, and the refreshes until then. */
+static u32 began[ZOOM_DISPLAYS],seen[ZOOM_DISPLAYS];
+/* Refreshes while a picture was on display, or while its registers could not be read. */
+static u32 refreshed[ZOOM_DISPLAYS];
 /* The latest frames of each display from the first enlarged one on: where the
  * shown part starts, its size and place on the screen. No ratio: a normal frame. */
 struct sent { u32 address,size,place,ratio,step,native_size,native_place; };
@@ -89,7 +95,8 @@ static struct { u32 seen,when,count; } still[ZOOM_DISPLAYS]; /* The latest still
  * readable, or zero. The camera changes its own notes of the display in use at
  * other times than it switches the displays. */
 static u32 awake,awake_display;         /* The registers, and the display that they belonged to. */
-static u32 refreshed[ZOOM_DISPLAYS];    /* Refresh messages, even if nothing could be done with them. */
+static u32 missed[ZOOM_DISPLAYS];       /* Refreshes in a row in which our scaler could not be set. */
+static u32 unseen[ZOOM_DISPLAYS];       /* The registers could not be read, or no picture was on display. */
 
 const struct zoom_log *tele_zoom_log(void) { return &state; }
 u32 tele_zoom_step(void) { return LOAD(state.step); }
@@ -325,6 +332,10 @@ static u32 frame_submit(u32 route,u32 config,const u32 *rect,const u32 *surface,
     }
     struct zoom_trial *t=&state.trials[d][step-1u];
     const u32 ms=clock_ms();
+    if (LOAD(view->zoomed)!=step || !t->zoomed || ms-t->last>START_MS) {
+        STORE(began[d],ms);
+        STORE(seen[d],LOAD(refreshed[d]));
+    }
     if (!t->zoomed++) t->first=ms;
     else if (ms-t->last>t->gap) t->gap=ms-t->last;
     t->last=ms;
@@ -457,9 +468,9 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
         state.trace=TRACE_MESSAGES;
     }
     const u32 local=command&255u;
-    /* The first refresh after such a message, with our scaler still set. */
-    if (!awake && picture && local>=0x1eu && ((forced[0].on==OURS && forced[0].display==to) || (forced[1].on==OURS && forced[1].display==to)) &&
-        BYTE(0xb180854cu)==to) {
+    /* The first refresh after such a message, with our scaler still set, maybe
+     * for the other display. */
+    if (!awake && picture && local>=0x1eu && (forced[0].on==OURS || forced[1].on==OURS) && BYTE(0xb180854cu)==to) {
         awake_display=to;
         awake=register_bank(&awake_display);
     }
@@ -508,6 +519,24 @@ static u32 shown_frame(u32 bank,u32 d,struct sent *out)
     return 0;
 }
 
+/* If it worked before, it no longer does. */
+static void not_used(u32 d)
+{
+    if (++missed[d]==MISSED_REFRESHES) STORE(state.views[d].confirmed,0);
+}
+
+/* The display can be used again: try at once, also after too many attempts. */
+static void try_again(u32 d)
+{
+    unseen[d]=0;
+    for (u32 i=0;i<ZOOM_STEPS-1u;++i)
+        if (state.trials[d][i].ended==ZOOM_NOT_SHOWN) {
+            state.trials[d][i].ended=ZOOM_RUNNING;
+            __atomic_fetch_and(&refused[d],~(1u<<(i+1u)),__ATOMIC_ACQ_REL);
+        }
+    STORE(stopped[d],0);
+}
+
 /* Display task, after the native handler: scale our frame if it is on display. */
 void tele_zoom_after(u32 command,u32 result)
 {
@@ -517,25 +546,32 @@ void tele_zoom_after(u32 command,u32 result)
     if (state.trace) --state.trace;
     u32 d=display_for(command);
     struct zoom_view *view=&state.views[d];
-    if ((command&255u)>=0x1eu) STORE(refreshed[d],refreshed[d]+1u);
     if (BYTE(0xb180854cu)!=d) return;
     const int known=awake && awake_display==d;
     /* Only a display that is on is refreshed. The others may come before that. */
     if ((command&255u)<0x1eu && !known) return;
     const u32 bank=register_bank(&d);
-    /* The camera now names another display, but this one was just refreshed. */
-    if (!bank && known && forced[set_of(awake)].on==OURS && (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)) scaler_off(awake);
+    const int on=bank && (WORD(bank+LAYER_ON)&1u);
+    if ((command&255u)>=0x1eu && (!bank || on)) STORE(refreshed[d],refreshed[d]+1u);
+    /* The camera now names another display or other registers, but these were just refreshed. */
+    if (!bank && awake && forced[set_of(awake)].on==OURS && (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)) scaler_off(awake);
     awake=bank;
     awake_display=d;
     if (!bank) {
         ++view->blind;
+        unseen[d]=1;
+        not_used(d);
         return;
     }
     view->bank=bank;
     /* The other display used these registers before, and our scaler may still be on. */
     const u32 s=set_of(bank);
     if (forced[s].on && forced[s].display!=d) release(bank);
-    if (!(WORD(bank+LAYER_ON)&1u)) return;
+    if (!on) {
+        unseen[d]=1;
+        return;
+    }
+    if (unseen[d]) try_again(d);
     struct sent frame;
     const u32 number=shown_frame(bank,d,&frame);
     if (!number) {
@@ -568,6 +604,7 @@ void tele_zoom_after(u32 command,u32 result)
     if (!forced[s].on) {
         if (now[1] || x!=SAME_SIZE || y!=SAME_SIZE) {
             ++t->foreign;
+            not_used(d);
             return;
         }
         forced[s].display=d;
@@ -584,6 +621,7 @@ void tele_zoom_after(u32 command,u32 result)
     }
     forced[s].on=OURS;
     forced[s].shown=number;
+    missed[d]=0;
     if (!forced[s].paused && now[1]==1u && x==frame.ratio && y==frame.ratio && (now[0]&SIZE_BITS)==frame.size && (now[4]&SIZE_BITS)==frame.place) {
         ++t->kept;
     } else {
@@ -668,7 +706,7 @@ void tele_zoom_update(void)
     /* No new frame soon after the first change: this step stops the picture.
      * Later pauses are normal, for example during a long exposure. */
     /* Only time in which this task really runs: it pauses in playback. */
-    static u32 waited,watched,last_pass,trying,tried,before,started,seen,attempts[ZOOM_DISPLAYS];
+    static u32 waited,watched,last_pass,trying,tried,before,started,attempts[ZOOM_DISPLAYS];
     const u32 now=clock_ms(),frames=LOAD(state.views[d].frames),pass=now-last_pass<PASS_MS ? now-last_pass : PASS_MS;
     const u32 choice=(LOAD(presses)<<1)|d;
     if (!live || !output || tried!=choice || now-last_pass>PASS_MS) before=frames;
@@ -682,7 +720,6 @@ void tele_zoom_update(void)
         tried=choice;
         trying=0;
         started=0;
-        seen=LOAD(refreshed[d]);
         STORE(stopped[d],0);
         /* A display that could not enlarge keeps the dark frame until it can. */
         if (LOAD(state.views[d].confirmed)==step) {
@@ -693,14 +730,17 @@ void tele_zoom_update(void)
         if (trying>NO_FRAMES_MS) {
             trying=0;
             started=0;
-            seen=LOAD(refreshed[d]);
             STORE(stopped[d],0);
         }
-    } else if (trying-started>START_MS || trying>NO_FRAMES_MS) {
-        STORE(failed[d],1);
+    } else {
         /* Our frames reach the display, but in their own size, in its first
-         * corner. Whatever the reason: show the whole picture instead. */
-        if (ready && trying-started>START_MS && LOAD(refreshed[d])-seen>=SEEN_REFRESHES && LOAD(state.views[d].zoomed)==step) {
+         * corner. Whatever the reason: show the whole picture instead. The
+         * frames tell the time: this task may run less often than PASS_MS. */
+        const u32 last=LOAD(state.trials[d][step-1u].last),first=LOAD(began[d]);
+        const int small=ready && LOAD(state.views[d].zoomed)==step && (int)(last-first)>(int)START_MS &&
+            (int)(now-last)<(int)START_MS && LOAD(refreshed[d])-LOAD(seen[d])>=SEEN_REFRESHES;
+        if (small || trying-started>START_MS || trying>NO_FRAMES_MS) STORE(failed[d],1);
+        if (small) {
             trying=0;
             started=0;
             STORE(stopped[d],1);
