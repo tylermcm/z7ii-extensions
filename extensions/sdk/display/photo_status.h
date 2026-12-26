@@ -10,7 +10,9 @@ enum {
     Z72_PHOTO_STATUS_LCD_X=600, Z72_PHOTO_STATUS_LCD_Y=90, /* Above i: the native elements under i (y 188-228) are repainted when AF starts and cut the icons off. */
     Z72_PHOTO_STATUS_LCD_FALLBACK_X=480,
     /* Below the vibration reduction icon and the focal length (y up to 224), above DLY (y 273). */
-    Z72_PHOTO_STATUS_LEFT_X=4, Z72_PHOTO_STATUS_LEFT_Y=230
+    Z72_PHOTO_STATUS_LEFT_X=4, Z72_PHOTO_STATUS_LEFT_Y=230,
+    /* The left icon of the viewfinder is one line of text in the black bar above the picture. */
+    Z72_PHOTO_STATUS_BAR_WIDTH=64
 };
 
 static inline int z72_photo_status_lcd_box(struct z72_lcd_box box)

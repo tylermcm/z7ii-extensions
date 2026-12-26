@@ -532,5 +532,6 @@ int z72_xpan_save_crop(u32 enabled)
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_xpan={
     .setup=&z72_xpan_menu,.load_settings=load,.after_live=update,.after_live_idle=update,
     .before_card_peer=z72_xpan_nef_xmp_peer,.photo_events=&z72_xpan_photo_events,
+    .diagnostics=&z72_xpan_diagnostics,
     .draw_content=draw
 };

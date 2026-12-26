@@ -149,5 +149,5 @@ static const struct z72_diagnostics_source diagnostics={"camera_probe",collect};
 __attribute__((visibility("hidden"))) const struct z72_feature z72_camera_probe={
     .update_live=sample,.before_live_idle=sample,.diagnostics=&diagnostics,
     .observe_display_frame=probe_zoom_frame,
-    .after_secondary_packet=probe_zoom_after,.before_card_peer=probe_raw_peer,.photo_events=&photo_events
+    .before_display_packet=probe_zoom_before,.after_secondary_packet=probe_zoom_after,.before_card_peer=probe_raw_peer,.photo_events=&photo_events
 };

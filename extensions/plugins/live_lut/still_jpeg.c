@@ -879,6 +879,8 @@ uint32_t z72_xpan_slave_crop_area(void)
     z72_slave_peer_invalidate(&shared.xpan_area,sizeof(shared.xpan_area));
     return __atomic_load_n(&shared.xpan_area,__ATOMIC_ACQUIRE);
 }
+
+struct z72_preview_status *z72_xpan_slave_preview_status(void) { return &shared.previews; }
 #endif
 
 #ifdef Z72_DATE_STAMP

@@ -56,7 +56,12 @@ while at < len(lines):
         if last is None: print('\n===== messages around changes: display and registers after each')
         elif since(w[0], last) > 200: print(f'   ... {since(w[0], last)} ms')
         last = w[0]
-        print(f'  {w[0]} {"viewfinder" if w[1] >> 8 & 0x20 else "screen"} {w[1] & 255:02x}: frame {w[7] & 0xffffff} factor {STEPS[w[7] >> 28]} latest {STEPS[w[7] >> 24 & 3]} | {w[2]:08x} {lo(w[3])}x{hi(w[3]) & 0x3fff} place ({lo(w[6])},{hi(w[6])}) {scaler([0, w[4], w[5], w[5]])}')
+        print(f'  {w[0]} {"viewfinder" if w[1] >> 8 & 0x20 else "screen"} {w[1] & 255:02x}: frame {w[7] & 0xffffff} factor {STEPS[w[7] >> 28]} latest {STEPS[w[7] >> 24 & 3]} | {w[2]:08x} {lo(w[3])}x{hi(w[3]) & 0x3fff} place ({lo(w[6])},{hi(w[6])}) {scaler([0, w[4], w[5], w[5]])}' + (f' UV {w[8]:08x} plane {w[9] >> 16 & 3}' if len(w) > 9 else ''))
+    elif l.startswith('event='):
+        w = [int(x, 16) for x in l[6:].split()]; at += 1; s = w[2]
+        what = f'message {w[1] & 0xffffffff:08x}' if w[1] else 'scene changed'
+        if w[1] >> 24 == 0x43: what = f'PHOTO announced by {w[1] - 0x1000000:08x}'
+        print(f'  event {w[0]} {what}: playback {s & 15} menu {s >> 4 & 15} other picture {s >> 8 & 1} movie {s >> 9 & 1} screen kind {s >> 12 & 15} phase {s >> 16 & 255} exposure {s >> 24:05b}; driver {w[3]:08x} outputs {w[4] & 0xffff:x} eye {w[4] >> 16}; frames {w[5]}/{w[6]}; scaler off {lo(w[7])} times, for good {hi(w[7])}')
     else:
         if l.startswith('touch='): print(l)
         elif l.startswith('box='):

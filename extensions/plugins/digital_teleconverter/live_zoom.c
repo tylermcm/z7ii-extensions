@@ -7,7 +7,12 @@
  * Seen on a Z 7II: with the scaler on, the camera went on with frames of the
  * same size, but dropped a frame of the normal size. The display then stayed
  * on one old frame. So the scaler goes off before native code can show
- * anything else, and comes back only when one of our frames is on display. */
+ * anything else, and comes back only when one of our frames is on display.
+ *
+ * Without the scaler, the middle would be a small picture in the first corner
+ * of the display. The memory holds the whole frame, so the display then gets
+ * that instead, in its normal size and place. Native code finds the registers
+ * as after a normal frame. */
 #include "live_zoom.h"
 #include "display_state.h"
 #include "inline_call.h"
@@ -28,15 +33,22 @@ enum {
     MOVIE=0xb25519b8u, NV12=2, SURFACE_WORDS=7, RECT_WORDS=8, HEAP=0xb1800000u, HEAP_END=0xb5f00000u,
     /* Display registers. */
     DRIVER=0xb180856cu, DRIVER_0=0xb1801250u, DRIVER_1=0xb180126cu, BANK=0x20140000u, LAYER_ON=0x110, SIZE=0x204, PLANE=0x210, PLANE_IN_USE=0x260,
+    COLOR=0x10,     /* From the register of the first plane to that of the second. */
     SCALER=0x400, SCALE_X=0x404, SCALE_Y=0x408, PLACE=0x600,
     RATIO_BITS=0x1f1f, SAME_SIZE=0x101, SIZE_BITS=0x3fffffff,
     MOST_BORDER=48, SENT=16, PROVEN_FRAMES=20, SEEN_REFRESHES=8, MISSED_REFRESHES=16, MOST_ATTEMPTS=3, NO_FRAMES_MS=1000, PASS_MS=100,
     MOST_BEHIND=8,  /* The display shows an older frame than this: something holds it. */
     /* A new picture is on its way to the display. If ours stays on it for
      * longer than this, the scaler stays off: refreshes after a frame of
-     * another size, or time after live view has ended. In a log, the photo came
-     * 143 ms after the camera had switched to playback. */
+     * another size, or time after live view has ended. In a log, photos came
+     * 130 to 270 ms after the camera had switched to playback. Do not wait for
+     * them with the scaler on: by the counts in that log, the camera probably
+     * takes a larger picture only if the scaler was off before. */
     CHANGE_REFRESHES=3, LEAVE_MS=100,
+    /* Live view stops with a message that is no picture, about 100 ms before the
+     * camera notes the playback or menu that follows. The GUI task may run only
+     * every 250 ms. */
+    STAY_MS=300,
     STILL_MS=200,   /* The camera shows a still picture some messages after it was announced. */
     /* Time to enlarge the picture. The next GUI pass after it, on the camera
      * some 100 to 200 ms apart, shows normal frames with the dark frame instead. */
@@ -79,16 +91,20 @@ static u32 began[ZOOM_DISPLAYS],seen[ZOOM_DISPLAYS];
 /* Refreshes while a picture was on display, or while its registers could not be read. */
 static u32 refreshed[ZOOM_DISPLAYS];
 /* The latest frames of each display from the first enlarged one on: where the
- * shown part starts, its size and place on the screen. No ratio: a normal frame. */
-struct sent { u32 address,size,place,ratio,step,native_size,native_place; };
+ * shown part starts, its size and place on the screen. No ratio: a normal frame.
+ * `color` and `whole` are the start of the second plane, and of both planes of
+ * the whole frame. */
+struct sent { u32 address,color,size,place,ratio,step,native_size,native_place,whole[2]; };
 static struct sent sent[ZOOM_DISPLAYS][SENT];
 static u32 sent_count[ZOOM_DISPLAYS];
 /* Display task only: what this file changed in each set of registers, and for which display. */
-static struct {
+static struct forced {
     u32 on,display,ratio,size,place,x,y,native_size,native_place;
     u32 shown,left;             /* Number of our frame on display, and of the one the scaler was given up for. */
     u32 waiting,since,refreshes; /* For another picture. */
     u32 paused;
+    u32 stay,stay_since;        /* Number of our frame that stays whole after a message that is no picture. */
+    struct sent whole;          /* The frame that this file shows whole, without the scaler. No address: none. */
 } forced[2];
 static struct { u32 seen,when,count; } still[ZOOM_DISPLAYS]; /* The latest still picture that was announced. */
 /* Display task only: the registers that the last refresh showed to be
@@ -125,6 +141,12 @@ static int zoomable(void)
     return !z72_photo_powering_off() && !WORD(MOVIE) && !BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu &&
         !*(const volatile u16 *)0xb202c016u && !WORD(0xb181dabcu) &&
         !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+}
+
+/* The camera also sends messages that are no picture while it takes a photo. */
+static int exposing(void)
+{
+    return BYTE(0xb1869364u) || BYTE(0xb1869365u) || BYTE(0xb186936bu) || WORD(0xb18693a8u) || WORD(0xb18693acu);
 }
 
 static const struct zoom_plan *current(u32 display)
@@ -263,11 +285,18 @@ static const struct zoom_plan *plan_for(u32 d,u32 want,const struct zoom_picture
     return good ? plan : 0;
 }
 
+/* Address of a pixel. The second plane has half as many lines of the same
+ * length. As logged on both displays. */
+static u32 plane_start(const u32 *surface,u32 plane,u32 corner)
+{
+    return surface[5u+plane]+(corner>>(16u+plane))*(surface[0]>>16)+(corner&0xffffu);
+}
+
 /* The display takes a frame from the queue later. This note tells what it was. */
 static void note_frame(u32 d,const u32 *surface,const struct zoom_picture *native,const struct zoom_plan *plan,u32 step)
 {
     const struct zoom_picture *picture=plan ? &plan->shown : native;
-    const u32 count=sent_count[d],pitch=surface[0]>>16;
+    const u32 count=sent_count[d];
     struct sent *note=&sent[d][count%SENT];
     STORE(note->address,0);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
@@ -277,7 +306,10 @@ static void note_frame(u32 d,const u32 *surface,const struct zoom_picture *nativ
     note->step=step;
     note->native_size=native->size;
     note->native_place=native->start;
-    STORE(note->address,surface[5]+(picture->corner>>16)*pitch+(picture->corner&0xffffu));
+    note->color=plane_start(surface,1,picture->corner);
+    note->whole[0]=plane_start(surface,0,native->corner);
+    note->whole[1]=plane_start(surface,1,native->corner);
+    STORE(note->address,plane_start(surface,0,picture->corner));
     STORE(sent_count[d],count+1u);
 }
 
@@ -370,6 +402,12 @@ static u32 register_bank(u32 *display)
 }
 
 static u32 set_of(u32 bank) { return bank!=BANK; }
+
+static void copy_note(struct sent *to,const struct sent *from)
+{
+    for (u32 i=0;i<sizeof(*to)/4u;++i) ((volatile u32 *)to)[i]=((const volatile u32 *)from)[i];
+}
+
 static u32 display_for(u32 command) { return (command&0xffffff00u)==0x42062000u ? ZOOM_EVF : ZOOM_LCD; }
 
 static void change(u32 address,u32 bits,u32 value)
@@ -380,15 +418,64 @@ static void change(u32 address,u32 bits,u32 value)
 /* With another ratio than ours, native code uses the scaler itself.
  * Do not skip a write because the register already reads that way: it is not
  * known whether it shows the latest write or what the display uses now. */
-static void scaler_off(u32 bank)
+static int scaler_off(u32 bank)
 {
     const u32 s=set_of(bank),ours=forced[s].ratio,x=WORD(bank+SCALE_X)&RATIO_BITS,y=WORD(bank+SCALE_Y)&RATIO_BITS;
-    if ((x!=ours && x!=SAME_SIZE) || (y!=ours && y!=SAME_SIZE)) return;
+    if ((x!=ours && x!=SAME_SIZE) || (y!=ours && y!=SAME_SIZE)) return 0;
     WORD(bank+SCALER)=0;
     WORD(bank+SCALE_X)=forced[s].x;
     WORD(bank+SCALE_Y)=forced[s].y;
     __asm__ volatile("dsb sy" ::: "memory");
     forced[s].paused=1;
+    return 1;
+}
+
+static u32 plane_register(u32 bank) { return bank+PLANE+4u*((WORD(bank+PLANE_IN_USE)>>16)&3u); }
+
+/* Which of the latest frames is on display? One plus its number, or zero. */
+static u32 shown_frame(u32 bank,u32 d,struct sent *out)
+{
+    const struct sent *whole=&forced[set_of(bank)].whole;
+    const u32 count=LOAD(sent_count[d]),address=WORD(plane_register(bank));
+    /* Shown whole by this file? A movie frame in the same memory has another
+     * size or place. A newer normal frame there has its own note, found first. */
+    const u32 ours=whole->address && address==whole->whole[0] && (WORD(bank+SIZE)&SIZE_BITS)==whole->native_size &&
+        (WORD(bank+PLACE)&SIZE_BITS)==whole->native_place ? whole->address : address;
+    for (u32 age=1;address && age<=SENT && age<=count;++age) {
+        const struct sent *note=&sent[d][(count-age)%SENT];
+        const u32 start=LOAD(note->address);
+        if (start!=address && start!=ours) continue;
+        copy_note(out,note);
+        /* The memory may have been given to a newer frame while this was read. */
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        return note->address==start ? count-age+1u : 0;
+    }
+    return 0;
+}
+
+/* Our frame without the scaler: the whole of it, as native code shows a normal
+ * one. The log shows that registers read back at once what was written. If this
+ * one does not, a newer picture of native code could not be seen in it, so our
+ * frame then stays as small as it is. */
+static void show_whole(u32 bank)
+{
+    static u32 reads_back_late;
+    struct forced *f=&forced[set_of(bank)];
+    struct sent frame;
+    const u32 plane=plane_register(bank);
+    if (!scaler_off(bank) || reads_back_late || !shown_frame(bank,f->display,&frame) || !frame.ratio ||
+        WORD(plane)!=frame.address) return;
+    WORD(plane)=frame.whole[0];
+    if (WORD(plane)!=frame.whole[0]) {
+        reads_back_late=1;
+        WORD(plane)=frame.address;
+        return;
+    }
+    WORD(plane+COLOR)=frame.whole[1];
+    change(bank+SIZE,SIZE_BITS,frame.native_size);
+    change(bank+PLACE,SIZE_BITS,frame.native_place);
+    __asm__ volatile("dsb sy" ::: "memory");
+    copy_note(&f->whole,&frame);
 }
 
 /* Another picture is on display. */
@@ -401,6 +488,8 @@ static void release(u32 bank)
     __asm__ volatile("dsb sy" ::: "memory");
     forced[s].on=0;
     forced[s].waiting=0;
+    forced[s].stay=0;
+    forced[s].whole.address=0;
     ++state.views[forced[s].display].released;
 }
 
@@ -419,16 +508,18 @@ static int ram(u32 address,u32 bytes)
 }
 
 /* The camera announces a still picture, such as a photo in playback, in the
- * list of one of these messages, and may show it with a later one. */
-static int announces_picture(const volatile u32 *message)
+ * list of one of these messages, and may show it with a later one. Without a
+ * picture, the list has only overlays. Unknown: no such list. */
+enum { UNKNOWN, OVERLAYS, STILL };
+static int list_of(const volatile u32 *message)
 {
     const u32 local=message[4]&255u,list=message[5];
-    if ((local!=4u && local!=5u) || !ram(list,8)) return 0;
+    if ((local!=4u && local!=5u) || !ram(list,8)) return UNKNOWN;
     const u32 count=WORD(list),entries=WORD(list+4u);
-    if (!count || count>5u || !ram(entries,count*8u)) return 0;
+    if (!count || count>5u || !ram(entries,count*8u)) return UNKNOWN;
     for (u32 i=0;i<count;++i)
-        if (!(WORD(entries+8u*i)&255u)) return 1;
-    return 0;
+        if (!(WORD(entries+8u*i)&255u)) return STILL;
+    return OVERLAYS;
 }
 
 /* The scaler is set for every frame from the one on display to the newest.
@@ -458,9 +549,9 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
 {
     if (channel!=Z72_DISPLAY_SECONDARY || !ram((u32)message,24)) return;
     const u32 command=((const volatile u32 *)message)[4],to=display_for(command);
-    const int picture=zoom_picture_command(command);
+    const int picture=zoom_picture_command(command),list=picture ? list_of(message) : UNKNOWN;
     /* This only reads the message, so it does not depend on the registers. */
-    if (picture && LOAD(sent_count[to]) && announces_picture(message)) {
+    if (LOAD(sent_count[to]) && list==STILL) {
         still[to].count=LOAD(sent_count[to]);
         still[to].when=clock_ms();
         still[to].seen=1;
@@ -479,7 +570,7 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
     /* Pictures of the other display, overlays, and highlights arrive often and
      * put no other picture on this display. */
     const int often=picture || local==6u || local==7u;
-    if (often && (to!=d || !picture)) return;
+    if (often && (to!=d || !picture || list==OVERLAYS)) return;
     /* Other messages are rare and may set up a display or turn it off. After
      * one of them, wait for the next refresh before touching a register. */
     if (!often) awake=0;
@@ -494,29 +585,14 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
         forced[s].refreshes=0;
     }
     if (often && local>=0x1eu) ++forced[s].refreshes;
-    scaler_off(bank);
+    show_whole(bank);
+    /* Playback and menus change the view once, not twice. */
+    if (!often && !exposing()) {
+        forced[s].stay=forced[s].shown;
+        forced[s].stay_since=clock_ms();
+    }
     ++state.views[d].paused;
     state.trace=TRACE_MESSAGES;
-}
-
-/* Which of the latest frames is on display? One plus its number, or zero. */
-static u32 shown_frame(u32 bank,u32 d,struct sent *out)
-{
-    const u32 count=LOAD(sent_count[d]),address=WORD(bank+PLANE+4u*((WORD(bank+PLANE_IN_USE)>>16)&3u));
-    for (u32 age=1;address && age<=SENT && age<=count;++age) {
-        const struct sent *note=&sent[d][(count-age)%SENT];
-        if (LOAD(note->address)!=address) continue;
-        out->size=note->size;
-        out->place=note->place;
-        out->ratio=note->ratio;
-        out->step=note->step;
-        out->native_size=note->native_size;
-        out->native_place=note->native_place;
-        /* The memory may have been given to a newer frame while this was read. */
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        return note->address==address ? count-age+1u : 0;
-    }
-    return 0;
 }
 
 /* If it worked before, it no longer does. */
@@ -554,7 +630,7 @@ void tele_zoom_after(u32 command,u32 result)
     const int on=bank && (WORD(bank+LAYER_ON)&1u);
     if ((command&255u)>=0x1eu && (!bank || on)) STORE(refreshed[d],refreshed[d]+1u);
     /* The camera now names another display or other registers, but these were just refreshed. */
-    if (!bank && awake && forced[set_of(awake)].on==OURS && (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)) scaler_off(awake);
+    if (!bank && awake && forced[set_of(awake)].on==OURS && (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)) show_whole(awake);
     awake=bank;
     awake_display=d;
     if (!bank) {
@@ -582,18 +658,28 @@ void tele_zoom_after(u32 command,u32 result)
         if (forced[s].on) release(bank);
         return;
     }
-    if (forced[s].on==LEFT && ((int)(number-forced[s].left)<=0 || still_expected(d))) return;
+    /* In both cases the whole frame is the right picture, so do not wait. */
+    const int no_crop=!LOAD(state.step) || WORD(MOVIE);
+    if (forced[s].on==LEFT && ((int)(number-forced[s].left)<=0 || still_expected(d) || no_crop)) {
+        /* A newer one of ours, or native code has set the address again. */
+        if (WORD(plane_register(bank))==frame.address) show_whole(bank);
+        return;
+    }
     /* Another picture should have replaced our frame by now, or a still picture
      * is about to. The camera may wait until the scaler is off, so it stays off
      * for this frame. */
     if (forced[s].on==OURS && forced[s].waiting && frame.ratio==forced[s].ratio && frame.size==forced[s].size &&
-        ((!same_to_newest(s) && forced[s].refreshes>CHANGE_REFRESHES) || still_expected(d) ||
-         ((!LOAD(state.step) || !zoomable()) && clock_ms()-forced[s].since>LEAVE_MS))) {
-        scaler_off(bank);
+        ((!same_to_newest(s) && forced[s].refreshes>CHANGE_REFRESHES) || still_expected(d) || no_crop ||
+         (!zoomable() && clock_ms()-forced[s].since>LEAVE_MS))) {
+        show_whole(bank);
         forced[s].on=LEFT;
         forced[s].left=number;
         forced[s].waiting=0;
         ++view->left;
+        return;
+    }
+    if (forced[s].on==OURS && number==forced[s].stay && (!zoomable() || clock_ms()-forced[s].stay_since<STAY_MS)) {
+        if (WORD(plane_register(bank))==frame.address) show_whole(bank);
         return;
     }
     struct zoom_trial *t=&state.trials[d][frame.step-1u];
@@ -630,8 +716,13 @@ void tele_zoom_after(u32 command,u32 result)
         change(bank+SCALE_Y,RATIO_BITS,frame.ratio);
         change(bank+SIZE,SIZE_BITS,frame.size);
         change(bank+PLACE,SIZE_BITS,frame.place);
+        if (WORD(plane_register(bank))!=frame.address) {
+            WORD(plane_register(bank))=frame.address;
+            WORD(plane_register(bank)+COLOR)=frame.color;
+        }
         WORD(bank+SCALER)=1;
         forced[s].paused=0;
+        forced[s].whole.address=0;
         __asm__ volatile("dsb sy" ::: "memory");
         read_registers(bank,t->after);
         ++t->written;

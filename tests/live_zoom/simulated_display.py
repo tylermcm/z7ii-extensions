@@ -23,7 +23,7 @@ u32 test_calls(u32 s,u32 i){return state.calls[s][i];} u32 test_why(u32 s){retur
 ''',
 'log':'''#include "../plugins/camera_probe/zoom_log.c"
 void test_collect(void){probe_zoom_collect(0);} void test_sample(void){probe_zoom_live();} void test_touch(u32 e){probe_touch((const u32*)e);}
-void test_pafter(u32 c){probe_zoom_after(c,1);}
+void test_pbefore(u32 m){probe_zoom_before(Z72_DISPLAY_SECONDARY,(void*)m);} void test_pafter(u32 c){probe_zoom_after(c,1);}
 ''',
 'live':'#include "../sdk/display/live_frame.c"\nu32 test_frame(u32 r,const void *p,u32 f){return frame_ready(r,p,f);}\n',
 'wide':'''#include "../plugins/custom_wide_af/display.c"
@@ -79,22 +79,26 @@ base[0x103e1dea-CODE:0x103e1dea-CODE+8]=struct.pack('<II',0xfbc0f0f5,0xf20d983d)
 for st,n,h in ((0x10269566,0x124,0xe5acc702),(0x10269a6e,0x2c8,0xeab9dcd3)): base[st-CODE:st-CODE+n]=forge(bytes(base[st-CODE:st-CODE+n]),h)
 LCD=dict(rows=704,pitch=1024,w=1024,h=682,l=0,t=0,x0=0,y0=0,x1=1024,y1=682)
 EVF=dict(rows=896,pitch=1280,w=1280,h=852,l=0,t=0,x0=0,y0=54,x1=1280,y1=906)
-FRAMES,SLOT,SLOTS=0xdc000000,0x1c4000,4
+FRAMES,SLOT,SLOTS=0xdc000000,0x1c4000,4; COLOR=0x12d400  # The second plane of a frame, as logged on both displays.
 class Cam(T.Program):
     """The display as logged on the camera (model 'camera'): each refresh message sets the address of the next frame.
     Size and place are set only for a target that starts on an even line, and the scaler is never used.
     'width': only for a target of at least 640 pixels in the frame. 'never': size and place stay as they are.
     'resets': as 'camera', but the scaler is switched off with every size. 'late': registers change after
     the message, which the log contradicts: it shows a frame's address 4 ms after that frame arrived.
+    'remembers': size and place are set only if they differ from those that native code set last, whatever the registers hold.
+    'again': as 'camera', but a refresh without a new frame sets the address of the latest one again.
     On the camera, a normal frame did not replace one of ours while the scaler was on. How it is refused is not known:
     'fit': native code drops a picture that would be larger than the panel at the scale in use. 'any': drops every other size.
     'latch': the display keeps all its old settings until the new ones fit the panel; registers show the settings in use.
     'pending': the same, but registers show the new settings. 'submit': as 'fit', but already when the frame is handed over. 'retry': as 'fit', but the frame waits and is tried again.
     'last': as 'fit', but the scaler counts as it was at the last refresh. '': nothing is refused.
+    In a later log, 26 other pictures replaced an enlarged one, and 15 times the scaler had to be off for good before that.
+    That fits 'last' and 'submit' best: in the others, the picture after Off comes without it.
     The camera of the owner's photos cannot be 'pending' or '': the build before would not have got stuck.
     A display that is switched on has no picture yet. Not known: does it find the scaler as the other one left it?"""
     def __init__(s,model='camera',refuses='fit',known=True,split=SPLIT,keeps=True,gap=0):
-        s.gap=gap; s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
+        s.seen=[]; s.inside=s.movies=False; s.gap=gap; s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
         s.uc=uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB); uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         s.code=(ctypes.c_char*CB).from_buffer(bytearray(base));
         for a in (CODE,ALIAS): uc.mem_map_ptr(a,CB,UC_PROT_ALL,ctypes.addressof(s.code))
@@ -111,7 +115,7 @@ class Cam(T.Program):
         s.poke(0xb202f728,0xb1821b1c); s.byte(0xb23f6a80,2); s.names(0)
         for d in ROOT: s.poke(ROOT[d]+0xc,8)
         for d,b in list(s.banks.items())[:1+split]: g=s.geo[d]; s.poke(b+0x110,1); s.poke(b+0x204,g['h']<<16|g['w']); s.poke(b+0x600,g['y0']<<16|g['x0']); s.poke(b+0x404,0x101,0x101); s.poke(b+0x240,g['pitch']); s.poke(b+0x1100,3 if d else 1)
-        s.poke(0xb1801250+4,0); s.poke(0xb180126c+4,0x4000); s.poke(0xb1808580,0xb1900000); s.use={d:s.settings(d) for d in s.banks}; s.next={d:s.settings(d) for d in s.banks}; s.due={0:None,1:None}; s.lit={0:1,1:int(split)}
+        s.poke(0xb1801250+4,0); s.poke(0xb180126c+4,0x4000); s.poke(0xb1808580,0xb1900000); s.start={0:None,1:None}; s.latest={d:(s.reg(d,0x204),s.reg(d,0x600)) for d in s.banks}; s.use={d:s.settings(d) for d in s.banks}; s.next={d:s.settings(d) for d in s.banks}; s.due={0:None,1:None}; s.lit={0:1,1:int(split)}
     def memory(s,kind):
         for p in range(FRAMES>>20,(FRAMES+SLOT*SLOTS>>20)+1): s.poke(TABLE+4*p,p<<20|kind)
     def copy(s,r): s.uc.mem_write(r[0],bytes(s.uc.mem_read(r[1],r[2]))); return 0
@@ -133,7 +137,7 @@ class Cam(T.Program):
         if s.split: return s.protect()
         s.lit[1-d]=0; s.protect(); g,b=s.geo[d],s.banks[d]; s.due[d]=None; s.poke(b+0x1100,3 if d else 1); s.poke(b+0x240,g['pitch']); s.poke(b+0x210,0); s.poke(b+0x220,0); s.poke(b+0x204,g['h']<<16|g['w']); s.poke(b+0x600,g['y0']<<16|g['x0'])
         if not s.keeps: s.poke(b+0x400,0); [s.poke(b+o,s.peek(b+o)&~0x1f1f|0x101) for o in (0x404,0x408)]
-        s.use[d]=s.settings(d); s.next[d]=s.settings(d)
+        s.use[d]=s.settings(d); s.next[d]=s.settings(d); s.start[d]=None; s.latest[d]=(s.reg(d,0x204),s.reg(d,0x600))
     def reg(s,d,o): return s.peek(s.banks[d]+o)
     # size and place, address, scaler and ratio of a display
     NAMES=(0x204,0x600,0x210,0x220,0x400,0x404,0x408)
@@ -165,6 +169,7 @@ class Cam(T.Program):
         s.use[d]=dict(new)
         if s.due[d]: s.on[d],s.number[d]=s.due[d]
         if s.refuses=='latch': [s.poke(s.banks[d]+o,v) for o,v in new.items()]
+        s.seen.append(s.kind(d))
     due={0:None,1:None}
     def protect(s,write=1):
         """Registers of a display that is off must not be touched."""
@@ -173,7 +178,7 @@ class Cam(T.Program):
     def submit(s,r):
         sp=s.uc.reg_read(UC_ARM_REG_SP); owner,second=s.peek(sp,2); w=s.peek(r[3],7); t=s.peek(r[2]+0x18,2); d=0 if r[0]<=1 else 1
         s.calls.append((r[0],r[1],r[2],w,t,owner,second));
-        if second or s.peek(0xb25519b8): return 0x1234
+        if second or s.peek(0xb25519b8) and not s.movies: return 0x1234
         if s.refuses=='submit' and s.refused(d,w[2]>>16,w[3]&0xffff): s.made[d]+=1; s.n+=1; return 0x1234
         cell=ROOT[d]+0xf8+0x88*(s.n%8); s.n+=1; s.uc.mem_write(cell,bytes(0x88)); s.poke(cell,1,*w); s.poke(cell+0x70,*t); s.poke(cell+0x6c,s.n)
         s.made[d]+=1; s.number[cell]=s.made[d]; s.queue[d].append(cell); s.shape[cell]=s.geo[d]; return 0x1234
@@ -182,7 +187,7 @@ class Cam(T.Program):
         for i,v in enumerate((r0,r1,r2,r3)): s.uc.reg_write(UC_ARM_REG_R0+i,v)
         s.uc.reg_write(UC_ARM_REG_SP,sp); s.uc.emu_start(site|1,site+4,count=50000000); assert s.uc.reg_read(UC_ARM_REG_PC)==site+4 and s.uc.reg_read(UC_ARM_REG_SP)==sp; return s.uc.reg_read(UC_ARM_REG_R0)
     def surface(s,d,y):
-        g=s.geo[d]; return (2|g['pitch']<<16,g['pitch']<<16|g['pitch'],g['rows']|g['w']<<16,g['h']|g['l']<<16,g['t']|0xabc0000,y,y+g['pitch']*g['rows'])
+        g=s.geo[d]; return (2|g['pitch']<<16,g['pitch']<<16|g['pitch'],g['rows']|g['w']<<16,g['h']|g['l']<<16,g['t']|0xabc0000,y,y+COLOR)
     def produce(s,d,site=None,route=None,secondary=0,again=False):
         site={0:0,1:1}[d] if site is None else site; route=(5 if d else 1) if route is None else route
         y=FRAMES+SLOT*((s.n-again)%SLOTS); g=s.geo[d]; w=s.surface(d,y); S0,R0=0xb0400000,0xb0400100; s.poke(S0,*w,0xdead,0xbeef); s.poke(R0,1,2,3,4,5,6,g['x0']|g['y0']<<16,g['x1']|g['y1']<<16)
@@ -193,6 +198,7 @@ class Cam(T.Program):
         if s.refuses not in ('fit','any','submit','retry','last') or not s.lit[d] or not (s.use[d][0x400] if s.refuses=='last' else s.reg(d,0x400)): return False
         r=s.use[d][0x404] if s.refuses=='last' else s.reg(d,0x404); g=s.geo[d]; big=w*(r&31)//(r>>8&31)>g['w'] or h*(r&31)//(r>>8&31)>g['h']
         bad=s.reg(d,0x204)!=(h<<16|w) if s.refuses=='any' else big; s.dropped+=bad; return bad
+    def planes(s,d,y,color): s.start[d]=(y,color); s.write(d,0x210,y); s.write(d,0x220,color)
     def program(s,d,cmd=0x1f):
         """The native handler: a still picture that was announced, or the next frame, if there is one."""
         if cmd not in (0x1e,0x1f) or not s.lit[d]: return
@@ -206,8 +212,10 @@ class Cam(T.Program):
                 return
             s.still_due[d]=None; s.queue[d].clear()
             s.due[d]=(g,s.made[d])
-            s.write(d,0x210,0xcbf33000); s.write(d,0x220,0xcbfdd800); s.write(d,0x204,g['h']<<16|g['w']); s.write(d,0x600,g['y0']<<16|g['x0']); return
-        if not s.queue[d]: return
+            s.planes(d,0xcbf33000,0xcbfdd800); s.write(d,0x204,g['h']<<16|g['w']); s.write(d,0x600,g['y0']<<16|g['x0']); s.latest[d]=(g['h']<<16|g['w'],g['y0']<<16|g['x0']); return
+        if not s.queue[d]:
+            if s.model=='again' and s.start[d]: s.planes(d,*s.start[d])
+            return
         cell=s.queue[d].pop(0); c=s.peek(cell,0x88//4)
         w,h,l,t=c[3]>>16,c[4]&0xffff,c[4]>>16,c[5]&0xffff; x0,y0,x1,y1=c[0x70//4]&0xffff,c[0x70//4]>>16,c[0x74//4]&0xffff,c[0x74//4]>>16; pitch=c[1]>>16
         assert l+w<=pitch and t+h<=(c[3]&0xffff) and x1>x0 and y1>y0
@@ -215,16 +223,18 @@ class Cam(T.Program):
         if s.refuses!='submit' and s.refused(d,w,h):
             if s.refuses=='retry': s.queue[d].insert(0,cell)
             return
-        s.due[d]=(s.shape[cell],s.number[cell]); s.write(d,0x210,c[6]+t*pitch+l); s.write(d,0x220,c[7]+t//2*pitch+l)
+        s.due[d]=(s.shape[cell],s.number[cell]); s.planes(d,c[6]+t*pitch+l,c[7]+t//2*pitch+l)
         takes={'width':w>=640,'never':False}.get(s.model,not y0&1); now=s.next[d] if s.refuses=='latch' else s.settings(d)
-        if takes and (now[0x204],now[0x600])!=(h<<16|w,y0<<16|x0):
-            s.write(d,0x204,h<<16|w); s.write(d,0x600,y0<<16|x0)
+        if takes and (s.latest[d] if s.model=='remembers' else (now[0x204],now[0x600]))!=(h<<16|w,y0<<16|x0):
+            s.latest[d]=(h<<16|w,y0<<16|x0); s.write(d,0x204,h<<16|w); s.write(d,0x600,y0<<16|x0)
             if s.model=='resets': [s.write(d,o,v) for o,v in ((0x400,0),(0x404,0x101),(0x408,0x101))]
     def message(s,d,cmd=0x1f,entries=()):
-        """One message of the display task, and the picture that the display shows after it."""
+        """One message of the display task, and the picture that the display shows after it.
+        `inside`: the display also starts a picture in the middle of a message that is no refresh. Those come at any time."""
         c=(0x42062000 if d else 0x42060000)|cmd; m=0xb0410000; s.poke(m,0,0,0,0,c,m+64,0); s.poke(m+64,len(entries),m+80); [s.poke(m+80+8*i,k,0xb0420000) for i,k in enumerate(entries)]
-        s.hook('test_before',m)
+        s.hook('test_before',m); s.hook('test_pbefore',m)
         if s.model!='late': s.program(d,cmd)
+        if s.inside and cmd not in (0x1e,0x1f): s.refresh(d)
         if cmd==5 and 0 in entries: s.still_due[d]=s.wait
         if cmd==2: s.lit[d]=0; s.protect()
         if cmd==9: s.light(d)
@@ -237,6 +247,8 @@ class Cam(T.Program):
         """What the display reads: part of which frame memory, scale and place."""
         d=s.d if d is None else d; v=s.use[d]; a,size,place=v[0x210],v[0x204],v[0x600]; slot,off=divmod(a-FRAMES,SLOT); pitch=s.on[d]['pitch']
         r=v[0x404] if v[0x400] else 0x101; assert v[0x404]&0x1f1f==v[0x408]&0x1f1f or not v[0x400]
+        # Both planes start at the same pixel: the second one has half as many lines.
+        assert not a or v[0x220]==(0xcbfdd800 if a==0xcbf33000 else FRAMES+slot*SLOT+COLOR+off//pitch//2*pitch+off%pitch),(hex(a),hex(v[0x220]))
         return dict(still=a==0xcbf33000,slot=slot,left=off%pitch,top=off//pitch,w=size&0xffff,h=size>>16&0x3fff,num=r&31,den=r>>8&31,x=place&0xffff,y=place>>16)
     def kind(s,d=None):
         """normal, empty, scaler (enlarged by the display), small (the middle, not enlarged), still or broken."""

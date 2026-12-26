@@ -20,7 +20,7 @@ enum {
     /* States with room for one note each. */
     FX, DX, WIDE, OTHER_AREA, STEP_1, AFTER_TEST=STEP_1+ZOOM_STEPS-1, STATES,
     STEADY_MS=500, STEP_MS=1500,
-    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8, TRACES=128, BOXES=4
+    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8, TRACES=128, TRACE_WORDS=10, EVENTS=96, BOXES=4
 };
 static const u16 offsets[REGISTERS]={
     0x110,0x200,0x204,0x210,0x214,0x218,0x21c,0x220,0x224,0x228,0x22c,0x240,0x250,0x260,
@@ -37,8 +37,12 @@ static u32 touch_count;
  * it: do they count from the corner of the display or of the picture? */
 static u32 boxes[ZOOM_DISPLAYS][ZOOM_STEPS][BOXES][PER_LINE],box_count[ZOOM_DISPLAYS][ZOOM_STEPS];
 /* The display after each message around a change, latest ones. */
-static struct { u32 when,command,address,size,scaler,x,place,frames; } traces[TRACES];
+static struct { u32 when,command,address,size,scaler,x,place,frames,color,plane; } traces[TRACES];
 static u32 trace_count;
+/* While a factor is on: messages that are no picture, announced photos (0x1000000),
+ * and changes between live view, playback, menus and exposures (command 0). */
+static struct { u32 when,command,scene,driver,outputs,frames[2],scaler_off; } events[EVENTS];
+static u32 event_count,last_scene,last_stills;
 
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
 
@@ -51,6 +55,40 @@ static int readable(u32 address,u32 bytes)
         if (entry!=0x14422u && entry!=0x14426u) return 0;
     }
     return 1;
+}
+
+static u32 scene_now(void)
+{
+    return BYTE(0xb1828174u)|((u32)BYTE(0xb1824f0cu)<<4)|((u32)!!WORD(0xb181dabcu)<<8)|((u32)!!WORD(0xb25519b8u)<<9)|
+        ((u32)BYTE(0xb1821b18u)<<12)|((u32)BYTE(0xb23f6a80u)<<16)|((u32)!!BYTE(0xb1869364u)<<24)|((u32)!!BYTE(0xb1869365u)<<25)|
+        ((u32)!!BYTE(0xb186936bu)<<26)|((u32)!!WORD(0xb18693a8u)<<27)|((u32)!!WORD(0xb18693acu)<<28);
+}
+
+/* Reads memory only: the registers of a display that is going off must not be touched. */
+static void note_event(u32 command)
+{
+    const struct zoom_log *zoom=tele_zoom_log();
+    const u32 i=event_count++%EVENTS;
+    events[i].when=clock_ms();
+    events[i].command=command;
+    events[i].scene=last_scene=scene_now();
+    events[i].driver=WORD(0xb180856cu);
+    events[i].outputs=WORD(0xb181d3a4u)|((u32)BYTE(0xb180854cu)<<16);
+    for (u32 d=0;d<ZOOM_DISPLAYS;++d) events[i].frames[d]=zoom->views[d].frames;
+    events[i].scaler_off=(zoom->views[ZOOM_LCD].paused+zoom->views[ZOOM_EVF].paused)|((zoom->views[ZOOM_LCD].left+zoom->views[ZOOM_EVF].left)<<16);
+}
+
+/* Display task, after the enlarger and before native code. */
+void probe_zoom_before(enum z72_display_channel channel,void *message)
+{
+    const struct zoom_log *zoom=tele_zoom_log();
+    /* The enlarger reads the same words under the same condition. */
+    if (!zoom->step || channel!=Z72_DISPLAY_SECONDARY || ((u32)message&3u) || (u32)message<0xb0000000u || (u32)message>0xc0000000u-24u) return;
+    const u32 command=((const volatile u32 *)message)[4],local=command&255u;
+    const u32 stills=zoom->views[ZOOM_LCD].stills+zoom->views[ZOOM_EVF].stills;
+    if (stills!=last_stills) note_event(command|0x1000000u);
+    else if (!zoom_picture_command(command) && local!=6u && local!=7u) note_event(command);
+    last_stills=stills;
 }
 
 static void copy(u32 *to,u32 from,u32 words)
@@ -100,6 +138,7 @@ void probe_zoom_after(u32 command,u32 result)
     if (offset!=(driver==0xb180126cu ? 0x4000u : 0u)) return;
     const u32 bank=0x20140000u+offset,now=clock_ms(),state=state_now(),now_in=state|(d<<8);
     const struct zoom_log *zoom=tele_zoom_log();
+    if (zoom->step && (scene_now()&0x1f00ffffu)!=(last_scene&0x1f00ffffu)) note_event(0);
     if (zoom->trace) {
         const u32 i=trace_count++%TRACES;
         traces[i].when=now;
@@ -110,6 +149,8 @@ void probe_zoom_after(u32 command,u32 result)
         traces[i].x=WORD(bank+0x404u);
         traces[i].place=WORD(bank+0x600u);
         traces[i].frames=zoom->views[d].frames|(zoom->step<<28)|(zoom->views[d].zoomed<<24);
+        traces[i].color=WORD(bank+0x220u);
+        traces[i].plane=WORD(bank+0x260u);
     }
     if (now_in!=state_key) {
         state_key=now_in;
@@ -161,12 +202,12 @@ static char *hex(char *out,u32 value)
     return out;
 }
 
-static void words(struct z72_diagnostic_log *log,const char *key,const u32 *list,u32 count)
+static void lines(struct z72_diagnostic_log *log,const char *key,const u32 *list,u32 count,u32 per_line)
 {
-    char line[PER_LINE*9+1];
-    for (u32 at=0;at<count;at+=PER_LINE) {
+    char line[TRACE_WORDS*9+1];
+    for (u32 at=0;at<count;at+=per_line) {
         char *out=line;
-        for (u32 i=at;i<at+PER_LINE && i<count;++i) {
+        for (u32 i=at;i<at+per_line && i<count;++i) {
             out=hex(out,list[i]);
             *out++=' ';
         }
@@ -174,6 +215,8 @@ static void words(struct z72_diagnostic_log *log,const char *key,const u32 *list
         z72_diagnostics_text(log,key,line);
     }
 }
+
+static void words(struct z72_diagnostic_log *log,const char *key,const u32 *list,u32 count) { lines(log,key,list,count,PER_LINE); }
 
 void probe_zoom_collect(struct z72_diagnostic_log *log)
 {
@@ -202,10 +245,13 @@ void probe_zoom_collect(struct z72_diagnostic_log *log)
         }
     }
     for (u32 i=trace_count>TRACES ? trace_count-TRACES : 0;i<trace_count;++i)
-        words(log,"trace",&traces[i%TRACES].when,8);
+        lines(log,"trace",&traces[i%TRACES].when,TRACE_WORDS,TRACE_WORDS);
+    for (u32 i=event_count>EVENTS ? event_count-EVENTS : 0;i<event_count;++i)
+        words(log,"event",&events[i%EVENTS].when,PER_LINE);
     for (u32 d=0;d<ZOOM_DISPLAYS;++d)
         for (u32 s=0;s<ZOOM_STEPS;++s)
             for (u32 i=0;i<box_count[d][s];++i) words(log,"box",boxes[d][s][i],PER_LINE);
     for (u32 i=0;i<touch_count && i<TOUCHES;++i) words(log,"touch",&touches[i].when,1u+TOUCH_WORDS);
 }
 _Static_assert(ZOOM_STEPS==3,"Names of the steps");
+_Static_assert(sizeof(*traces)==4*TRACE_WORDS && sizeof(*events)==4*PER_LINE,"One line each");

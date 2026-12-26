@@ -80,7 +80,8 @@ def letter(drawing, character, x, y, width, height, stroke, ink):
 def text(drawing, characters, middle, y, height, stroke, widths, gap, ink=255):
     x = middle - (sum(widths[c] for c in characters) + gap * (len(characters) - 1)) / 2
     for character in characters:
-        letter(drawing, character, x, y, widths[character], height, stroke, ink)
+        if character != ' ':
+            letter(drawing, character, x, y, widths[character], height, stroke, ink)
         x += widths[character] + gap
 
 
@@ -99,6 +100,8 @@ def cycle(drawing, x, y, radius, stroke, ink):
 MENU = dict(zip('142 0.TC', (6.5, 12.5, 11.5, 0, 11.5, 3.6, 11.5, 11.5)))
 SMALL = dict(T=10.5, C=10.5)
 LARGE = dict(zip('1420.', (5.5, 12, 11, 11, 3.4)))
+# Narrow and tall, like the focal length in the same bar of the viewfinder.
+NARROW = dict(zip('TC 1420.', (11, 10.5, 2, 6, 12, 10.5, 10.5, 5)))
 
 
 def menu(factor):
@@ -113,17 +116,14 @@ def menu(factor):
     return drawing.pixels()
 
 
-def status(factor):
-    """36 x 36 picture for live view: only the text, with an edge like that of the camera's own text beside it."""
-    ink = Drawing(36, 36)
-    text(ink, 'TC', 18, 2.5, 12.5, 2.4, SMALL, 2.6)
-    text(ink, factor, 18, 17.5, 16, 2.9, LARGE, 1.8)
+def live_view(ink):
+    """The text in white, with a thin dark edge like that of the camera's own text beside it."""
     # One pixel to every side, softened.
     edge = ink.image.filter(ImageFilter.MaxFilter(2 * FINE + 1)).filter(ImageFilter.GaussianBlur(FINE * .35))
     white, dark = ink.pixels(), edge.resize(ink.size, Image.BOX)
-    picture = Image.new('RGBA', (36, 36))
-    for y in range(36):
-        for x in range(36):
+    picture = Image.new('RGBA', ink.size)
+    for y in range(picture.height):
+        for x in range(picture.width):
             # Ink over its black edge, without a second blend on the camera.
             cover, alpha = white.getpixel((x, y)) / 255, dark.getpixel((x, y)) / 255 * EDGE / 255
             total = cover + alpha * (1 - cover)
@@ -132,12 +132,29 @@ def status(factor):
     return picture
 
 
+def status(factor):
+    """36 x 36 picture for the left edge of the rear screen, in two lines."""
+    ink = Drawing(36, 36)
+    text(ink, 'TC', 18, 2.5, 12.5, 2.4, SMALL, 2.6)
+    text(ink, factor, 18, 17.5, 16, 2.9, LARGE, 1.8)
+    return live_view(ink)
+
+
+def viewfinder(factor):
+    """64 x 36 picture for the black bar above the picture in the viewfinder, in one line."""
+    ink = Drawing(64, 36)
+    text(ink, 'TC ' + factor, 32, 5, 26, 3.2, NARROW, 1.8)
+    return live_view(ink)
+
+
 PICTURES = {
     'menu_1_4': ('Button page: 72 x 36 grayscale masks.', lambda: menu('1.4')),
     'menu_2_0': (None, lambda: menu('2.0')),
     'menu_cycle': (None, lambda: menu('')),
-    'status_1_4': ('Live view: 36 x 36 RGBA.', lambda: status('1.4')),
+    'status_1_4': ('Live view on the rear screen: 36 x 36 RGBA.', lambda: status('1.4')),
     'status_2_0': (None, lambda: status('2.0')),
+    'viewfinder_1_4': ('Viewfinder: 64 x 36 RGBA.', lambda: viewfinder('1.4')),
+    'viewfinder_2_0': (None, lambda: viewfinder('2.0')),
 }
 
 
@@ -180,7 +197,7 @@ def main():
     args = parser.parse_args()
     drawn = {name: make() for name, (_, make) in PICTURES.items()}
     if args.preview:
-        sheet = Image.new('RGB', (5 * 300, 156), (60, 70, 80))
+        sheet = Image.new('RGB', (len(drawn) * 300, 156), (60, 70, 80))
         for i, picture in enumerate(drawn.values()):
             large = picture.resize((picture.width * 4, 144), Image.NEAREST)
             sheet.paste(large.convert('RGB'), (i * 300 + 6, 6), large if large.mode == 'RGBA' else None)

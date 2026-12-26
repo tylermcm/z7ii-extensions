@@ -14,6 +14,8 @@
 
 预拍摄和像素变化拍摄会在当前拍摄结束后恢复设置。RAW 内录、视频慢门和 Open Gate 会等待录制管线可切换。参考图、快门音 WAV 和像素变化拍摄的校准文件仍由各档共享。构图辅助的 f2 按键分配属于全局自定义控制。
 
+用按键选择的[数码增距](digital-teleconverter.md)倍率不会改写任何 U 档的 CFG。它单独保存在顶层设置目录的 `TELELAST.CFG` 中，在待机唤醒或重新开机后恢复。将模式拨盘转到 U 档或从 U 档转出后，恢复该档位保存的倍率。
+
 **实机验证。** 在 Z 7II 上确认预拍摄和 RAW 内录可以随 U 档切换，重设 U1 只清理 U1 的模块 CFG。
 
 ### 释放模式
@@ -37,6 +39,8 @@ Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `
 **Setup Menu → Reset user settings** clears the selected slot’s module CFGs and their temporary and backup files. The other U slots and regular-mode settings are preserved.
 
 Pre-capture and pixel shift wait for the current capture to finish. RAW video, movie slow shutter, and Open Gate wait until the recording pipeline can switch. Reference images, shutter WAVs, and pixel-shift calibration files are shared across modes. The composition-reference f2 button assignment is a global custom control.
+
+A [digital teleconverter](digital-teleconverter.md#english) factor chosen with a button never changes the CFG of a U slot. It is kept in `TELELAST.CFG` in the top-level settings folder and returns after standby or a restart. Turning the dial to or from a U mode restores the factor saved for that position.
 
 **Hardware verified.** A Z 7II test confirmed that pre-capture and RAW video follow U modes, and resetting U1 clears only the U1 module settings.
 
