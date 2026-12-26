@@ -96,8 +96,8 @@ class Cam(T.Camera):
     'last': as 'fit', but the scaler counts as it was at the last refresh. '': nothing is refused.
     The camera of the owner's photos cannot be 'pending' or '': the build before would not have got stuck.
     A display that is switched on has no picture yet. Not known: does it find the scaler as the other one left it?"""
-    def __init__(s,model='camera',refuses='fit',known=True,split=SPLIT,keeps=True):
-        s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
+    def __init__(s,model='camera',refuses='fit',known=True,split=SPLIT,keeps=True,gap=0):
+        s.gap=gap; s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
         s.uc=uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB); uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         s.code=(ctypes.c_char*CB).from_buffer(bytearray(base));
         for a in (CODE,ALIAS): uc.mem_map_ptr(a,CB,UC_PROT_ALL,ctypes.addressof(s.code))
@@ -263,10 +263,13 @@ class Cam(T.Camera):
             for _ in range(2):
                 if s.d and s.both: s.message(0)  # In the log, messages for the rear screen seem to go on.
                 s.message(s.d); out.append(s.kind()); s.worst=max(s.worst,s.behind()) if frames and not k.get('secondary') else s.worst
-                if gui: s.call('test_sample'); s.call('test_gui')
+                if gui: s.gui()
             s.us=max(start+s.period,s.us)
         return out
     both=True
+    gap=passed=0  # Milliseconds between GUI passes. In the log about 110 to 170 on average, up to 650.
+    def gui(s):
+        if s.us-s.passed>=1000*s.gap: s.passed=s.us; s.call('test_sample'); s.call('test_gui')
     def switch(s,d,order):
         """The eye sensor: the state words name the other display before, between or after the messages that switch them."""
         old=s.d; [q.clear() for q in s.queue.values()]

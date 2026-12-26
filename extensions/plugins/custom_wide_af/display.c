@@ -3,6 +3,7 @@
 #include "diagnostics.h"
 #include "inline_call.h"
 #include "../digital_teleconverter/live_zoom.h"
+#include "../camera_probe/zoom_log.h"
 
 /* C 1.70 focus overlay's primary drawing method. This runs after the AF
  * display task has built the stock rectangles, before emitting draw commands. */
@@ -161,6 +162,7 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct wide_display_rect
         (z72_u32)request!=WIDE_DISPLAY_REQUEST || (display!=1 && display!=4))
         return draw(renderer,rect,request,count,display);
 
+    probe_boxes((const u32 *)rect,(const u32 *)request,count,display);  /* Test builds only. */
     const short *viewport=(const short *)(request+0x0a);
     int left=viewport[0],top=viewport[1],right=viewport[2],bottom=viewport[3];
     const int bitmap=(count==1 && request[0]==WIDE_DISPLAY_BITMAP) ||

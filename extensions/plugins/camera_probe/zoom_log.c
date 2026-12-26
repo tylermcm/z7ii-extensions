@@ -20,7 +20,7 @@ enum {
     /* States with room for one note each. */
     FX, DX, WIDE, OTHER_AREA, STEP_1, AFTER_TEST=STEP_1+ZOOM_STEPS-1, STATES,
     STEADY_MS=500, STEP_MS=1500,
-    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8, TRACES=128
+    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8, TRACES=128, BOXES=4
 };
 static const u16 offsets[REGISTERS]={
     0x110,0x200,0x204,0x210,0x214,0x218,0x21c,0x220,0x224,0x228,0x22c,0x240,0x250,0x260,
@@ -33,6 +33,9 @@ static struct { u32 when,cell[CELL_WORDS]; } last_frame[ZOOM_DISPLAYS];
 static u32 image_area=~0u,state_key=~0u,state_since,tested,frame_hook;
 static struct { u32 when,words[TOUCH_WORDS]; } touches[TOUCHES];
 static u32 touch_count;
+/* Focus boxes as native code hands them over, for each display and factor on
+ * it: do they count from the corner of the display or of the picture? */
+static u32 boxes[ZOOM_DISPLAYS][ZOOM_STEPS][BOXES][PER_LINE],box_count[ZOOM_DISPLAYS][ZOOM_STEPS];
 /* The display after each message around a change, latest ones. */
 static struct { u32 when,command,address,size,scaler,x,place,frames; } traces[TRACES];
 static u32 trace_count;
@@ -134,6 +137,24 @@ void probe_touch(const u32 *event)
     ++touch_count;
 }
 
+/* Display task. Only another place takes another line. */
+void probe_boxes(const u32 *rect,const u32 *request,u32 count,u32 display)
+{
+    const u32 d=display==Z72_EVF_OUTPUT ? ZOOM_EVF : ZOOM_LCD,step=tele_zoom_log()->views[d].confirmed;
+    if (!count || step>=ZOOM_STEPS) return;
+    u32 *n=&box_count[d][step];
+    const u32 (*last)[PER_LINE]=(const u32 (*)[PER_LINE])boxes[d][step];
+    if (*n>=BOXES || (*n && last[*n-1u][6]==rect[0] && last[*n-1u][7]==rect[1])) return;
+    u32 *out=boxes[d][step][*n];
+    /* Top of the picture in the request of the AF task, then the draw request
+     * with its kind, the canvas and the picture, then the first box. */
+    out[0]=d|(step<<4)|((count&255u)<<8)|(WORD(0xb1fa3734u)&0xffff0000u);
+    for (u32 i=0;i<5u;++i) out[1u+i]=request[i];
+    out[6]=rect[0];
+    out[7]=rect[1];
+    ++*n;
+}
+
 static char *hex(char *out,u32 value)
 {
     for (u32 i=8;i;--i) *out++="0123456789abcdef"[(value>>(4*(i-1)))&15u];
@@ -182,6 +203,9 @@ void probe_zoom_collect(struct z72_diagnostic_log *log)
     }
     for (u32 i=trace_count>TRACES ? trace_count-TRACES : 0;i<trace_count;++i)
         words(log,"trace",&traces[i%TRACES].when,8);
+    for (u32 d=0;d<ZOOM_DISPLAYS;++d)
+        for (u32 s=0;s<ZOOM_STEPS;++s)
+            for (u32 i=0;i<box_count[d][s];++i) words(log,"box",boxes[d][s][i],PER_LINE);
     for (u32 i=0;i<touch_count && i<TOUCHES;++i) words(log,"touch",&touches[i].when,1u+TOUCH_WORDS);
 }
 _Static_assert(ZOOM_STEPS==3,"Names of the steps");

@@ -59,5 +59,8 @@ while at < len(lines):
         print(f'  {w[0]} {"viewfinder" if w[1] >> 8 & 0x20 else "screen"} {w[1] & 255:02x}: frame {w[7] & 0xffffff} factor {STEPS[w[7] >> 28]} latest {STEPS[w[7] >> 24 & 3]} | {w[2]:08x} {lo(w[3])}x{hi(w[3]) & 0x3fff} place ({lo(w[6])},{hi(w[6])}) {scaler([0, w[4], w[5], w[5]])}')
     else:
         if l.startswith('touch='): print(l)
+        elif l.startswith('box='):
+            w = [int(x, 16) for x in l[4:].split()]; h = [y for x in w[1:] for y in (lo(x), hi(x))]
+            print(f'box in the {"viewfinder" if w[0] & 1 else "screen"} at {STEPS[w[0] >> 4 & 3]}: kind {h[0] & 255}, {w[0] >> 8 & 255} boxes, canvas {h[1:5]}, picture {h[5:9]}, AF task top {hi(w[0])}, first box at ({h[10]},{h[11]}) size {h[12]}x{h[13]}')
         elif l.startswith('['): break
         at += 1
