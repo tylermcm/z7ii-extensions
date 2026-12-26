@@ -1,13 +1,13 @@
 # 数码增距 / Digital teleconverter
 
-> 测试中。放大取景由相机的显示电路完成，已在 Z 7II 上确认：1.4x、2.0x 和关闭之间切换流畅，没有卡顿。状态图标、f2 图标和切换时控件闪烁的修正尚未经过实机验证。 In testing. The camera's display circuit enlarges live view. On a Z 7II, switching between Off, 1.4x, and 2.0x was smooth, without lag. The status icon, the f2 pictures, and the fix for controls that blinked while switching have not been tested on a camera yet.
+> 测试中。放大取景由相机的显示电路完成，已在 Z 7II 的后背屏上确认：1.4x、2.0x 和关闭之间切换流畅，没有卡顿，控件不再闪烁，并显示状态图标。取景器当时没有放大画面，修正后的版本、无底色的状态图标和 f2 图标尚未经过实机验证。 In testing. The camera's display circuit enlarges live view. On the rear screen of a Z 7II, switching between Off, 1.4x, and 2.0x was smooth, without lag or blinking controls, and the status icon appeared. The viewfinder did not enlarge the picture in that test. Its fix, the status icon without a background, and the f2 pictures have not been tested on a camera yet.
 
 **照片拍摄菜单 → 数码增距**可选**关闭、1.4x、2.0x**，把照片裁切到画面中央，视角接近使用更长焦距的镜头。
 
 - **这是裁切**，不会增加细节，也不会像光学增距镜那样损失光圈。倍率以当前「选择影像区域」为基准，因此可以与 DX 叠加。
 - **JPEG** 直接按裁切后的尺寸保存。**NEF（RAW）**保留全部像素，并写入可在 Lightroom 中取消的裁切框。
 - **实时取景**：后背屏和取景器直接放大显示会被记录的范围，边缘可能留有很窄的黑边（测试中）。显示范围与照片相差不超过约 3%。放大显示（放大镜）和菜单中的画面不带数码增距。无法放大时，则用遮幅标出该范围，画面本身不放大。放大只影响显示，不影响照片。遮幅在图像尺寸为 L 且影像区域受支持时与裁切一致。为避免影响缓存中尚未处理的照片，倍率在最后一张照片处理完约 2 秒后切换，取景和图标随之改变。请等取景改变后再拍摄。
-- **状态图标**：开启后，后背屏和取景器左侧显示 **TC 1.4** 或 **TC 2.0**，表示当前用于拍摄的倍率。没有裁切时不显示，例如影像区域为 1:1 或 5:4 时。
+- **状态图标**：开启后，后背屏和取景器左侧显示 **TC 1.4** 或 **TC 2.0**，表示当前生效的倍率。影像区域为 1:1 或 5:4 时不裁切，图标也不显示。图像尺寸为 M 或 S 时图标仍会显示，但 JPEG 不会被裁切。
 
 | 影像区域 | 1.4x | 2.0x |
 | --- | --- | --- |
@@ -48,7 +48,7 @@
 - **It is a crop.** It adds no detail, and unlike an optical teleconverter it costs no light. The factor multiplies the current **Choose image area** setting, so it can be combined with DX.
 - **JPEG** pictures are saved at the cropped size. **NEF (RAW)** pictures keep every pixel and carry a crop you can undo in Lightroom.
 - **Live view:** The rear screen and the viewfinder show the recorded area enlarged, sometimes with a very thin black border (in testing). What you see is within about 3 percent of what the photo keeps. The magnifier and menus show the picture without the teleconverter. When enlarging is not possible, a dark frame marks the recorded area instead. Enlarging changes only the display, never the photo. At image size Large, the frame matches the recorded crop. To protect photos still being processed, the factor changes about 2 seconds after the last photo is finished. Live view and the icon change with it. Wait for that before you shoot.
-- **Status icon:** **TC 1.4** or **TC 2.0** appears at the left edge of the rear screen and of the viewfinder. It shows the factor the next photo will use. It is hidden when nothing is cropped, for example with image area 1:1 or 5:4.
+- **Status icon:** **TC 1.4** or **TC 2.0** appears at the left edge of the rear screen and of the viewfinder. It shows the factor in use. It is hidden with image area 1:1 or 5:4, where nothing is cropped. At image size M or S it still appears, although JPEGs are not cropped.
 
 | Image area | 1.4x | 2.0x |
 | --- | --- | --- |
@@ -84,4 +84,4 @@ Settings are saved in `TELECONV.CFG` and buttons in `TELEKEYS.CFG`.
 
 ## Tests
 
-`tests/camera_probe/run_live_zoom.py` runs the enlarged live view on simulated displays. The main one behaves like the display in a camera log. The others drop or delay pictures in different ways, because the log does not show how the camera does it. `--matrix` checks all of them and `--random 1` runs random sessions. `tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, the live view frame, and full redraws of the controls. `tools/make_teleconverter_icons.py --check` compares the icons with their drawings. The tests need clang, lld, and `pip install unicorn numpy`.
+`tests/camera_probe/run_live_zoom.py` runs the enlarged live view on simulated displays. The main one behaves like the display in a camera log. The others drop or delay pictures in different ways, because the log does not show how the camera does it. In the log, the viewfinder used the display registers of the rear screen. `--split` gives each display its own. `--matrix` checks all rules and `--random 1` runs random sessions. `tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, the live view frame, and full redraws of the controls. `tools/make_teleconverter_icons.py --check` compares the icons with their drawings. The tests need clang, lld, and `pip install unicorn numpy`.

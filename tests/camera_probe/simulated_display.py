@@ -64,7 +64,7 @@ ENTRY='test_gui'
 T.Camera.build()
 SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffcf0,0x100ffcf8,0x100ffd00,0x100ffea8,0x100ffed0,0x100ffed8)
 CODE=0x10000000; CB=0x900000; ALIAS=0xbaa00000; TABLE=0xb2b74000
-ROOT={0:0xb1d697dc,1:0xb1d6ad3c}; BANKS={0:0x20144000,1:0x20140000}; DRV={0:0xb180126c,1:0xb1801250}
+ROOT={0:0xb1d697dc,1:0xb1d6ad3c}; SPLIT='--split' in sys.argv  # Each display with its own registers. As logged, both used the same ones.
 P=16777619; PI=pow(P,-1,1<<32); M=0xffffffff
 def forge(data,target):
     """Change the last six bytes so that the data has the native hash."""
@@ -94,8 +94,10 @@ class Cam(T.Camera):
     'latch': the display keeps all its old settings until the new ones fit the panel; registers show the settings in use.
     'pending': the same, but registers show the new settings. 'submit': as 'fit', but already when the frame is handed over. 'retry': as 'fit', but the frame waits and is tried again.
     'last': as 'fit', but the scaler counts as it was at the last refresh. '': nothing is refused.
-    The camera of the owner's photos cannot be 'pending' or '': the build before would not have got stuck."""
-    def __init__(s,model='camera',refuses='fit',known=True):
+    The camera of the owner's photos cannot be 'pending' or '': the build before would not have got stuck.
+    A display that is switched on has no picture yet. Not known: does it find the scaler as the other one left it?"""
+    def __init__(s,model='camera',refuses='fit',known=True,split=SPLIT,keeps=True):
+        s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
         s.uc=uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB); uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         s.code=(ctypes.c_char*CB).from_buffer(bytearray(base));
         for a in (CODE,ALIAS): uc.mem_map_ptr(a,CB,UC_PROT_ALL,ctypes.addressof(s.code))
@@ -109,10 +111,10 @@ class Cam(T.Camera):
         s.native={0x1062e59c:lambda r:(s.us//1000)&M,0x10100490:lambda r:s.area if r[0]==0x169e else 0,0x102692ca:s.submit,0x104d756e:lambda r:0x77,0x10767d10:s.draw,0x106332fe:lambda r:0,0x106316d4:lambda r:1,
             0x10360fac:s.copy,0x1034fa28:lambda r:0,0x1034f9ec:lambda r:0}
         uc.hook_add(UC_HOOK_CODE,s._native,begin=0x10000000,end=0x10ffffff)
-        s.poke(0xb202f728,0xb1821b1c); s.byte(0xb23f6a80,2); s.display(0)
+        s.poke(0xb202f728,0xb1821b1c); s.byte(0xb23f6a80,2); s.names(0)
         for d in ROOT: s.poke(ROOT[d]+0xc,8)
-        for d,b in BANKS.items(): g=s.geo[d]; s.poke(b+0x110,1); s.poke(b+0x204,g['h']<<16|g['w']); s.poke(b+0x600,g['y0']<<16|g['x0']); s.poke(b+0x404,0x101,0x101); s.poke(b+0x240,g['pitch']); s.poke(b+0x1100,3 if d else 1)
-        s.poke(0xb1801250+4,0); s.poke(0xb180126c+4,0x4000); s.poke(0xb1808580,0xb1900000); s.use={d:s.settings(d) for d in BANKS}; s.next=dict(s.use); s.due={0:None,1:None}; s.lit={0:1,1:1}
+        for d,b in list(s.banks.items())[:1+split]: g=s.geo[d]; s.poke(b+0x110,1); s.poke(b+0x204,g['h']<<16|g['w']); s.poke(b+0x600,g['y0']<<16|g['x0']); s.poke(b+0x404,0x101,0x101); s.poke(b+0x240,g['pitch']); s.poke(b+0x1100,3 if d else 1)
+        s.poke(0xb1801250+4,0); s.poke(0xb180126c+4,0x4000); s.poke(0xb1808580,0xb1900000); s.use={d:s.settings(d) for d in s.banks}; s.next={d:s.settings(d) for d in s.banks}; s.due={0:None,1:None}; s.lit={0:1,1:int(split)}
     def memory(s,kind):
         for p in range(FRAMES>>20,(FRAMES+SLOT*SLOTS>>20)+1): s.poke(TABLE+4*p,p<<20|kind)
     def copy(s,r): s.uc.mem_write(r[0],bytes(s.uc.mem_read(r[1],r[2]))); return 0
@@ -124,8 +126,18 @@ class Cam(T.Camera):
         v=struct.unpack('<%dI'%n,s.uc.mem_read(a,4*n)); return v[0] if n==1 else v
     def poke(s,a,*v): s.uc.mem_write(a,struct.pack('<%dI'%len(v),*(x&M for x in v)))
     def display(s,d):
-        s.d=d; o=4 if d else 1; s.poke(0xb181d3a4,o); s.poke(0xb181b484,o); s.byte(0xb181da91,2*d); s.byte(0xb180854c,d); s.poke(0xb180856c,DRV[d])
-    def reg(s,d,o): return s.peek(BANKS[d]+o)
+        if not s.split and not s.lit[d]: s.light(d)
+        s.names(d)
+    def names(s,d):
+        s.d=d; o=4 if d else 1; s.poke(0xb181d3a4,o); s.poke(0xb181b484,o); s.byte(0xb181da91,2*d); s.byte(0xb180854c,d); s.poke(0xb180856c,s.driver[d])
+    def light(s,d):
+        """This display is switched on, and with shared registers they are now those of this one."""
+        s.lit[d]=1
+        if s.split: return s.protect()
+        s.lit[1-d]=0; s.protect(); g,b=s.geo[d],s.banks[d]; s.due[d]=None; s.poke(b+0x1100,3 if d else 1); s.poke(b+0x240,g['pitch']); s.poke(b+0x210,0); s.poke(b+0x220,0); s.poke(b+0x204,g['h']<<16|g['w']); s.poke(b+0x600,g['y0']<<16|g['x0'])
+        if not s.keeps: s.poke(b+0x400,0); [s.poke(b+o,s.peek(b+o)&~0x1f1f|0x101) for o in (0x404,0x408)]
+        s.use[d]=s.settings(d); s.next[d]=s.settings(d)
+    def reg(s,d,o): return s.peek(s.banks[d]+o)
     # size and place, address, scaler and ratio of a display
     NAMES=(0x204,0x600,0x210,0x220,0x400,0x404,0x408)
     def settings(s,d): return {o:s.reg(d,o) for o in s.NAMES}
@@ -138,15 +150,16 @@ class Cam(T.Camera):
         hooks=[s.uc.hook_add(UC_HOOK_MEM_WRITE_PROT,s._store),s.uc.hook_add(UC_HOOK_CODE,s._stored,begin=T.BASE,end=T.BASE+0x140000)]
         s.call(name,*args); [s.uc.hook_del(h) for h in hooks]; s._stored(s.uc,0,0,0); s.protect()
     def _store(s,uc,access,a,size,value,u):
-        if not s.lit[1 if a<BANKS[0] else 0]: return False
+        if s.whose(a) is None: return False
         s.protect(); s.stored=(a,value&M); assert size==4; return True
     def _stored(s,uc,pc,size,u):
         if s.stored is None: return
-        a,v=s.stored; s.stored=None; d=1 if a<BANKS[0] else 0; s.next[d][a-BANKS[d]]=v; s.poke(a,s.use[d][a-BANKS[d]]); s.protect(0); s.stores+=1
+        a,v=s.stored; s.stored=None; d=s.whose(a); s.next[d][a-s.banks[d]]=v; s.poke(a,s.use[d][a-s.banks[d]]); s.protect(0); s.stores+=1
     stores=0
+    def whose(s,a): return next((d for d,b in s.banks.items() if s.lit[d] and b<=a<b+0x4000),None)
     def write(s,d,o,v):
         if s.refuses=='latch': s.next[d][o]=v
-        else: s.poke(BANKS[d]+o,v)
+        else: s.poke(s.banks[d]+o,v)
     def refresh(s,d):
         """The display starts its next picture."""
         if not s.lit[d]: return
@@ -154,11 +167,11 @@ class Cam(T.Camera):
         if s.refuses in ('latch','pending') and not s.fits(d,new): s.dropped+=1; return
         s.use[d]=dict(new)
         if s.due[d]: s.on[d],s.number[d]=s.due[d]
-        if s.refuses=='latch': [s.poke(BANKS[d]+o,v) for o,v in new.items()]
+        if s.refuses=='latch': [s.poke(s.banks[d]+o,v) for o,v in new.items()]
     due={0:None,1:None}
     def protect(s,write=1):
         """Registers of a display that is off must not be touched."""
-        for d,b in BANKS.items(): s.uc.mem_protect(b,0x4000,(UC_PROT_READ|UC_PROT_WRITE*write) if s.lit[d] else UC_PROT_NONE)
+        for b in set(s.banks.values()): s.uc.mem_protect(b,0x4000,(UC_PROT_READ|UC_PROT_WRITE*write) if s.whose(b) is not None else UC_PROT_NONE)
     # native queue function
     def submit(s,r):
         sp=s.uc.reg_read(UC_ARM_REG_SP); owner,second=s.peek(sp,2); w=s.peek(r[3],7); t=s.peek(r[2]+0x18,2); d=0 if r[0]<=1 else 1
@@ -217,7 +230,7 @@ class Cam(T.Camera):
         if s.model!='late': s.program(d,cmd)
         if cmd==5 and 0 in entries: s.still_due[d]=s.wait
         if cmd==2: s.lit[d]=0; s.protect()
-        if cmd==9: s.lit[d]=1; s.protect()
+        if cmd==9: s.light(d)
         s.after(d,cmd)
         if s.model=='late': s.program(d,cmd)
         s.refresh(d)
@@ -258,7 +271,7 @@ class Cam(T.Camera):
         """The eye sensor: the state words name the other display before, between or after the messages that switch them."""
         old=s.d; [q.clear() for q in s.queue.values()]
         for i in range(3):
-            if i==order: s.display(d)
+            if i==order: s.names(d)
             if i==0: s.message(old); s.message(old,2)
             if i==1: [s.message(old) for _ in range(order<2)]; s.message(d,9)  # Late refresh of the display that is off now.
     def apply(s,f): s.set('choice',f); s.set('capture_area',{0:0,1:8,2:9}[f]); s.set('live_source',s.source() if f else 0)
@@ -273,7 +286,7 @@ class Cam(T.Camera):
     def choose(s,f): s.apply(f); s.call('test_gui')
     def picture(s,wait=1): s.wait=wait; s.message(s.d,5,(1,0))
     def power(s,on,bits=None):
-        s.lit={0:on,1:on}; s.protect(); s.poke(0xb181d3a4,(4 if s.d else 1) if (on if bits is None else bits) else 0)
+        s.lit={0:on,1:on} if s.split else {s.d:on,1-s.d:0}; s.protect(); s.poke(0xb181d3a4,(4 if s.d else 1) if (on if bits is None else bits) else 0)
     def draw(s,r):
         sp=s.uc.reg_read(UC_ARM_REG_SP); disp=s.peek(sp); n=r[3]; s.drawn.append((r[1],n,[struct.unpack('<4hI',s.uc.mem_read(r[1]+12*i,12)) for i in range(min(n,42))])); return 5
     def boxes(s,rects,kind,d,view=(0,0,1024,682),canvas=(0,0,1024,682)):
@@ -287,5 +300,5 @@ class Cam(T.Camera):
             r[name]=v.pop(0) if n==1 else [v.pop(0) for _ in range(n)]
         assert not v; return r
     def view(s,d):
-        v=list(s.peek(s.call('test_view',d),s.call('test_view_words'))); r=dict(zip('frames outputs second zoomed confirmed paused left released stills'.split(),v)); r['surface']=v[9:16]; r['place']=v[16:]; assert len(v)==18; return r
+        v=list(s.peek(s.call('test_view',d),s.call('test_view_words'))); r=dict(zip('frames outputs second zoomed confirmed paused left released stills'.split(),v)); r['surface']=v[9:16]; r['place']=v[16:18]; r.update(zip(('blind','unknown','bank'),v[18:])); assert len(v)==21; return r
 T.Camera.get=lambda s,n:s.peek(s.symbols[n]); T.Camera.set=lambda s,n,v:s.poke(s.symbols[n],v)

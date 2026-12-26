@@ -37,6 +37,8 @@ struct zoom_view {
     /* Scaler: off for a message, off for good while our frame stayed, off for another picture, still pictures. */
     z72_u32 paused,left,released,stills;
     z72_u32 surface[7],place[2];
+    /* Refreshes without readable registers, or with a picture that is not a known frame; registers in use. */
+    z72_u32 blind,unknown,bank;
 };
 struct zoom_log {
     z72_u32 step,code_check,hooks[ZOOM_SITES];

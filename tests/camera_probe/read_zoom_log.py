@@ -39,6 +39,7 @@ while at < len(lines):
         print(f'frames {v[0]}; latest frame: {STEPS[v[3]]}, seen on the display: {STEPS[v[4]]}')
         print(f'  scaler off before a message {v[5]} times, off for good while our frame stayed {v[6]}, off for another picture {v[7]}; still pictures announced {v[8]}', '(normal when playback starts; otherwise another picture did not replace ours)' if v[6] else '')
         s = v[9:16]
+        if len(v) > 18: print(f'  registers in use {v[20]:08x}; refreshes without readable registers {v[18]}, with a picture that is not a known frame {v[19]}')
         print(f'  displays in use {v[1]:x}; second display {"never" if not v[2] else "shows memory %08x" % v[2]}')
         print(f'  latest frame: format {lo(s[0])} pitch {hi(s[0])} rows {lo(s[2])} shows', pic(hi(s[2]) | lo(s[3]) << 16, hi(s[3]) | lo(s[4]) << 16, v[16], v[17]), f'Y {s[5]:08x} UV {s[6]:08x} word1 {s[1]:08x}')
     elif l.startswith('state='):
