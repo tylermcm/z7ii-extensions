@@ -98,6 +98,93 @@ def read_png(data):
     return [raw[y * (W + 1) + 1:(y + 1) * (W + 1)] for y in range(H)]
 
 
+# value_pictures.c with a synthetic image table; the hash check is Nikon-specific.
+PLACES = r"""
+#define Z72_VALUE_PICTURE_DATA
+#include "feature_labels.h"
+#include "value_pictures.h"
+#include "features.h"
+static struct z72_icon_resource table[0x1600];
+#undef Z72_FACTORY_ICON_TABLE
+#define Z72_FACTORY_ICON_TABLE table
+#define z72_picture_hash(p) ((void)(p),want->hash)
+#include "value_pictures.c"
+__attribute__((visibility("default"))) void t_setup(unsigned char *image,unsigned length,unsigned limit)
+{
+    for (u32 i=0;i<SOURCE_COUNT;++i)
+        table[z72_picture_sources[i].image]=(struct z72_icon_resource){MASK_FLAGS,z72_picture_sources[i].bytes,{0,0},image+i*length};
+    z72_value_pictures_bind(1000,limit);
+}
+__attribute__((visibility("default"))) unsigned t_length(unsigned i) { return i<SOURCE_COUNT ? z72_picture_sources[i].bytes : 0; }
+__attribute__((visibility("default"))) unsigned t_places(void) { return z72_value_picture_resources.icons; }
+__attribute__((visibility("default"))) unsigned t_count(void) { return Z72_PICTURE_COUNT; }
+__attribute__((visibility("default"))) unsigned t_id(unsigned p) { return z72_value_picture_id(p); }
+__attribute__((visibility("default"))) const unsigned char *t_image(unsigned i) { return images[i].data; }
+"""
+
+
+class ValuePicturePlaceTests(unittest.TestCase):
+    """More pictures than places: the first ones shown get them, for good."""
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        temp = Path(cls.temp.name)
+        (temp / 'harness.c').write_text(PLACES, encoding='ascii')
+        (temp / 'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 1\n', encoding='ascii')
+        sdk = ['-I' + str(ROOT / 'extensions/sdk' / d)
+               for d in ('abi', 'menu', 'movie', 'settings', 'playback', 'display', 'network', 'storage')]
+        subprocess.run([*compiler(), '-shared', '-O2', '-fPIC', '-Wno-int-to-pointer-cast', '-Wno-pointer-to-int-cast',
+                        *sdk, '-iquote', str(ROOT / 'extensions/sdk/core'),  # glibc has a <features.h> too
+                        '-iquote', str(temp), '-o', str(temp / 'places.so'), str(temp / 'harness.c'),
+                        str(MENU / 'value_picture_codec.c')], check=True)
+        cls.lib = ctypes.CDLL(str(temp / 'places.so'))
+        cls.lib.t_image.restype = ctypes.c_void_p
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def bind(self, limit):
+        lengths = []
+        while self.lib.t_length(len(lengths)):
+            lengths.append(self.lib.t_length(len(lengths)))
+        size = max(lengths)
+        # Every source gets its own shade, so composed pictures differ.
+        images = [png([bytes([20 + 5 * i]) * W] * H, level=9).ljust(size, b'\0') for i in range(len(lengths))]
+        self.assertTrue(all(len(i) == size for i in images))
+        self.sources = ctypes.create_string_buffer(b''.join(images))
+        self.lib.t_setup(self.sources, size, limit)
+
+    def shown(self, place):
+        return ctypes.string_at(self.lib.t_image(place), PNG_BYTES)
+
+    def test_places_go_to_the_first_pictures_shown(self):
+        self.bind(1000 + 3)
+        self.assertEqual(self.lib.t_places(), 3)
+        order = [30, 2, 17]
+        self.assertEqual([self.lib.t_id(p) for p in order], [1000, 1001, 1002])
+        before = [self.shown(i) for i in range(3)]
+        for data in before:
+            read_png(data)
+        self.assertEqual([self.lib.t_id(p) for p in (0, 5, 29)], [0, 0, 0])       # text instead
+        self.assertEqual([self.lib.t_id(p) for p in order], [1000, 1001, 1002])  # kept
+        self.assertEqual([self.shown(i) for i in range(3)], before)              # never redrawn
+
+    def test_every_picture_fits_when_there_is_room(self):
+        count = self.lib.t_count()
+        self.bind(5000)
+        self.assertEqual(self.lib.t_places(), count)
+        self.assertEqual([self.lib.t_id(p) for p in reversed(range(count))], [1000 + i for i in range(count)])
+        self.assertEqual(self.lib.t_id(count), 0)
+
+    def test_no_room_means_text(self):
+        for limit in (0, 999, 1000):
+            with self.subTest(limit=limit):
+                self.bind(limit)
+                self.assertEqual(self.lib.t_places(), 0)
+                self.assertEqual(self.lib.t_id(0), 0)
+
+
 class ValuePictureCodecTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

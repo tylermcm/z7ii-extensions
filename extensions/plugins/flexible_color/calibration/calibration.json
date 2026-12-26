@@ -11514,6 +11514,491 @@
         "max_deltaE76": 7.2584580909617955,
         "samples": 2050
       }
+    },
+    {
+      "frame": "DSC_5727",
+      "exposure": 17724,
+      "np3": "R7-KodarkG200.NP3",
+      "np3_bytes": 978,
+      "np3_fnv1a": "c0b8ed19",
+      "np3_sha256": "899d4ecf0d048cbf7b50409c6eb21b9ede1ac268f10496d4298b97542c71bbd0",
+      "rgb": [
+        [
+          62,
+          113,
+          140,
+          126,
+          87,
+          50,
+          20,
+          -6,
+          -28
+        ],
+        [
+          143,
+          150,
+          133,
+          52,
+          11,
+          -7,
+          -18,
+          -25,
+          -32
+        ],
+        [
+          130,
+          135,
+          49,
+          -90,
+          -150,
+          -154,
+          -128,
+          -86,
+          -41
+        ]
+      ],
+      "cpxs": [
+        [
+          -24,
+          -79,
+          -37,
+          10
+        ],
+        [
+          -7,
+          34,
+          8,
+          -9
+        ],
+        [
+          -15,
+          -30,
+          12,
+          8
+        ],
+        [
+          -28,
+          -3,
+          -3,
+          3
+        ],
+        [
+          -2,
+          35,
+          39,
+          -20
+        ],
+        [
+          -10,
+          -48,
+          -22,
+          18
+        ]
+      ],
+      "training_samples": 6158,
+      "heldout_camera": {
+        "mean_deltaE76": 6.180758564138401,
+        "rms_deltaE76": 6.715885767622191,
+        "p95_deltaE76": 10.173444356897651,
+        "max_deltaE76": 18.84217286182131,
+        "samples": 2071
+      },
+      "heldout_estimated_photo": {
+        "mean_deltaE76": 3.5384483483536546,
+        "rms_deltaE76": 4.032293269177119,
+        "p95_deltaE76": 6.7363184553176545,
+        "max_deltaE76": 17.438065596786323,
+        "samples": 2071
+      },
+      "heldout_estimated_preview": {
+        "mean_deltaE76": 3.540106497735912,
+        "rms_deltaE76": 4.034175188337516,
+        "p95_deltaE76": 6.734226250798906,
+        "max_deltaE76": 17.45974484639577,
+        "samples": 2071
+      },
+      "source_frames": [
+        "DSC_5726",
+        "DSC_5727"
+      ],
+      "method": "R1 plus 70% of regularized colour-weighted residual fit, RGB/CPXS change bounded by 64/32 before scaling.",
+      "previous_measurement": {
+        "mean_deltaE76": 14.33531234075656,
+        "rms_deltaE76": 15.586276151657499,
+        "p95_deltaE76": 21.901926192925796,
+        "max_deltaE76": 26.30153171947825,
+        "samples": 2043
+      }
+    },
+    {
+      "frame": "DSC_6989",
+      "np3": "filmic_fabio.NP3",
+      "picture_control": "filmic_fabio",
+      "np3_bytes": 978,
+      "np3_fnv1a": "4aeed14e",
+      "np3_sha256": "6a5669cd84f0f3ec5351b7fb2c9e5d6ee661cb1ffdf03b16d7ef017d1a1fddee",
+      "rgb": [
+        [
+          226,
+          210,
+          168,
+          103,
+          53,
+          18,
+          -6,
+          -24,
+          -39
+        ],
+        [
+          252,
+          234,
+          198,
+          97,
+          30,
+          -10,
+          -32,
+          -44,
+          -53
+        ],
+        [
+          203,
+          215,
+          196,
+          159,
+          113,
+          69,
+          30,
+          -4,
+          -36
+        ]
+      ],
+      "cpxs": [
+        [
+          -13,
+          -20,
+          10,
+          4
+        ],
+        [
+          -12,
+          -8,
+          1,
+          1
+        ],
+        [
+          -13,
+          -17,
+          28,
+          4
+        ],
+        [
+          -15,
+          -7,
+          -8,
+          -4
+        ],
+        [
+          -26,
+          0,
+          -39,
+          -9
+        ],
+        [
+          -8,
+          -17,
+          -39,
+          1
+        ]
+      ],
+      "training_samples": 6186,
+      "heldout_camera": {
+        "mean_deltaE76": 8.687601367381824,
+        "rms_deltaE76": 9.447313605079913,
+        "p95_deltaE76": 14.19809814427546,
+        "max_deltaE76": 26.204252852683904,
+        "samples": 2169
+      },
+      "heldout_estimated_photo": {
+        "mean_deltaE76": 2.895305843706954,
+        "rms_deltaE76": 3.5067169924542916,
+        "p95_deltaE76": 5.977175202330475,
+        "max_deltaE76": 21.345701024675957,
+        "samples": 2169
+      },
+      "heldout_estimated_preview": {
+        "mean_deltaE76": 2.891082919491466,
+        "rms_deltaE76": 3.5029915735746346,
+        "p95_deltaE76": 5.98591302900198,
+        "max_deltaE76": 21.43863817287378,
+        "samples": 2169
+      },
+      "verification": {
+        "frame": "DSC_6992",
+        "heldout_camera": {
+          "mean_deltaE76": 2.6749159475962614,
+          "rms_deltaE76": 3.0356951569420634,
+          "p95_deltaE76": 5.065404673518252,
+          "max_deltaE76": 17.879499448654016,
+          "samples": 2162
+        }
+      }
+    },
+    {
+      "frame": "DSC_6990",
+      "np3": "vitalityfilm.NP3",
+      "picture_control": "mangofilm",
+      "np3_bytes": 392,
+      "np3_fnv1a": "b81784cc",
+      "np3_sha256": "aa0cf532ddd0012e7967ddd816833e5184ac26365a9647bd6649010b173942e7",
+      "rgb": [
+        [
+          138,
+          101,
+          57,
+          23,
+          2,
+          -9,
+          -14,
+          -16,
+          -17
+        ],
+        [
+          178,
+          151,
+          103,
+          37,
+          -2,
+          -21,
+          -29,
+          -31,
+          -31
+        ],
+        [
+          86,
+          77,
+          71,
+          64,
+          50,
+          33,
+          17,
+          3,
+          -11
+        ]
+      ],
+      "cpxs": [
+        [
+          29,
+          20,
+          -3,
+          -2
+        ],
+        [
+          25,
+          79,
+          16,
+          5
+        ],
+        [
+          3,
+          -9,
+          9,
+          0
+        ],
+        [
+          -7,
+          17,
+          4,
+          3
+        ],
+        [
+          -43,
+          -12,
+          -3,
+          0
+        ],
+        [
+          -12,
+          -1,
+          0,
+          0
+        ]
+      ],
+      "training_samples": 6523,
+      "heldout_camera": {
+        "mean_deltaE76": 6.518841175078775,
+        "rms_deltaE76": 7.43562187861408,
+        "p95_deltaE76": 12.395840686062227,
+        "max_deltaE76": 26.475248131637155,
+        "samples": 2200
+      },
+      "heldout_estimated_photo": {
+        "mean_deltaE76": 2.997585420286649,
+        "rms_deltaE76": 3.535741273170317,
+        "p95_deltaE76": 6.330175666330905,
+        "max_deltaE76": 16.196337842145375,
+        "samples": 2200
+      },
+      "heldout_estimated_preview": {
+        "mean_deltaE76": 2.998795062117158,
+        "rms_deltaE76": 3.5387659926022943,
+        "p95_deltaE76": 6.3256330682750646,
+        "max_deltaE76": 16.33565448954242,
+        "samples": 2200
+      },
+      "verification": {
+        "frame": "DSC_6991",
+        "heldout_camera": {
+          "mean_deltaE76": 3.714349388833553,
+          "rms_deltaE76": 4.493582000865123,
+          "p95_deltaE76": 8.19528076462012,
+          "max_deltaE76": 20.862983314802626,
+          "samples": 2160
+        }
+      }
+    },
+    {
+      "np3": "PORTRA-400.NP3",
+      "picture_control": "PORTRA-400",
+      "np3_bytes": 978,
+      "np3_fnv1a": "fe36f796",
+      "np3_sha256": "f69148f0c4f24974679458b57d8d1ba14316cb262bda04e2b0935dce96e55d68",
+      "rgb": [
+        [
+          390,
+          362,
+          285,
+          159,
+          31,
+          -42,
+          -77,
+          -92,
+          -101
+        ],
+        [
+          379,
+          369,
+          324,
+          183,
+          39,
+          -44,
+          -85,
+          -104,
+          -115
+        ],
+        [
+          109,
+          182,
+          202,
+          125,
+          45,
+          -2,
+          -31,
+          -47,
+          -61
+        ]
+      ],
+      "cpxs": [
+        [
+          -80,
+          -73,
+          -108,
+          -93
+        ],
+        [
+          -3,
+          7,
+          18,
+          -1
+        ],
+        [
+          -46,
+          -14,
+          22,
+          5
+        ],
+        [
+          -17,
+          -22,
+          -40,
+          -32
+        ],
+        [
+          -2,
+          10,
+          20,
+          1
+        ],
+        [
+          12,
+          8,
+          9,
+          10
+        ]
+      ],
+      "frame": "DSC_7058",
+      "capture_shutter_count": 18969,
+      "training_samples": 6552,
+      "applied_correction_fraction": 0.7,
+      "heldout_r1_camera": {
+        "mean_deltaE76": 6.094744929562511,
+        "rms_deltaE76": 6.69087672745664,
+        "p95_deltaE76": 10.642149947547386,
+        "max_deltaE76": 15.224774608487936,
+        "samples": 2195
+      },
+      "heldout_estimated_photo": {
+        "mean_deltaE76": 3.578592348551961,
+        "rms_deltaE76": 3.8403015809242835,
+        "p95_deltaE76": 6.146723674272636,
+        "max_deltaE76": 9.618202635439141,
+        "samples": 2195
+      },
+      "heldout_estimated_preview": {
+        "mean_deltaE76": 3.5812630823272062,
+        "rms_deltaE76": 3.840734188814233,
+        "p95_deltaE76": 6.13791512306992,
+        "max_deltaE76": 9.558491318145487,
+        "samples": 2195
+      },
+      "mean_lab_difference_r1": [
+        0.3356874908060216,
+        0.3733073347064979,
+        -4.677726365646319
+      ],
+      "mean_lab_difference_estimated_r2": [
+        0.3605903490143483,
+        -0.18628450070138647,
+        -1.4584240898002523
+      ],
+      "verification": {
+        "frame": "DSC_7059",
+        "capture_shutter_count": 18970,
+        "heldout_camera": {
+          "mean_deltaE76": 3.7699421154183135,
+          "rms_deltaE76": 4.060984149866772,
+          "p95_deltaE76": 6.42975606674976,
+          "max_deltaE76": 8.96225786040395,
+          "samples": 2090
+        },
+        "all_flat_camera": {
+          "mean_deltaE76": 3.7946503161434646,
+          "rms_deltaE76": 4.08324425261933,
+          "p95_deltaE76": 6.43767183934377,
+          "max_deltaE76": 9.504800655142665,
+          "samples": 8432
+        },
+        "mean_lab_difference": [
+          -0.5518838972311891,
+          -0.3108949351155548,
+          -1.7546551578179492
+        ],
+        "median_lab_difference": [
+          -0.81446680157201,
+          -0.18916455997974846,
+          -1.7603304430843556
+        ],
+        "nx_studio_reference_pixel_sha256": "6bb85c64539a6e2da1f1dbde2395a0e6b7ecb1a072c2bf74e6a9fbcb006929c2"
+      }
     }
   ]
 }

@@ -5,19 +5,18 @@
 #include "movie_menu.h"
 #include "movie_options.h"
 #include "menu_placement.h"
-#include "menu_help.h"
 
 typedef z72_u32 u32;
 enum {
     MOVIE_HEADER=0xb1852724u, MOVIE_PAGE=0xb2bb9d88u,
-    STOCK_ROWS=29, INSERT_ROW=7,
+    STOCK_ROWS=29, EXTRA_ROWS=8, INSERT_ROW=7,
     ROOT_EVENTS=58
 };
 
 /* The root rows and event maps live until power-off. */
 static struct {
-    u32 rows[STOCK_ROWS+Z72_FEATURE_COUNT][7],maps[STOCK_ROWS+Z72_FEATURE_COUNT];
-    u32 events[Z72_FEATURE_COUNT][ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS][4];
+    u32 rows[STOCK_ROWS+EXTRA_ROWS][7],maps[STOCK_ROWS+EXTRA_ROWS];
+    u32 events[EXTRA_ROWS][ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS][4];
     u32 added;
 } movie;
 
@@ -33,6 +32,7 @@ int z72_movie_menu_prepare(struct z72_menu_page *first)
      * the group's top or bottom boundary). */
     movie.added=z72_placement_count(Z72_HOST_MOVIE);
     if (!movie.added) return 1;
+    if (movie.added>EXTRA_ROWS) return 0;
     const u32 *root=(const u32 *)MOVIE_HEADER;
     if (Z72_SWITCH_WORD(MOVIE_PAGE)!=0xfd0002u || Z72_SWITCH_WORD(MOVIE_PAGE+0x28)!=MOVIE_HEADER ||
         root[3]!=0x11766f68u || root[4]!=0x1178a3acu || root[5]!=0x8001du ||
@@ -57,15 +57,15 @@ int z72_movie_menu_prepare(struct z72_menu_page *first)
             u32 *event=movie.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {
                 event[1]=(u32)s->open;
+                event[2]=0;
                 event[3]=0x430u;
             }
         }
-        if (s->help) z72_menu_help_routes(movie.events[i],ROOT_EVENTS,ROOT_EVENTS+Z72_HELP_EXTRA_EVENTS);
         movie.maps[row]=(u32)movie.events[i];
     }
     /* Children open through the setup menu's choice slot: the former type-2
      * ID 1088 resolves into the playback Picture Control text table. */
-    struct z72_menu_page entry=z72_placement_bind(Z72_HOST_MOVIE,movie.rows,z72_setup_menu_open);
+    struct z72_menu_page entry=z72_placement_bind(Z72_HOST_MOVIE,movie.rows,movie.maps,ROOT_EVENTS,z72_setup_menu_open);
     if (!first->header) *first=entry;
     return 1;
 }

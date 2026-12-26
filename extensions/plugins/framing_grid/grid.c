@@ -122,7 +122,8 @@ static void observe_packet(enum z72_display_channel channel,void *message)
     if (!count || count>5 || !ram(batch[1],count*8)) return;
     const u32 *entries=(const u32 *)batch[1];
     u32 style=grid_style();
-    if (channel==Z72_DISPLAY_SECONDARY && command==0x42060004u) {
+    if (channel==Z72_DISPLAY_SECONDARY &&
+        z72_settled_output()==(command==0x42062004u ? Z72_EVF_OUTPUT : Z72_LCD_OUTPUT)) {
         u32 local=z72_lcd_grid_style(z72_lcd_preset_overlays());
         if (local!=Z72_LCD_GRID_FOLLOW) style=local;
     }
@@ -138,28 +139,32 @@ static void before_live(void)
     grid_guides_update();
 }
 
-/* The page overrides only LCD layer 4. Regenerate its packet when either
- * the style or the viewport changes, even when native d12 is disabled. */
+/* Each output owns its layer 4. Restore the native style on that same
+ * output when the user changes to a page that follows d12. */
 static int update_preset_grid(void)
 {
-    static u32 last_style=Z72_LCD_GRID_FOLLOW,last_origin,last_size;
+    static struct layer { u32 style,origin,size; } layers[2]={
+        {.style=Z72_LCD_GRID_FOLLOW},{.style=Z72_LCD_GRID_FOLLOW}
+    };
+    u32 output=z72_settled_output();
+    if (!output || (output_before&7u)!=output ||
+        output_before!=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)) return 0;
+    struct layer *last=&layers[output==Z72_EVF_OUTPUT];
     u32 style=z72_lcd_grid_style(z72_lcd_preset_overlays());
     int owned=style!=Z72_LCD_GRID_FOLLOW;
-    if (!owned && last_style==style) return 0;
-    if ((output_before&7u)!=1 || output_before!=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS) ||
-        Z72_DISPLAY_BYTE(0xb180854cu)) return owned;
+    if (!owned && last->style==style) return 0;
     u32 origin=Z72_DISPLAY_WORD(0xb23cd1d0u),size=Z72_DISPLAY_WORD(0xb23cd1d4u);
     u32 enabled=owned ? style!=GRID_OFF : CALL(0x1063c7d5u,u32,u32)(0x112d)==1;
-    u32 visible=!!CALL(0x10636669u,u32,u32,u32)(1,4);
-    if (enabled!=visible || (enabled && (last_style!=style || last_origin!=origin || last_size!=size))) {
-        if (CALL(0x10631947u,u32,void)()!=1 || CALL(0x106316d5u,u32,void)()!=1 ||
-            Z72_DISPLAY_WORD(0xb1d17df0u) || z72_display_work_pending() ||
+    u32 visible=!!CALL(0x10636669u,u32,u32,u32)(output,4);
+    if (enabled!=visible || (enabled && (last->style!=style || last->origin!=origin || last->size!=size))) {
+        if (CALL(0x10631947u,u32,void)()!=output || CALL(0x106316d5u,u32,void)()!=output ||
+            z72_settled_output()!=output || z72_display_work_pending() ||
             !CALL(0x105afeebu,u32,void)() || CALL(0x106200e7u,u32,void)() ||
             CALL(0x1061dd6du,u32,u32)(0x2b) || CALL(0x1061dd6du,u32,u32)(0x89) ||
-            (enabled && !CALL(0x105afe6du,u32,u32)(0)) ||
-            (enabled!=visible && !CALL(0x1063644bu,u32,u32,u32,u32)(1,4,enabled))) return owned;
+            (enabled && !CALL(0x105afe6du,u32,u32)(output==Z72_LCD_OUTPUT ? 0u : 2u)) ||
+            (enabled!=visible && !CALL(0x1063644bu,u32,u32,u32,u32)(output,4,enabled))) return owned;
     }
-    last_style=style; last_origin=origin; last_size=size;
+    last->style=style; last->origin=origin; last->size=size;
     return owned;
 }
 

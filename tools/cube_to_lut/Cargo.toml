@@ -1,0 +1,13 @@
+[package]
+name = "cube-to-lut"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tempfile = "3.27.0"
+
+[target.'cfg(windows)'.dependencies]
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["file-dialog", "textbox"] }
+
+[profile.release]
+strip = true

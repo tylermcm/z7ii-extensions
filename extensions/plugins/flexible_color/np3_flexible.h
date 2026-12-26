@@ -2,7 +2,7 @@
 #ifndef Z72_NP3_FLEXIBLE_H
 #define Z72_NP3_FLEXIBLE_H
 
-/* NP3 0310 parameter decoding only; this does not apply a picture control. */
+/* Decode 0310 Flexible Color fields and the shared NP3 metadata and curve. */
 #define Z72_NP3_FLEXIBLE_BASE 0x0020u
 #define Z72_NP3_FLEXIBLE_VALUES 41u
 #define Z72_NP3_COMMON_FIELDS 21u
@@ -37,6 +37,7 @@ struct z72_np3_flexible {
     unsigned int has_curve;
     unsigned char curve_header[64];
     unsigned short curve[Z72_NP3_CURVE_KNOTS];
+    unsigned int is_legacy;
 };
 
 static inline unsigned int z72_np3_be16(const unsigned char *p)
@@ -87,13 +88,11 @@ static inline int z72_np3_values_valid(const int *values)
            values[40] >= -100 && values[40] <= 100;
 }
 
-/* All input bytes must be readable. Unknown TLVs are bounded and skipped.
- * Version, base and every Flexible Color extension field are mandatory;
- * common fields and the custom curve may be absent. The output is unchanged
- * on any error, including malformed trailing records. */
+/* Unknown TLVs are bounded and skipped. The 0300 parameters are decoded by
+ * the camera. For 0310 the Flexible Color extension fields are mandatory. */
 static inline enum z72_np3_flexible_status z72_np3_parse(
     const unsigned char *data, unsigned int size, struct z72_np3_flexible *output,
-    unsigned int additional_base)
+    unsigned int additional_base, int allow_legacy)
 {
     struct z72_np3_flexible parsed;
     unsigned char *clear = (unsigned char *)&parsed;
@@ -135,8 +134,10 @@ static inline enum z72_np3_flexible_status z72_np3_parse(
         if (tag == 0x100u) {
             if (length != 4u)
                 return Z72_NP3_FIELD;
-            if (p[0] != '0' || p[1] != '3' || p[2] != '1' || p[3] != '0')
+            if (p[0] != '0' || p[1] != '3' || p[3] != '0' ||
+                (p[2] != '1' && (!allow_legacy || p[2] != '0')))
                 return Z72_NP3_VERSION;
+            parsed.is_legacy = p[2] == '0';
         } else if (tag == 0x200u) {
             if (length != 20u)
                 return Z72_NP3_FIELD;
@@ -146,15 +147,9 @@ static inline enum z72_np3_flexible_status z72_np3_parse(
             if (length != 2u)
                 return Z72_NP3_FIELD;
             parsed.base = (unsigned short)z72_np3_be16(p);
-            if (parsed.base != Z72_NP3_FLEXIBLE_BASE &&
-                (!additional_base || parsed.base != additional_base))
-                return Z72_NP3_BASE;
         } else if (bit && tag >= 0x400u && tag <= 0x1800u) {
             unsigned int index = (tag >> 8) - 4u;
             if (length != 2u)
-                return Z72_NP3_FIELD;
-            /* Filter-effect and toning enum fields legally have divisor 0. */
-            if (tag != 0x400u && tag != 0xc00u && tag != 0xd00u && !p[1])
                 return Z72_NP3_FIELD;
             parsed.common[index][0] = p[0];
             parsed.common[index][1] = p[1];
@@ -192,10 +187,20 @@ static inline enum z72_np3_flexible_status z72_np3_parse(
                 parsed.curve[i] = (unsigned short)z72_np3_be16(p + 64 + i * 2u);
         }
     }
-    if ((seen & 0xff000005u) != 0xff000005u)
+    unsigned int required = parsed.is_legacy ? 5u : 0xff000005u;
+    if ((seen & required) != required)
         return Z72_NP3_MISSING;
-    if (!z72_np3_values_valid(parsed.values))
-        return Z72_NP3_FIELD;
+    if (!parsed.is_legacy) {
+        if (parsed.base != Z72_NP3_FLEXIBLE_BASE &&
+            (!additional_base || parsed.base != additional_base))
+            return Z72_NP3_BASE;
+        /* Filter-effect and toning enum fields legally have divisor 0. */
+        for (i = 1; i < Z72_NP3_COMMON_FIELDS; ++i)
+            if (i != 8 && i != 9 && (parsed.common_present & (1u << i)) && !parsed.common[i][1])
+                return Z72_NP3_FIELD;
+        if (!z72_np3_values_valid(parsed.values))
+            return Z72_NP3_FIELD;
+    }
     for (i = 0; i < sizeof(parsed); ++i)
         ((unsigned char *)output)[i] = clear[i];
     return Z72_NP3_OK;
@@ -204,7 +209,7 @@ static inline enum z72_np3_flexible_status z72_np3_parse(
 static inline enum z72_np3_flexible_status z72_np3_flexible_parse(
     const unsigned char *data, unsigned int size, struct z72_np3_flexible *output)
 {
-    return z72_np3_parse(data, size, output, 0);
+    return z72_np3_parse(data, size, output, 0, 0);
 }
 
 #endif

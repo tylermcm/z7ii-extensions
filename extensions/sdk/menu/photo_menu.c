@@ -3,17 +3,16 @@
 #include "feature_labels.h"
 #include "setup_switch.h"
 #include "menu_placement.h"
-#include "menu_help.h"
 
 typedef z72_u32 u32;
 enum {
-    HEADER=0xb18556dcu, PAGE=0xb2bb7e14u, STOCK_ROWS=36, EVENTS=107,
+    HEADER=0xb18556dcu, PAGE=0xb2bb7e14u, STOCK_ROWS=36, EXTRA_ROWS=32, EVENTS=107,
     LAST_MAP=0x118707f4u, FIRST_ID=0x3320u
 };
 
 static struct {
-    u32 rows[STOCK_ROWS+Z72_FEATURE_COUNT][7],maps[STOCK_ROWS+Z72_FEATURE_COUNT];
-    u32 events[Z72_FEATURE_COUNT][EVENTS+Z72_HELP_EXTRA_EVENTS][4],added;
+    u32 rows[STOCK_ROWS+EXTRA_ROWS][7],maps[STOCK_ROWS+EXTRA_ROWS];
+    u32 events[EXTRA_ROWS][EVENTS+Z72_HELP_EXTRA_EVENTS][4],added;
 } photo;
 
 static void copy(void *dst,const void *src,u32 bytes)
@@ -25,6 +24,7 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
 {
     photo.added=z72_placement_count(Z72_HOST_PHOTO);
     if (!photo.added) return 1;
+    if (photo.added>EXTRA_ROWS) return 0;
 
     const u32 *h=(const u32 *)HEADER;
     if (Z72_SWITCH_WORD(PAGE)!=0x00460002u || Z72_SWITCH_WORD(PAGE+0x28)!=HEADER ||
@@ -50,12 +50,12 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
             u32 *event=photo.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {
                 event[1]=(u32)s->open;
+                event[2]=0;
                 event[3]=0x430;
             }
         }
-        if (s->help) z72_menu_help_routes(photo.events[i],EVENTS,EVENTS+Z72_HELP_EXTRA_EVENTS);
     }
-    struct z72_menu_page entry=z72_placement_bind(Z72_HOST_PHOTO,photo.rows,open);
+    struct z72_menu_page entry=z72_placement_bind(Z72_HOST_PHOTO,photo.rows,photo.maps,EVENTS,open);
     if (!first->header) *first=entry;
     return 1;
 }

@@ -17,11 +17,21 @@ static int changing;
 static int valid(u32 value) { return value<=AIRCRAFT_WIDE; }
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("AIRDEV",0x31524941u,valid);
 
-static void load(void)
+static int restore(const u32 *words,u32 count)
 {
-    int value=extension_settings_select(&file);
-    pending=saved=value<0 ? 0u : (u32)value;
+    (void)count;
+    if (changing) return 0;
+    if (active) z72_subject_af_set(&aircraft_detector,0);
+    active=0;
+    pending=saved=words[0];
+    return 1;
 }
+
+static const u32 defaults[]={0};
+static const struct extension_settings_profile profiles[]={
+    {.file=&file,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=~0u},
+    {0},
+};
 
 static int remember(u32 value)
 {
@@ -84,17 +94,16 @@ static int leave(void)
 static void update(void)
 {
     if (changing) return;
-    if (active && !matches(active)) {
+    int movie=(active || pending) && z72_photo_af_movie();
+    if (active && (movie || !matches(active))) {
         z72_subject_af_set(&aircraft_detector,0);
+        if (movie) pending=active;
         active=0;
-        remember(0);
+        if (!movie) remember(0);
     }
-    if (!pending || Z72_DISPLAY_WORD(0xb25519b8u) || Z72_DISPLAY_WORD(0xb202f728u)!=0xb1821b1cu ||
-        !CALL(0x1052336bu,u32,void)()) return;
-    if (!matches(pending) || z72_photo_af_selected_target()) {
-        pending=0;
-        remember(0);
-    } else if (z72_subject_af_prepare()) {
+    if (!pending || movie || !z72_photo_af_live_ready() ||
+        !matches(pending) || z72_photo_af_selected_target()) return;
+    if (z72_subject_af_prepare()) {
         active=pending;
         pending=0;
         z72_subject_af_set(&aircraft_detector,native_area(active));
@@ -154,7 +163,9 @@ static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),fo
 static const struct z72_menu_resources resources={
     .labels=3,.label=label,.icons=4,.images=images,.bind=bind,.menu_font=&font
 };
+extern const struct z72_diagnostics_source z72_aircraft_timing;
 __attribute__((visibility("hidden"))) const struct z72_feature z72_aircraft_af={
+    .diagnostics=&z72_aircraft_timing,
     .resources=&resources,.photo_af=areas,.subject_af=&aircraft_detector,.prepare_hooks=register_subject,
-    .load_settings=load,.update_live=update
+    .settings_profiles=profiles,.update_live=update
 };

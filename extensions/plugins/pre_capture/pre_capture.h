@@ -5,9 +5,16 @@
 #include "features.h"
 #include "extension_settings.h"
 
-enum { PRE_TYPE_RAW_JPEG, PRE_TYPE_JPEG };
-enum { PRE_TYPE_SHIFT=4, PRE_SWITCH_ON=1u<<5 };
-enum { PRE_DEFAULT_OPTIONS=3u|(2u<<2)|(PRE_TYPE_JPEG<<PRE_TYPE_SHIFT) };
+enum { PRE_TYPE_RAW_JPEG, PRE_TYPE_JPEG, PRE_TYPE_RAW };
+/* The switch and JPEG bits retain their existing PREDEV.CFG positions. */
+enum { PRE_JPEG_BIT=1u<<4, PRE_SWITCH_ON=1u<<5, PRE_RAW_BIT=1u<<6 };
+enum { PRE_TYPE_BITS=PRE_JPEG_BIT|PRE_RAW_BIT, PRE_DEFAULT_OPTIONS=3u|(2u<<2)|PRE_JPEG_BIT };
+
+static inline z72_u32 pre_capture_option_type(z72_u32 options)
+{
+    if (options&PRE_RAW_BIT) return PRE_TYPE_RAW;
+    return options&PRE_JPEG_BIT ? PRE_TYPE_JPEG : PRE_TYPE_RAW_JPEG;
+}
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_pre_capture_menu;
 

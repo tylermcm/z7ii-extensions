@@ -28,13 +28,15 @@ STOCK_EVENTS = [(0x24f, 0x1063aec5, 0, 1), (0x250, 0x1063aec7, 0x1063af65, 0x430
                 (0x270, 0x1063aec3, 0x1063af51, 0x430), (0x271, 0x1063aec1, 0x1063af55, 0x431),
                 (0x27d, YES | 1, 0, 0x431), (0x252, 0x1063af3b, 0x1063af95, 0x430), (0x2cc, 0x106cab1b, 0, 0x430),
                 (0x2cf, 0, 0, 0x431), (0x31a, 0, 0, 0x430)]
-DEFAULTS = [16 | 32 | 15, 255 | (5 << 8), 7, 255 | (5 << 8) | (1 << 11), 255 | (5 << 8) | (1 << 12)]
+PAGES = [255 | (5 << 8), 15, 255 | (5 << 8) | (1 << 11), 255 | (5 << 8) | (1 << 12)]
+DEFAULTS, EVF_DEFAULTS = [16 | 32 | 15] + PAGES, [16 | 15] + PAGES  # monitor, viewfinder
+EVF = 1 << 8  # test_call operations on the viewfinder's record
 
 FIXTURE = r'''#include "features.h"
 #include "f2_menu.h"
 #include "extension_settings.h"
 #include "disp.h"
-z72_u32 resets[2],saves[64][2],save_count,targets[Z72_F2_BUTTONS],record[8],record_count,stored,changed;
+z72_u32 resets[2],saves[64][2],save_count,targets[Z72_F2_BUTTONS],record[8],record_count,evf_record[8],evf_count,stored,changed;
 z72_u32 fail_at,write_count,fail_restore,values[2],commits,snapshot_count,reenter,reenter_result;
 static int write_ok(void) {
     ++write_count;
@@ -55,22 +57,24 @@ static int reset_value(z72_u32 index,enum z72_reset_phase phase,z72_u32 *state) 
 }
 static int reset0(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(0,phase,state); }
 static int reset1(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(1,phase,state); }
-static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action,.reset_custom=disp_reset_custom},f2={.reset_custom=reset1};
+static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action,.reset_custom=disp_reset_monitor},f2={.reset_custom=reset1};
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset;
 const struct z72_feature *const z72_feature_registry[]={&f0,&f1,&f2,&z72_custom_reset};
 z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid v)
 {
-    (void)s;
-    if (!record_count || !v(record,record_count)) return 0;
-    for (z72_u32 i=0;i<record_count && i<n;++i) w[i]=record[i];
-    return record_count;
+    /* EVFDISP.CFG has its own magic; everything else is the monitor's record. */
+    const int evf=s->magic==0x31445645u;
+    const z72_u32 *from=evf ? evf_record : record,count=evf ? evf_count : record_count;
+    if (!count || !v(from,count)) return 0;
+    for (z72_u32 i=0;i<count && i<n;++i) w[i]=from[i];
+    return count;
 }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v)
 {
-    (void)s;
+    const int evf=s->magic==0x31445645u;
     if (!v(w,n) || (fail_at && !write_ok())) return 0;
-    for (z72_u32 i=0;i<n;++i) record[i]=w[i];
-    record_count=n; ++stored; return 1;
+    for (z72_u32 i=0;i<n;++i) (evf ? evf_record : record)[i]=w[i];
+    *(evf ? &evf_count : &record_count)=n; ++stored; return 1;
 }
 /* v0.33.1 page memory (DISPPAGE.CFG): no saved page in these checks. */
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
@@ -81,13 +85,19 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
     (void)c;
     if (op==0) return z72_custom_reset.prepare_hooks();
     if (op==1) { z72_custom_reset.install_hooks(); return 0; }
-    if (op==2) { disp_load(); return 0; }
-    if (op==3) return disp_customized();
-    if (op==4) return disp_stock(a);
-    if (op==5) { z72_u32 state[Z72_RESET_WORDS]; return disp_reset_custom(Z72_RESET_APPLY,state); }
-    if (op==6) return disp_components(a);
-    if (op==7) return disp_settings();
-    if (op==8) return disp_save_components(a,b);
+    const enum disp_target target=op>>8 ? DISP_EVF : DISP_LCD;
+    op&=255;
+    if (op==2) { disp_load(target); return 0; }
+    if (op==3) return disp_customized(target);
+    if (op==4) return disp_stock(target,a);
+    if (op==5) {
+        z72_u32 state[Z72_RESET_WORDS];
+        return target==DISP_EVF ? disp_reset_viewfinder(Z72_RESET_APPLY,state) : disp_reset_monitor(Z72_RESET_APPLY,state);
+    }
+    if (op==6) return disp_components(target,a);
+    if (op==7) return disp_settings(target);
+    if (op==8) return disp_save_components(target,a,b);
+    if (op==9) return disp_save_flags(target,a);
     return 1;
 }
 z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
@@ -142,6 +152,7 @@ class NativeOptionsTests(unittest.TestCase):
         # Stand-in for Nikon's Yes handler: adds r0,r0,r3; bx lr (returns a+d).
         self.uc.mem_write(YES, struct.pack('<HH', 0x18c0, 0x4770))
         self.op(2)
+        self.op(EVF | 2)
 
     def write(self, address, *words):
         self.uc.mem_write(address, struct.pack('<'+'I'*len(words), *words))
@@ -275,7 +286,7 @@ class NativeOptionsTests(unittest.TestCase):
         self.assertEqual(self.op(3), 0)
 
     def test_old_master_on_record_keeps_pages_and_reset_restores(self):
-        upstream = [16 | 15, 255 | (5 << 8), 7, (5 << 8) | (1 << 12), 255 | (1 << 11) | (1 << 13)]
+        upstream = [16 | 15, 255 | (5 << 8), 15, (5 << 8) | (1 << 12), 255 | (1 << 11) | (1 << 13)]
         self.write(self.symbol('record'), *upstream)
         self.write(self.symbol('record_count'), 5)
         self.op(2)
@@ -299,7 +310,7 @@ class NativeOptionsTests(unittest.TestCase):
         self.assertEqual(self.op(7), expected[0])
         self.assertEqual([self.op(6, p) for p in range(4)], expected[1:])
         edited = expected.copy()
-        edited[1] ^= 1
+        edited[1] ^= 1 << 11  # Histogram
         self.assertEqual(self.op(8, 0, edited[1]), 1)
         self.assertEqual(self.read(self.symbol('record_count'))[0], 5)
         self.assertEqual(list(self.read(self.symbol('record'), 5)), edited)
@@ -309,12 +320,19 @@ class NativeOptionsTests(unittest.TestCase):
 
     def test_one_word_master_on_keeps_legacy_pages_through_first_save(self):
         self.load_record([31])
-        self.assert_edit_save_reload([31, 1535, 7, 5376, 10495])
+        self.assert_edit_save_reload([31, 1535, 15, 5376, 10495])
 
     def test_five_word_master_on_keeps_explicit_pages_through_save(self):
-        explicit = [63, 1, 2, 3, 4]
+        explicit = [63, 0, 15, 240 | (1 << 11), 255 | (6 << 8)]  # 6 is the 6x6 grid
         self.load_record(explicit)
         self.assert_edit_save_reload(explicit)
+
+    def test_single_information_switches_show_their_whole_group(self):
+        """Pages saved with the former eight switches: any item keeps its group on."""
+        self.load_record([63, 1 | (1 << 11), 16, 8 | 128, 7])
+        self.assertEqual([self.op(6, p) for p in range(4)], [15 | (1 << 11), 240, 255, 15])
+        self.load_record([63, 255 | (5 << 8), 7, 255 | (5 << 8) | (1 << 11), 255 | (5 << 8) | (1 << 12)])
+        self.assertEqual(self.op(3), 0)  # this fork's former defaults are still the camera's screens
 
     def test_both_supported_master_off_lengths_migrate_and_save_defaults(self):
         for words in ([15], [15, 1, 2, 3, 4]):
@@ -324,16 +342,46 @@ class NativeOptionsTests(unittest.TestCase):
 
     def test_missing_and_invalid_records_use_new_defaults_then_save(self):
         for words in ([], [31, 1], [31, 1, 2], [31, 1, 2, 3],
-                      [31, 1, 2, 3, 4, 5], [16], [64], [63, 1 << 14, 2, 3, 4]):
+                      [31, 1, 2, 3, 4, 5], [16], [64], [63, 1 << 14, 2, 3, 4], [63, 7 << 8, 2, 3, 4]):
             with self.subTest(words=words):
                 self.load_record(words)
                 self.assert_edit_save_reload(DEFAULTS)
 
     def test_one_changed_display_leaves_others_stock(self):
         self.op(2)
-        self.assertEqual(self.op(8, 1, 7 | (1 << 11)), 1)
+        self.assertEqual(self.op(8, 1, 15 | (1 << 11)), 1)
         self.assertEqual(self.op(3), 1)
         self.assertEqual([self.op(4, p) for p in range(4)], [1, 0, 1, 1])
+
+    def test_viewfinder_has_its_own_record_defaults_and_reset(self):
+        self.assertEqual(self.op(EVF | 7), EVF_DEFAULTS[0])
+        self.assertEqual([self.op(EVF | 6, p) for p in range(4)], EVF_DEFAULTS[1:])
+        self.assertEqual([self.op(EVF | 3), self.op(3)], [0, 0])
+        self.assertEqual(self.op(EVF | 8, 2, 240), 1)
+        self.assertEqual([self.op(EVF | 3), self.op(3)], [1, 0])  # the monitor stays stock
+        self.assertEqual([self.op(EVF | 4, p) for p in range(4)], [1, 1, 0, 1])
+        self.assertEqual(self.read(self.symbol('record_count'))[0], 0)
+        self.op(EVF | 2)
+        self.assertEqual(self.op(EVF | 6, 2), 240)
+        self.assertEqual(self.op(5), 1)  # monitor reset: nothing changed there
+        self.assertEqual(self.op(EVF | 3), 1)
+        self.assertEqual(self.op(EVF | 5), 1)
+        self.assertEqual(self.op(EVF | 3), 0)
+        self.assertEqual(list(self.read(self.symbol('evf_record'), 5)), EVF_DEFAULTS)
+
+    def test_viewfinder_never_gets_the_information_display(self):
+        self.assertEqual(self.op(EVF | 9, 16 | 32 | 15), 0)
+        self.assertEqual(self.op(EVF | 7), EVF_DEFAULTS[0])
+        for words in ([16 | 32 | 1, *PAGES], [31]):
+            self.write(self.symbol('evf_record'), *words)
+            self.write(self.symbol('evf_count'), len(words))
+            self.op(EVF | 2)
+            self.assertEqual(self.op(EVF | 3), 0)
+
+    def test_last_page_cannot_be_turned_off(self):
+        self.assertEqual(self.op(EVF | 9, 16), 0)
+        self.assertEqual(self.op(9, 16), 0)
+        self.assertEqual(self.op(9, 16 | 32), 1)  # the information display alone is fine
 
 
 if __name__ == '__main__':

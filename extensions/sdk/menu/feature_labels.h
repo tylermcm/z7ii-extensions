@@ -6,6 +6,8 @@
 #define Z72_FACTORY_LABEL_COUNT 0x9e4u
 #define Z72_FIRST_FEATURE_LABEL (Z72_FACTORY_LABEL_COUNT+1u)
 #define Z72_FACTORY_ICON_COUNT 0x15e4u
+#define Z72_FACTORY_ICON_TABLE 0x110595dcu
+z72_u32 z72_feature_icon_limit(void);
 int z72_feature_labels_install(void);
 
 /* Private rows regenerated from the active page and language. The SDK

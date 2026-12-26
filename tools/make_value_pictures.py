@@ -63,10 +63,9 @@ RECIPES = [
     ('0.7s', '0.7s', [piece(0xa96, 0, 1, x=10), piece(0xa96, 2, x=35), piece(0x120, 1, x=52)]),
     # 0 from Nikon's 0, s from 3s, at the positions of Nikon's 2s/3s.
     ('0s', '0s', [piece(0xe8, 0, x=22), piece(0x120, 1, x=40)]),
-    # Two-digit counts: digit pairs cut from Nikon's 160, 320, 1100, 125 and
+    # Two-digit counts: digit pairs cut from Nikon's 320, 1100, 125 and
     # 140 (Nikon's own step between those two digits), first digit where
     # Nikon's two-digit 15 / 30 / 10 put it.
-    ('16', '16', [piece(0xfd, 0, 1, x=21)]),
     ('32', '32', [piece(0x11c, 0, 1, x=19)]),
     ('11', '11', [piece(0xf1, 0, 1, x=21)]),
     ('12', '12', [piece(0xf3, 0, 1, x=21)]),

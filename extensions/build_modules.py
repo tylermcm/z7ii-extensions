@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import tempfile
+import zlib
 
 if __package__:
     from .tools import inline_hooks, module, wifi_aux
@@ -19,6 +20,7 @@ CORE = (
     "core/card_peer.c",
     "core/photo_capture_hooks.c",
     "core/subject_af.c",
+    "core/subject_af_face.c",
     "core/subject_af_peer.c",
     "core/nef_file.c",
     "core/reference_files.c",
@@ -27,6 +29,7 @@ CORE = (
     "display/display_packets.c",
     "display/color_publisher.c",
     "display/frame_producers.c",
+    "display/focus_feedback.c",
     "display/live_frame.c",
     "display/graphics.c",
     "display/lcd_orientation.c",
@@ -41,6 +44,7 @@ CORE = (
     "menu/raw_input.c",
     "menu/menu_font.c",
     "menu/movie_menu.c",
+    "menu/my_menu.c",
     "menu/photo_menu.c",
     "menu/menu_placement.c",
     "menu/custom_menu.c",
@@ -77,17 +81,35 @@ FEATURES = {
     "z72_open_gate_playback": ("movie_open_gate/playback.c",),
     "z72_movie_bitrate": ("movie_bitrate/bitrate.c", "movie_bitrate/settings.c"),
     "z72_inverted_playback": ("inverted_playback/rotation.c", "inverted_playback/menu.c", "inverted_playback/draw.c"),
+    "z72_burst_playback": ("burst_playback/burst.c",),
     "z72_filtered_playback": ("filtered_playback/catalog.c", "filtered_playback/menu.c", "filtered_playback/settings.c"),
     "z72_portrait_display": ("portrait_display/layout.c", "portrait_display/draw.c",
                              "portrait_display/input.c", "portrait_display/menu.c"),
-    "z72_flexible_color": ("flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c"),
+    "z72_flexible_color": (
+        "flexible_color/catalog.c", "flexible_color/menu.c", "flexible_color/render.c", "live_lut/isp_peer.c",
+        "flexible_color/shooting_menu.c", "flexible_color/lut_menu.c", "live_lut/full_master.c",
+    ),
+    "z72_film_simulation": ("flexible_color/film_menu.c", "live_lut/master_grain.c"),
+    "z72_soft_glow": ("flexible_color/glow_menu.c",),
     "z72_starlight_view": ("starlight_view/boost.c", "starlight_view/menu.c"),
-    "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c"),
+    "z72_pixel_merge": ("pixel_merge/job.c", "pixel_merge/gallery.c", "pixel_merge/menu.c", "pixel_merge/output.c",
+                        # ps_core (advanced DNG formats, see docs/advanced-pixel-shift/CAMERA_INTEGRATION.md)
+                        "pixel_merge/core/ps_common.c", "pixel_merge/core/ps_align.c",
+                        "pixel_merge/core/ps_merge.c", "pixel_merge/core/ps_dng.c",
+                        # lens table: MIT code + CC BY-SA 3.0 data (core/ps_lens_db.h, Lensfun)
+                        "pixel_merge/core/ps_lens.c"),
+    "z72_release_mode": ("release_mode/settings.c",),
+    "z72_shoulder_countdown": ("shoulder_countdown/countdown.c",),
     "z72_pixel_shift": ("pixel_shift/capture.c", "pixel_shift/menu.c", "pixel_shift/nef.c", "pixel_shift/settings.c"),
     "z72_pre_capture": ("pre_capture/capture.c", "pre_capture/menu.c"),
     "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/settings.c"),
+    # The EVF Setup row shares the display editor and live hooks with z72_custom_disp.
+    "z72_custom_evf": (),
+    "z72_lcd_playback": ("lcd_hold/display.c", "lcd_hold/menu.c"),
+    "z72_lcd_menus": (),  # Shares the monitor selector and ON/OFF page with z72_lcd_playback.
     "z72_photo_highlights": ("photo_highlights/display.c", "photo_highlights/menu.c", "photo_highlights/settings.c"),
     "z72_focal_length": ("focal_length/display.c", "focal_length/menu.c"),
+    "z72_focus_distance": ("focus_distance/display.c",),
     "z72_framing_grid": ("framing_grid/grid.c", "framing_grid/menu.c", "framing_grid/guides.c"),
     "z72_histogram_horizon": ("histogram_horizon/histogram.c", "histogram_horizon/rotation.c",
                               "histogram_horizon/waveform.c", "histogram_horizon/menu.c"),
@@ -98,9 +120,17 @@ FEATURES = {
     "z72_diagnostics": ("diagnostics/export.c", "diagnostics/boot.c"),
     "z72_shutter_sound": ("shutter_sound/audio.c", "shutter_sound/settings.c", "shutter_sound/menu.c"),
     "z72_trap_focus": ("trap_focus/capture.c", "trap_focus/settings.c", "trap_focus/menu.c"),
+    "z72_non_cpu_focus": ("non_cpu_focus/menu.c", "non_cpu_focus/meter.c",
+                          "non_cpu_focus/phase.c", "non_cpu_focus/rangefinder.c", "non_cpu_focus/ring.c"),
     "z72_afc_feedback": ("afc_feedback/feedback.c", "afc_feedback/menu.c"),
+    "z72_subject_boxes": ("subject_boxes/display.c", "subject_boxes/settings.c"),
     "z72_af_area_shortcut": ("af_area_shortcut/input.c", "af_area_shortcut/menu.c", "af_area_shortcut/settings.c"),
     "z72_f2_controls": ("f2_controls/controls.c", "f2_controls/native_input.c", "f2_controls/native_menu.c"),
+    "z72_photo_xpan": ("photo_xpan/xpan.c", "photo_xpan/menu.c", "photo_xpan/jpeg.c",
+                       "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c"),
+    # Uses the JPEG hooks shared by Film simulation, Flexible Color, and photo XPAN.
+    "z72_date_stamp": ("date_stamp/menu.c", "date_stamp/style.c", "date_stamp/render.c",
+                       "date_stamp/preview.c", "date_stamp/color_picker.c"),
     "z72_composition_reference": (
         "composition_reference/overlay.c", "composition_reference/menu.c",
         "composition_reference/picker.c", "composition_reference/settings.c",
@@ -114,6 +144,8 @@ FEATURES = {
     # Reacquisition consumes the live session published by subject_tracking.
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
     "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
+    "z72_pet_af": ("pet_af/pet.c", "pet_af/menu.c"),
+    "z72_subject_shield": ("subject_shield/menu.c",),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),
     # Bird AF also supplies a subject option for the custom wide-area presets.
@@ -122,11 +154,15 @@ FEATURES = {
     "z72_vehicle_af": ("vehicle_af/areas.c", "vehicle_af/detect.c"),
     "z72_usb_af": ("usb_af/areas.c", "usb_af/ptp.c"),
     "z72_battery_percent": ("battery_percent/menu.c", "battery_percent/display.c"),
+    "z72_control_panel_battery": ("control_panel_battery/menu.c", "control_panel_battery/panel.c"),
     "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
     # Runs every reset_custom above from Nikon's Reset custom settings (Yes).
     "z72_custom_reset": ("custom_reset/reset.c",),
     # Fires through the trap focus release engine; watches subject AF recognition jobs.
     "z72_auto_capture": ("auto_capture/capture.c", "auto_capture/settings.c", "auto_capture/menu.c"),
+    # Opt-in completion of missing Exif lens brands in photos.
+    "z72_lens_exif": ("lens_exif/rewrite.c", "lens_exif/jpeg.c", "lens_exif/service.c", "lens_exif/menu.c"),
+    "z72_menu_scroll": ("menu_scroll/scroll.c", "menu_scroll/trace.c"),
 }
 AUXILIARY = {
     "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),
@@ -140,6 +176,7 @@ SLAVE_MODELS = (
     ("AIRCRAFT", "aircraft_af/detector.c", "z72_aircraft_af_infer"),
     ("VEHICLE", "vehicle_af/detect.c", "z72_vehicle_af_infer"),
     ("PEOPLE", "people_af/slave.c", "z72_people_af_infer"),
+    ("PET", "pet_af/head.c", "z72_pet_af_infer"),
 )
 
 def build_wireless(directory):
@@ -160,9 +197,17 @@ def build_wireless(directory):
                       for _, _, names in units for name in names)
     (directory / "wireless_offsets.h").write_text(exports, encoding="ascii")
 
-def build(*, defines=()):
+def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
     sources = [SDK / name for name in CORE]
     sources.extend(EXTENSIONS / "plugins" / name for files in FEATURES.values() for name in files)
+    if "z72_pixel_merge" in FEATURES:
+        defines = (*defines, "Z72_PIXEL_MERGE_PEER")
+    if menu_scroll_trace:
+        defines = (*defines, "Z72_MENU_SCROLL_TRACE=1")
+    if "z72_photo_xpan" in FEATURES:
+        defines = (*defines, "Z72_PHOTO_XPAN")
+    if "z72_date_stamp" in FEATURES:
+        defines = (*defines, "Z72_DATE_STAMP")
     with tempfile.TemporaryDirectory(prefix="z72-feature-registry-") as temp:
         directory = Path(temp)
         if "z72_open_gate_playback" in FEATURES:
@@ -173,9 +218,14 @@ def build(*, defines=()):
                 "static const unsigned char preview_data[] = {\n    " + ",\n    ".join(rows) + "\n};\n",
                 encoding="ascii")
         build_wireless(directory)
+        favorite_keys = [zlib.crc32(name.encode("ascii")) | 0x80000000 for name in FEATURES]
+        if len(set(favorite_keys)) != len(favorite_keys):
+            raise ValueError("My Menu feature key collision")
+        keys = ", ".join(f"{key:#010x}u" for key in favorite_keys)
         (directory / "feature_registry.h").write_text(
-            f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n" +
-            "".join(f"#define Z72_ID_{name} {i}u\n" for i,name in enumerate(FEATURES)), encoding="ascii")
+            f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n"
+            f"#define Z72_FEATURE_MENU_KEYS {{{keys}}}\n" +
+            "".join(f"#define Z72_ID_{name} {i}u\n" for i, name in enumerate(FEATURES)), encoding="ascii")
         declarations = "".join(f'extern __attribute__((visibility("hidden"))) '
                                f'const struct z72_feature {name};\n' for name in FEATURES)
         entries = ", ".join(f"&{name}" for name in FEATURES)
@@ -184,7 +234,7 @@ def build(*, defines=()):
                             f'const struct z72_feature *const z72_feature_registry[] = '
                             f'{{{entries}}};\n', encoding="ascii")
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=(*SDK_INCLUDE_DIRS, directory),
-                            defines=(f"Z72_MENU_EXTRA_ROWS={len(FEATURES)}", *defines),
+                            defines=defines,
                             check_sources=inline_hooks.check)
 
 
@@ -192,11 +242,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--slave-output", type=Path, help="Build the matching R5 subject AF companion")
+    parser.add_argument("--menu-scroll-trace", action="store_true",
+                        help="Test builds only: log menu scrolling to CSV on the module SD card")
     args = parser.parse_args()
     if args.slave_output and args.output.resolve() == args.slave_output.resolve():
         parser.error("--output and --slave-output must be distinct")
     try:
-        image, report = build()
+        image, report = build(menu_scroll_trace=args.menu_scroll_trace)
     except inline_hooks.HookConflict as error:
         parser.exit(1, f"error: {error}\n")
     if args.slave_output:
@@ -213,7 +265,7 @@ def main():
         print(f"{args.slave_output} ({len(slave)} bytes, BSS {slave_report['bss_bytes']} bytes)")
 
 
-def build_slave():
+def build_slave(*, defines=("Z72_BIRD_S4",)):
     plugins = EXTENSIONS / "plugins"
     with tempfile.TemporaryDirectory(prefix="z72-slave-models-") as temp:
         registry = Path(temp) / "slave_models.c"
@@ -222,9 +274,25 @@ def build_slave():
         registry.write_text('#include "subject_af_peer.h"\n' + declarations +
                             "z72_subject_af_infer *const z72_subject_af_slave_models[Z72_SUBJECT_AF_MODEL_COUNT]={\n" +
                             entries + "};\n", encoding="ascii")
+        isp_sources = ()
+        if "z72_flexible_color" in FEATURES:
+            isp_sources = (plugins / "live_lut/direct_isp_slave.c", plugins / "live_lut/still_jpeg.c")
+            defines = (*defines, "Z72_ISP_SLAVE_SERVICE")
+        if "z72_photo_xpan" in FEATURES:
+            isp_sources += (plugins / "photo_xpan/jpeg_slave.c",)
+            defines = (*defines, "Z72_PHOTO_XPAN")
+        if "z72_date_stamp" in FEATURES:
+            isp_sources += (plugins / "date_stamp/render.c", plugins / "date_stamp/preview.c")
+            defines = (*defines, "Z72_DATE_STAMP", "Z72_STAMP_SLAVE")
+        if "z72_pixel_merge" in FEATURES and "z72_flexible_color" in FEATURES:
+            isp_sources += tuple(plugins / f"pixel_merge/core/{name}.c" for name in
+                                 ("ps_common", "ps_align", "ps_merge"))
+            isp_sources += (plugins / "pixel_merge/post_slave.c",)
+            isp_sources += (SDK / "core/runtime.c",)
+            defines = (*defines, "Z72_PIXEL_MERGE_PEER")
         return module.build(SDK / "core/subject_af_slave.c", *(plugins / path for _, path, _ in SLAVE_MODELS),
-                            registry, slave=True, sdk_dir=SDK, include_dirs=(SDK / "core",),
-                            defines=("Z72_SUBJECT_AF_SLAVE",))
+                            registry, *isp_sources, slave=True, sdk_dir=SDK, include_dirs=(SDK / "core",),
+                            defines=("Z72_SUBJECT_AF_SLAVE", *defines))
 
 
 if __name__ == "__main__":

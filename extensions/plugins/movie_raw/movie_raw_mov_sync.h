@@ -81,7 +81,7 @@ static u32 sync_video_position(u32 task)
 static u32 sync_graph(u32 event,u32 task)
 {
     const u32 caller=(u32)__builtin_return_address(0)&~1u;
-    if (event==0x041b0080u && caller==0x10269f6eu && load(&mov_sync.enabled) &&
+    if (event==0x041b0080u && caller==0x10269f6eu && load(&mov_sync.enabled) && movie_selected() &&
         sync_ram(task,0xacu) && BYTE(task+0xdu)==z72_mode->type && WORD(task+0x30u)) {
         const u32 seq=WORD(task),frame=sync_video_position(task);
         const unsigned long long match=__atomic_load_n(&mov_sync.input[seq%SYNC_SLOTS],__ATOMIC_ACQUIRE);

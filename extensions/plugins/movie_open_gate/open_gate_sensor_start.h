@@ -13,10 +13,11 @@ enum {
 static _Alignas(64) u8 sensor_code[2+SENSOR_PREFIX_SIZE];
 
 
-static int sensor_is_25(void)
+static int og_sensor_period_matches(const struct og_rate *rate)
 {
     const u32 period=WORD(SENSOR_PERIOD);
-    return period>=39950u && period<=40050u;
+    return BYTE(SENSOR_MODE+0x5au)==rate->sensor &&
+        period>=rate->period-50u && period<=rate->period+50u;
 }
 
 static int known_ram(u32 address,u32 bytes)

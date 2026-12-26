@@ -1,0 +1,11 @@
+{
+  "parameters": 14402,
+  "conv_weights": 13176,
+  "weight_bytes": 26496,
+  "bias_bytes": 2456,
+  "macs": 3373056,
+  "channels": 36,
+  "blocks": 8,
+  "payload_bytes": 28952,
+  "payload_sha256": "cb83b9cf8cf742775a361a0470a580add087a04f0c3d5d18377153dc953f3647"
+}

@@ -123,14 +123,15 @@ static void update_histogram(u32 page,int custom)
 
     /* This runs on the GUI task after the stock display pass. The masks only
      * need to be extended during placement of this one widget. */
+    u32 mask_base=HISTOGRAM_MASKS+(output==Z72_EVF_OUTPUT ? 8u : 0u);
     BYTE(HISTOGRAM_CONTROL)=1;
     BYTE(HISTOGRAM_CONTROL+1)=1;
     if (custom) {
-        for (u32 bank=0;bank<3;++bank) WORD(HISTOGRAM_MASKS+12*bank)=0x444u|(0x111u<<page);
+        for (u32 bank=0;bank<3;++bank) WORD(mask_base+12*bank)=0x444u|(0x111u<<page);
     } else set_histogram_masks(0xcccu);
     layout_histogram();
     if (custom) {
-        for (u32 bank=0;bank<3;++bank) WORD(HISTOGRAM_MASKS+12*bank)=0x444u;
+        for (u32 bank=0;bank<3;++bank) WORD(mask_base+12*bank)=0x444u;
     } else set_histogram_masks(0x444u);
     if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return;
     const u32 painter=WORD(object+0x4c);

@@ -15,9 +15,17 @@ Choose any combination of ratings. A file can match any of the selected ratings 
 
 评级支持多选，符合任意一个所选评级即可，同一影像还须同时满足其他已启用的条件。例如将影像类型设为「仅照片」，再勾选「★★★★」和「★★★★★」，即可浏览这两类评级的照片。按日期筛选时，在「选择日期」里调整年、月、日，再按 **OK** 确认。
 
+In ordinary playback folders, filtering uses the camera's catalog for protection status and its date index for shooting dates. When combining a date and ratings, it checks ratings among the images from that date.
+
+在普通播放文件夹中，按保护状态筛选使用原厂目录，按拍摄日期筛选使用原厂日期索引。同时按日期和评级筛选时，只在指定日期的影像中检查评级。
+
 Filtering applies to both full-frame playback and the thumbnail grid. In full-frame playback, the counter shows the current position and total within the filtered results. Set **Filtered playback** to **Off** to restore normal playback. The switch defaults to **Off**, and the switch and criteria are saved together in `EXTENSIONS/FILTRDEV.CFG` on the module card.
 
 筛选同时应用于全屏播放和缩略图列表。全屏右上角显示当前影像在筛选结果中的位置和结果总数。将「筛选的播放」设为「关闭」即可恢复普通播放，已选条件会保留。筛选开关默认关闭，开关和条件一起保存在加载模块的卡上的 `EXTENSIONS/FILTRDEV.CFG` 中。
+
+While filtering is on, matching photos appear individually, including shots from a burst whose first photo does not match. Turn filtering off to resume [burst playback](burst-playback.md#english).
+
+开启筛选后，符合条件的照片会逐张显示，即使某组首张不符合条件，也能看到组内其他符合条件的照片。关闭筛选后恢复[连拍分组回放](burst-playback.md)。
 
 ## Playback Menu / 播放菜单
 
@@ -39,6 +47,11 @@ Filtering applies to both full-frame playback and the thumbnail grid. In full-fr
 The supplemental Noto Sans SC glyph for the Simplified Chinese menu is distributed under the SIL Open Font License. 简体中文菜单的「筛」字补充字形取自 Noto Sans SC，采用 SIL 开放字体许可证。
 
 ## 版本更新 / Version history
+
+### v0.39.0
+
+- 加快按保护状态和拍摄日期筛选的速度，并可在筛选结果上继续按评级筛选。
+- Filtering by protection status and shooting date is faster. You can further narrow the results by rating.
 
 ### v0.1.0-preview.42
 

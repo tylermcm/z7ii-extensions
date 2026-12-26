@@ -27,3 +27,10 @@ Keep framing and exposure fixed, then return to live view after each change to c
 The setting is stored on the card that loaded `Z72APP.BIN`, in `EXTENSIONS/STARLITE.CFG` on exFAT or `Z72EXT/STARLITE.CFG` on FAT32. The `[starlight]` section under **Setup Menu → Export log** records the activation and refresh status.
 
 Based on tylermcm’s contribution. [PR #12](https://github.com/JKWTCN/z7ii-extensions/pull/12)
+
+## 版本更新 / Version history
+
+### v0.34.0
+
+- 新增星光视图。可在照片拍摄菜单中开启，提亮暗光下的实时取景画面。
+- Added Starlight view to the Photo Shooting Menu to brighten photo live view in low light.

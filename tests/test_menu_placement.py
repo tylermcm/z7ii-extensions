@@ -30,8 +30,16 @@ HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
 GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
           4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
 LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
-         'z72_open_gate_playback')  # v0.35.0
+         'z72_open_gate_playback',  # v0.35.0
+         'z72_burst_playback', 'z72_film_simulation', 'z72_soft_glow',
+         'z72_release_mode', 'z72_shoulder_countdown', 'z72_custom_evf',
+         'z72_lcd_playback', 'z72_lcd_menus', 'z72_focus_distance',
+         'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
+         'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
+         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll')  # up to v0.44.0
 HELP_FEATURE = 22  # declares root-row help (label offset 1)
+EMPTY_HELP = 23    # the same, with an empty help text: no ? on that row
+HIDDEN_FEATURE = 19  # its row can be hidden for a whole boot
 POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_text().splitlines()
              if line.startswith('    P('))
 
@@ -51,8 +59,10 @@ class PlacementTests(unittest.TestCase):
         for i in range(len(names)):
             group = next((g for g, members in GROUPS.items() if i in members), None)
             if group is not None:
-                help = ',.help=1' if i == HELP_FEATURE else ''
-                registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare{help}}};\n'
+                extra = {HELP_FEATURE: ',.label_count=2,.label=label,.help=1',
+                         EMPTY_HELP: ',.label_count=2,.label=empty_label,.help=1',
+                         HIDDEN_FEATURE: ',.visible=visible'}.get(i, '')
+                registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare{extra}}};\n'
                                 f'static const struct z72_feature f{i}={{.setup=&s{i}}};\n')
             else:
                 registry.append(f'static const struct z72_feature f{i}={{0}};\n')
@@ -69,6 +79,13 @@ static z72_u32 value(void) { return 0xd2; }
 static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
     (void)cell; (void)row; (void)open; choice.header[0]=label; return &choice;
 }
+static const unsigned short *label(z72_u32 language,z72_u32 offset) { (void)language; (void)offset; return u"Text"; }
+static const unsigned short *empty_label(z72_u32 language,z72_u32 offset) { (void)language; return offset ? u"" : u"Text"; }
+static int hidden;
+static int visible(void) { return !hidden; }
+z72_u32 z72_feature_icon_limit(void) { return 5683; }
+/* Every row's map: one event, the stock ? list route and the end marker. */
+static z72_u32 maps[80],events[80][4][4];
 static int custom_available;
 int z72_custom_menu_available(void) { return custom_available; }
 void extension_settings_finish_startup(void) {}
@@ -81,7 +98,16 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     (void)c;
     if (!op) { z72_placement_init(); z72_code_images_set_base(0x15e4); z72_code_images_plan(); return 0; }
     if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
-    if (op==2) { z72_placement_bind(a,(z72_u32 (*)[7])b,0); return 0; }
+    if (op==2) {
+        for (z72_u32 r=0;r<80;++r) {
+            maps[r]=(z72_u32)events[r];
+            for (z72_u32 c=0;c<16;++c) events[r][c/4][c%4]=0;
+            events[r][0][0]=0x257; events[r][1][0]=0x252; events[r][2][0]=0x31a;
+        }
+        z72_placement_bind(a,(z72_u32 (*)[7])b,maps,3,0); return 0;
+    }
+    if (op==8) { hidden=a; return 0; }
+    if (op==9) return (z72_u32)events[a];
     if (op==4) { custom_available=a; return 0; }
     if (op==5) return z72_menu_patch_back(&patch,(const z72_u32 *)a,(z72_menu_callback)b);
     if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
@@ -242,12 +268,19 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.call('z72_placement_status_parent',cell,BUFFER+0x8000,BUFFER+0x8004)
         self.assertEqual(self.read(BUFFER+0x8000,2),(HOSTS[0][4],row))
 
-    def help_routes(self, valid=True):
-        # Nikon's ? routes: Setup list map row 13, Airplane mode map rows 12 and 14.
-        self.write(0x1180b848+13*16, 0x252, 0x1063af3b, 0x1063af95, 0x430)
-        self.write(0x118111bc, 0x11850000)
-        self.write(0x11850000+12*16, 0x252, 0x1063af3b, 0x1063af95, 0x430)
-        self.write(0x11850000+14*16, 0x27f, 0x1063af39, 0x1063afcb, 6 if valid else 0x431)
+    LIST_ROUTE = (0x252, 0x1063af3b, 0x1063af95, 0x430)
+    PAGE_ROUTE = (0x27f, 0x1063af39, 0x1063afcb, 6)
+
+    def help_routes(self, valid=True, limit=0x4000):
+        # Nikon's ? routes: Setup list map row 13 and a stock 0x27f entry, and
+        # the label count beyond which Nikon draws label zero.
+        self.write(0x1180b848+13*16, *self.LIST_ROUTE)
+        self.write(0x117ef188, *self.PAGE_ROUTE[:3], 6 if valid else 0x431)
+        self.write(0xb1810798, limit)
+
+    def row_events(self, row):
+        table = self.call('test_call',9,row,0,0)
+        return [self.read(table+16*i, 4) for i in range(4)]
 
     def test_root_row_help_words_follow_declaration(self):
         self.help_routes()
@@ -258,16 +291,59 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         helped = self.read(BUFFER+rows[HELP_FEATURE]*28, 3)
         self.assertGreater(helped[0], 0x9e4)
         self.assertEqual(helped[1:], (helped[0]+1, helped[0]))
+        # The ? page route is added in the spare entry, before the end marker.
+        self.assertEqual(self.row_events(rows[HELP_FEATURE]),
+                         [(0x257, 0, 0, 0), self.LIST_ROUTE, self.PAGE_ROUTE, (0x31a, 0, 0, 0)])
         for feature, row in rows.items():
             if feature != HELP_FEATURE:
                 self.assertEqual(self.read(BUFFER+row*28, 3)[1:], (0xffff, 0xffff))
+                self.assertEqual(self.row_events(row)[2:], [(0x31a, 0, 0, 0), (0, 0, 0, 0)])
 
-    def test_root_row_help_needs_stock_routes(self):
-        self.help_routes(valid=False)
+    def test_root_row_help_needs_stock_routes_and_room_in_the_label_table(self):
+        for wrong in (dict(valid=False), dict(limit=0x9e5)):
+            with self.subTest(**wrong):
+                self.help_routes(**wrong)
+                self.init()
+                for i in range(36+8): self.write(BUFFER+i*28, 0, 0xffff, 0xffff, 0, 0, 0, 0)
+                self.call('test_call',2,1,BUFFER,0)
+                row = self.rows(1)[HELP_FEATURE]
+                self.assertEqual(self.read(BUFFER+row*28, 3)[1:], (0xffff, 0xffff))
+                self.assertEqual(self.row_events(row)[2:], [(0x31a, 0, 0, 0), (0, 0, 0, 0)])
+
+    def test_hidden_row_leaves_no_gap(self):
         self.init()
-        for i in range(36+8): self.write(BUFFER+i*28, 0, 0xffff, 0xffff, 0, 0, 0, 0)
-        self.call('test_call',2,1,BUFFER,0)
-        self.assertEqual(self.read(BUFFER+self.rows(1)[HELP_FEATURE]*28, 3)[1:], (0xffff, 0xffff))
+        shown, locations = self.rows(0), BASE+self.report['symbols']['locations']
+        self.assertEqual(shown[HIDDEN_FEATURE], 5)
+        self.call('test_call',8,1,0,0)
+        self.init()
+        hidden = self.rows(0)
+        self.assertNotIn(HIDDEN_FEATURE, hidden)
+        self.assertEqual(self.call('z72_placement_feature_host', HIDDEN_FEATURE), 8)  # Z72_HOST_COUNT
+        self.assertEqual(sorted(hidden.values()), [*range(9), 51, 52])
+        self.assertEqual(sorted(self.read(locations+f*24+16)[0] for f in hidden),
+                         [0x2fff-i for i in reversed(range(11))])
+
+    def test_hidden_custom_setting_takes_no_number(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        self.write(0x116e0130+20*28,0x26c)
+        self.move(HIDDEN_FEATURE,5,0x26c)
+        self.init()
+        self.assertEqual(self.call('z72_placement_stock_code',5,21),4)
+        self.call('test_call',8,1,0,0)
+        self.init()
+        self.assertEqual(self.rows(5),{})
+        self.assertEqual(self.call('z72_placement_stock_code',5,21),3)
+
+    def test_code_image_reserve_covers_the_shipped_policy(self):
+        self.uc.mem_write(self.table, bytes(self.original_policy))
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        for row, label in ((20,0x26c),(30,0x707)): self.write(0x116e0130+row*28,label)
+        self.init()
+        in_d = [struct.unpack_from('<4I', self.original_policy, i*16)[1] for i in range(POLICY)].count(5)
+        self.assertEqual(self.call('z72_code_images_reserve'), 2*in_d)  # d15 and up, plain and changed
+        self.assertLessEqual(self.call('z72_code_images_plan'), 2*in_d)
 
     def test_custom_groups_share_one_stock_list_and_keep_group_order(self):
         self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)

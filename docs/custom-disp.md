@@ -1,12 +1,15 @@
 # Custom DISP pages / 自定义 DISP 页面
 
-In photo mode on the rear LCD, choose which pages participate in the DISP cycle and select each page's components. Disabled pages are skipped, and at least one page remains enabled. The Setup Menu entry **Custom DISP pages** follows the camera's language in English, Simplified Chinese, or Traditional Chinese.
+v0.44.0 将拍摄信息拆分为基本与详细两组，上游已在 Z 7 II 实机验证；此分支的合并版本尚未实机验证。 v0.44.0 separates basic and detailed shooting info. Upstream verified it on a Z 7 II; this fork's merged version has not been camera-tested yet.
 
-照片模式的后屏 LCD 支持自定义 DISP 循环：选择参与循环的页面，并分别设置每页组件。禁用页面自动跳过，至少保留一页启用。设定菜单中的「自定义DISP页面」支持简体中文、繁体中文和英文。
 
-Owner fork (2026-12-11): Custom Settings > d19 **Custom photo DISP pages** lists **Display 1-5** (Nikon's names), then Exposure graph and Focal length display. There is no master switch and no Reset preset row.
+In photo mode, **Custom Settings → d19 Custom monitor shooting display** covers the rear LCD and **d20 Custom viewfinder shooting display** the electronic viewfinder (EVF), next to each other as on the Z 8 and Z 9. Each keeps its own enabled pages, component choices and remembered selection. The monitor row lists **Display 1-5** (Nikon's names), then Exposure graph and Focal length display; the viewfinder row lists **Display 1-4**. DISP skips disabled pages, and each output keeps at least one page enabled. The menus support English, Simplified Chinese and Traditional Chinese.
 
-所有者分支（2026-12-11）：自定义设定 d19「自定义照片 DISP 页面」列出「显示 1」至「显示 5」（尼康名称），其后为曝光图表和焦距显示。没有总开关，也没有「恢复预设」。
+照片模式下，「自定义设定 → d19 自定义 LCD 拍摄显示」对应后屏，「d20 自定义 EVF 拍摄显示」对应电子取景器，两项相邻，与 Z 8 和 Z 9 相同。后屏和取景器分别保存页面开关、各页组件和当前页。后屏列出「显示 1」至「显示 5」（尼康名称），其后为曝光图表和焦距显示；取景器列出「显示 1」至「显示 4」。DISP 跳过禁用页面，每个显示设备至少保留一页。菜单支持简体中文、繁体中文和英文。
+
+This fork differs from upstream v0.44.0 here: there is no **Custom pages** switch and no **Reset preset** row, and both rows are in Custom Settings instead of the Setup Menu.
+
+此分支与上游 v0.44.0 的区别：没有「自定义页面」总开关，也没有「恢复预设」，两项都在「自定义设定」中，不在设定菜单中。
 
 | Page / 页面 | Default / 默认 |
 | --- | --- |
@@ -14,11 +17,19 @@ Owner fork (2026-12-11): Custom Settings > d19 **Custom photo DISP pages** lists
 | Display 2 / 显示 2 | The camera's own simplified screen / 原厂简化显示页 |
 | Display 3 / 显示 3 | The camera's own histogram screen / 原厂直方图页 |
 | Display 4 / 显示 4 | The camera's own virtual horizon screen / 原厂水平仪页 |
-| Display 5 / 显示 5 | The native information display, in the cycle / 原厂参数信息页，加入循环 |
+| Display 5 / 显示 5 | Rear monitor only: the native information display, in the cycle / 仅后屏：原厂参数信息页，加入循环 |
 
-A Display still at its default is drawn by the camera itself, so an untouched camera is the stock camera. The module takes over the DISP cycle only while some Display is changed or unchecked. Each of Display 1-4 has Page enabled, Shooting info (eight items), Framing grid, Histogram, Virtual horizon and Photo highlights. Nikon's **Custom Settings > Reset custom settings** returns every Display to its default. A record saved by earlier versions with Custom pages off loads as the defaults; one with Custom pages on keeps its four pages as Display 1-4.
+A Display still at its default is drawn by the camera itself, so an untouched camera is the stock camera. The module takes over an output's DISP cycle only while one of its Displays is changed or unchecked. Select **Display 1** through **Display 4** to edit a page. **Page enabled** includes it in the DISP cycle. Set **Basic shooting info**, **Detailed shooting info**, **Virtual horizon**, **Histogram**, **Framing grid** and **Photo highlights** directly on the page.
 
-保持默认的显示页由相机原厂绘制，未修改时与原厂相同。只有修改或取消某个显示页后，模块才接管 DISP 循环。显示 1-4 各有「页面启用」「拍摄信息」（八项）「取景网格」「直方图」「水平仪」「照片加亮」。尼康「自定义设定 → 重设自定义设定」会恢复所有显示页的默认值。
+保持默认的显示页由相机原厂绘制，未修改时与原厂相同。只有修改或取消某个显示页后，模块才接管该显示设备的 DISP 循环。选择「显示 1」至「显示 4」编辑页面。「页面启用」控制该页是否加入 DISP 循环。每页可直接设置「基本拍摄信息」「详细拍摄信息」「水平仪」「直方图」「取景网格」和「照片加亮」。
+
+Nikon's **Custom Settings → Reset custom settings** returns every Display of both outputs to its default. A record saved by earlier versions with Custom pages off loads as the defaults; one with Custom pages on keeps its four pages as Display 1-4. This also applies to pages saved with upstream's module, which may differ from the defaults above.
+
+尼康「自定义设定 → 重设自定义设定」会恢复后屏和取景器所有显示页的默认值。旧版本保存的记录若「自定义页面」为关闭，则按默认值载入；若为开启，则保留四个页面作为「显示 1」至「显示 4」。用上游模块保存的页面同样如此，可能与上表的默认值不同。
+
+**Display 5** has its own switch and can be the only enabled monitor page. Its contents and orientation remain native.
+
+「显示 5」有独立开关，也可作为后屏唯一启用的页面，内容和方向沿用原厂界面。
 
 Presets with the virtual horizon enabled use the type selected under **Custom Settings → d14 Virtual horizon type**. [Virtual horizon type](virtual-horizon.md#english)
 
@@ -28,38 +39,44 @@ Use **Setup Menu → Battery percentage display** to control battery percentage 
 
 在「设定菜单 → 电量百分比显示」可统一控制照片和视频取景的电量显示。此全局开关默认关闭，独立于 DISP 预设。 [电量百分比显示](battery-percent.md)
 
-The global battery percentage setting also applies to movie LCD standby and recording. Recording-time display was hardware verified on November 15, 2026; custom DISP page selection and components remain photo-LCD features.
+The global battery percentage setting also applies to movie LCD standby and recording. Custom DISP presets apply only in photo mode.
 
-全局电量百分比开关也适用于视频 LCD 的待机和录制，录制期间保持显示已于 2026-11-15 通过实机验证；自定义 DISP 页面选择及组件设置仍面向照片 LCD。
+全局电量百分比开关也适用于视频 LCD 的待机和录制。自定义 DISP 预设仅适用于照片模式。
 
 ## Shooting information / 拍摄信息
 
-**Shooting info** opens eight independent switches. Each preset saves its own selection; the parent row always shows `--` to indicate a submenu, while its child switches show ON/OFF. Minimal starts with the three exposure fields but can also display other groups when selected. Labels and status values use the native Setup Menu columns. Seven rows are visible at once, and the native scrollbar indicates the additional page containing the eighth option.
+Each page has two independent switches. To keep the bottom row with metering and the remaining shot count, enable **Basic shooting info** and disable **Detailed shooting info**. Display 2 starts from this combination when you change it.
 
-「拍摄信息」进入八项独立开关的子菜单，每套预设分别保存。上一级始终显示 `--`，提示该项有子菜单；子菜单各项显示 ON／OFF。极简页初始开启前三项，也可手动加入其他信息组。名称和状态采用原厂设定菜单的左右列布局，一次显示七行，右侧原厂滚动条提示第八项所在的下一页。
+每页有两个独立开关。要保留含测光模式及剩余可拍摄张数的底栏，请开启「基本拍摄信息」并关闭「详细拍摄信息」。修改显示 2 时以此组合为起点。
 
 | Group / 信息组 | Display / 显示内容 |
 | --- | --- |
-| Shutter speed / 快门速度 | Shutter speed value / 快门速度 |
-| Aperture / 光圈 | Aperture value / 光圈值 |
-| ISO sensitivity / ISO感光度 | ISO and its automatic status / ISO 及自动状态 |
-| Shooting mode / 拍摄模式 | P, A, S, M, and related modes / P、A、S、M 等模式 |
-| Release mode / 释放模式 | Single-frame, continuous, and related release information / 单张、连拍等释放模式信息 |
-| Focus information / 对焦信息 | Native focus-mode information / 原厂对焦模式信息 |
-| Other information / 其他信息 | Shutter type, Silent photography icon, white balance, vibration reduction, remaining shot count, and other status widgets / 快门类型、静音拍摄图标、白平衡、防抖、剩余可拍摄张数及其余状态控件 |
-| Focal length display / 焦距显示 | Live focal length reported by an electronic lens, when enabled under **Setup Menu → Focal length display** / 电子镜头报告的实时焦距，需开启「设定菜单 → 焦距显示」 |
+| Basic shooting info / 基本拍摄信息 | Shooting mode (P/A/S/M), metering, shutter speed, aperture, ISO, remaining shot count with brackets and related exposure indicators / 拍摄模式、测光、快门速度、光圈、ISO、带括号的剩余可拍摄张数及相关曝光指示 |
+| Detailed shooting info / 详细拍摄信息 | Focus mode, AF-area mode, release mode, Active D-Lighting, white balance, image settings, shutter type, vibration reduction and focal length when enabled / 对焦模式、AF 区域模式、释放模式、动态 D-Lighting、白平衡、图像设置、快门类型、减震及已启用的焦距显示 |
 
-In **Framing grid**, choose Off, Follow d12, 2×2, 3×3, 4×4, or Golden ratio for each preset. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when d12 is off. A grid enabled in an older configuration becomes Follow d12. Highlight pattern and threshold come from Photo shooting highlights.
+With **Virtual horizon** and **Detailed shooting info** enabled together, the white balance symbol follows the regular display update on both the monitor and viewfinder.
 
-每套预设的「取景网格」都可选择关闭、使用 D12、2×2、3×3、4×4 或黄金分割，右栏显示当前选择。选定具体样式后，即使全局 d12 关闭，该预设也会显示网格。旧配置的网格开启对应「使用 D12」。照片加亮图案及阈值取自「照片拍摄加亮显示」。
+同时开启「水平仪」和「详细拍摄信息」时，后屏及取景器的白平衡图标与其他拍摄信息同步刷新。
+
+Shooting mode stays in the basic group on both displays, even where it appears at the top left. The camera decides which icons apply to the current lens and shooting settings. Holding ISO can temporarily reveal the ISO setting. **Setup Menu → Focal length display** still controls whether the lens can report a visible focal length.
+
+拍摄模式在后屏和取景器上都属于基本组，即使图标位于左上角。机身根据镜头和拍摄设置决定显示哪些图标。按住 ISO 按钮可临时显示 ISO 设定。焦距显示仍需开启「设定菜单 → 焦距显示」。
+
+**Existing presets.** Display 1–4 use the saved Standard, Minimal, Composition and Exposure slots in that order. Any enabled shutter, aperture, ISO or shooting-mode switch enables the basic group. Any enabled release, focus, other information or focal-length switch enables the detailed group. Loading a preset leaves the saved file intact. Changing a group sets or clears all its former switches together.
+
+**旧预设。** 显示 1 至 4 依次沿用标准、极简、构图、曝光的保存位置。原快门速度、光圈、ISO 或拍摄模式任一项开启即启用基本组。原释放模式、对焦信息、其他信息或焦距显示任一项开启即启用详细组。读取时保留原文件，切换某组时会同时更改该组的所有原有开关。
+
+In **Framing grid**, choose Off, Follow the camera's framing grid setting, 2×2, 3×3, 4×4, 6×6, or Golden ratio for each preset. The menu shows that setting's number in this build, such as Follow d13. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when that setting is off. A grid enabled in an older configuration follows it. Highlight pattern and threshold come from Photo shooting highlights.
+
+每套预设的「取景网格」都可选择关闭、使用相机的取景网格设定、2×2、3×3、4×4、6×6 或黄金分割，右栏显示当前选择。菜单中显示该设定在本版本中的编号，例如「使用 D13」。选定具体样式后，即使该设定关闭，该预设也会显示网格。旧配置的网格开启对应该设定。照片加亮图案及阈值取自「照片拍摄加亮显示」。
 
 The AF frame layer, unidentified controls, and native warnings retain their original behavior.
 
 对焦框层、未识别控件和原厂警告沿用原有规则。
 
-Rear-LCD live-view presets follow Auto rotate info. The viewfinder, movie mode, physical MENU screens, playback, and magnified live view retain their existing display policies. Both LCD visibility-mask banks used before and during the observed focus operation follow the selected information groups; histogram placement temporarily extends the corresponding LCD masks and restores them afterward.
+Rear LCD presets follow Auto rotate info. Switching displays restores the previous output's native masks and page, then applies the new output's enabled preset once the eye sensor transition has settled. The two visibility banks used in normal and AF operation follow the selected information groups. Histogram placement temporarily extends the active output's masks. Movie mode, menus, playback and magnified live view keep their existing display policies.
 
-后屏取景预设遵循「自动旋转信息显示」。取景器、视频、实体 MENU、回放及放大取景沿用原有显示规则。普通取景和已观察到的对焦操作所用的两组 LCD 显示掩码都遵循信息组选项；直方图布局临时扩展对应掩码，完成后恢复。
+后屏取景预设遵循「自动旋转信息显示」。切换时先恢复原显示设备的掩码及页号，待眼感应器切换完成后再应用新设备上启用的预设。普通取景和对焦操作所用的两组显示掩码遵循信息组选项。直方图布局临时扩展当前设备的掩码。视频、菜单、回放及放大取景沿用原有显示规则。
 
 The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
 
@@ -67,15 +84,49 @@ The label **水平仪／水平儀** uses a small supplemental glyph set to avoid
 
 ## Remembering the selected page / 记住当前页面
 
-The rear monitor returns to the selected photo DISP page and its components when it wakes. After a power cycle, the camera restores the last saved page. If that page is disabled, it moves to the next enabled page in the cycle.
+Each display remembers its own photo DISP page. When you switch displays, the selected page and its components return. After a power cycle, the module restores each display’s last saved page. If that page is disabled, it moves to the next enabled page in the cycle.
 
-照片后屏唤醒后会恢复息屏前的 DISP 页面及其组件。关机再开机时，相机会恢复上次保存的页面。如果该页已禁用，便按循环顺序显示下一个启用页。
+后屏和取景器分别记住各自的 DISP 页面。切换显示设备时会恢复对应的页面及其组件。关机再开机时，模块会恢复各自上次保存的页面。如果该页已禁用，便按循环顺序显示下一个启用页。
 
-Page settings and component choices are stored in `EXTENSIONS/DISPDEV.CFG` on the card that loaded `Z72APP.BIN`. Once you stop switching pages for at least 0.4 seconds, the module saves the final selection to `EXTENSIONS/DISPPAGE.CFG` on the same card when the display is idle.
+The module reads the settings directory on the card that loaded `Z72APP.BIN` (`EXTENSIONS`, or `Z72EXT` for short filenames). The monitor keeps `DISPDEV.CFG` and `DISPPAGE.CFG`. The EVF uses `EVFDISP.CFG` and `EVFPAGE.CFG`. In each pair the first file holds the layout and switches. The second stores the last selection after at least 0.4 seconds of idle time.
 
-页面开关和组件设置保存在加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/DISPDEV.CFG`。停止切页至少 0.4 秒后，模块会在显示空闲时把最后选中的页号保存到同卡的 `EXTENSIONS/DISPPAGE.CFG`。
+模块在加载 `Z72APP.BIN` 的卡上读取 `EXTENSIONS` 目录（短文件名时为 `Z72EXT`）。后屏沿用 `DISPDEV.CFG` 和 `DISPPAGE.CFG`，取景器使用 `EVFDISP.CFG` 和 `EVFPAGE.CFG`。前者保存组件和开关，后者在停止切页至少 0.4 秒后于空闲时保存页号。
 
 ## Verification / 验证
+
+### Monitor and viewfinder pages / 后屏和取景器页面
+
+The user confirmed that the grouped shooting information works. QEMU checks covered the two menus, resetting Display 2, switching from monitor to viewfinder and back, and loading a saved Minimal preset. With Basic alone, both displays showed metering and the remaining shot count. Display 3 showed the virtual horizon on the monitor.
+
+用户确认拍摄信息分组功能可用。QEMU 测试涵盖了两个菜单、重置显示 2、后屏与取景器之间的往返切换以及读取原有「极简」预设。仅开启「基本拍摄信息」时，后屏和取景器均显示测光模式和剩余可拍摄张数。后屏的显示 3 显示了水平仪。
+
+In QEMU, the histogram buffer stayed empty on Display 4. Without a simulated lens, shutter speed was missing in some viewfinder captures. The full four-page DISP cycle was not tested in this run.
+
+在 QEMU 中，显示 4 的直方图缓冲区始终为空。未模拟镜头时，部分取景器截图中未显示快门速度。本次未测试连续按 DISP 完整循环四个页面。
+
+### v0.43.0 EVF 实机验证 / EVF hardware verification
+
+以下实机测试与截图来自上游 v0.43.0。本分支的对应页面为「显示 1」到「显示 4」。
+
+The following test and screenshots are from upstream v0.43.0. In this fork the corresponding presets are Display 1 through Display 4.
+
+Z 7 II 实机已验证 EVF 从「曝光」正常切回「标准」，以及眼感来回切换后，后屏和 EVF 分别恢复各自选中的页面。 [PR #39](https://github.com/JKWTCN/z7ii-extensions/pull/39)
+
+A Z 7 II hardware test confirmed that EVF DISP cycles from Exposure back to Standard and that each display restores its selected page after switching with the eye sensor.
+
+<img src="images/z7ii-disp-lcd-evf-setup.png" alt="设定菜单中的 LCD 和 EVF 自定义拍摄显示入口，两项均为 ON / Separate monitor and EVF Setup Menu entries, both On" width="480">
+
+LCD 和 EVF 在设定菜单中各有一个入口。 / The monitor and EVF have separate Setup Menu entries.
+
+<img src="images/z7ii-evf-disp-pages.png" alt="EVF 自定义页面菜单，列出标准、极简、构图和曝光 / The EVF menu lists Standard, Minimal, Composition, and Exposure" width="480">
+
+EVF 页面开关。截图中只启用了「标准」。 / The EVF page switches, with only Standard enabled in this screenshot.
+
+<img src="images/z7ii-evf-disp-standard.png" alt="EVF 标准页设置，网格 3×3，直方图、水平仪及照片加亮均已开启 / EVF Standard preset with 3×3 grid, histogram, virtual horizon, and highlights enabled" width="480">
+
+EVF「标准」页的组件设置。 / Component settings for the EVF Standard preset.
+
+### 早期后屏版本 / Earlier rear monitor builds
 
 **Hardware verified:** on November 13, 2026, the user confirmed the 47,708-byte complete combined build, including the seven-item root menu, Chinese/English labels, and the global battery percentage switch. Enabling the setting saves the 80-byte v9 configuration; v1–v8 records leave it off and retain the existing page selections. Local menu/configuration and native icon-restoration checks passed.
 

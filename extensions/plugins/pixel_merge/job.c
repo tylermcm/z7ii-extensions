@@ -6,6 +6,10 @@
 #include "pixel_merge.h"
 #include "shutter_input.h"
 #include "../pixel_shift/pixel_shift.h"
+#ifdef Z72_PIXEL_MERGE_PEER
+#include "diagnostics.h"
+#include "peer.h"
+#endif
 
 #define LOAD(value) __atomic_load_n(&(value),__ATOMIC_ACQUIRE)
 #define STORE(value,next) __atomic_store_n(&(value),(next),__ATOMIC_RELEASE)
@@ -18,12 +22,31 @@ static struct merge_status job;
 static struct merge_gallery *scan_gallery;
 static struct merge_group selected_group;
 static unsigned output_format;
+#ifdef Z72_PIXEL_MERGE_PEER
+static unsigned last_format,last_frames,last_elapsed_ms;
+
+static void merge_diagnostics(struct z72_diagnostic_log *log)
+{
+    z72_diagnostics_u32(log,"format",LOAD(last_format));
+    z72_diagnostics_u32(log,"frames",LOAD(last_frames));
+    z72_diagnostics_u32(log,"elapsed_ms",LOAD(last_elapsed_ms));
+    z72_diagnostics_u32(log,"state",LOAD(job.state));
+    z72_diagnostics_u32(log,"result",LOAD(job.result));
+    merge_output_log(log);
+    z72_pixel_merge_peer_log(log);
+}
+
+static const struct z72_diagnostics_source merge_diagnostic_source={"pixel_merge",merge_diagnostics};
+#endif
 
 static void progress(unsigned percent)
 {
     if (percent!=LOAD(job.percent)) STORE(job.percent,percent);
 }
 
+/* Leaving the progress screen (any other menu page, playback or shooting) cancels the
+ * merge like the cancel button: the worker stops and deletes the temporary file. The
+ * progress screen says so (menu.c MERGE_STAY). */
 int merge_stop_requested(void)
 {
     return LOAD(job.cancel) || z72_photo_powering_off() || !merge_menu_current();
@@ -37,11 +60,23 @@ static void merge_worker(void *arg)
         if (state==MERGE_SCANNING) {
             merge_gallery_scan(scan_gallery,merge_stop_requested);
         } else if (state==MERGE_WRITING) {
-            unsigned ca=0;
+            unsigned ca=0,used=0;
+#ifdef Z72_PIXEL_MERGE_PEER
+            z72_u32 start=merge_tick();
+            STORE(last_format,output_format);
+            STORE(last_frames,selected_group.count);
+            STORE(last_elapsed_ms,0);
+            z72_pixel_merge_peer_reset();
+#endif
             unsigned result=merge_write_image(selected_group.ids,selected_group.count,merge_stop_requested,
-                                              &ca,output_format,progress);
+                                              &ca,&used,output_format,progress);
             STORE(job.ca,ca);
+            STORE(job.used,used);
+            STORE(job.frames,selected_group.count);
             STORE(job.result,result);
+#ifdef Z72_PIXEL_MERGE_PEER
+            STORE(last_elapsed_ms,merge_tick()-start);
+#endif
         } else {
             merge_sleep(50);
             continue;
@@ -114,6 +149,8 @@ void merge_output(const struct merge_group *group,unsigned format)
     output_format=format;
     STORE(job.percent,0);
     STORE(job.result,0);
+    STORE(job.used,0);
+    STORE(job.frames,0);
     STORE(job.state,MERGE_WRITING);
 }
 
@@ -122,7 +159,8 @@ void merge_set_cancel(int cancel) { STORE(job.cancel,(unsigned)cancel); }
 struct merge_status merge_get_status(void)
 {
     unsigned state=LOAD(job.state);
-    return (struct merge_status){state,LOAD(job.cancel),LOAD(job.percent),LOAD(job.result),LOAD(job.ca)};
+    return (struct merge_status){state,LOAD(job.cancel),LOAD(job.percent),LOAD(job.result),LOAD(job.ca),
+                                 LOAD(job.used),LOAD(job.frames)};
 }
 
 static int owns_photo(void)
@@ -157,5 +195,8 @@ static int prepare(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_pixel_merge={
     .prepare_hooks=prepare,.resources=&pixel_merge_resources,.menu_input=&pixel_merge_input,
+#ifdef Z72_PIXEL_MERGE_PEER
+    .diagnostics=&merge_diagnostic_source,
+#endif
     .consume_shutter=merge_shutter,.owns_photo_capture=owns_photo
 };

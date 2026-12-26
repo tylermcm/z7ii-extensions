@@ -31,6 +31,7 @@ static struct ac_pause pause;
 static struct ac_focus focus;
 static int unfocused,dropped;
 static struct ac_motion_sample last;
+static struct ac_frame detections;
 EXPORT int t_valid(uint32_t v) { return ac_settings_valid(v); }
 EXPORT int t_criteria(uint32_t v) { return ac_has_criteria(v); }
 EXPORT uint32_t t_default(void) { return AC_DEFAULT; }
@@ -49,7 +50,7 @@ EXPORT int t_subject(const uint16_t *boxes,unsigned count,unsigned size,unsigned
 {
     return ac_subject_hit((const struct ac_box *)boxes,count,size,target);
 }
-EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); ac_pause_reset(&pause); focus=(struct ac_focus){0,0}; unfocused=0; dropped=0; }
+EXPORT void t_reset(void) { ac_motion_reset(&motion); ac_trigger_reset(&trigger); ac_pause_reset(&pause); focus=(struct ac_focus){0,0}; unfocused=0; dropped=0; detections=(struct ac_frame){0,0}; }
 EXPORT void t_focus(int ready,uint32_t tick) { focus=(struct ac_focus){(uint32_t)ready,tick&AC_FOCUS_TICK_MASK}; }
 EXPORT void t_unfocused(int fire) { unfocused=fire; }
 EXPORT int t_dropped(void) { return dropped; }
@@ -75,15 +76,15 @@ EXPORT int t_motion(const uint8_t *image,uint32_t tick,unsigned target,unsigned 
 }
 EXPORT unsigned t_last(unsigned which) { return which==0 ? last.valid : which==1 ? last.cells : last.global; }
 EXPORT int t_trigger(int met,uint32_t tick,int busy,uint32_t wait) { return (int)ac_trigger_step(&trigger,met,tick,busy,wait,&focus,unfocused); }
-EXPORT int t_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subject_seen,uint32_t motion_tick,int motion_seen)
-{
-    return ac_criteria_met(settings,tick,subject_tick,subject_seen,motion_tick,motion_seen);
-}
+EXPORT int t_met(uint32_t settings,unsigned hits) { return ac_criteria_met(settings,hits); }
+EXPORT unsigned t_begin(uint32_t sequence) { return ac_frame_begin(&detections,sequence); }
+EXPORT void t_hit(unsigned hit) { detections.hits|=hit; }
 '''
 
 ANY, LEFT, RIGHT, UP, DOWN = 1, 2, 3, 4, 5
 NONE, VIEW, HOLD, CAPTURE, GAP = 0, 1, 2, 3, 4
 WATCHING, PAUSED, PAUSE_STARTED, RESUMED = 0, 1, 2, 3
+SEEN, SUBJECT, MOTION, REPEAT = 1, 2, 4, 8
 ACT_NONE, ACT_FOCUS, ACT_RELEASE, ACT_FIRE, ACT_FIRE_UNFOCUSED, ACT_SKIP = 0, 1, 2, 3, 4, 5
 
 
@@ -120,7 +121,8 @@ class AutoCaptureLogicTests(unittest.TestCase):
         source.write_text(HARNESS, encoding='ascii')
         library = Path(cls.temp.name) / ('harness.dll' if os.name == 'nt' else 'harness.so')
         subprocess.run([*cc, '-shared', '-O2', '-std=c11', '-Wall', '-Werror', '-Wno-unused-const-variable',
-                        '-I', str(ROOT / 'extensions/sdk/core'), '-I', str(ROOT / 'extensions/plugins/auto_capture'),
+                        # Quoted includes only: glibc has a <features.h> of its own.
+                        '-iquote', str(ROOT / 'extensions/sdk/core'), '-iquote', str(ROOT / 'extensions/plugins/auto_capture'),
                         str(source), '-o', str(library)], check=True)
         cls.lib = ctypes.CDLL(str(library))
         for name in ('t_default', 't_fields'):
@@ -328,13 +330,21 @@ class AutoCaptureLogicTests(unittest.TestCase):
 
     def test_criteria_combination(self):
         both = settings(subject=2, motion=ANY)
-        self.assertTrue(self.lib.t_met(both, 1000, 950, 1, 900, 1))
-        self.assertFalse(self.lib.t_met(both, 1000, 950, 1, 800, 1))   # motion result too old
-        self.assertFalse(self.lib.t_met(both, 1000, 950, 0, 950, 1))
-        self.assertTrue(self.lib.t_met(settings(subject=2), 1000, 990, 1, 0, 0))
-        self.assertTrue(self.lib.t_met(settings(motion=LEFT), 1000, 0, 0, 990, 1))
-        self.assertFalse(self.lib.t_met(settings(), 1000, 990, 1, 990, 1))
+        self.assertTrue(self.lib.t_met(both, SEEN | SUBJECT | MOTION))
+        self.assertFalse(self.lib.t_met(both, SEEN | SUBJECT))
+        self.assertFalse(self.lib.t_met(both, SEEN | MOTION))
+        self.assertTrue(self.lib.t_met(settings(subject=2), SEEN | SUBJECT))
+        self.assertTrue(self.lib.t_met(settings(motion=LEFT), SEEN | MOTION))
+        self.assertFalse(self.lib.t_met(settings(), SEEN | SUBJECT | MOTION))
 
+    def test_criteria_belong_to_one_frame(self):
+        """Two recognition jobs of one frame add up; the next sequence closes the frame."""
+        self.assertEqual(self.lib.t_begin(7), 0)                 # nothing before the first frame
+        self.lib.t_hit(SUBJECT)
+        self.assertEqual(self.lib.t_begin(7), REPEAT)            # second job, same frame
+        self.lib.t_hit(MOTION)
+        self.assertEqual(self.lib.t_begin(8), SEEN | SUBJECT | MOTION)
+        self.assertEqual(self.lib.t_begin(9), SEEN)              # hits do not carry over
 
     # Arming and pausing
 
@@ -437,8 +447,9 @@ class AutoCaptureLogicTests(unittest.TestCase):
         ours = trap[trap.index('int trap_half_ours(void)'):]
         self.assertIn('trap_afon_owned', ours[:ours.index('}')])
         capture = (ROOT / 'extensions/plugins/auto_capture/capture.c').read_text(encoding='utf-8')
-        blocker = capture[capture.index('static unsigned blocker(void)'):]
-        self.assertLess(blocker.index('trap_half_ours()'), blocker.index('WORD(AF_ON)'))
+        blocker = capture[capture.index('static unsigned blocker(int manual_press)'):]
+        # A new physical press pauses; what we hold ourselves does not.
+        self.assertLess(blocker.index('trap_manual_input()'), blocker.index('trap_half_ours()'))
 
     def test_status_icons_repaint_only_on_page_change(self):
         """Builds 04/05 repainted while AF ran and made the icon flash: repaint

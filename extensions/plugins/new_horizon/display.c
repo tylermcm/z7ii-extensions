@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "horizon.h"
 #include "display_state.h"
+#include "graphics.h"
 #include "inline_call.h"
 #include "lcd_orientation.h"
 
@@ -104,12 +105,12 @@ static void restore_pixels(struct horizon_surface *previous)
     previous->used=0;
 }
 
-/* The stock clear has one caller from painting and one from its hide path.
- * Restore our overlay before stock clears and flushes its own region. */
+/* Restore our indicators before the stock paint or hide path clears its footprint. */
 static void clear_footprint(const short *rect,u32 width)
 {
     restore_pixels(surface());
-    CALL(0x106ef499u,void,const short *,u32)(rect,width);
+    if (BYTE(NATIVE_HORIZON)!=LCD_SCENE || !z72_graphics_clear_lcd_backdrop(rect))
+        CALL(0x106ef499u,void,const short *,u32)(rect,width);
 }
 
 static int inclination(int angle)

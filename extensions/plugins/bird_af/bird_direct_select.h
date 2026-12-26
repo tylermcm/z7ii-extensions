@@ -10,7 +10,7 @@ static int bird_direct_offset(int logit)
     return logit>=996 ? 4 : logit>=262 ? 3 : logit>=-262 ? 2 : logit>=-996 ? 1 : 0;
 }
 
-static int bird_direct_size(int log_size)
+static inline int bird_direct_size(int log_size)
 {
     static const uint8_t values[]={4,5,7,8,11,14,18,23,30,38,49,63,80,103};
     unsigned phase=(unsigned)bird_fixed_clamp(log_size,0,1663);
@@ -18,7 +18,7 @@ static int bird_direct_size(int log_size)
     return (values[i]*(128u-r)+values[i+1]*r+64u)>>7;
 }
 
-#ifndef BIRD_CASCADE_TRIAL
+#ifndef Z72_FIXED_FULL_FRAME
 static struct bird_direct_pick bird_direct_select(unsigned left,unsigned top,unsigned right,unsigned bottom,
     unsigned ox,unsigned oy,unsigned width,unsigned height)
 {

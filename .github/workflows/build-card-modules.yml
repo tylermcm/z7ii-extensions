@@ -1,0 +1,30 @@
+name: Build Z7II card modules
+
+'on':
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build main and companion modules
+        run: |
+          $env:Path = "$env:ProgramFiles\LLVM\bin;$env:Path"
+          python -B extensions/build_modules.py --output artifacts/ci/Z72APP.BIN --slave-output artifacts/ci/Z72SLV.BIN
+      - uses: actions/upload-artifact@v7
+        with:
+          name: z72-card-modules
+          path: |
+            artifacts/ci/Z72APP.BIN
+            artifacts/ci/Z72SLV.BIN
+          if-no-files-found: error

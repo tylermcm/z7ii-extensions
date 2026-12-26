@@ -401,3 +401,17 @@ grid list (Follow d13). Opening f2 Custom controls faults in the emulator
 (PC 0x1010000C) for this build, the upstream v0.34.0 release module and the
 pre-merge native-options build alike, so the f2 Screen capture role is not
 shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
+
+## Upstream v0.44.0 merge (2026-12-26)
+
+- `custom_evf` (Custom viewfinder shooting display) joins the d group right after
+  the monitor row, as on the Z 8 and Z 9; `control_panel_battery` follows Battery
+  percentage display. Other rows new in upstream keep upstream's menu and slot.
+- A feature can hide its row for a whole boot (`.visible`). Hidden rows take no
+  place, no d number and no label shift.
+- My Menu offers only rows whose resolved host is Photo, Movie, Playback or Setup.
+  A favorite reopens a stock page by its row there; that path has not been verified
+  for the shared Custom Settings list, so those rows are left out rather than
+  guessed.
+- Checked with the compiled ARM tests in `tests/test_menu_placement.py`. Not yet
+  camera-tested.

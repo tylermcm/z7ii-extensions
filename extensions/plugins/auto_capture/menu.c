@@ -85,9 +85,6 @@ static void refresh_root(void)
     static const char *const unfocused[]={"SKIP","FIRE"};
     static const unsigned short target_images[]={Z72_VALUE_FULL,Z72_VALUE_HALF,Z72_VALUE_THIRD};
     static const unsigned short wait_images[]={0,Z72_VALUE_2S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_30S,Z72_VALUE_1M,Z72_VALUE_5M};
-    const u32 motion_images[]={0,z72_value_picture_id(Z72_PICTURE_ANY),0,0,
-                               z72_value_picture_id(Z72_PICTURE_UP),z72_value_picture_id(Z72_PICTURE_DOWN)};
-    const u32 unfocused_images[]={Z72_VALUE_SKIP,z72_value_picture_id(Z72_PICTURE_FIRE)};
     u32 value=auto_options();
     u32 (*rows)[7]=auto_views[ROOT_VIEW].rows;
     rows[0][5]=status();
@@ -95,14 +92,17 @@ static void refresh_root(void)
     z72_value_image(rows[1],size ? z72_value_digit(size) : Z72_VALUE_OFF);
     u32 motion=ac_motion(value);
     if (!motion) z72_value_image(rows[2],Z72_VALUE_OFF);
-    else set_text_status(rows[2],MOTION_SLOT,motion_images[motion],motions[motion]);
+    else set_text_status(rows[2],MOTION_SLOT,motion==AC_MOTION_ANY ? z72_value_picture_id(Z72_PICTURE_ANY) :
+                         motion==AC_MOTION_UP ? z72_value_picture_id(Z72_PICTURE_UP) :
+                         motion==AC_MOTION_DOWN ? z72_value_picture_id(Z72_PICTURE_DOWN) : 0,motions[motion]);
     z72_value_image(rows[3],z72_value_digit(ac_speed(value)));
     set_text_status(rows[4],TARGET_SLOT,target_images[ac_target(value)],targets[ac_target(value)]);
     u32 shots=ac_shots(value);
     z72_value_image(rows[5],shots<10u ? z72_value_digit(shots) : shots==10u ? Z72_VALUE_10 : Z72_VALUE_20);
     u32 wait=ac_field(value,AC_WAIT_SHIFT,AC_WAIT_MASK);
     set_text_status(rows[6],WAIT_SLOT,wait ? wait_images[wait] : z72_value_picture_id(Z72_PICTURE_0S),waits[wait]);
-    set_text_status(rows[7],FOCUS_SLOT,unfocused_images[ac_fire_unfocused(value)],unfocused[ac_fire_unfocused(value)]);
+    u32 fire=ac_fire_unfocused(value)!=0;
+    set_text_status(rows[7],FOCUS_SLOT,fire ? z72_value_picture_id(Z72_PICTURE_FIRE) : Z72_VALUE_SKIP,unfocused[fire]);
 }
 
 static u32 auto_show(z72_u32 view)

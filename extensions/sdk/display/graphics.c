@@ -11,6 +11,29 @@ static int has_draw;
 static u32 content_count;
 static u32 (*content[Z72_FEATURE_COUNT])(volatile u32 *);
 static u32 (*lcd_layout)(volatile u32 *);
+static int (*lcd_backdrop_clear)(const short rect[4]);
+static const struct z72_lcd_overlay_layout *overlay_layout;
+
+void z72_graphics_bind_lcd_backdrop(int (*clear)(const short rect[4]))
+{
+    __atomic_store_n(&lcd_backdrop_clear,clear,__ATOMIC_RELEASE);
+}
+
+int z72_graphics_clear_lcd_backdrop(const short rect[4])
+{
+    int (*clear)(const short *)=__atomic_load_n(&lcd_backdrop_clear,__ATOMIC_ACQUIRE);
+    return clear && clear(rect);
+}
+
+const struct z72_lcd_overlay_layout *z72_graphics_overlay_layout(void)
+{
+    return __atomic_load_n(&overlay_layout,__ATOMIC_ACQUIRE);
+}
+
+const struct z72_lcd_overlay_layout *z72_graphics_overlay_exchange(const struct z72_lcd_overlay_layout *layout)
+{
+    return __atomic_exchange_n(&overlay_layout,layout,__ATOMIC_ACQ_REL);
+}
 
 void z72_graphics_native(volatile u32 *message)
 {
@@ -22,11 +45,24 @@ void z72_graphics_defer_completion(u32 command,u32 result)
     (void)command;(void)result;
 }
 
+static int draw_content_from(u32 first,volatile u32 *message)
+{
+    for (u32 i=first;i<content_count;++i)
+        if (content[i](message)) return 1;
+    z72_graphics_native(message);
+    return 0;
+}
+
 void z72_graphics_draw_content(volatile u32 *message)
 {
-    for (u32 i=0;i<content_count;++i)
-        if (content[i](message)) return;
-    z72_graphics_native(message);
+    draw_content_from(0,message);
+}
+
+int z72_graphics_draw_content_after(u32 (*handler)(volatile u32 *),volatile u32 *message)
+{
+    u32 first=0;
+    while (first<content_count && content[first]!=handler) ++first;
+    return draw_content_from(first+1u,message);
 }
 
 static void dispatch(volatile u32 *message)

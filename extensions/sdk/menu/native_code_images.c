@@ -187,6 +187,17 @@ int z72_code_images_prepare(void)
     }
     return 1;
 }
+static u32 registered_above(u32 top) { return top>=15 ? (top-14)*2 : 0; }
+z72_u32 z72_code_images_reserve(void)
+{
+    u32 total=0;
+    for (u32 g=0;g<2;++g) {
+        const u32 host=g ? Z72_HOST_D : Z72_HOST_A;
+        const u32 top=z72_placement_group_end(host)-z72_placement_group_first(host)+z72_placement_planned(host);
+        total+=registered_above(top>29 ? 29 : top);
+    }
+    return total;
+}
 z72_u32 z72_code_images_plan(void)
 {
     /* Recomputed on each call: cheap, and the placement tests re-plan. */
@@ -198,7 +209,7 @@ z72_u32 z72_code_images_plan(void)
         if (top>29) top=29;
         last[g]=top;
         first_index[g]=registered;
-        if (top>=15) registered+=(top-14)*2;
+        registered+=registered_above(top);
     }
     planned=1;
     return registered;

@@ -69,8 +69,8 @@ static u32 nef_validate_completion(const struct packet *packet,u32 token,struct 
 static u32 nef_submit_tick;
 static int nef_input_stopping(int private_input)
 {
-    if (private_input) return 0; /* The verified REC-owned copy survives a stop. */
-    return nef_capture_stopping();
+    /* A verified private copy can finish after REC stops in movie mode. */
+    return !movie_selected() || (!private_input && nef_capture_stopping());
 }
 
 static void nef_callback(u32 code,u32 context)

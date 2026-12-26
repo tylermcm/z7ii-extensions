@@ -50,11 +50,8 @@ struct z72_feature_setup {
     /* Publish right-column text and return its native slot, or zero to use value(). */
     z72_u32 (*value_text_slot)(void);
     z72_u32 (*changed)(void); /* Optional native Custom Settings asterisk predicate. */
-    /* Optional: label offset (within this feature's whole label block, setup
-     * labels then resource labels) of the root row's help text, shown by the
-     * ? key with the row's label as its title. It gets Nikon's help text style;
-     * other help labels are marked Z72_LABEL_STYLE_HELP. Zero: no help. */
-    z72_u32 help;
+    z72_u32 help; /* Optional nonzero help label offset within the feature's label block. */
+    int (*visible)(void); /* Optional row visibility, fixed for this boot. */
 };
 
 struct z72_icon_resource {
@@ -84,6 +81,7 @@ struct z72_feature {
     void (*install_hooks)(void);
     void (*load_settings)(void);
     void (*observe_input)(z72_u32 packet); /* Input task, before the stock handler. */
+    int (*consume_photo_direction)(z72_u32 button); /* Logical direction after f2 assignment. */
     void (*observe_raw_input)(z72_u32 packet); /* Physical packet before F2 remapping. */
     int (*consume_shutter)(z72_u32 callback); /* Physical edge claimed before observers and native dispatch. */
     void (*observe_shutter)(z72_u32 callback); /* Native shutter input task, before dispatch. */
@@ -134,6 +132,12 @@ struct z72_feature {
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const
     z72_feature_registry[Z72_FEATURE_COUNT];
 
+static inline const struct z72_feature_setup *z72_feature_visible_menu(z72_u32 index)
+{
+    const struct z72_feature_setup *setup=z72_feature_registry[index]->setup;
+    return setup && (!setup->visible || setup->visible()) ? setup : 0;
+}
+
 int z72_features_prepare_hooks(void);
 void z72_features_install_hooks(void);
 void z72_card_peer_install(void);
@@ -150,8 +154,6 @@ int z72_custom_reset_run(void);
 z72_u32 z72_feature_label_count(z72_u32 index);
 const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72_u32 offset);
 z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows);
-struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 rows[][7],z72_u32 first,
-                                                        z72_u32 text,z72_open_setup_choice open);
 __attribute__((visibility("hidden"))) z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup);
 z72_u32 z72_setup_menu_show_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);

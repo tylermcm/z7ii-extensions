@@ -25,9 +25,15 @@
 4. 自动拍摄像一个模式一样保持开启，直到在菜单中选择「关闭」或关机。按键、半按快门、AF-ON、菜单和播放都不会关闭它。
 5. 打开菜单、播放、图像查看、信息或 i 菜单，或者正在拍摄时，自动拍摄暂停，不会拍摄。按住半按快门或 AF-ON 时也暂停，方便手动拍摄。回到空闲的取景画面约 1 秒后恢复检测，并重新开始两帧确认和运动记录，因此从菜单返回不会误触发。
 
-设置保存在模块加载卡的 `EXTENSIONS/AUTOCAP.CFG`（FAT32 为 `Z72EXT/`）。开启状态不保存。自动拍摄开启期间陷阱对焦、预拍摄和像素变化拍摄暂停；快门由陷阱对焦的释放流程完成。
+上机试拍可先选 AF-C 和自动区域 AF（人物），把主体检测设为 1、运动关闭、目标区域设为全画面。开启自动拍摄并退出菜单，等约 1 秒后让人物入画。等待时松开快门和 AF-ON，让相机自动启动对焦。手动半按、全按或按 AF-ON 会取消本组剩余的自动张数，已经开始的曝光会完成。
+
+设置保存在模块加载卡的 `EXTENSIONS/AUTOCAP.CFG`（FAT32 为 `Z72EXT/`）。开启状态不保存。自动拍摄开启期间陷阱对焦暂停；预拍摄和像素变化拍摄由按键启动，启动时自动拍摄暂停。快门由陷阱对焦的释放流程完成。只在对焦和连拍期间占用快门，因此等待时也能屏幕截图。
 
 在任一自动拍摄菜单行或选项页按帮助（?）按钮，可查看该行的原厂样式帮助（[菜单帮助](menu-help.md)）。
+
+![自动拍摄开启时的取景画面，i 按钮上方显示「A」状态图标 / Live view with Auto capture on, the A status icon above i](images/auto-capture-live-view.jpg)
+
+感谢 [tylermcm](https://github.com/tylermcm) 贡献「自动拍摄」。 [PR #15](https://github.com/JKWTCN/z7ii-extensions/pull/15)
 
 ## 设计
 
@@ -67,9 +73,15 @@ How to use it:
 4. Auto capture stays on like a mode until you choose **Disable** in the menu or turn the camera off. Buttons, a half-press, AF-ON, menus and playback do not turn it off.
 5. It pauses (no shots) while a menu, playback, image review, the info display or the i menu is open, and while a picture is being taken. Holding the shutter-release button halfway or AF-ON also pauses it, so you can shoot by hand. It starts watching again about 1 s after idle live view returns, with the two-frame confirmation and motion history started over, so coming back from a menu cannot cause a false trigger.
 
-These settings are saved in `EXTENSIONS/AUTOCAP.CFG` on the module card (`Z72EXT/` on FAT32). The ON state is not saved. While Auto capture is on, trap focus, pre-capture and pixel shift pause; releases go through trap focus's release path.
+For a first test, choose AF-C and Auto-area AF (people), then set Subject detection to 1, Motion to OFF, and Target area to Full frame. Enable Auto capture, leave the menu, and wait about one second before a person enters the frame. Keep your hands off the shutter-release and AF-ON buttons so the camera can start focusing on its own. A physical half-press, full-press, or AF-ON press cancels the remaining automatic shots in the burst. Any exposure already started completes.
 
-Press the help (?) button on any Auto capture row or choice page for that row's help in Nikon's help style ([Menu help](menu-help.md)).
+These settings are saved in `EXTENSIONS/AUTOCAP.CFG` on the module card (`Z72EXT/` on FAT32). The ON state is not saved. While Auto capture is on, trap focus pauses; pre-capture and pixel shift start from a button press, which pauses Auto capture. Releases go through trap focus's release path. It holds the shutter only while focusing and shooting, so screen capture works while it waits.
+
+Press the help (?) button on any Auto capture row or choice page for that row's help in Nikon's help style ([Menu help](menu-help.md#english)).
+
+![Live view with Auto capture on, the A status icon above i](images/auto-capture-live-view.jpg)
+
+Thanks to [tylermcm](https://github.com/tylermcm) for contributing Auto capture. [PR #15](https://github.com/JKWTCN/z7ii-extensions/pull/15)
 
 ## Design
 
@@ -88,29 +100,23 @@ Safety: the on state lives in RAM only, and only the menu turns it off (Disable,
 
 Diagnostics (Setup > Export log, section `auto_capture`): frames, subject and motion frames, triggers, focus waits and results, frames spent focusing and how many of them had the module's AF-ON down (`focus_frames`, `focus_afon_frames`), the current pause, pause counts by reason (view, held button, capture, frame gap), resumes, arms, disarms and the last disarm reason (1 menu, 4 settings).
 
+## 实机测试 / Camera testing
+
+Z 7II C 1.70 实机测试五轮：主体大小、运动方向和速度、目标区域、张数和等待均按设置触发；开启后保持到菜单关闭，菜单、播放和按住按键只暂停；「AF 启动」为「仅 AF-ON」时先对焦再拍摄正常（8 次对焦等待 7 次合焦、0 次超时，7 次触发）。状态图标改到 i 按钮上方后，对焦时不再被遮挡或闪烁（实机确认）。
+
+Tested on a Z 7II with C 1.70 over five builds: subject size, motion direction and speed, target area, shot count and wait all trigger as set; it stays on until Disable in the menu, and menus, playback and held buttons only pause it; with AF activation set to AF-ON only, focus first works (8 focus waits, 7 in focus, 0 timeouts, 7 triggers). With the status icons moved above i, they stay whole and steady while AF runs (camera-checked).
+
+在 v0.37.0 组合包的 Z 7 II 实机复测中，确认 AF-C 下相机会自行启动对焦。「未合焦时」选「仍然拍摄」时，确认可触发快门。
+
+With the v0.37.0 combined module on a Z 7 II, Auto capture started AF-C without a button press. The shutter also fired with **If not in focus** set to **Fire anyway**.
+
+![自动拍摄开启时的鸟类取景，i 按钮上方显示「A」状态图标 / Bird in live view with Auto capture enabled and the A status icon above i](images/auto-capture-z72s0036.png)
+
 ## 版本更新 / Version history
 
-### build 05
+### v0.37.0
 
-- 状态图标不再闪烁：只在图标区域确实被覆盖（像素变化）时重绘，不再在对焦期间每帧重绘。
-- The status icon no longer flashes: it is repainted only when its pixels were actually overwritten, not on every pass while AF runs.
-
-### build 04
-
-- 先对焦改为同时按下 AF-ON 和半按快门，「AF 启动」设为「仅 AF-ON」时也能对焦；按下 AF-ON 或半按对焦期间状态图标持续重绘，不再被对焦框遮住。
-- Focus first now presses AF-ON as well as the half-press, so it focuses when AF activation is AF-ON only. Status icons keep repainting while AF runs (half-press or AF-ON), so the AF display no longer covers them.
-
-### build 03
-
-- 先对焦再拍摄，新增「未合焦时」设置；DISP 切换后状态图标立即重绘。
-- Focus first, then fire, with the new If not in focus setting. Status icons repaint right after a DISP page change.
-
-### build 02
-
-- 开启后保持开启，只有菜单中的「关闭」才会关闭；按键、半按快门、AF-ON、菜单和播放改为暂停，返回空闲取景 1 秒后恢复。
-- Stays on until Disable in the menu. Buttons, half-press, AF-ON, menus and playback now pause it; watching resumes 1 s after idle live view returns.
-
-### build 01
-
-- 首个实机测试版本：所有触发条件实机通过，但任何按键都会关闭自动拍摄。
-- First camera test: every trigger criterion worked; any button turned Auto capture off.
+- 照片拍摄菜单新增「自动拍摄」。相机可根据主体大小或运动方向和速度自动对焦并连拍。启用后，取景画面显示「A」图标。
+- Added Auto capture to the Photo Shooting Menu. The camera can focus and shoot bursts based on subject size or the direction and speed of motion. An A icon appears in live view when Auto capture is enabled.
+- 半按或全按快门、按住 AF-ON 时，自动拍摄暂停，优先响应手动操作。
+- Auto capture pauses while you press the shutter-release button halfway or all the way down or hold AF-ON.

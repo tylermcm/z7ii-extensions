@@ -120,7 +120,7 @@ static void bind_status_icons(u32 first_label,u32 first_icon)
 
 static u32 status_icon(void)
 {
-    return raw_enabled() ? status_icon_base+(raw_recording() ? RAW_RECORDING_ICON : RAW_STANDBY_ICON) : 0;
+    return raw_enabled() && raw_irq_installed() ? status_icon_base+(raw_recording() ? RAW_RECORDING_ICON : RAW_STANDBY_ICON) : 0;
 }
 
 static const struct z72_icon_resource status_images[]={
@@ -137,6 +137,7 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_raw={
     .settings_profiles=raw_settings_profiles,
     .owns_movie_capture=raw_enabled,
     .movie_ui=raw_movie_ui,
+    .update_live=raw_update_live,
     .diagnostics=&z72_movie_raw_diagnostics,
     .setup=&menu,
     .resources=&status_resources,

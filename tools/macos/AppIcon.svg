@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="graphite" x2="0" y2="1">
+      <stop stop-color="#444852"/>
+      <stop offset=".48" stop-color="#252832"/>
+      <stop offset="1" stop-color="#10121a"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".3" y2="1">
+      <stop stop-color="#ffef97"/>
+      <stop offset=".55" stop-color="#ffc42f"/>
+      <stop offset="1" stop-color="#ff921c"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".34" cy=".22" r=".86">
+      <stop stop-color="#8bd6fe"/>
+      <stop offset=".3" stop-color="#325598"/>
+      <stop offset=".66" stop-color="#131627"/>
+      <stop offset="1" stop-color="#453775"/>
+    </radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#graphite)" stroke="#575a61" stroke-width="4"/>
+  <circle cx="512" cy="512" r="321" fill="#101119" stroke="url(#rim)" stroke-width="26"/>
+  <circle cx="512" cy="512" r="249" fill="url(#glass)" stroke="#424550" stroke-width="5"/>
+  <g fill="none" stroke="#d3ecff" stroke-width="18" stroke-linecap="round">
+    <path d="M320 387H584L657 512 584 637H440L367 512 440 387"/>
+    <path d="M584 387L524 284 M657 512L717 409 M584 637H704 M440 637L500 740 M367 512L307 615"/>
+  </g>
+  <circle cx="512" cy="512" r="94" fill="#090d20"/>
+  <circle cx="482" cy="473" r="21" fill="#c3dcff" opacity=".9"/>
+  <circle cx="811" cy="211" r="24" fill="#ffd844"/>
+</svg>

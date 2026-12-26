@@ -17,9 +17,9 @@ Preferences are saved in `EXTENSIONS/ZEBRADEV.CFG` on the module card. LCD and E
 
 设置保存在加载卡的 `EXTENSIONS/ZEBRADEV.CFG`。LCD 与取景器共用照片加亮设置，切换显示设备时恢复对应参数。
 
-On the rear LCD, [Custom DISP pages](custom-disp.md) can additionally hide or allow photo highlights for each preset without changing the saved pattern or threshold.
+[Custom DISP pages](custom-disp.md) can hide or allow photo highlights for each monitor or viewfinder preset. Both outputs share the saved pattern and threshold.
 
-后屏的[自定义 DISP 页面](custom-disp.md)还可逐页关闭或允许显示照片加亮，不改变已保存的图案和阈值。
+[自定义 DISP 页面](custom-disp.md)可分别为后屏和取景器的每个预设关闭或允许显示照片加亮，图案与阈值仍然共享。
 
 ## Verification / 验证
 

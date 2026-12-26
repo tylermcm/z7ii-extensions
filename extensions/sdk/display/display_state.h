@@ -7,6 +7,19 @@
 #define Z72_DISPLAY_BYTE(a) (*(volatile unsigned char *)(a))
 #define Z72_ACTIVE_OUTPUT_BITS 0xb181d3a4u
 enum { Z72_LCD_OUTPUT=1, Z72_EVF_OUTPUT=4 };
+enum { Z72_PHOTO_LCD_PAGE=0x3b15u, Z72_PHOTO_EVF_PAGE=0x3b16u };
+
+/* During an eye-sensor transition the selected output, scene and draw
+ * target change independently. Do not edit a page until they agree. */
+static inline z72_u32 z72_settled_output(void)
+{
+    z72_u32 output=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)&7u;
+    if (output!=Z72_LCD_OUTPUT && output!=Z72_EVF_OUTPUT) return 0;
+    z72_u32 evf=output==Z72_EVF_OUTPUT;
+    if (Z72_DISPLAY_WORD(0xb1d17df0u) || Z72_DISPLAY_WORD(0xb181b484u)!=output ||
+        Z72_DISPLAY_BYTE(0xb181da91u)!=2u*evf || Z72_DISPLAY_BYTE(0xb180854cu)!=evf) return 0;
+    return output;
+}
 
 static inline z72_u32 z72_active_live_output(void)
 {

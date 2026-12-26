@@ -1,8 +1,24 @@
 /* SPDX-License-Identifier: MIT */
 #include "movie_raster.h"
 
+static void og_record_raster_rect(__typeof__(raster) *rect,u32 source,u32 dest,u32 rows,
+                                  u32 src_pitch,u32 dst_pitch,u32 width)
+{
+    rect->format=1u;
+    rect->src_pitch=(unsigned short)src_pitch;
+    rect->width=(unsigned short)width;
+    rect->dst_pitch=(unsigned short)dst_pitch;
+    rect->rows=(unsigned short)rows;
+    rect->source=source;
+    rect->dest=dest;
+}
+
+#include "open_gate_raster_pair.h"
+
 enum {
-    OG_RECORD_SLOTS=10u, OG_RECORD_MIN_SLOTS=2u, OG_RECORD_NO_SLOT=OG_RECORD_SLOTS,
+    OG_RECORD_HEAP_LIMIT=10u,
+    OG_RECORD_SLOTS=18u,
+    OG_RECORD_MIN_SLOTS=2u, OG_RECORD_NO_SLOT=OG_RECORD_SLOTS,
     OG_RECORD_QUEUE=0xb1f58e04u,
     OG_RECORD_MUTEX=0xb1811778u, OG_RECORD_LAST=0xb1d41ca0u,
     OG_RECORD_BATCH=LIVE_CODEC_STATE+0x40u, OG_RECORD_QUEUE_SLOTS=60u,
@@ -13,19 +29,67 @@ enum {
 };
 static struct {u32 owner,y,uses,pending,repeated;} og_record_frames[OG_RECORD_SLOTS];
 static u32 og_record_count,og_record_timeout,og_record_busy,og_record_latest;
+static u32 og_record_retired_owner;
 static u32 og_record_last_request,og_record_notice_slot,og_record_mode,og_record_mode_changed;
 static u32 og_record_drain_pending;
 /* A preview job borrows one already-copied recorder input until its read ends. */
 static u32 og_full_pin;
 static void og_full_offer(u32 slot);
 
+enum {
+    OG_NATIVE_POOL=0x0fu, OG_NATIVE_POOL_CONFIG=0xb1d6b6acu+0x2f70u*OG_NATIVE_POOL,
+    OG_NATIVE_POOL_BASE=0xcc700000u, OG_NATIVE_POOL_END=0xdbb1d000u,
+    OG_NATIVE_POOL_UNIT=0x34c800u, OG_NATIVE_RAW_HEADROOM=0x056ac000u
+};
+static u32 og_record_pool_first=OG_RECORD_SLOTS,og_record_retired_pool;
+
+static void og_record_free_owner(u32 owner,u32 native_pool)
+{
+    if (native_pool) {
+        CALL(0x10298c61u,void,u32,u32)(owner,OG_NATIVE_POOL);
+        return;
+    }
+    CALL(0x1034fe7fu,void,u32)(owner);
+}
+
 static void og_record_discard(void)
 {
+    const u32 pending=load(&og_record_timeout);
     for (u32 i=0;i<og_record_count;++i) {
-        if (i+1u==og_record_timeout) continue;
-        CALL(0x1034fe7fu,void,u32)(og_record_frames[i].owner);
+        u32 native_pool=0u;
+        native_pool=i>=og_record_pool_first;
+        if (i+1u==pending) {
+            og_record_retired_owner=og_record_frames[i].owner;
+            og_record_retired_pool=native_pool;
+            continue;
+        }
+        og_record_free_owner(og_record_frames[i].owner,native_pool);
     }
     og_record_count=0;
+    og_record_pool_first=OG_RECORD_SLOTS;
+    store(&og_record_pool_retiring,0u);
+}
+
+/* Own og_record_busy while consuming a late terminal reply. Its frame is
+ * discarded even on success. Only the next work item can provide fresh pixels. */
+static int og_record_reap_copy(void)
+{
+    if (!load(&og_record_timeout)) return 1;
+    if (og_raster_pair_pending) {
+        og_raster_pair_collect(0u);
+        if (og_raster_pair_pending) return 0;
+    } else
+    if (!raster_wait(1u)) return 0;
+    if (og_record_retired_owner) {
+        u32 native_pool=0u;
+        native_pool=og_record_retired_pool;
+        og_record_retired_pool=0u;
+        og_record_free_owner(og_record_retired_owner,native_pool);
+        og_record_retired_owner=0u;
+    }
+    __atomic_fetch_add(&og_record_trace[OG_REC_COPY_RECOVERED],1u,__ATOMIC_RELAXED);
+    store(&og_record_timeout,0u);
+    return 1;
 }
 
 static void og_record_neutral(u32 y)
@@ -35,9 +99,88 @@ static void og_record_neutral(u32 y)
     CALL(0x1034fa5du,void,u32,u32)(y,NATIVE_2K_SLOT);
 }
 
+static void og_record_release_native_slots(void)
+{
+    if (!load(&og_record_pool_retiring) || load(&live_codec_active) ||
+        __atomic_exchange_n(&og_record_busy,1u,__ATOMIC_ACQUIRE)) return;
+    const u32 first=og_record_pool_first;
+    /* The codec has stopped, but a late Raster write or the preview
+     * worker may still hold a private destination. */
+    if (!load(&og_record_timeout) && load(&og_full_pin)<=first) {
+        while (og_record_count>first)
+            og_record_free_owner(og_record_frames[--og_record_count].owner,1u);
+        if (og_record_latest>=first) og_record_latest=0u;
+        og_record_pool_first=OG_RECORD_SLOTS;
+        store(&og_record_pool_retiring,0u);
+    }
+    store(&og_record_busy,0u);
+}
+
+static void og_record_retire_native_slots(void)
+{
+    if (og_record_count<=og_record_pool_first) return;
+    store(&og_record_pool_retiring,1u);
+    og_record_release_native_slots();
+}
+
+static void og_record_neutral_padding(u32 y,u32 rows,u32 end,u32 tone)
+{
+    /* Raster overwrites every visible pixel before submitting a slot. The
+     * encoder also reads coded padding, including the gap before UV. */
+    for (u32 row=0;row<rows;++row)
+        for (u32 offset=MIPU_WIDTH;offset<NATIVE_2K_PITCH;offset+=2u)
+            HALF(y+row*NATIVE_2K_PITCH+offset)=tone;
+    for (u32 pos=y+rows*NATIVE_2K_PITCH;pos<end;pos+=4u) WORD(pos)=tone|(tone<<16);
+    CALL(0x1034fa5du,void,u32,u32)(y,end-y);
+}
+
+static u32 og_record_take_native_slot(u32 slot)
+{
+    /* Region 0x0f is initialized from the boot-common memory table.
+     * Lease variable blocks just as the native still pipeline does. */
+    if (WORD(0xb26b4b50u+4u*OG_NATIVE_POOL)!=OG_NATIVE_POOL_BASE ||
+        WORD(OG_NATIVE_POOL_CONFIG+8u)!=OG_NATIVE_POOL_UNIT ||
+        BYTE(OG_NATIVE_POOL_CONFIG+0xdu)!=1u || BYTE(OG_NATIVE_POOL_CONFIG+0x2f28u)!=1u ||
+        !CALL(0x10298d15u,u32,u32,u32)(OG_NATIVE_POOL,OG_NATIVE_RAW_HEADROOM)) return 0u;
+
+    const u32 context=(u32)&og_record_frames[slot];
+    const u32 lease=CALL(0x10298bebu,u32,u32,u32,u32)(context,OG_NATIVE_POOL,NATIVE_2K_SLOT);
+    if (!lease) return 0u;
+    const u32 node=known_ram(lease,8u) && WORD(lease)==context ? WORD(lease+4u) : 0u;
+    if (known_ram(node,12u) && WORD(node+8u)==lease) {
+        const u32 address=WORD(node),capacity=WORD(node+4u);
+        if (address>=OG_NATIVE_POOL_BASE && address<OG_NATIVE_POOL_END && !(address&511u) &&
+            capacity>=NATIVE_2K_SLOT && capacity<=OG_NATIVE_POOL_END-address &&
+            z72_raw_identity_span(address,NATIVE_2K_SLOT) &&
+            CALL(0x10298d15u,u32,u32,u32)(OG_NATIVE_POOL,OG_NATIVE_RAW_HEADROOM)) {
+            og_record_frames[slot].owner=lease;
+            return address;
+        }
+    }
+    og_record_free_owner(lease,1u);
+    return 0u;
+}
+
+static void og_record_prepare_native_slots(void)
+{
+    if (load(&og_record_pool_retiring)) return;
+    og_record_pool_first=og_record_count;
+    while (og_record_count<OG_RECORD_SLOTS) {
+        const u32 y=og_record_take_native_slot(og_record_count);
+        if (!y) break;
+        og_record_neutral_padding(y,MIPU_HEIGHT,y+NATIVE_2K_UV,0x1010u);
+        og_record_neutral_padding(y+NATIVE_2K_UV,MIPU_HEIGHT/2u,y+NATIVE_2K_SLOT,0x8080u);
+        og_record_frames[og_record_count].y=y;
+        og_record_frames[og_record_count].uses=0u;
+        store(&og_record_frames[og_record_count].pending,0u);
+        store(&og_record_frames[og_record_count].repeated,0u);
+        ++og_record_count;
+    }
+}
+
 static int og_record_prepare(void)
 {
-    while (og_record_count<OG_RECORD_SLOTS) {
+    while (og_record_count<OG_RECORD_HEAP_LIMIT) {
         const u32 i=og_record_count;
         const u32 y=live_alloc(NATIVE_2K_SLOT,512u,&og_record_frames[i].owner);
         if (!y) break;
@@ -96,7 +239,7 @@ static void og_record_task(u32 events)
         !load(&return_stopped) && !load(&og_record_mode_changed) &&
         !BYTE(RAW_ENCODER_PHASE) && !WORD(PENDING_STOP) && !BYTE(OG_RECORD_ARGS+0x58u) &&
         !BYTE(OG_RECORD_ARGS+0x64u) && BYTE(OG_RECORD_ARGS+0x65u)==1u &&
-        BYTE(OG_RECORD_ARGS+0x66u)==1u && BYTE(OG_RECORD_ARGS+0x67u)==3u &&
+        BYTE(OG_RECORD_ARGS+0x66u)==1u && BYTE(OG_RECORD_ARGS+0x67u)==og_active_rate()->codec &&
         !WORD(OG_RECORD_ARGS+0x70u) && og_record_ready()) {
         BYTE(OG_RECORD_ARGS+0x65u)=0;
         store(&og_record_mode_changed,1u);
@@ -134,6 +277,56 @@ static int og_record_phase_matches(u32 mode)
 {
     const u32 phase=BYTE(LIVE_CODEC_STATE);
     return (mode==0u && phase==2u) || (mode==1u && phase==4u);
+}
+
+static u32 og_record_release_hook,og_record_release_active;
+static u32 og_record_slot_event,og_record_slot_waiting;
+
+static void og_record_release_input_group(void)
+{
+    const u32 lane=BYTE(OG_RECORD_LANE);
+    if (!load(&og_record_release_active) || !og_record_phase_matches(0u) || BYTE(OG_RECORD_MODE) ||
+        (lane!=1u && lane!=2u)) {
+        CALL(0x104a1ec5u,void,void)();
+        return;
+    }
+    const u32 count=og_record_count, batch=WORD(OG_RECORD_BATCH+4u*(lane-1u));
+    u32 released[OG_RECORD_SLOTS]={0};
+    int valid=og_record_batch_valid(batch) && WORD(OG_RECORD_LANE+4u*lane)==1u;
+    for (u32 frame=0;valid && frame<OG_RECORD_GROUP;++frame) {
+        const u32 planes=batch+8u+12u*frame;
+        const u32 y=WORD(planes),uv=WORD(planes+4u);
+        u32 slot=0;
+        while (slot<count && og_record_frames[slot].y!=y) ++slot;
+        valid=slot<count && uv==y+NATIVE_2K_UV &&
+            ++released[slot]<=load(&og_record_frames[slot].pending);
+    }
+    /* The native task can reuse the descriptor while refilling this lane.
+     * Only the captured references belong to the completed input group. */
+    CALL(0x104a1ec5u,void,void)();
+    if (!valid) {
+        __atomic_fetch_add(&og_record_trace[OG_REC_RELEASE_INVALID],1u,__ATOMIC_RELAXED);
+        store(&og_record_release_active,0u);
+        return;
+    }
+    /* This is the sole completion task. The writer can only add references
+     * while a slot's count remains nonzero. */
+    int freed=0;
+    for (u32 i=0;i<count;++i)
+        if (released[i]) freed|=!__atomic_sub_fetch(&og_record_frames[i].pending,released[i],__ATOMIC_ACQ_REL);
+    if (freed && load(&og_record_slot_waiting))
+        CALL(0x103610cdu,void,u32 *,u32)(&og_record_slot_event,1u);
+}
+
+static void og_record_install_release(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x104a2738u,.original=0xfbc4f7ffu,.continuation=0xd50f05e8u,.island=0x100ffd58u
+    };
+    if (load(&og_record_release_hook)!=Z72_INLINE_READY)
+        store(&og_record_release_hook,z72_inline_call_install(&site,(u32)og_record_release_input_group));
+    if (load(&og_record_release_hook)==Z72_INLINE_READY && (int)og_record_slot_event<=0)
+        CALL(0x10361083u,void,u32 *)(&og_record_slot_event);
 }
 
 static void og_record_ack(u32 batch,u32 mode)
@@ -176,6 +369,14 @@ static void og_record_attach_notice(void)
 {
     const u32 driver=WORD(OG_RECORD_DRIVER);
     og_record_mode=BYTE(OG_RECORD_MODE);
+    if (load(&og_record_release_hook)==Z72_INLINE_READY && load(&og_active_choice)==OG_50 &&
+        og_isp_ring_active() && !og_record_mode && !BYTE(OG_RECORD_ARGS+0x64u)) {
+        og_record_prepare_native_slots();
+        store(&og_record_trace[OG_REC_POOL_SLOTS],og_record_count>og_record_pool_first ?
+              og_record_count-og_record_pool_first : 0u);
+        store(&og_record_release_active,1u);
+        return;
+    }
     if (!known_ram(driver,0x44u) || og_record_mode>1u) return;
     if (z72_movie_hook_replace(driver+4u,OG_RECORD_NOTICE,(u32)og_record_notice)) {
         store(&og_record_notice_slot,driver+4u);
@@ -184,6 +385,7 @@ static void og_record_attach_notice(void)
 
 static void og_record_detach_notice(void)
 {
+    store(&og_record_release_active,0u);
     const u32 slot=__atomic_exchange_n(&og_record_notice_slot,0u,__ATOMIC_ACQ_REL);
     if (!slot || slot!=WORD(OG_RECORD_DRIVER)+4u) return;
     z72_movie_hook_replace(slot,(u32)og_record_notice,OG_RECORD_NOTICE);
@@ -204,6 +406,16 @@ static int og_record_queue_owns(u32 entries,u32 y)
 static u32 og_record_slot(void)
 {
     u32 slot=OG_RECORD_NO_SLOT, early=OG_RECORD_NO_SLOT;
+    if (load(&og_record_release_active)) {
+        /* Mode 0 dequeues exact groups of three. The output queue keeps
+         * older descriptors for retirement without reading their pixels. */
+        if (!BYTE(OG_RECORD_MODE) && (BYTE(LIVE_CODEC_STATE)==1u || og_record_phase_matches(0u))) {
+            for (u32 i=0;i<og_record_count;++i)
+                if (i!=og_record_latest && load(&og_full_pin)!=i+1u &&
+                    !load(&og_record_frames[i].pending)) return i;
+        }
+        return slot;
+    }
     if (!og_record_try_lock(OG_RECORD_MUTEX)) return slot;
     if (og_record_try_lock(OG_RECORD_QUEUE+0x20u)) {
         const u32 entries=WORD(OG_RECORD_QUEUE+0x10u);
@@ -242,40 +454,134 @@ static u32 og_record_slot(void)
     return slot;
 }
 
-static u32 og_record_plane(u32 source,u32 dest,u32 rows)
+enum { OG_FRAME_BUDGET_US=19000u, OG_UV_RESERVE_US=2000u };
+
+static u32 og_record_wait_slot_event(u32 safe)
 {
-    raster.format=1u;
-    raster.src_pitch=MIPU_PITCH;
-    raster.width=MIPU_WIDTH;
-    raster.dst_pitch=NATIVE_2K_PITCH;
-    raster.rows=(unsigned short)rows;
-    raster.source=source;
-    raster.dest=dest;
-    CALL(0x103610d3u,void,u32 *,u32)(&raster_event,3u);
-    CALL(0x10389f7du,void,void *)(&raster_message);
-    return raster_wait(12u);
+    /* Reserve the primary lock retries and the secondary Raster start window. */
+    enum { WAIT_MAX_US=14000u, COPY_RESERVE_US=16000u };
+    const u32 started=clock_us(), copy_cutoff=safe-COPY_RESERVE_US;
+    const u32 limit=started+WAIT_MAX_US;
+    const u32 cutoff=(int)(copy_cutoff-limit)<0 ? copy_cutoff : limit;
+    u32 slot=OG_RECORD_NO_SLOT;
+    store(&og_record_slot_waiting,1u);
+    do {
+        /* Clear before rescanning so a completion between the scan and sleep is retained. */
+        CALL(0x103610d3u,void,u32 *,u32)(&og_record_slot_event,1u);
+        if (!load(&og_record_release_active) || !raw_capture_active() || (int)(cutoff-clock_us())<0) break;
+        slot=og_record_slot();
+        if (slot!=OG_RECORD_NO_SLOT) break;
+        const int remaining=(int)(cutoff-clock_us());
+        if (remaining<1000 || !CALL(0x10361117u,int,u32 *,u32,u32 *,u32)(
+            &og_record_slot_event,1u,0,(u32)remaining/1000u)) break;
+    } while (1);
+    store(&og_record_slot_waiting,0u);
+    return slot;
 }
 
-static int og_record_copy(u32 slot,u32 source)
+static u32 og_record_wait_slot(void)
 {
-    if (og_record_timeout || !raster_ready()) return 0;
+    const u32 started=clock_us();
+    const u32 limit=6000u;
+    do {
+        CALL(0x103dc539u,void,u32)(1u);
+        if (!load(&og_record_release_active) || !raw_capture_active()) break;
+        const u32 slot=og_record_slot();
+        if (slot!=OG_RECORD_NO_SLOT) {
+            return slot;
+        }
+    } while (clock_us()-started<limit);
+    return OG_RECORD_NO_SLOT;
+}
+
+static u32 og_record_raster_copy(u32 source,u32 dest,u32 rows,u32 src_pitch,u32 dst_pitch,u32 width,
+                                 u32 deadline,u32 reserve)
+{
+    u32 timeout=12u;
+    if (deadline) {
+        const int remaining=(int)(deadline-clock_us())-(int)reserve;
+        if (remaining<1000) {
+            return 2u;
+        }
+        const u32 allowed=(u32)remaining/1000u, limit=reserve ? 15u : 12u;
+        timeout=allowed<limit ? allowed : limit;
+    }
+    og_record_raster_rect(&raster,source,dest,rows,src_pitch,dst_pitch,width);
+    CALL(0x103610d3u,void,u32 *,u32)(&raster_event,3u);
+    CALL(0x10389f7du,void,void *)(&raster_message);
+    return raster_wait(timeout);
+}
+
+static int og_record_copy(u32 slot,u32 source,u32 deadline)
+{
+    if (!og_record_reap_copy() || !raster_ready()) return 0;
     if (BYTE(RASTER_MODE)==1u) {
         if ((int)WORD(RASTER_GATE)<=0 || !CALL(0x10360f2fu,int,u32,u32)(RASTER_GATE,1u)) {
+
             return 0;
         }
         CALL(0x10360f13u,void,u32)(RASTER_GATE);
     }
-    if (!CALL(0x10360f2fu,int,u32,u32)(RASTER_LOCK,1u)) {
+    const u32 fallback_bank=deadline && og_isp_ring_active() ? og_isp_ring_slot(source) : RAW_SLOT_COUNT;
+    const u32 fallback_generation=fallback_bank<RAW_SLOT_COUNT ? load(&og_isp_written[fallback_bank]) : 0u;
+    int locked=CALL(0x10360f2fu,int,u32,u32)(RASTER_LOCK,1u);
+    if (!locked && deadline && (int)(deadline-clock_us())>=3000 && og_isp_ring_active() && raw_capture_active()) {
+        locked=CALL(0x10360f2fu,int,u32,u32)(RASTER_LOCK,2u);
+    }
+    if (!locked) {
+        if (fallback_bank<RAW_SLOT_COUNT) {
+            const u32 result=og_raster_secondary_copy(source,og_record_frames[slot].y,
+                                                       fallback_bank,fallback_generation,deadline);
+            if (result==1u) {
+                __atomic_fetch_add(&og_record_trace[OG_REC_RASTER_SECONDARY_OK],1u,__ATOMIC_RELAXED);
+                return 1;
+            }
+            if (!result) {
+                /* The ordinary Raster reaper owns the slot until the late reply. */
+                store(&og_record_timeout,slot+1u);
+                __atomic_fetch_add(&og_record_trace[OG_REC_COPY_TIMEOUT],1u,__ATOMIC_RELAXED);
+            }
+        }
+
+        return 0;
+    }
+    const u32 isp_slot=og_isp_ring_active() ? og_isp_ring_slot(source) : RAW_SLOT_COUNT;
+    const u32 generation=isp_slot<RAW_SLOT_COUNT ? load(&og_isp_written[isp_slot]) : 0u;
+    if (og_isp_copy_conflict(isp_slot,generation,source)) {
+        CALL(0x10360f13u,void,u32)(RASTER_LOCK);
+
         return 0;
     }
     const u32 y=og_record_frames[slot].y;
-    u32 event=og_record_plane(source,y,MIPU_HEIGHT);
-    if (event==1u) event=raw_capture_active() ?
-        og_record_plane(source+MIPU_PITCH*MIPU_HEIGHT,y+NATIVE_2K_UV,MIPU_HEIGHT/2u) : 2u;
+    u32 event;
+    {
+        const int eligible=deadline && isp_slot<RAW_SLOT_COUNT && raw_capture_active() &&
+            (int)(deadline-clock_us())>=1000;
+        const int paired=eligible && og_raster_uv_acquire();
+        if (paired) {
+            event=og_raster_pair_copy(source,y,deadline);
+            CALL(0x10360f13u,void,u32)(OG_RASTER_UV_LOCK);
+        } else
+        {
+            const u32 reserve=OG_UV_RESERVE_US;
+            const u32 pitch=mipu_record_pitch();
+            event=og_record_raster_copy(source,y,MIPU_HEIGHT,pitch,NATIVE_2K_PITCH,MIPU_WIDTH,deadline,reserve);
+            if (event==1u) {
+                const int active=raw_capture_active();
+                event=active ? og_record_raster_copy(source+mipu_record_uv(),y+NATIVE_2K_UV,
+                                                     MIPU_HEIGHT/2u,pitch,NATIVE_2K_PITCH,MIPU_WIDTH,
+                                                     deadline,0u) : 2u;
+            }
+        }
+    }
     CALL(0x10360f13u,void,u32)(RASTER_LOCK);
+    if (event==1u && og_isp_copy_conflict(isp_slot,generation,source)) {
+
+        return 0;
+    }
     if (!event) {
-        og_record_timeout=slot+1u;
-        store(&og_record_trace[OG_REC_COPY_TIMEOUT],1u);
+        store(&og_record_timeout,slot+1u);
+        __atomic_fetch_add(&og_record_trace[OG_REC_COPY_TIMEOUT],1u,__ATOMIC_RELAXED);
     }
     return event==1u;
 }
@@ -285,28 +591,44 @@ static u32 og_record_frame(u32 work,u32 request)
     if (!request || request==og_record_last_request || !raw_capture_active() || !mipu_work(work)) {
         return OG_RECORD_NO_SLOT;
     }
-    const u32 desc=WORD(work+0x94u);
-    if (!known_ram(desc,MIPU_PAYLOAD) || !mipu_stock_slot(desc,mipu_base)) {
+    const u32 descriptor_pointer=work+0x94u;
+    const u32 desc=WORD(descriptor_pointer);
+    if (!known_ram(desc,MIPU_PAYLOAD) || !mipu_stock_slot(desc,mipu_base))
         return OG_RECORD_NO_SLOT;
-    }
     const u32 source=WORD(desc+0x2cu);
-    if (!z72_raw_identity_span(source,3u*MIPU_PITCH*MIPU_HEIGHT/2u)) {
+    if (!z72_raw_identity_span(source,mipu_record_uv()+mipu_record_pitch()*(MIPU_HEIGHT/2u)))
         return OG_RECORD_NO_SLOT;
+    u32 deadline=0u;
+    if (load(&og_record_release_active)) deadline=(clock_us()+OG_FRAME_BUDGET_US)|1u;
+    u32 slot=og_record_slot();
+    if (slot==OG_RECORD_NO_SLOT && deadline) {
+        const u32 bank=og_isp_ring_active() ? og_isp_ring_slot(source) : RAW_SLOT_COUNT;
+        const u32 safe=bank<RAW_SLOT_COUNT && (int)og_record_slot_event>0 ?
+            og_raster_grace_deadline(source,deadline) : 0u;
+        if (safe) {
+            const u32 generation=load(&og_isp_written[bank]);
+            slot=og_record_wait_slot_event(safe);
+            if (slot!=OG_RECORD_NO_SLOT && og_isp_copy_conflict(bank,generation,source)) {
+                __atomic_fetch_add(&og_record_trace[OG_REC_COPY_FAILED],1u,__ATOMIC_RELAXED);
+                return OG_RECORD_NO_SLOT;
+            }
+        } else
+        slot=og_record_wait_slot();
     }
-    const u32 slot=og_record_slot();
     if (slot==OG_RECORD_NO_SLOT) {
         __atomic_fetch_add(&og_record_trace[OG_REC_NO_SLOT],1u,__ATOMIC_RELAXED);
         return OG_RECORD_NO_SLOT;
     }
-    if (!og_record_copy(slot,source)) {
+    if (!og_record_copy(slot,source,deadline)) {
         __atomic_fetch_add(&og_record_trace[OG_REC_COPY_FAILED],1u,__ATOMIC_RELAXED);
         return OG_RECORD_NO_SLOT;
     }
-    if (!og_band_correct(og_record_frames[slot].y)) {
+    /* Measure the high-rate pipeline without the optional per-frame CPU correction. */
+    if (og_active_rate()->label<=30u && !og_band_correct(og_record_frames[slot].y)) {
         __atomic_fetch_add(&og_record_trace[OG_REC_BAND_TIMEOUT],1u,__ATOMIC_RELAXED);
         return OG_RECORD_NO_SLOT;
     }
-    if (!raw_capture_active() || WORD(work+8u)!=request || WORD(work+0x94u)!=desc ||
+    if (!raw_capture_active() || WORD(work+8u)!=request || WORD(descriptor_pointer)!=desc ||
         WORD(desc+0x2cu)!=source) {
         return OG_RECORD_NO_SLOT;
     }
@@ -334,6 +656,9 @@ static void og_record_enqueue(u32 slot,int fresh)
                 __atomic_add_fetch(&og_record_frames[slot].pending,1u,__ATOMIC_RELEASE);
                 og_record_frames[slot].uses=1u;
                 __atomic_fetch_add(&og_record_trace[fresh ? OG_REC_FRESH : OG_REC_REPEAT],1u,__ATOMIC_RELAXED);
+                /* The native mux trims the old frames fed to the encoder during stop. */
+                if (!fresh && load(&og_active_choice)==OG_50 && BYTE(RAW_ENCODER_PHASE)>=2u)
+                    __atomic_fetch_add(&og_record_trace[OG_REC_STOP_PADDING],1u,__ATOMIC_RELAXED);
             } else {
                 __atomic_fetch_add(&og_record_trace[OG_REC_INPUT_QUEUE_FULL],1u,__ATOMIC_RELAXED);
                 og_trace_record_time(OG_REC_INPUT_QUEUE_FULL_US);
@@ -360,6 +685,10 @@ static void og_record_upload(const u32 *request,u32 work)
     if (slot!=OG_RECORD_NO_SLOT) {
         og_record_last_request=id;
         og_record_latest=slot;
+    }
+    if (load(&og_record_release_active) && !og_record_last_request) {
+        store(&og_record_busy,0u);
+        return;
     }
     og_record_enqueue(og_record_latest,slot!=OG_RECORD_NO_SLOT);
     if (slot!=OG_RECORD_NO_SLOT) og_full_offer(slot);

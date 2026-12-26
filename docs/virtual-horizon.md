@@ -38,6 +38,11 @@ The menu row shows the active letter. The picker opens with the current style hi
 
 ## 版本更新 / Version history
 
+### v0.40.0
+
+- 修复水平仪与构图参考图同屏时，自动切回 LCD 后出现的中央方框。已通过 Z 7 II 实机验证。 [构图辅助](composition-reference.md#v0400)
+- Fixed a central rectangle that could appear when returning to the rear monitor with both the virtual horizon and a composition reference visible. Verified on a Z 7 II. [Composition reference](composition-reference.md#v0400)
+
 ### v0.33.0
 
 - 修正 Type A 的俯仰指示方向，与 Z50II 一致。

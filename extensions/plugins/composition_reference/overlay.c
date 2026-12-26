@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "reference.h"
+#include <stdint.h>
 #include "card_read.h"
 #include "display_state.h"
 #include "graphics.h"
@@ -21,11 +22,15 @@ enum {
 enum { REFERENCE_PARTIAL, REFERENCE_TOGGLE_FRAME, REFERENCE_SCRATCH, REFERENCE_RESTORE };
 enum asset_action { RELOAD, SELECT_IMAGE, SELECT_OPACITY, RESTORE_OPTIONS };
 
-/* The native menu and startup use staging. The graphics task reads only
- * the displayed copy, while holding the same asset lock as its publisher. */
-static _Alignas(64) struct composition_file staging,composition_asset;
+/* Only the menu and settings restore use staging. The graphics task
+ * reads the displayed copy while holding the asset lock. */
+static _Alignas(64) struct composition_file composition_asset;
+static struct composition_file *staging;
+static void *staging_owner;
+enum { STAGING_BYTES=(sizeof(struct composition_file)+63u)&~63u };
 static u32 composition_image_ready,composition_requested,composition_asset_busy,composition_revision;
-static u32 composition_painted,composition_redrawn,composition_present_pending,composition_boot_pending;
+static u32 composition_painted,composition_repaint,composition_redrawn;
+static u32 composition_present_pending,composition_boot_pending;
 static u32 composition_kick; /* GUI task. */
 static u32 composition_restore; /* Graphics task, after a native scratch present. */
 static u32 composition_anchors[3][3];
@@ -64,17 +69,28 @@ const struct composition_file *composition_read(u32 slot)
     u32 file[10];
     if (!z72_reference_open(file,slot)) return 0;
     int ready=file[6]==REFERENCE_BYTES && !file[7] &&
-        card_read(file,&staging,sizeof(staging),REFERENCE_BYTES,1);
-    return card_close(file) && ready && reference_header_valid(staging.header) ? &staging : 0;
+        card_read(file,staging,STAGING_BYTES,REFERENCE_BYTES,1);
+    return card_close(file) && ready && reference_header_valid(staging->header) ? staging : 0;
 }
 
 int composition_asset_acquire(void)
 {
-    return !__atomic_exchange_n(&composition_asset_busy,1,__ATOMIC_ACQUIRE);
+    if (__atomic_exchange_n(&composition_asset_busy,1,__ATOMIC_ACQUIRE)) return 0;
+    staging_owner=CALL(0x1034fe31u,void *,u32,u32)(STAGING_BYTES+63u,0);
+    if (!staging_owner) staging_owner=CALL(0x1034fe31u,void *,u32,u32)(STAGING_BYTES+63u,1);
+    if (!staging_owner) {
+        __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
+        return 0;
+    }
+    staging=(void *)(((uintptr_t)staging_owner+63u)&~(uintptr_t)63u);
+    return 1;
 }
 
 void composition_asset_release(void)
 {
+    CALL(0x1034fe7fu,void,void *)(staging_owner);
+    staging_owner=0;
+    staging=0;
     __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
 }
 
@@ -154,13 +170,26 @@ static int composition_live(void)
     return (WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)==Z72_LCD_OUTPUT && z72_f2_photo_context();
 }
 
+static void composition_suspend(void)
+{
+    /* The eye sensor changes the output without leaving photo live view.
+     * The LCD may come back with a different or cleared OSD surface. */
+    if (__atomic_load_n(&composition_painted,__ATOMIC_ACQUIRE))
+        __atomic_store_n(&composition_repaint,1,__ATOMIC_RELEASE);
+    if (!z72_f2_photo_view())
+        __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+}
+
 static void composition_input(u32 packet)
 {
+    u32 options=composition_options(),button=composition_button(options);
     if (!composition_live()) {
-        __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+        composition_suspend();
+        if (packet && button && (options&REFERENCE_HOLD) &&
+            z72_f2_was_held(packet,button-1) && !z72_f2_held(packet,button-1))
+            __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
         return;
     }
-    u32 options=composition_options(),button=composition_button(options);
     if (!packet || !button || !composition_available()) return;
     --button;
     u32 pressed=z72_f2_pressed(packet,button);
@@ -313,10 +342,12 @@ static u32 composition_draw(volatile u32 *message)
             composition_live()) {
             if (target==REFERENCE_LCD_TARGET) {
                 u32 mode=REFERENCE_PARTIAL;
-                if (requested!=painted) mode=REFERENCE_TOGGLE_FRAME;
+                u32 repaint=__atomic_exchange_n(&composition_repaint,0,__ATOMIC_ACQ_REL);
+                if (requested!=painted || (requested && repaint)) mode=REFERENCE_TOGGLE_FRAME;
                 else if (composition_restore && composition_active_osd(WORD(REFERENCE_LCD_OSD)))
                     mode=REFERENCE_RESTORE;
                 if (composition_clear(message,requested,mode,rect)) return 1;
+                if (repaint) __atomic_store_n(&composition_repaint,1,__ATOMIC_RELEASE);
             } else if (requested && !rect[0] && !rect[1] && rect[2]==LCD_W && rect[3]==LCD_H &&
                        composition_active_osd(WORD(REFERENCE_LCD_SCRATCH_OSD))) {
                 /* The temporary present starts with a native full clear.
@@ -333,13 +364,35 @@ static int composition_lcd_ready(void)
 {
     if (!HALF(GRAPHICS_TASK_ID) || !WORD(REFERENCE_LCD_OSD)) return 0;
     const unsigned short *size=CALL(0x10635147u,const unsigned short *,u32)(0);
-    return size && size[0]==LCD_W && size[1]==LCD_H && !z72_display_work_pending();
+    return size && size[0]==LCD_W && size[1]==LCD_H &&
+        CALL(0x10631947u,u32,void)()==Z72_LCD_OUTPUT &&
+        CALL(0x106316d5u,u32,void)()==Z72_LCD_OUTPUT && !z72_display_work_pending();
+}
+
+static int composition_clear_backdrop(const short rect[4])
+{
+    if (!__atomic_load_n(&composition_requested,__ATOMIC_ACQUIRE) || !composition_live() ||
+        BYTE(Z72_GRAPHICS_TARGET)!=REFERENCE_LCD_TARGET || !composition_lcd_ready() ||
+        !composition_active_osd(WORD(REFERENCE_LCD_OSD))) return 0;
+    int x=rect[0],y=rect[1],width=rect[2],height=rect[3];
+    if (x<0 || y<0 || width<=0 || height<=0 || (u32)(x+width)>LCD_W || (u32)(y+height)>LCD_H) return 0;
+    /* The native horizon clears directly in top-left coordinates. Send the
+     * same rectangle through the synchronous graphics clear and reblend it
+     * before returning to the horizon painter. */
+    const u32 request[7]={(u32)x,(u32)(LCD_H-y-height),(u32)width,(u32)height,0,0,0};
+    CALL(0x105a9669u,void,const u32 *)(request);
+    return 1;
+}
+
+static void composition_install(void)
+{
+    z72_graphics_bind_lcd_backdrop(composition_clear_backdrop);
 }
 
 static void composition_update(void)
 {
     if (!composition_live()) {
-        __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+        composition_suspend();
         composition_kick=0;
         return;
     }
@@ -362,28 +415,36 @@ static void composition_update(void)
         __atomic_store_n(&composition_requested,1,__ATOMIC_RELEASE);
         requested=1;
     }
-    u32 kick=requested!=painted && composition_kick!=requested+1;
+    u32 repaint=__atomic_load_n(&composition_repaint,__ATOMIC_ACQUIRE);
+    u32 needs_draw=requested!=painted || (requested && repaint);
+    u32 kick=needs_draw && composition_kick!=requested+1;
     if (kick) {
         composition_kick=requested+1;
         if (BYTE(Z72_GRAPHICS_TARGET)==REFERENCE_LCD_TARGET)
             CALL(0x105a9669u,void,const u32 *)(composition_full_clear);
     }
     u32 redrawn=__atomic_exchange_n(&composition_redrawn,0,__ATOMIC_ACQ_REL);
-    if (redrawn || requested==painted) composition_kick=0;
+    if (redrawn || !needs_draw) composition_kick=0;
     if (kick || redrawn) CALL(0x10554cf9u,void,void)();
 }
 
 static void composition_present(void)
 {
+    if (!composition_live()) {
+        composition_suspend();
+        composition_kick=0;
+        return;
+    }
     /* A busy LCD can defer submission until a later native GUI pass. */
     if (!__atomic_load_n(&composition_present_pending,__ATOMIC_ACQUIRE) ||
-        !composition_live() || z72_display_work_pending()) return;
+        z72_display_work_pending()) return;
     if (__atomic_exchange_n(&composition_present_pending,0,__ATOMIC_ACQ_REL))
         CALL(0x105218bbu,void,void)();
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_composition_reference={
     .setup=&composition_menu,.resources=&composition_resources,.f2=&composition_action,
+    .install_hooks=composition_install,
     .load_settings=composition_load_binding,.settings_profiles=composition_profiles,.reset_custom=composition_reset_custom,
     .observe_input=composition_input,
     .update_live=composition_update,.after_live=composition_present,.draw_content=composition_draw

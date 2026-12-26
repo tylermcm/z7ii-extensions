@@ -1,0 +1,20 @@
+{
+  "parameters": 8036,
+  "conv_weights": 7324,
+  "weight_bytes": 14696,
+  "bias_bytes": 1440,
+  "macs": 1143168,
+  "input_width": 384,
+  "input_height": 256,
+  "stride": 8,
+  "outputs": [
+    "score_logit",
+    "x_offset_logit",
+    "y_offset_logit",
+    "log_width",
+    "log_height"
+  ],
+  "gate_q9": -605,
+  "payload_bytes": 16136,
+  "payload_sha256": "ca77d1dbb2f060964e374670e8239c12ffc0cbde765c7ce6badbcf52c906ac78"
+}

@@ -1,12 +1,13 @@
-/* SPDX-License-Identifier: MIT
- * C 1.70 frame descriptor and Y/UV conversion adapted from tylermcm's
- * Z 7II screenshot contribution. Conversion runs on the screenshot worker. */
+/* SPDX-License-Identifier: MIT */
 #include "screenshots.h"
 #include "display_state.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
+#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
+
+enum { BG_NV16=0, BG_NV12=4, UI_A4=5, UI_A8=6, OUTSIDE=0xffff };
 
 static int view_span(u32 address,u32 bytes)
 {
@@ -41,19 +42,203 @@ int screenshots_frame_info(u32 route,u32 frame,struct shot_frame *info)
         info->top+info->height>rows || info->x>=info->right || info->top_edge>=info->bottom ||
         info->right>8192 || info->bottom>8192) return 0;
     u32 ybytes=pitch*rows,uvbytes=ybytes/2;
-    if (ybytes+uvbytes>SHOT_FRAME_CAPACITY) return 0;
+    if (ybytes+uvbytes>SHOT_LIVE_CAPACITY) return 0;
     if (info->uv<=info->y || info->uv-info->y<ybytes ||
         !view_span(info->y,ybytes) || !view_span(info->uv,uvbytes)) return 0;
     return 1;
 }
 
-static u32 coordinate(u32 position,u32 start,u32 end,u32 size,u32 origin)
+/* A display descriptor contains DMA addresses. Check both the DMA span and
+ * the CPU alias before using it, including at section boundaries. */
+static u32 pixels(u32 raw,u32 pitch,u32 rows,u32 row_bytes)
 {
-    if (position<start || position>=end) return 0xffffu;
-    u32 numerator=(position-start)*size,denominator=end-start,quotient=0;
-    for (u32 bit=1u<<12;bit;bit>>=1)
-        if ((quotient|bit)*denominator<=numerator) quotient|=bit;
-    return origin+quotient;
+    enum { PAGE_TABLE=0xb2b74000u, SECTION_MASK=0xfff00000u };
+    if (pitch<row_bytes || pitch>4096 || !rows) return 0;
+    u32 bytes=pitch*(rows-1)+row_bytes;
+    if (raw<0xb0000000u || raw>0xe0000000u-bytes) return 0;
+    u32 alias=CALL(0x103c5a7bu,u32,u32)(raw);
+    if (!alias || alias>0xffffffffu-bytes || ((raw^alias)&~SECTION_MASK)) return 0;
+    for (u32 offset=0;;) {
+        u32 address=raw+offset, page=address>>20, cpu_page=(alias+offset)>>20;
+        u32 dma=WORD(PAGE_TABLE+4*page),cpu=WORD(PAGE_TABLE+4*cpu_page);
+        if ((dma&(SECTION_MASK|0x40003u))!=((address&SECTION_MASK)|2u) ||
+            (cpu&(SECTION_MASK|0x40003u))!=(dma&(SECTION_MASK|0x40003u))) return 0;
+        offset+=0x100000u-(address&0xfffffu);
+        if (offset>=bytes) return alias;
+    }
+}
+
+static int scale(struct shot_layer *layer,u32 reg)
+{
+    layer->x_num=layer->x_den=layer->y_num=layer->y_den=1;
+    u32 enabled=WORD(reg);
+    if (!enabled) return 1;
+    u32 x=WORD(reg+4),y=WORD(reg+8);
+    layer->x_num=x&31;layer->x_den=(x>>8)&31;
+    layer->y_num=y&31;layer->y_den=(y>>8)&31;
+    return enabled==1 && !(x>>24) && layer->x_num && layer->x_den && layer->y_num && layer->y_den;
+}
+
+static int geometry(struct shot_layer *layer,u32 size,u32 position)
+{
+    layer->width=size&0xffffu;
+    layer->height=(size>>16)&0x3fffu;
+    layer->left=(short)position;
+    layer->top=(position>>16)&0x3fffu;
+    return layer->width && layer->width<=SHOT_MAX_SOURCE_WIDTH && !(layer->width&1u) &&
+        layer->height && layer->height<=1280;
+}
+
+static int background(struct shot_layer *layer,u32 bank)
+{
+    if (!(WORD(bank+0x110)&1u)) return 1;
+    u32 format=WORD(bank+0x200)&31u;
+    if ((format!=BG_NV16 && format!=BG_NV12) || !geometry(layer,WORD(bank+0x204),WORD(bank+0x600)) ||
+        (format==BG_NV12 && (layer->height&1u)) || !scale(layer,bank+0x400)) return 0;
+    u32 slot=(WORD(bank+0x260)>>16)&3u;
+    layer->format=format;
+    layer->color_pitch=WORD(bank+0x240);
+    layer->second_pitch=WORD(bank+0x250);
+    layer->color=pixels(WORD(bank+0x210+4*slot),layer->color_pitch,layer->height,layer->width);
+    u32 rows=format==BG_NV12 ? layer->height/2 : layer->height;
+    layer->alpha_or_chroma=pixels(WORD(bank+0x220+4*slot),layer->second_pitch,rows,layer->width);
+    return layer->color && layer->alpha_or_chroma;
+}
+
+static int overlay(struct shot_layer *layer,u32 regs)
+{
+    if (!(WORD(regs+0x110)&1u)) return 1;
+    u32 canvas=WORD(regs+0x204),slot=(WORD(regs+0x214)>>16)&3u;
+    u32 color=WORD(regs+0x440+4*slot),alpha=WORD(regs+0x4c0+4*slot);
+    /* The auxiliary overlay can be enabled before it has received a surface. */
+    if (!canvas && !color && !alpha) return 1;
+    u32 format=WORD(regs+0x200)&7u;
+    /* 1047ed56 validates each surface rectangle against the larger layer. */
+    u32 start=WORD(regs+0x580+4*slot);
+    layer->first_x=start&0xffffu;
+    layer->first_y=(start>>16)&0x3fffu;
+    if ((format!=UI_A4 && format!=UI_A8) ||
+        !geometry(layer,WORD(regs+0x400+4*slot),WORD(regs+0x208)) ||
+        layer->first_x+layer->width>(canvas&0xffffu) ||
+        layer->first_y+layer->height>((canvas>>16)&0x3fffu) ||
+        !scale(layer,regs+0x810)) return 0;
+    layer->format=format;
+    layer->color_pitch=WORD(regs+0x500+4*slot);
+    layer->second_pitch=WORD(regs+0x540+4*slot);
+    layer->color=pixels(color,layer->color_pitch,layer->height,2*layer->width);
+    u32 alpha_bytes=format==UI_A4 ? layer->width/2 : layer->width;
+    layer->alpha_or_chroma=pixels(alpha,layer->second_pitch,layer->height,alpha_bytes);
+    return layer->color && layer->alpha_or_chroma;
+}
+
+static int describe(u32 output,enum shot_screen screen,struct shot_viewport *display)
+{
+    *display=(struct shot_viewport){0};
+    /* The native background and OSD submitters both use this display driver.
+     * The IRQ route and panel timing registers do not identify its surfaces. */
+    u32 driver=WORD(0xb180856cu);
+    int evf=output==Z72_EVF_OUTPUT;
+    if ((driver!=0xb1801250u && driver!=0xb180126cu) ||
+        Z72_DISPLAY_BYTE(0xb180854cu)!=evf) return 0;
+    u32 offset=WORD(driver+4);
+    if (offset!=(driver==0xb180126cu ? 0x4000u : 0u)) return 0;
+    u32 bank=0x20140000u+offset;
+    display->bank=bank;
+    display->width=evf ? 1280 : 1024;
+    display->height=evf ? 960 : 682;
+    if (screen==SCREEN_PLAYBACK &&
+        (!background(&display->background,bank) || !display->background.width)) return 0;
+    if (!overlay(&display->overlays[0],bank+0x2000)) return 0;
+    return screen==SCREEN_LIVE || display->overlays[0].width || display->background.width;
+}
+
+static __attribute__((target("hwdiv"))) u32 source_coordinate(u32 at,int origin,u32 first,
+                                                           u32 extent,u32 num,u32 den)
+{
+    int offset=(int)at-origin;
+    if (offset<0) return OUTSIDE;
+    u32 source=(u32)offset*den/num-first;
+    return source<extent ? source : OUTSIDE;
+}
+
+static u32 color_bytes(const struct shot_layer *layer)
+{
+    return layer->format>=UI_A4 ? 2*layer->width : layer->width;
+}
+
+static u32 second_bytes(const struct shot_layer *layer)
+{
+    return layer->format==UI_A4 ? layer->width/2 : layer->width;
+}
+
+static void copy_layer(unsigned char *dst,const struct shot_viewport *display,const struct shot_layer *layer)
+{
+    if (!layer->width) return;
+    u32 colors=color_bytes(layer),second=second_bytes(layer),stride=colors+second;
+    void (*copy)(void *,const void *,u32)=CALL(0x10360facu,void,void *,const void *,u32);
+    for (u32 y=0;y<SHOT_HEIGHT;++y) {
+        u32 row=source_coordinate(y*display->height/SHOT_HEIGHT,layer->top,layer->first_y,
+                                  layer->height,layer->y_num,layer->y_den);
+        if (row==OUTSIDE) continue;
+        copy(dst+y*stride,(const void *)(layer->color+row*layer->color_pitch),colors);
+        if (layer->format==BG_NV12) row/=2;
+        copy(dst+y*stride+colors,(const void *)(layer->alpha_or_chroma+row*layer->second_pitch),second);
+    }
+}
+
+static u32 snapshot_focus(u32 bank,struct shot_focus_box *boxes)
+{
+    /* C 1.70's 1046cfb6 writes a separate hardware rectangle layer and
+     * 1046d0d2 commits its two enable masks. Sample it before copying the OSD. */
+    enum { HIGH_SLOTS=(1u<<(SHOT_FOCUS_SLOTS-32))-1 };
+    for (u32 attempt=0;attempt<2;++attempt) {
+        u32 low=WORD(bank+0x1c00),high=WORD(bank+0x1c04)&HIGH_SLOTS;
+        u32 count=0;
+        for (u32 slot=0;slot<SHOT_FOCUS_SLOTS;++slot) {
+            u32 mask=slot<32 ? low : high;
+            if (!(mask&(1u<<(slot&31u)))) continue;
+            u32 reg=bank+4*slot;
+            struct shot_focus_box box={
+                WORD(reg+0x1800),WORD(reg+0x1900),WORD(reg+0x1a00),WORD(reg+0x1b00)
+            };
+            if (box.position==WORD(reg+0x1800) && box.size==WORD(reg+0x1900) &&
+                box.lines==WORD(reg+0x1a00) && box.color==WORD(reg+0x1b00))
+                boxes[count++]=box;
+        }
+        if (low==WORD(bank+0x1c00) && high==(WORD(bank+0x1c04)&HIGH_SLOTS)) return count;
+    }
+    return 0;
+}
+
+int screenshots_snapshot(u32 output,enum shot_screen screen,struct shot_display *display,
+                         const struct shot_buffers *buffers)
+{
+    struct shot_viewport *viewport=&display->viewport;
+    if (!describe(output,screen,viewport)) return 0;
+    display->focus_count=0;
+    if (screen==SCREEN_LIVE)
+        display->focus_count=snapshot_focus(viewport->bank,display->focus);
+    else if (screen==SCREEN_PLAYBACK) copy_layer(buffers->base.pixels,viewport,&viewport->background);
+    copy_layer(buffers->overlays[0].pixels,viewport,&viewport->overlays[0]);
+    struct shot_viewport after;
+    if (!describe(output,screen,&after)) return 0;
+    const unsigned char *a=(const unsigned char *)viewport,*b=(const unsigned char *)&after;
+    for (u32 i=0;i<sizeof(after);++i) if (a[i]!=b[i]) return 0;
+    if (screen!=SCREEN_LIVE) return 1;
+
+    /* The AF arrow surface can be republished independently of the primary
+     * OSD. Validate it across its own copy. Focus rectangles have their own
+     * hardware layer, so a stale arrow surface need not discard the shot. */
+    u32 regs=viewport->bank+0x3000;
+    struct shot_layer aux={0},check={0};
+    if (!overlay(&aux,regs) || !aux.width) return 1;
+    copy_layer(buffers->overlays[1].pixels,viewport,&aux);
+    if (!overlay(&check,regs)) return 1;
+    a=(const unsigned char *)&aux;
+    b=(const unsigned char *)&check;
+    for (u32 i=0;i<sizeof(aux);++i) if (a[i]!=b[i]) return 1;
+    viewport->overlays[1]=aux;
+    return 1;
 }
 
 static unsigned clip(int value)
@@ -61,46 +246,128 @@ static unsigned clip(int value)
     return value<0 ? 0u : value>255 ? 255u : (unsigned)value;
 }
 
-int screenshots_compose(unsigned char *gui,u32 width,u32 height,
-                        const struct shot_frame *info,const unsigned char *planes)
+static void blend(unsigned char *dst,int y,int u,int v,unsigned alpha)
 {
-    u32 out_width=info ? SHOT_WIDTH : width,out_height=info ? SHOT_HEIGHT : height;
+    int luma=y>16 ? y-16 : 0;
+    u-=128;v-=128;
+    unsigned blue=clip((298*luma+516*u+128)>>8),green=clip((298*luma-100*u-208*v+128)>>8);
+    unsigned red=clip((298*luma+409*v+128)>>8),rest=255-alpha;
+    dst[0]=(red*alpha+dst[0]*rest+127)/255;
+    dst[1]=(green*alpha+dst[1]*rest+127)/255;
+    dst[2]=(blue*alpha+dst[2]*rest+127)/255;
+    dst[3]=255;
+}
+
+static int compose_layer(unsigned char *dst,const unsigned char *planes,const struct shot_viewport *display,
+                         const struct shot_layer *layer,int gui_only)
+{
     unsigned short columns[SHOT_WIDTH];
-    const unsigned char *uv=0;
-    if (info) {
-        for (u32 x=0;x<SHOT_WIDTH;++x)
-            columns[x]=coordinate(x*info->right/SHOT_WIDTH,info->x,info->right,info->width,info->left);
-        uv=planes+info->pitch*info->rows;
-    }
-    /* The snapshot is at least as large as the output. Forward resampling
-     * reads each source pixel before writing it or an earlier pixel. */
-    for (u32 y=0;y<out_height;++y) {
-        if (!(y&31u) && !screenshots_can_write(!info)) return 0;
-        u32 sy=0xffffu;
-        if (info)
-            sy=coordinate(y*info->bottom/SHOT_HEIGHT,info->top_edge,info->bottom,info->height,info->top);
-        u32 source_y=info ? y*height/SHOT_HEIGHT : y;
-        for (u32 x=0;x<out_width;++x) {
-            u32 source_x=info ? x*width/SHOT_WIDTH : x;
-            const unsigned char *source=gui+4*(source_y*width+source_x);
-            unsigned char *out=gui+4*(y*out_width+x);
-            unsigned red=0,green=0,blue=0;
-            if (info && sy!=0xffffu && columns[x]!=0xffffu) {
-                u32 sx=columns[x];
-                int luma=(int)planes[sy*info->pitch+sx]-16;
-                if (luma<0) luma=0;
-                const unsigned char *chroma=uv+(sy/2)*info->pitch+(sx&~1u);
-                int u=(int)chroma[0]-128,v=(int)chroma[1]-128;
-                red=clip((298*luma+409*v+128)>>8);
-                green=clip((298*luma-100*u-208*v+128)>>8);
-                blue=clip((298*luma+516*u+128)>>8);
+    u32 colors=color_bytes(layer),second=second_bytes(layer);
+    for (u32 x=0;x<SHOT_WIDTH;++x)
+        columns[x]=source_coordinate(x*display->width/SHOT_WIDTH,layer->left,layer->first_x,
+                                     layer->width,layer->x_num,layer->x_den);
+    for (u32 y=0;y<SHOT_HEIGHT;++y) {
+        if (!(y&31u) && !screenshots_can_write(gui_only)) return 0;
+        if (source_coordinate(y*display->height/SHOT_HEIGHT,layer->top,layer->first_y,
+                              layer->height,layer->y_num,layer->y_den)==OUTSIDE)
+            continue;
+        const unsigned char *color=planes+y*(colors+second),*extra=color+colors;
+        unsigned char *row=dst+y*SHOT_WIDTH*4;
+        for (u32 x=0;x<SHOT_WIDTH;++x) {
+            u32 sx=columns[x];
+            if (sx==OUTSIDE) continue;
+            if (layer->format<UI_A4) {
+                u32 pair=sx&~1u;
+                blend(row+4*x,color[sx],extra[pair],extra[pair+1],255);
+            } else {
+                u32 alpha=layer->format==UI_A8 ? extra[sx] : ((extra[sx/2]>>((sx&1u)*4))&15u)*17;
+                if (alpha) {
+                    const unsigned char *pair=color+4*(sx/2);
+                    blend(row+4*x,pair[sx&1u],pair[2],pair[3],alpha);
+                }
             }
-            unsigned alpha=source[3],background=255-alpha;
-            out[0]=(source[0]*alpha+red*background+127)/255;
-            out[1]=(source[1]*alpha+green*background+127)/255;
-            out[2]=(source[2]*alpha+blue*background+127)/255;
-            out[3]=255;
         }
     }
+    return 1;
+}
+
+/* The live consumer supplies the owned NV12 planes and their crop. Use
+ * that geometry for the preview and the display geometry for its OSD. */
+static int compose_live(unsigned char *out,const unsigned char *planes,const struct shot_frame *frame)
+{
+    unsigned short columns[SHOT_WIDTH];
+    const unsigned char *uv=planes+frame->pitch*frame->rows;
+    for (u32 x=0;x<SHOT_WIDTH;++x)
+        columns[x]=source_coordinate(x*frame->right/SHOT_WIDTH,frame->x,0,
+                                     frame->width,frame->right-frame->x,frame->width);
+    for (u32 y=0;y<SHOT_HEIGHT;++y) {
+        if (!(y&31u) && !screenshots_can_write(0)) return 0;
+        u32 sy=source_coordinate(y*frame->bottom/SHOT_HEIGHT,frame->top_edge,0,
+                                 frame->height,frame->bottom-frame->top_edge,frame->height);
+        if (sy==OUTSIDE) continue;
+        sy+=frame->top;
+        const unsigned char *luma=planes+sy*frame->pitch,*chroma=uv+(sy/2)*frame->pitch;
+        for (u32 x=0;x<SHOT_WIDTH;++x) {
+            if (columns[x]==OUTSIDE) continue;
+            u32 sx=columns[x]+frame->left,pair=sx&~1u;
+            blend(out+4*(y*SHOT_WIDTH+x),luma[sx],chroma[pair],chroma[pair+1],255);
+        }
+    }
+    return 1;
+}
+
+static __attribute__((target("hwdiv"))) u32 focus_edge(u32 at,u32 extent,u32 output)
+{
+    return at>=extent ? output : (at*output+extent-1u)/extent;
+}
+
+static void compose_focus(unsigned char *out,const struct shot_viewport *viewport,
+                          const struct shot_focus_box *box)
+{
+    u32 x=box->position&0xffffu,y=(box->position>>16)&0x3fffu;
+    u32 width=box->size&0xffffu,height=(box->size>>16)&0x3fffu;
+    u32 line_x=(box->lines>>16)&63u,line_y=box->lines&63u;
+    if (!width || !height || !line_x || !line_y || x>=viewport->width || y>=viewport->height) return;
+    if (line_x>width) line_x=width;
+    if (line_y>height) line_y=height;
+
+    u32 left=focus_edge(x,viewport->width,SHOT_WIDTH);
+    u32 left_inner=focus_edge(x+line_x,viewport->width,SHOT_WIDTH);
+    u32 right_inner=focus_edge(x+width-line_x,viewport->width,SHOT_WIDTH);
+    u32 right=focus_edge(x+width,viewport->width,SHOT_WIDTH);
+    u32 top=focus_edge(y,viewport->height,SHOT_HEIGHT);
+    u32 top_inner=focus_edge(y+line_y,viewport->height,SHOT_HEIGHT);
+    u32 bottom_inner=focus_edge(y+height-line_y,viewport->height,SHOT_HEIGHT);
+    u32 bottom=focus_edge(y+height,viewport->height,SHOT_HEIGHT);
+    /* The rectangle register stores R, G, B from low to high byte. */
+    const unsigned char color[4]={box->color,box->color>>8,box->color>>16,255};
+    for (u32 row=top;row<bottom;++row) {
+        unsigned char *pixels=out+row*SHOT_WIDTH*4;
+        u32 edge=row<top_inner || row>=bottom_inner ? right : left_inner;
+        for (u32 column=left;column<edge;++column)
+            __builtin_memcpy(pixels+column*4,color,4);
+        u32 start=edge>right_inner ? edge : right_inner;
+        for (u32 column=start;column<right;++column)
+            __builtin_memcpy(pixels+column*4,color,4);
+    }
+}
+
+int screenshots_compose(const struct shot_buffers *buffers,const struct shot_display *display,
+                        const struct shot_frame *frame)
+{
+    unsigned char *out=buffers->bitmap.pixels+SHOT_HEADER;
+    for (u32 i=0;i<SHOT_WIDTH*SHOT_HEIGHT*4;i+=4) {
+        out[i]=out[i+1]=out[i+2]=0;
+        out[i+3]=255;
+    }
+    if (frame && !compose_live(out,buffers->base.pixels,frame)) return 0;
+    const struct shot_viewport *viewport=&display->viewport;
+    if (viewport->background.width &&
+        !compose_layer(out,buffers->base.pixels,viewport,&viewport->background,1)) return 0;
+    for (u32 i=0;i<2;++i) {
+        if (viewport->overlays[i].width &&
+            !compose_layer(out,buffers->overlays[i].pixels,viewport,&viewport->overlays[i],!frame)) return 0;
+    }
+    for (u32 i=0;i<display->focus_count;++i) compose_focus(out,viewport,&display->focus[i]);
     return 1;
 }

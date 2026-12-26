@@ -15,6 +15,18 @@ struct z72_slave_peer_header {
     const void *mailbox;
 };
 
+/* The first 52 bytes are the original R5 AF/ISP/JPEG directory. */
+enum { ISP_PEER_DIRECTORY_MAGIC=0x49535044u, Z72_SLAVE_WAKE_COMMAND=0x5a373257u };
+struct z72_isp_peer_directory {
+    struct z72_slave_peer_header subject_af;
+    uint32_t marker;
+    struct z72_slave_peer_header isp,jpeg;
+    uint32_t exception_magic;
+    const void *exception;
+    uint32_t wake_command;
+};
+_Static_assert(sizeof(struct z72_isp_peer_directory)==64,"Slave directory must fit the published prefix");
+
 static inline void z72_slave_peer_clean(const volatile void *data,uint32_t bytes)
 {
     uint32_t address=(uint32_t)data;
@@ -52,5 +64,20 @@ static inline const volatile struct z72_slave_peer_header *z72_slave_peer_image(
     uint32_t request=state->request;
     if ((request&63u) || request-Z72_SLAVE_ALIAS>=Z72_SLAVE_RAM_BYTES || state->status) return 0;
     return z72_slave_peer_alias(state->image,64u);
+}
+
+static inline int z72_slave_peer_wake_supported(const volatile struct z72_slave_peer_header *header)
+{
+    const volatile struct z72_isp_peer_directory *directory=(const volatile void *)header;
+    z72_slave_peer_invalidate(directory,sizeof(*directory));
+    return directory->marker==ISP_PEER_DIRECTORY_MAGIC &&
+           directory->wake_command==Z72_SLAVE_WAKE_COMMAND;
+}
+
+/* Master worker only. Firmware may wait for space in the resource-8 ring. */
+static inline int z72_slave_peer_notify(void)
+{
+    return ((int (*)(uint32_t,uint32_t,uint32_t,const void *))0x10388667u)(
+        8u,Z72_SLAVE_WAKE_COMMAND,0,0);
 }
 #endif

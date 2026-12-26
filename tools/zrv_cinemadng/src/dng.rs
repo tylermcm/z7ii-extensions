@@ -1,6 +1,6 @@
 //! This product includes DNG technology under license by Adobe.
 
-use crate::zrv::{ClipInfo, ClipSequence, FrameFormat};
+use crate::zrv::{ClipInfo, ClipSequence, FrameFormat, MovieFrameCounts};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
@@ -56,22 +56,65 @@ pub fn movie_timeline(clip: &ClipSequence, source: &Path, movie: &Path) -> io::R
     Ok((positions, total))
 }
 
+pub enum Report {
+    Details(u32),
+    Dropped(u32),
+    Movie(MovieFrameCounts),
+}
+
+pub fn write_frame_report(
+    source: &Path,
+    folder: &Path,
+    movie: Option<&Path>,
+    details: bool,
+) -> io::Result<Option<(PathBuf, Report)>> {
+    let clip = ClipSequence::open(source)?;
+    let mapping = movie.map(|path| movie_timeline(&clip, source, path)).transpose()?;
+    let suffix = if details { "_frame_details" } else if mapping.is_some() { "_frame_report" } else { "_dropped_frames" };
+    for number in 1..=u32::MAX {
+        let path = frame_report_path(source, folder, suffix, number);
+        if path.try_exists()? { continue; }
+        let result = if details {
+            clip.export_frame_details(&path).map(|_| Report::Details(clip.info.frames))
+        } else if let Some((positions, total)) = &mapping {
+            clip.export_movie_frame_report(&path, positions, *total).map(Report::Movie)
+        } else {
+            match clip.export_drop_report(&path) {
+                Ok(false) => return Ok(None),
+                result => result.map(|_| Report::Dropped(clip.info.dropped_frames)),
+            }
+        };
+        match result {
+            Ok(report) => return Ok(Some((path, report))),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("无法分配可用的帧表文件名"))
+}
+
 pub fn export(
     source: &Path,
     parent: &Path,
-    black_level: u16,
-    missing_frame: MissingFrame,
+    black_level: Option<u16>,
+    missing_frame: Option<MissingFrame>,
     movie: Option<&Path>,
     cancelled: &AtomicBool,
     progress: impl FnMut(u32, u32),
 ) -> io::Result<PathBuf> {
+    let mut clip = ClipSequence::open(source)?;
+    let black_level = black_level.or(clip.info.black_level).unwrap_or(DEFAULT_BLACK_LEVEL);
+    let missing_frame = missing_frame.unwrap_or(if clip.info.prefer_black {
+        MissingFrame::Black
+    } else {
+        MissingFrame::Previous
+    });
     if u32::from(black_level) >= WHITE_LEVEL {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "黑电平必须为 0–4094",
         ));
     }
-    let mut clip = ClipSequence::open(source)?;
     let output = destination(source, parent, movie.is_some());
     if output.try_exists()? {
         return Err(io::Error::new(
@@ -110,11 +153,41 @@ pub fn export(
         }
     }
     check_cancelled(cancelled)?;
-    // Publish the finished directory in one rename on the destination volume.
-    // On Windows an existing destination directory makes this rename fail.
-    fs::rename(staging.path(), &output)?;
+    publish(staging.path(), &output)?;
     let _ = staging.keep();
     Ok(output)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn publish(staging: &Path, output: &Path) -> io::Result<()> {
+    fs::rename(staging, output)
+}
+
+// Unlike Windows, macOS rename can silently replace an empty directory
+// created while the export was running. Require an exclusive rename.
+#[cfg(target_os = "macos")]
+fn publish(staging: &Path, output: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(staging.as_os_str().as_bytes())?;
+    let to = CString::new(output.as_os_str().as_bytes())?;
+    // SAFETY: Both strings are NUL-terminated and alive for the entire call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn publish_preserves_an_empty_directory_created_during_export() {
+    let parent = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir_in(parent.path()).unwrap();
+    let output = tempfile::tempdir_in(parent.path()).unwrap();
+    assert_eq!(
+        publish(staging.path(), output.path()).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert!(staging.path().exists() && output.path().exists());
 }
 
 struct FrameOutput<'a> {

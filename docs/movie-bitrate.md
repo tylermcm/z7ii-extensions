@@ -11,8 +11,10 @@
 | 4K 24p／25p／30p | 144／120 | 156／130 |
 | 1080p 50p／60p | 56／48 | 72／60 |
 | 1080p 24p／25p／30p | 28／24 | 48／40 |
+| Open Gate 1372P 25p／30p | 28／24 | 48／40 |
+| Open Gate 1372P 50p | 56／48 | 72／60 |
 
-4K 50p／60p、1080p 100p／120p、标准画质、慢动作和 Open Gate 使用原有码率。组合模块把档位保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/BITRATE.CFG`。首次从独立测试版换到组合模块时，在菜单中重新选择档位。
+4K 50p／60p、1080p 100p／120p、标准画质和慢动作使用原有码率。组合模块把档位保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/BITRATE.CFG`。首次从独立测试版换到组合模块时，在菜单中重新选择档位。
 
 ### 实机数据
 
@@ -29,6 +31,10 @@
 
 停录后可以在「设定菜单」的「自定义固件版本」下方选择「导出日志」。`[video_bitrate]` 段记录 Hook 状态、当前档位和最近一次原厂录像初始化查到的目标码率。用 MP4 或 MOV 视频轨实测码率对照日志中的目标值。
 
+### Open Gate
+
+从 v0.39.2 起，**1372P 25、30、50** 的高画质录像共用此开关。`[video_bitrate]` 中的 `last_open_gate=1` 表示这次查表用于 Open Gate 录制。日志尺寸字段显示用于查表的 1920×1080 档位，成片为 2058×1372。 [Open Gate 与 50p 已知问题](movie-open-gate.md#50p-已知问题)
+
 ## English
 
 Open **Movie Shooting Menu → Increase video bitrate** at the bottom of the menu. Choose **ON** and press **OK** to use the higher targets for the next recording. The current setting appears on the right and defaults to **OFF**.
@@ -40,8 +46,10 @@ Rates below are peak / average targets in Mbps. The actual average varies with t
 | 4K 24p / 25p / 30p | 144 / 120 | 156 / 130 |
 | 1080p 50p / 60p | 56 / 48 | 72 / 60 |
 | 1080p 24p / 25p / 30p | 28 / 24 | 48 / 40 |
+| Open Gate 1372P 25p / 30p | 28 / 24 | 48 / 40 |
+| Open Gate 1372P 50p | 56 / 48 | 72 / 60 |
 
-4K 50p / 60p, 1080p 100p / 120p, normal quality, slow motion, and Open Gate use their existing rates. The combined module stores the setting in `EXTENSIONS/BITRATE.CFG` on the card that loaded `Z72APP.BIN`. Select the setting again when switching from the standalone trial.
+4K 50p / 60p, 1080p 100p / 120p, normal quality, and slow motion use their existing rates. The combined module stores the setting in `EXTENSIONS/BITRATE.CFG` on the card that loaded `Z72APP.BIN`. Select the setting again when switching from the standalone trial.
 
 ### On-camera results
 
@@ -58,7 +66,16 @@ The earlier 1080p30 pair averaged 24.02 and 28.72 Mbps, a difference of 19.6%, w
 
 After recording, use **Setup Menu → Export log** below **Custom firmware version**. The `[video_bitrate]` section shows hook status, the current setting, and the target rates from the most recent stock recording setup.
 
+### Open Gate
+
+Starting with v0.39.2, the same switch applies to high-quality recording at **1372P 25, 30, and 50**. In `[video_bitrate]`, `last_open_gate=1` identifies an Open Gate recording setup. The logged dimensions refer to the 1920×1080 bitrate table entry. The recorded frame is 2058×1372. [Open Gate and the known 50p issue](movie-open-gate.md#50p-已知问题)
+
 ## 版本更新 / Version history
+
+### v0.39.2
+
+- 「提升视频码率」新增三个 1372P 高画质档位。
+- **Increase video bitrate** now supports all three high-quality 1372P rates.
 
 ### v0.31.0
 

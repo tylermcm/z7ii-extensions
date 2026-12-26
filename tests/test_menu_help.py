@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Menu help (? key): the shared row/route helper and the help text tables.
 
-extensions/sdk/menu/menu_help.h has a pure part without camera addresses; it is
-compiled for the host as a small shared library (clang on PATH, or Z72_ZIG
+z72_menu_help_bind() in extensions/sdk/menu/menu_help.h reads no camera address;
+it is compiled for the host as a small shared library (clang on PATH, or Z72_ZIG
 pointing at Zig). The help texts are read from the feature sources and checked
 against Nikon's help page layout: explicit line breaks, line widths like the
 stock C 1.70 help texts, all three menu languages.
@@ -20,7 +20,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 HARNESS = r'''
-#define Z72_MENU_HELP_PURE
 #include "menu_help.h"
 #define EXPORT __attribute__((visibility("default")))
 #ifdef _WIN32
@@ -30,8 +29,7 @@ HARNESS = r'''
 EXPORT z72_u32 t_set(z72_u32 *row,z72_u32 *events,z72_u32 count,z72_u32 capacity,
                      z72_u32 body,z72_u32 title)
 {
-    static const struct z72_menu_help_route routes[Z72_HELP_ROUTES]=Z72_MENU_HELP_ROUTES;
-    return z72_menu_help_set(row,(z72_u32 (*)[4])events,count,capacity,body,title,routes);
+    return z72_menu_help_bind(row,(z72_u32 (*)[4])events,count,capacity,body,title);
 }
 '''
 
@@ -126,7 +124,7 @@ class MenuHelpRouteTests(unittest.TestCase):
         source = Path(cls.temp.name) / 'harness.c'
         source.write_text(HARNESS, encoding='ascii')
         library = Path(cls.temp.name) / ('harness.dll' if os.name == 'nt' else 'harness.so')
-        subprocess.run([*cc, '-shared', '-O2', '-std=c11', '-Wall', '-Werror',
+        subprocess.run([*cc, '-shared', '-O2', '-std=c11', '-Wall', '-Werror', '-Wno-int-to-pointer-cast',
                         '-I', str(ROOT / 'extensions/sdk/abi'), '-I', str(ROOT / 'extensions/sdk/menu'),
                         str(source), '-o', str(library)], check=True)
         cls.lib = ctypes.CDLL(str(library))
@@ -156,18 +154,20 @@ class MenuHelpRouteTests(unittest.TestCase):
                 (0x252, 0x2001, 0, 0x430), (0x2cf, 0x2002, 0, 0x430), (0x27f, 0, 0, 0x431),
                 (0x31a, 0, 0, 0x430)]
 
+    def assert_untouched(self, events, body=0xa10, title=0xa00, **kw):
+        bound, row, after = self.run_set(events, body, title, **kw)
+        self.assertEqual(bound, 0)
+        self.assertEqual(row[1:3], [0xffff, 0xffff])
+        self.assertEqual(after[:len(events)], list(events))
+
     def test_rows_without_help_keep_words_and_routes(self):
-        events = self.list_map()
         for body in (0, 0xffff):
-            restored, row, after = self.run_set(events, body, 0xa00, room=1)
-            self.assertEqual(restored, 0)
-            self.assertEqual(row[1:3], [0xffff, 0xffff])
-            self.assertEqual(after[:3], events)
+            self.assert_untouched(self.list_map(), body=body, room=1)
 
     def test_help_sets_words_and_restores_both_stock_routes(self):
         events = self.module_map()
-        restored, row, after = self.run_set(events, 0xa10, 0xa00)
-        self.assertEqual(restored, 2)
+        bound, row, after = self.run_set(events, 0xa10, 0xa00)
+        self.assertEqual(bound, 1)
         self.assertEqual(row, [0x1000, 0xa10, 0xa00, 0, 0x1001, 0xd7, 0x3780])
         self.assertEqual(after[3], LIST_ROUTE)
         self.assertEqual(after[5], PAGE_ROUTE)
@@ -181,36 +181,34 @@ class MenuHelpRouteTests(unittest.TestCase):
 
     def test_list_map_gets_help_page_route_before_end(self):
         # Stock rows with help end with 0x27f -> page 6, then 0x31a.
-        restored, _, after = self.run_set(self.list_map(), 0xa10, 0xa00, room=1)
-        self.assertEqual(restored, 2)
+        bound, _, after = self.run_set(self.list_map(), 0xa10, 0xa00, room=1)
+        self.assertEqual(bound, 1)
         self.assertEqual(after, [self.list_map()[0], LIST_ROUTE, PAGE_ROUTE, (0x31a, 0, 0, 0x430)])
 
-    def test_no_room_adds_no_route(self):
-        restored, row, after = self.run_set(self.list_map(), 0xa10, 0xa00)
-        self.assertEqual(restored, 1)
-        self.assertEqual(row[1:3], [0xa10, 0xa00])
-        self.assertEqual(after, [self.list_map()[0], LIST_ROUTE, (0x31a, 0, 0, 0x430)])
+    def test_no_room_for_the_page_route_shows_no_help(self):
+        # The ? must not appear on a row whose map cannot open the page.
+        self.assert_untouched(self.list_map())
+
+    def test_movie_map_with_a_direct_page_route_needs_no_list_route(self):
+        events = [(0x257, 0x2001, 0, 0x430), (0x27f, 0, 0, 0x431), (0x31a, 0, 0, 0x430)]
+        bound, _, after = self.run_set(events, 0xa10, 0xa00)
+        self.assertEqual(bound, 1)
+        self.assertEqual(after, [events[0], PAGE_ROUTE, events[2]])
 
     def test_existing_page_route_is_not_added_twice(self):
         events = self.module_map()
-        restored, _, after = self.run_set(events, 0xa10, 0xa00, room=1)
-        self.assertEqual(restored, 2)
+        bound, _, after = self.run_set(events, 0xa10, 0xa00, room=1)
+        self.assertEqual(bound, 1)
         self.assertEqual([e[0] for e in after].count(0x27f), 1)
         self.assertEqual(after[-1], (0xdead,) * 4)
 
     def test_stops_at_map_end(self):
-        events = [(0x31a, 0, 0, 0x430), (0x252, 0, 0, 0x430), (0x27f, 0, 0, 0x431)]
-        restored, _, after = self.run_set(events, 0xa10, 0xa00, count=1)
-        self.assertEqual(restored, 1)
-        self.assertEqual(after[:2], [PAGE_ROUTE, (0x31a, 0, 0, 0x430)])
-        self.assertEqual(after[2], events[2])
+        # Entries behind the end marker are not routes of this map.
+        self.assert_untouched([(0x31a, 0, 0, 0x430), (0x252, 0, 0, 0x430), (0x27f, 0, 0, 0x431)], count=3)
 
     def test_count_limits_the_scan(self):
         # No end marker within count: the map is not trusted, nothing is added.
-        events = [(0x257, 0x2001, 0, 0x430), (0x252, 0, 0, 0x430)]
-        restored, _, after = self.run_set(events, 0xa10, 0xa00, room=2, count=1)
-        self.assertEqual(restored, 0)
-        self.assertEqual(after[:2], events)
+        self.assert_untouched([(0x257, 0x2001, 0, 0x430), (0x252, 0, 0, 0x430)], room=2, count=1)
 
 
 class MenuHelpTextTests(unittest.TestCase):

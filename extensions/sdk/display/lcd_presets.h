@@ -10,7 +10,7 @@ static inline unsigned z72_lcd_grid_style(int overlays)
 {
     return overlays==Z72_LCD_NATIVE ? Z72_LCD_GRID_FOLLOW : ((unsigned)overlays>>Z72_LCD_GRID_SHIFT)&7u;
 }
-/* A photo-LCD page can filter overlays. Their owners still apply camera
+/* The active LCD or EVF photo page filters overlays. Owners still apply
  * readiness rules and their own saved settings on each output. */
 void z72_lcd_presets_bind(int (*overlays)(void));
 int z72_lcd_preset_overlays(void);

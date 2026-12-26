@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "f2_menu.h"
+#include "display_state.h"
 #include "extension_settings.h"
 #include "live_hooks.h"
 #include "menu_font.h"
@@ -11,9 +12,12 @@ typedef z72_u32 u32;
 enum {
     PLAY=1, RELEASE=2, PLAY_LABEL=0x3fd, RELEASE_LABEL=0x45f,
     PLAY_ICON=0x133a, RELEASE_ICON=0x1303, DELETE_ICON=0x186,
-    PLAY_MASK=2, RELEASE_MASK=0x08000000,
-    R1_BUTTONS=7,
-    GROUP=0x18/4, FACTORY_LABEL=Z72_F2_EXTRA_BUTTONS, DIAL_LABEL=FACTORY_LABEL+1
+    PLAY_MASK=2, DELETE_MASK=0x4000, RELEASE_MASK=0x08000000,
+    R1_BUTTONS=7, NAV_RELEASE_SHIFT=16,
+    UP_ICON=0xe7, DOWN_ICON=0xe5, LEFT_ICON=0xe6, RIGHT_ICON=0xe4, OK_ICON=0x691,
+    REAR_COVER_IMAGE=Z72_F2_LEGACY_EXTRA_BUTTONS, RELEASE_BUTTON_IMAGE, NAV_HIGHLIGHT_IMAGE,
+    GROUP=0x18/4, FACTORY_LABEL=Z72_F2_EXTRA_BUTTONS, DIAL_LABEL=FACTORY_LABEL+1,
+    OVERFLOW_LABEL=DIAL_LABEL+1
 };
 
 static u32 assignments;
@@ -21,7 +25,7 @@ static u32 assignments;
 static int valid(u32 word)
 {
     /* Fn1 and Fn2 already have the C 1.70 native Playback assignment. */
-    return !(word>>16) && !(word&3u);
+    return !(word>>(NAV_RELEASE_SHIFT+Z72_F2_NAV_BUTTONS)) && !(word&3u);
 }
 
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("F2KEYS",0x31324b46u,valid);
@@ -36,6 +40,8 @@ static void load(void)
 static u32 assignment_bit(u32 button,u32 function)
 {
     /* Bits 0..13 retain the R1 playback and release assignments. */
+    if (button>=Z72_F2_UP_BUTTON)
+        return function==RELEASE ? 1u<<(NAV_RELEASE_SHIFT+button-Z72_F2_UP_BUTTON) : 0;
     u32 index=button==Z72_F2_DELETE_BUTTON ? 2*R1_BUTTONS+function-1 : (function-1)*R1_BUTTONS+button;
     return 1u<<index;
 }
@@ -71,28 +77,78 @@ static const struct z72_f2_action release_action={
 };
 static const struct z72_f2_action play_action={
     .title=PLAY_LABEL,.target=play_target,.save=save_play,.icon=play_icon,.name=play_name,
-    .next=&release_action,.buttons=((1u<<Z72_F2_BUTTONS)-1u)&~3u
+    .next=&release_action,.buttons=((1u<<Z72_F2_UP_BUTTON)-1u)&~3u
 };
 
-static u32 route(u32 packet,u32 a,u32 b,u32 c)
+static int rear_shortcut_context(void)
 {
-    if (!packet || !z72_f2_photo_context()) return Z72_INPUT_NATIVE(packet,a,b,c);
+    u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
+    /* APPLV receives button reports independently of the live display state. */
+    return !Z72_DISPLAY_WORD(0xb25519b8u) && !Z72_DISPLAY_BYTE(0xb1821b18u) &&
+        Z72_DISPLAY_WORD(0xb202f728u)==0xb1821b1cu && !Z72_DISPLAY_WORD(0xb181dabcu) &&
+        !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+}
+
+static int release_mode_page(void)
+{
+    u32 app=Z72_DISPLAY_BYTE(0xb1821b18u),page=Z72_DISPLAY_BYTE(0xb20327b4u);
+    if (Z72_DISPLAY_WORD(0xb25519b8u) || page<0x2e || page>0x30) return 0;
+    /* Both the i-menu app and the adjustment app host the C 1.70 release pages. */
+    if (app==3 || app==4) return Z72_DISPLAY_WORD(0xb202f728u+4*app)==0xb1821a08u;
+    return (app==0x10 || app==0x11) && Z72_DISPLAY_WORD(0xb202f728u+4*app)==0xb1823430u;
+}
+
+static u32 route(u32 packet,u32 a,u32 b,u32 c,const struct z72_f2_directions *directions)
+{
+    static u32 nav_claimed;
+    static u32 rear_bindings[2];
+    int shooting=packet && z72_f2_photo_context();
+    if (!shooting) nav_claimed=0;
+    if (!packet) return Z72_INPUT_NATIVE(packet,a,b,c);
     const u32 *source=(const u32 *)packet;
-    u32 held=0,previous=0,consumed=0,borrowed=z72_fn_borrowed();
+    u32 menu_delete=shooting ? z72_fn_menu_switches(packet) : 0;
+    u32 held=(menu_delete&1u) ? DELETE_MASK : 0;
+    u32 previous=(menu_delete&2u) ? DELETE_MASK : 0;
+    u32 borrowed=z72_fn_borrowed();
+    u32 consumed_directions=directions->consumed;
+    /* The dial task already received these edges. APPLV reads the stock
+     * Fn assignments and could use a borrowed edge to open My Menu. */
+    u32 consumed=z72_fn_dial_borrowed(borrowed)|consumed_directions;
+    int rear_context=shooting || rear_shortcut_context();
     for (u32 button=0;button<Z72_F2_BUTTONS;++button) {
-        if (borrowed&(1u<<button)) continue;
+        int rear=button==Z72_F2_PLAY_BUTTON || button==Z72_F2_RELEASE_BUTTON;
+        if ((!shooting && !rear) || ((borrowed|consumed_directions)&(1u<<button))) continue;
         int down=z72_f2_held(packet,button),was_down=z72_f2_was_held(packet,button);
         if (!down && !was_down) continue;
-        if (button>=Z72_F2_NATIVE_BUTTONS && z72_f2_active_target(&z72_fn_action,button)) continue;
-        u32 bit=0;
-        if (play_target(button) && z72_f2_active_target(&play_action,button)) bit=PLAY_MASK;
-        else if (release_target(button) && z72_f2_active_target(&release_action,button)) bit=RELEASE_MASK;
-        if (bit || (button>=Z72_F2_NATIVE_BUTTONS && z72_f2_has_assignment(button)))
+        u32 binding=button>=Z72_F2_NATIVE_BUTTONS ? z72_f2_active_target(&z72_fn_action,button) : 0;
+        int direct_play=(rear || button>=Z72_F2_UP_BUTTON) && binding==Z72_FN_PLAYBACK+1;
+        u32 bit=rear && was_down ? rear_bindings[button-Z72_F2_PLAY_BUTTON] : 0;
+        int shortcuts=!rear || rear_context;
+        if (rear ? z72_f2_pressed(packet,button) : !binding || direct_play) {
+            if (shortcuts && (direct_play || (play_target(button) && z72_f2_active_target(&play_action,button))))
+                bit=PLAY_MASK;
+            else if ((shortcuts || (button==Z72_F2_PLAY_BUTTON && release_mode_page())) &&
+                     release_target(button) && z72_f2_active_target(&release_action,button))
+                bit=RELEASE_MASK;
+        }
+        /* Deliver the matching release even if the press changed the app or display. */
+        if (rear) rear_bindings[button-Z72_F2_PLAY_BUTTON]=down ? bit : 0;
+        if (!bit && (!shooting || binding)) continue;
+        int assigned=bit || (button>=Z72_F2_NATIVE_BUTTONS && z72_f2_has_assignment(button));
+        if (button>=Z72_F2_UP_BUTTON) {
+            u32 key=1u<<button;
+            if (!was_down) nav_claimed&=~key;
+            if (assigned && z72_f2_pressed(packet,button)) nav_claimed|=key;
+            assigned=!!(nav_claimed&key);
+            if (!down) nav_claimed&=~key;
+            if (!assigned) continue;
+        }
+        if (assigned)
             consumed|=1u<<button;
         if (down) held|=bit;
         if (was_down) previous|=bit;
     }
-    if (!consumed) return Z72_INPUT_NATIVE(packet,a,b,c);
+    if (!consumed && !menu_delete) return Z72_INPUT_NATIVE(packet,a,b,c);
 
     /* 1053b44c copies 0x174 input bytes to the APPLV work packet. Run
      * observers on the physical input, then forward a private packet so
@@ -101,6 +157,7 @@ static u32 route(u32 packet,u32 a,u32 b,u32 c)
     for (u32 i=0;i<Z72_FN_PACKET_WORDS;++i) mapped[i]=source[i];
     for (u32 button=0;button<Z72_F2_BUTTONS;++button)
         if (consumed&(1u<<button)) z72_f2_clear_key(mapped,button);
+    z72_f2_project_directions(mapped,directions);
     u32 changed_bits=held|previous;
     u32 now=mapped[GROUP]|held;
     u32 before=mapped[GROUP+1]|previous;
@@ -128,18 +185,28 @@ static void observe(u32 packet)
 }
 
 static struct z72_f2_extra_controls controls={
-    .factory_icon={PLAY_ICON,RELEASE_ICON,DELETE_ICON},
+    .factory_icon={PLAY_ICON,RELEASE_ICON,DELETE_ICON,UP_ICON,DOWN_ICON,LEFT_ICON,RIGHT_ICON,OK_ICON},
     .rear_cover={0,212,84,24,26},
-    .rear_highlight={{0,37,90,16,16},{0,230,204,16,16},{0,55,90,16,16}},
+    .rear_highlight={
+        {0,37,90,16,16},{0,230,204,16,16},{0,55,90,16,16},
+        {0,224,155,8,8},{0,224,177,8,8},{0,213,166,8,8},{0,235,166,8,8},{0,224,166,8,8}
+    },
     .stock=&z72_fn_menu,.legacy_playback=&play_action,.route=route,.observe=observe
 };
 
 static const unsigned short *label(u32 language,u32 offset)
 {
+    if (offset==OVERFLOW_LABEL) return u"--";
     static const unsigned short *const labels[][DIAL_LABEL+1]={
-        {u"Playback button",u"Release mode button",u"Delete button",u"Default function",u"Hold + turn command dials"},
-        {u"播放按钮",u"释放模式按钮",u"删除按钮",u"原厂功能",u"按住转拨盘"},
-        {u"重播按鍵",u"快門釋放模式按鍵",u"刪除按鍵",u"原廠功能",u"按住轉指令撥盤"}
+        {u"Playback button",u"Release mode button",u"Delete button",
+         u"Up button",u"Down button",u"Left button",u"Right button",u"OK button",
+         u"Default function",u"Hold + turn command dials"},
+        {u"播放按钮",u"释放模式按钮",u"删除按钮",
+         u"方向按钮（上）",u"方向按钮（下）",u"方向按钮（左）",u"方向按钮（右）",u"OK 按钮",
+         u"原厂功能",u"按住转拨盘"},
+        {u"重播按鍵",u"快門釋放模式按鍵",u"刪除按鍵",
+         u"方向按鍵（上）",u"方向按鍵（下）",u"方向按鍵（左）",u"方向按鍵（右）",u"OK 按鍵",
+         u"原廠功能",u"按住轉指令撥盤"}
     };
     return labels[language][offset];
 }
@@ -148,14 +215,14 @@ static void bind(u32 first,u32 icon)
 {
     for (u32 i=0;i<Z72_F2_EXTRA_BUTTONS;++i) {
         controls.title[i]=first+i;
-        controls.rear_highlight[i].icon=icon+i;
+        controls.rear_highlight[i].icon=icon+(i<Z72_F2_LEGACY_EXTRA_BUTTONS ? i : NAV_HIGHLIGHT_IMAGE);
+        controls.button_icon[i]=controls.factory_icon[i];
     }
-    controls.rear_cover.icon=icon+Z72_F2_EXTRA_BUTTONS;
-    controls.button_icon[0]=PLAY_ICON;
-    controls.button_icon[1]=controls.rear_cover.icon+1;
-    controls.button_icon[2]=DELETE_ICON;
+    controls.rear_cover.icon=icon+REAR_COVER_IMAGE;
+    controls.button_icon[1]=icon+RELEASE_BUTTON_IMAGE;
     controls.factory_label=first+FACTORY_LABEL;
     controls.dial_label=first+DIAL_LABEL;
+    controls.overflow_label=first+OVERFLOW_LABEL;
     z72_f2_extend(&controls);
 }
 
@@ -164,7 +231,8 @@ static const struct z72_icon_resource images[]={
     {0,sizeof(release_highlight),{0,0},release_highlight},
     {0,sizeof(delete_highlight),{0,0},delete_highlight},
     {0,sizeof(rear_af_on_cover),{0,0},rear_af_on_cover},
-    {0x100,sizeof(release_button_icon),{0,0},release_button_icon}
+    {0x100,sizeof(release_button_icon),{0,0},release_button_icon},
+    {0,sizeof(nav_highlight),{0,0},nav_highlight}
 };
 
 /* The native CJK faces lack 厂 and 廠. Keep the stock outlines for 原功能. */
@@ -181,7 +249,7 @@ static const struct z72_menu_font factory_font={
     factory_glyphs,sizeof(factory_glyphs)/sizeof(*factory_glyphs),factory_font_labels,1
 };
 static const struct z72_menu_resources resources={
-    .labels=DIAL_LABEL+1,.label=label,.icons=sizeof(images)/sizeof(*images),.images=images,
+    .labels=OVERFLOW_LABEL+1,.label=label,.icons=sizeof(images)/sizeof(*images),.images=images,
     .bind=bind,.menu_font=&factory_font
 };
 

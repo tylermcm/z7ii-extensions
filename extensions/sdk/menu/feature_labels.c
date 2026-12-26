@@ -3,11 +3,22 @@
 #include "features.h"
 #include "menu_font.h"
 #include "native_code_images.h"
-#include "menu_help.h"
 #include "value_pictures.h"
 
 typedef z72_u32 u32;
 enum { LANGUAGES=36, STYLE_TEMPLATE=0x2cb, LATIN_STYLE=4 };
+enum {
+    ICON_ATLAS_ROOT=0xb18107acu, ICON_ATLAS_CAPACITY=0xb181079cu,
+    /* C 1.70 live-view AF-area switching verified on camera at this total. */
+    LIVE_VIEW_ICON_LIMIT=5683u
+};
+
+z72_u32 z72_feature_icon_limit(void)
+{
+    if (*(const volatile u32 *)ICON_ATLAS_ROOT!=Z72_FACTORY_ICON_TABLE) return 0;
+    u32 capacity=*(const volatile u32 *)ICON_ATLAS_CAPACITY;
+    return capacity<LIVE_VIEW_ICON_LIMIT ? capacity : LIVE_VIEW_ICON_LIMIT;
+}
 
 struct menu_text_tables {
     u32 *offset_tables[LANGUAGES];
@@ -23,12 +34,9 @@ static struct z72_menu_dynamic_text *dynamic_block(u32 i)
     return resources ? resources->dynamic : 0;
 }
 
-/* Stock label whose style and attributes a feature label copies. */
-static u32 style_source(u32 feature,u32 n)
+static u32 style_source(const struct z72_feature_setup *setup,u32 label,u32 style)
 {
-    const struct z72_feature_setup *setup=z72_feature_registry[feature]->setup;
-    u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-    return selected==Z72_LABEL_STYLE_HELP || (setup && setup->help && n==setup->help) ?
+    return style==Z72_LABEL_STYLE_HELP || (setup && setup->help && label==setup->help) ?
         Z72_HELP_STYLE_TEMPLATE : STYLE_TEMPLATE;
 }
 
@@ -71,10 +79,8 @@ int z72_feature_labels_install(void)
         if (r) icons+=r->icons;
     }
     icons+=z72_value_picture_resources.icons;
-    volatile u32 *atlas_root=(volatile u32 *)0xb18107acu;
-    const u32 native_atlas=0x110595dcu;
-    if (icons && (*atlas_root!=native_atlas ||
-        *(const volatile u32 *)0xb181079cu<Z72_FACTORY_ICON_COUNT+icons)) return 0;
+    if (icons && (*(const volatile u32 *)ICON_ATLAS_ROOT!=Z72_FACTORY_ICON_TABLE ||
+        *(const volatile u32 *)ICON_ATLAS_CAPACITY<Z72_FACTORY_ICON_COUNT+icons)) return 0;
     u32 bytes=table_bytes;
     for (u32 lang=0;lang<LANGUAGES;++lang) {
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
@@ -103,8 +109,8 @@ int z72_feature_labels_install(void)
         const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
         for (u32 n=0;n<z72_feature_label_count(i);++n) {
             u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-            if (selected==Z72_LABEL_STYLE_HELP) selected=0;
-            style[style_id++]=selected ? selected : styles[style_source(i,n)];
+            u32 template=style_source(setup,n,selected);
+            style[style_id++]=template==Z72_HELP_STYLE_TEMPLATE || !selected ? styles[template] : selected;
         }
     }
     for (;style_id<total;++style_id) style[style_id]=styles[STYLE_TEMPLATE];
@@ -116,13 +122,15 @@ int z72_feature_labels_install(void)
         attr[Z72_FACTORY_LABEL_COUNT]=attrs[lang][STYLE_TEMPLATE];
         u32 id=Z72_FIRST_FEATURE_LABEL;
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+            const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
             for (u32 n=0;n<z72_feature_label_count(i);++n,++id) {
                 const unsigned short *label=z72_feature_setup_label(i,lang,n);
                 u32 length=label_bytes(label);
                 index[id]=(u32)text-(u32)texts[lang];
                 copy(text,label,length);
                 text+=length;
-                attr[id]=attrs[lang][style_source(i,n)];
+                u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
+                attr[id]=attrs[lang][style_source(setup,n,selected)];
             }
         }
         const u32 end=(u32)text-(u32)texts[lang];
@@ -142,7 +150,7 @@ int z72_feature_labels_install(void)
     if (icons) {
         struct z72_icon_resource *atlas=(void *)((unsigned char *)tables+atlas_offset);
         u32 id=Z72_FACTORY_ICON_COUNT;
-        copy(atlas,(const void *)native_atlas,id*sizeof(*atlas));
+        copy(atlas,(const void *)Z72_FACTORY_ICON_TABLE,id*sizeof(*atlas));
         for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
             const struct z72_menu_resources *r=z72_feature_registry[i]->resources;
             if (r && r->icons) {
@@ -150,9 +158,10 @@ int z72_feature_labels_install(void)
                 id+=r->icons;
             }
         }
-        copy(atlas+id,z72_value_picture_resources.images,z72_value_picture_resources.icons*sizeof(*atlas));
+        if (z72_value_picture_resources.icons)
+            copy(atlas+id,z72_value_picture_resources.images,z72_value_picture_resources.icons*sizeof(*atlas));
         z72_code_images_install(atlas); /* Last: after the value pictures. */
-        __atomic_store_n(atlas_root,(u32)atlas,__ATOMIC_RELEASE);
+        __atomic_store_n((volatile u32 *)ICON_ATLAS_ROOT,(u32)atlas,__ATOMIC_RELEASE);
     }
     if (font_bytes) z72_menu_fonts_install((unsigned char *)tables+font_offset,style);
     /* Both table generations contain identical factory entries. The published

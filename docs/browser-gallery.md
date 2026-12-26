@@ -38,7 +38,7 @@ See the [release notes and hardware screenshots](#版本更新--version-history)
 
 Open **Setup Menu → Browser gallery** on the Nikon Z 7II running C 1.70 and set **Browser gallery** to **On**. In hotspot (AP) mode, join the camera hotspot and open the camera IP address. The default is [http://192.168.1.1/](http://192.168.1.1/). In router mode (STA), open the camera's assigned IP from a device on the same network. Devices that can reach the camera can browse and download photos or upload composition references without signing in.
 
-The menu automatically updates the service status and the TCP send buffer reported for the most recent original download. **Refresh status** also updates these details on demand. The gallery starts **Off** on first use, then restores the saved setting from the SD card. Use the camera's Wi-Fi menu to start the hotspot or connect to the router.
+The menu automatically updates the service status and the TCP send buffer reported for the most recent original download. **Refresh status** also updates these details on demand. The gallery starts **Off** on first use and restores the saved setting from the card that loaded `Z72APP.BIN`. Use the camera's Wi-Fi menu to start the hotspot or connect to the router.
 
 Scroll to load more photos from CFexpress/XQD and SD cards, up to 24 per batch. Each entry shows its source card. A RAW+JPEG pair from the same folder appears as one entry labeled **JPG + NEF**, with separate original-file download buttons. An entry with a single format shows its original filename and the corresponding download button. **View full-size JPG** loads the complete JPEG in the browser.
 

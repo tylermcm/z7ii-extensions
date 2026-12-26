@@ -9,12 +9,12 @@ Show the current focal length in photo live view with an electronically reportin
 「设定菜单 → 焦距显示」可统一开关照片和视频中的焦距显示，设置保存在加载卡的 `EXTENSIONS/FOCALDEV.CFG`。
 
 - Retains the native focal-length text widget, font, and `24mm` / `24.5mm` formatting. LCD text follows Auto rotate info; the viewfinder uses its native landscape layout.
-- Each custom DISP preset has an independent **Shooting info → Focal length display** switch, separate from Other information. Minimal leaves it off by default.
+- On custom photo DISP pages, enable **Detailed shooting info** to include the focal length. Display 2 hides this group by default.
 - Native DISP pages retain their original focal-text visibility policy. Power-zoom lenses retain the native update path; this feature does not enable the W/T control bar.
 - Missing, noncommunicating, or invalid lens data is hidden. The extension does not change the image or its EXIF metadata.
 
 - 沿用原厂焦距文字控件、字体及 `24mm`／`24.5mm` 格式。LCD 文字遵循「自动旋转信息显示」，取景器使用原厂横向布局。
-- 每套自定义 DISP 预设都有独立的「拍摄信息 → 焦距显示」开关，与「其他信息」分开控制；极简页默认关闭。
+- 在自定义照片 DISP 页面中开启「详细拍摄信息」可显示焦距。显示 2 默认关闭该组。
 - 原厂 DISP 页面保留焦距文字的原有可见性规则。电动变焦镜头继续走原厂更新流程，不会额外开启 W/T 控制条。
 - 无镜头、无电子通信或焦距无效时隐藏，不改变照片及 EXIF 信息。
 
@@ -31,6 +31,11 @@ Local checks execute the native visibility, layout, and formatting paths with mo
 本地检查执行原厂可见性、布局和格式化流程，镜头和图形服务使用替身，覆盖焦距变化、整数／小数格式、无效镜头数据、显示上下文排除、两组 LCD 掩码、独立 DISP 选择及原厂取景器字体。
 
 ## 版本更新 / Version history
+
+### v0.37.0
+
+- 修复部分转接镜头在照片取景中先显示正确焦距、随后跳回 `0mm` 或反复跳字的问题。原厂控件提交文字前使用实时焦距，镜头短暂上报 `0` 时保留本次连接中最近一次有效读数。已通过 FTZ II 转接 500mm f/5.6 的 Z 7 II 实机验证。
+- Fixed focal length reverting to `0mm` or flickering in photo live view with some adapted lenses. The native widget uses live focal length and keeps the last valid reading for the current lens connection when the adapter briefly reports zero. Verified on a Z 7 II with an FTZ II and a 500mm f/5.6 lens.
 
 ### v0.1.0-preview.54
 

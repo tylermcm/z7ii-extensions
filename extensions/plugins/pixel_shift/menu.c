@@ -62,24 +62,25 @@ static void refresh_page(u32 page)
 {
     if (page==ROOT) {
         static const char *const counts[]={"4","8","16","32"};
+        u32 count=pixel_setting(PIXEL_COUNT),delay=pixel_setting(PIXEL_DELAY),gap=pixel_setting(PIXEL_GAP);
         const u32 count_images[]={z72_value_digit(4),z72_value_digit(8),
-                                  z72_value_picture_id(Z72_PICTURE_16),z72_value_picture_id(Z72_PICTURE_32)};
+                                  Z72_VALUE_16,count==3u ? z72_value_picture_id(Z72_PICTURE_32) : 0};
         static const char *const times[]={"0 s","1 s","2 s","3 s","5 s","10 s","OFF"};
         const u32 time_images[]={
-            z72_value_picture_id(Z72_PICTURE_0S),Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
+            !gap ? z72_value_picture_id(Z72_PICTURE_0S) : 0,Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
         };
-        u32 count=pixel_setting(PIXEL_COUNT),delay=pixel_setting(PIXEL_DELAY),gap=pixel_setting(PIXEL_GAP);
         views[ROOT].rows[0][5]=status();
         text_status(views[ROOT].rows[1],COUNT_SLOT,count_images[count],counts[count]);
         text_status(views[ROOT].rows[2],DELAY_SLOT,delay ? time_images[delay] : Z72_VALUE_OFF,times[delay]);
         text_status(views[ROOT].rows[3],GAP_SLOT,time_images[gap],times[gap]);
     } else if (page==CALIBRATION) {
         static const char *const steps[]={"6","7","8","9","10","11","12","13","14"};
-        const u32 step_images[]={z72_value_digit(6),z72_value_digit(7),z72_value_digit(8),z72_value_digit(9),Z72_VALUE_10,
-            z72_value_picture_id(Z72_PICTURE_11),z72_value_picture_id(Z72_PICTURE_12),Z72_VALUE_13,
-            z72_value_picture_id(Z72_PICTURE_14)};
-        unsigned result=pixel_calibration_status();
         u32 x=PIXEL_X_MIN-6u+pixel_setting(PIXEL_X),y=PIXEL_Y_MIN-6u+pixel_setting(PIXEL_Y);
+        const u32 step_images[]={z72_value_digit(6),z72_value_digit(7),z72_value_digit(8),z72_value_digit(9),Z72_VALUE_10,
+            x==5u || y==5u ? z72_value_picture_id(Z72_PICTURE_11) : 0,
+            x==6u || y==6u ? z72_value_picture_id(Z72_PICTURE_12) : 0,Z72_VALUE_13,
+            x==8u || y==8u ? z72_value_picture_id(Z72_PICTURE_14) : 0};
+        unsigned result=pixel_calibration_status();
         views[CALIBRATION].title[0]=pixel_text_id(result ? PIXEL_CAL_ARMED_TEXT+result-1u : PIXEL_CAL_TITLE);
         text_status(views[CALIBRATION].rows[0],X_SLOT,step_images[x],steps[x]);
         text_status(views[CALIBRATION].rows[1],Y_SLOT,step_images[y],steps[y]);
@@ -297,6 +298,8 @@ static const unsigned short *label(u32 language,u32 index)
             u"Calibrating…",u"Grid calibration saved",u"Calibration capture failed",u"RAW alignment unreliable",
             u"Grid did not converge",u"Calibration save failed",u"Calibration disabled",u"Calibration canceled",
             u"Calibration CSV failed",u"Grid saved, CSV failed",u"Restore settings failed",
+            u"Not started: camera busy",u"Shot #: camera busy",u"Shot #: sensor error",u"Shot #: not saved",
+            u"Saved, photos not grouped",
             u"Preparing calibration",u"Cal. 1/4 Shooting",u"Cal. 1/4 Analyzing",u"Cal. 2/4 Shooting",
             u"Cal. 2/4 Analyzing",u"Cal. 3/4 Shooting",u"Cal. 3/4 Analyzing",u"Cal. 4/4 Shooting",
             u"Cal. 4/4 Analyzing",u"Saving calibration log"
@@ -310,6 +313,8 @@ static const unsigned short *label(u32 language,u32 index)
             u"正在标定…",u"网格标定已保存",u"标定拍摄失败",u"RAW 配准可信度不足",
             u"多轮标定未通过",u"标定保存失败",u"已停用当前张数标定",u"标定已取消",
             u"标定 CSV 写入失败",u"标定已保存，CSV 写入失败",u"拍摄设置恢复失败",
+            u"未开始拍摄：照相机未准备完成",u"第 # 张：照相机未准备完成",u"第 # 张：传感器未就位",u"第 # 张：未能保存",
+            u"照片已保存，但未能编组",
             u"准备自动标定",u"标定 1/4 拍摄中",u"标定 1/4 分析中",u"标定 2/4 拍摄中",
             u"标定 2/4 分析中",u"标定 3/4 拍摄中",u"标定 3/4 分析中",u"标定 4/4 拍摄中",
             u"标定 4/4 分析中",u"正在写入标定记录"
@@ -323,6 +328,8 @@ static const unsigned short *label(u32 language,u32 index)
             u"正在標定…",u"網格標定已儲存",u"標定拍攝失敗",u"RAW 配準可信度不足",
             u"多輪標定未通過",u"標定儲存失敗",u"已停用目前張數標定",u"標定已取消",
             u"標定 CSV 寫入失敗",u"標定已儲存，CSV 寫入失敗",u"拍攝設定恢復失敗",
+            u"未開始拍攝：相機未準備完成",u"第 # 張：相機未準備完成",u"第 # 張：感應器未就位",u"第 # 張：未能儲存",
+            u"相片已儲存，但未能編組",
             u"準備自動標定",u"標定 1/4 拍攝中",u"標定 1/4 分析中",u"標定 2/4 拍攝中",
             u"標定 2/4 分析中",u"標定 3/4 拍攝中",u"標定 3/4 分析中",u"標定 4/4 拍攝中",
             u"標定 4/4 分析中",u"正在寫入標定記錄"
@@ -331,6 +338,8 @@ static const unsigned short *label(u32 language,u32 index)
     if (index==PIXEL_LABEL_COUNT) return help_text[language][0];
     return labels[language][index];
 }
+
+const unsigned short *pixel_label(u32 translation,unsigned index) { return label(translation,index); }
 
 static const unsigned short font_labels[]={
     PIXEL_Y_TITLE,PIXEL_CAL_RUNNING_TEXT,PIXEL_CAL_FIT_TEXT,

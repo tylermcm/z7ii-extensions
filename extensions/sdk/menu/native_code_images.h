@@ -11,6 +11,8 @@
 int z72_code_images_prepare(void);
 /* After z72_placement_init(): number of registered code images. */
 z72_u32 z72_code_images_plan(void);
+/* Most code images the placement policy can register, known at start-up. */
+z72_u32 z72_code_images_reserve(void);
 void z72_code_images_set_base(z72_u32 first_icon);
 void z72_code_images_install(struct z72_icon_resource *atlas);
 z72_u32 z72_code_image(z72_u32 host,z72_u32 number,z72_u32 changed);

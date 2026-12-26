@@ -16,11 +16,9 @@ enum {
     AC_CHANGE_LEVEL=12,      /* Mean gray change of a cell, after the global change. */
     AC_MOTION_MIN_CELLS=3,   /* About the Z 9's motion subject size 2. */
     AC_GLOBAL_PERCENT=50,    /* More than this much of the target changing: camera moved or exposure jumped. */
-    AC_HISTORY=8, AC_WINDOW_MIN_MS=150, AC_WINDOW_MAX_MS=600,
+    AC_HISTORY=16, AC_WINDOW_MIN_MS=150, AC_WINDOW_MAX_MS=600,
     AC_FRAME_GAP_MS=400,     /* A longer gap (burst, menu) restarts motion and confirmation. */
-    AC_HOLD_MS=150,          /* A subject or motion result counts this long (several jobs per frame). */
     AC_CONFIRM=2,            /* Consecutive frames that must meet the criteria. */
-    AC_MIN_FRAME_MS=25,
     AC_REQUEST_MS=1000,      /* A burst that never started is given up after this. */
     AC_MAX_BOXES=4
 };
@@ -315,13 +313,24 @@ static inline unsigned ac_pause_step(struct ac_pause *p,unsigned blocker,uint32_
     return AC_RESUMED;
 }
 
-/* Every criterion that is on must be met; a result holds for AC_HOLD_MS. */
-static inline int ac_criteria_met(uint32_t settings,uint32_t tick,uint32_t subject_tick,int subject_seen,
-                                  uint32_t motion_tick,int motion_seen)
+enum { AC_FRAME_SEEN=1, AC_FRAME_SUBJECT=2, AC_FRAME_MOTION=4, AC_FRAME_REPEAT=8 };
+struct ac_frame { uint32_t sequence; unsigned hits; };
+
+/* Jobs 200 and 203 may publish separate boxes for one frame. Close that frame
+ * only when a new sequence arrives, so each criterion belongs to that frame. */
+static inline unsigned ac_frame_begin(struct ac_frame *f,uint32_t sequence)
+{
+    if (f->hits && f->sequence==sequence) return AC_FRAME_REPEAT;
+    unsigned complete=f->hits;
+    *f=(struct ac_frame){sequence,AC_FRAME_SEEN};
+    return complete;
+}
+
+static inline int ac_criteria_met(uint32_t settings,unsigned hits)
 {
     if (!ac_has_criteria(settings)) return 0;
-    if (ac_subject_size(settings) && (!subject_seen || tick-subject_tick>AC_HOLD_MS)) return 0;
-    if (ac_motion(settings) && (!motion_seen || tick-motion_tick>AC_HOLD_MS)) return 0;
+    if (ac_subject_size(settings) && !(hits&AC_FRAME_SUBJECT)) return 0;
+    if (ac_motion(settings) && !(hits&AC_FRAME_MOTION)) return 0;
     return 1;
 }
 #endif

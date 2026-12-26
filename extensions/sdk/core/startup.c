@@ -7,11 +7,11 @@
 #include "menu_input.h"
 #include "setup_switch.h"
 #include "movie_menu.h"
+#include "my_menu.h"
 #include "photo_menu.h"
 #include "photo_capture_hooks.h"
 #include "photo_af.h"
 #include "i_menu.h"
-#include "menu_help.h"
 #include "f2_menu.h"
 #include "playback.h"
 #include "playback_menu.h"
@@ -22,6 +22,9 @@
 #include "menu_placement.h"
 #include "custom_menu.h"
 #include "native_code_images.h"
+#include "host_version.h"
+#include "native_task.h"
+#include "slave_peer.h"
 
 static struct z72_menu_storage menu;
 
@@ -31,6 +34,19 @@ void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup)
 }
 
 static int has_live_keys,has_live_idle;
+
+static void negotiate_slave_wake(void *unused)
+{
+    (void)unused;
+    /* R5 loads the companion after the main entry returns. A failed or missing
+     * companion must not leave a startup task polling for the rest of the boot. */
+    for (z72_u32 attempt=0;attempt<200u;++attempt) {
+        const volatile struct z72_slave_peer_header *header=z72_slave_peer_image();
+        if (header && (!z72_slave_peer_wake_supported(header) || z72_slave_peer_notify())) break;
+        if (attempt!=199u) ((void (*)(z72_u32))0x103dc539u)(100u);
+    }
+    for (;;) ((void (*)(void))0x101045f1u)(); /* tk_ext_tsk */
+}
 
 static z72_u32 dispatch_live_key(z72_u32 key,z72_u32 a,z72_u32 b,z72_u32 c)
 {
@@ -110,7 +126,6 @@ z72_u32 z72_main(const struct z72_api *api)
         const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
         z72_menu_prepare_row(&menu,p.row,i,s->open,s->value());
         menu.rows[p.row][6]=p.id;
-        if (s->help) z72_menu_help_routes(menu.events[i],Z72_MENU_EVENTS,Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS);
     }
     struct z72_menu_page initial={0};
     if (setup_switch_slot_busy() ||
@@ -119,7 +134,7 @@ z72_u32 z72_main(const struct z72_api *api)
         !z72_custom_menu_prepare(z72_setup_menu_open,&initial) || !z72_playback_i_prepare() ||
         !z72_photo_af_prepare() || !z72_i_menu_prepare() || !z72_f2_prepare(&initial) || !z72_feature_labels_install()) return 1;
     if (count) {
-        struct z72_menu_page p=z72_placement_bind(Z72_HOST_SETUP,menu.rows,z72_setup_menu_open);
+        struct z72_menu_page p=z72_placement_bind(Z72_HOST_SETUP,menu.rows,menu.maps,Z72_MENU_EVENTS,z72_setup_menu_open);
         if (p.header) initial=p;
     }
     if (initial.header) z72_setup_menu_publish_choice(initial.header,initial.callbacks);
@@ -129,6 +144,7 @@ z72_u32 z72_main(const struct z72_api *api)
     z72_movie_menu_publish();
     z72_photo_menu_publish();
     z72_custom_menu_publish();
+    z72_my_menu_install();
     z72_movie_ui_install();
     z72_photo_capture_hooks_install();
     z72_features_install_hooks();
@@ -149,5 +165,11 @@ z72_u32 z72_main(const struct z72_api *api)
     }
     z72_live_update_hook_install(dispatch_live);
     z72_input_hook_install(dispatch_input);
+    if (z72_host_detect()==Z72_HOST_R5) {
+        static _Alignas(4) unsigned char descriptor[28];
+        static z72_u32 control[8];
+        const unsigned char *original=z72_native_task_template();
+        if (original) z72_native_task_start(original,descriptor,control,negotiate_slave_wake,2);
+    }
     return 0;
 }

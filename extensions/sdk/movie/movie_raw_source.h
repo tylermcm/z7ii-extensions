@@ -9,6 +9,7 @@ enum {
     RAW_IRQ=0x20068210u, RAW_MASK=0xb180681cu, PREVIEW=0x20069a00u,
     GEOMETRY=0x20069500u, CONFIG=0xb26b4984u, PAGE_TABLE=0xb2b74000u,
     CAPTURE_TYPE=0xb1864834u, PENDING_STOP=0xb26b38c8u,
+    RAW_SHOOTING_MODE=0xb25519b8u,
     RAW_MOVIE_PHASE=0xb1811788u, RAW_ENCODER_PHASE=0xb181176cu,
 #ifdef Z72_RAW_STANDBY
     RAW_TYPE=0x1d, RAW_FORMAT=6, RAW_WIDTH=1380, RAW_HEIGHT=778, RAW_STRIDE=2080,
@@ -120,8 +121,20 @@ static inline z72_u32 z72_source_fps_num(void)
 static inline int z72_raw_layout_matches(z72_u32 type,z72_u32 format,z72_u32 width,
                                          z72_u32 height,z72_u32 stride)
 {
+    const z72_u32 control=Z72_RAW_WORD(GEOMETRY+0x2cu);
+#ifdef Z72_RAW_MOVIE_RECORDER
+    /* C 1.70 sets primary and preview bits independently (10209128/1020913E).
+     * HD and UHD REC can retain the primary bit after leaving photo mode. */
+    const int preview_enabled=control==2u ||
+        (control==3u && (type==z72_hd.type || type==z72_uhd.type) &&
+         Z72_RAW_WORD(RAW_SHOOTING_MODE)==1u &&
+         Z72_RAW_BYTE(RAW_MOVIE_PHASE)==1u &&
+         (Z72_RAW_BYTE(RAW_ENCODER_PHASE)==1u || Z72_RAW_BYTE(RAW_ENCODER_PHASE)==2u));
+#else
+    const int preview_enabled=control==2u;
+#endif
     return Z72_RAW_BYTE(CAPTURE_TYPE)==type && !Z72_RAW_WORD(PENDING_STOP) &&
-        Z72_RAW_WORD(GEOMETRY+0x2cu)==2u && Z72_RAW_WORD(GEOMETRY+0x14u)==format &&
+        preview_enabled && Z72_RAW_WORD(GEOMETRY+0x14u)==format &&
         Z72_RAW_WORD(GEOMETRY+0x18u)==(width<<16) && Z72_RAW_WORD(GEOMETRY+0x1cu)==(height<<16) &&
         Z72_RAW_WORD(PREVIEW+8u)==stride && Z72_RAW_BYTE(CONFIG)==2u &&
         Z72_RAW_HALF(CONFIG+0x1au)==stride;

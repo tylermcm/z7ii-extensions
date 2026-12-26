@@ -1,6 +1,15 @@
 # USB 外接识别 / USB external recognition
 
-[English](#english) · [实机图片 / Camera photos](#实机图片--camera-photos)
+[中文](#中文) · [English](#english) · [实机图片 / Camera photos](#实机图片--camera-photos)
+
+## 识别与对焦 / Detection and focus
+
+```mermaid
+flowchart TD
+    live["Z 7II · 相机取景 / Camera live view"] -->|USB · 取景帧 / Frames| phone["ZBridge · 手机本地识鸟 / On-phone bird detection"]
+    phone -->|USB · 目标框 / Subject box| box["Z 7II · 按 AF 区域筛选目标 / Filter by AF area"]
+    box -->|半按快门或 AF-ON / Half-press or AF-ON| focus["Z 7II · 执行对焦 / Autofocus"]
+```
 
 ## 中文
 
@@ -19,7 +28,7 @@
 
 ## English
 
-**Wide-area AF (external)** and **Auto-area AF (external)** are available in photo AF-S and AF-C. ZBridge detects birds on the Android phone and sends the subject box back over USB. The camera handles autofocus. Wide-area AF uses detections whose centers fall inside the current focus area. Auto-area AF searches the full live-view frame.
+**Wide-area AF (external)** and **Auto-area AF (external)** are available in photo AF-S and AF-C. ZBridge detects birds on the Android phone and sends the subject box back over USB. The camera handles autofocus. Wide-area AF uses detections whose centers fall inside the current focus area. Auto-area AF searches the full live-view frame. [Detection and focus flowchart](#识别与对焦--detection-and-focus)
 
 ### Connect and shoot
 

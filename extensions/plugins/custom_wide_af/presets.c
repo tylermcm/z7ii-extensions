@@ -71,17 +71,20 @@ static int valid(u32 value)
 }
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("WIDEAF",0x31464157u,valid);
 
+static void deactivate(void)
+{
+    active=0;
+    activate_subject(0);
+    __atomic_store_n(&live_size,0,__ATOMIC_RELEASE);
+    geometry_pending=1;
+}
+
 static int restore(const u32 *words,u32 count)
 {
     (void)count;
     if (changing) return 0;
     if (words[0]==configuration && !active && !pending_boot) return 1;
-    if (active) {
-        active=0;
-        activate_subject(0);
-        __atomic_store_n(&live_size,0,__ATOMIC_RELEASE);
-        geometry_pending=1;
-    }
+    if (active) deactivate();
     configuration=words[0];
     pending_boot=selected_preset(configuration);
     return 1;
@@ -89,7 +92,7 @@ static int restore(const u32 *words,u32 count)
 
 static const u32 defaults[]={DEFAULT_PRESETS};
 static const struct extension_settings_profile profiles[]={
-    {.file=&file,.defaults=defaults,.count=1,.restore=restore},
+    {.file=&file,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=SELECTION_MASK},
     {0},
 };
 
@@ -201,18 +204,14 @@ static void update(void)
 {
     wide_display_update();
     if (changing) return;
-    if (active && !matches(active)) {
-        /* External changes already own the camera. Drop the overlay even
-         * if the card was removed; restore the AF banks as soon as possible. */
-        active=0;
-        activate_subject(0);
-        __atomic_store_n(&live_size,0,__ATOMIC_RELEASE);
-        geometry_pending=1;
-        save(configuration&~SELECTION_MASK);
+    int movie=(active || pending_boot) && z72_photo_af_movie();
+    if (active && (movie || !matches(active))) {
+        if (movie) pending_boot=active;
+        deactivate();
+        if (!movie) save(configuration&~SELECTION_MASK);
     }
     if (geometry_pending) geometry_pending=!apply_size(active ? wide_size(active-1) : 0);
-    if (!pending_boot || WORD(0xb25519b8u) || WORD(0xb202f728u)!=0xb1821b1cu ||
-        !CALL(0x1052336bu,u32,void)()) return;
+    if (!pending_boot || movie || !z72_photo_af_live_ready()) return;
     if (z72_photo_af_selected_target()) return;
     activate(pending_boot,wide_size(pending_boot-1),wide_subject(pending_boot-1),configuration,0);
 }

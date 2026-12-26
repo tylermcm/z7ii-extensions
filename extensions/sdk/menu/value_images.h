@@ -22,6 +22,7 @@ enum {
     Z72_VALUE_NONE=0xd7u,       /* "--" */
     Z72_VALUE_10=0xeau,
     Z72_VALUE_13=0xf6u,
+    Z72_VALUE_16=0xfcu,
     Z72_VALUE_20=0x106u,
     Z72_VALUE_HALF_SECOND=0xfebu, /* "0.5s" */
     Z72_VALUE_1S=0x103u,
