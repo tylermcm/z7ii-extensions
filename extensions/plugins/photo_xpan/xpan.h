@@ -4,6 +4,8 @@
 #include "aspect.h"
 #include "features.h"
 
+enum { Z72_XPAN_SHADE=0x81010101u }; /* The dark frame on the display overlay. */
+
 z72_u32 z72_xpan_area(void); /* Frame currently shown in live view. */
 z72_u32 z72_xpan_selection(void); /* Saved Viewfinder area, also while the teleconverter replaces it. */
 z72_u32 z72_xpan_teleconverter(void);

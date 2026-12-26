@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-在照片拍摄菜单中打开「自动拍摄」（Z 8／Z 9 也把它放在照片拍摄菜单），位于本模块其他照片菜单项之后。开启后，相机在画面中出现符合条件的主体或运动时自动连拍，适合把相机架在三脚架上等待野生动物或运动主体。
+在照片拍摄菜单的「像素变化拍摄」之后打开「自动拍摄」（与 Z 8／Z 9 的位置相同）。开启后，相机在画面中出现符合条件的主体或运动时自动连拍，适合把相机架在三脚架上等待野生动物或运动主体。
 
 | 设置         | 选项                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------ |
@@ -29,6 +29,8 @@
 
 设置保存在模块加载卡的 `EXTENSIONS/AUTOCAP.CFG`（FAT32 为 `Z72EXT/`）。开启状态不保存。自动拍摄开启期间陷阱对焦暂停；预拍摄和像素变化拍摄由按键启动，启动时自动拍摄暂停。快门由陷阱对焦的释放流程完成。只在对焦和连拍期间占用快门，因此等待时也能屏幕截图。
 
+在任一自动拍摄菜单行或选项页按帮助（?）按钮，可查看该行的原厂样式帮助（[菜单帮助](menu-help.md)）。
+
 ![自动拍摄开启时的取景画面，i 按钮上方显示「A」状态图标 / Live view with Auto capture on, the A status icon above i](images/auto-capture-live-view.jpg)
 
 感谢 [tylermcm](https://github.com/tylermcm) 贡献「自动拍摄」。 [PR #15](https://github.com/JKWTCN/z7ii-extensions/pull/15)
@@ -48,7 +50,7 @@
 
 ## English
 
-Open **Auto capture** in the Photo Shooting Menu (the Z 8 and Z 9 keep it in the same menu), after this module's other Photo Shooting Menu items. While it is on, the camera fires bursts by itself when a subject or movement meets the chosen criteria, for example with the camera on a tripod waiting for wildlife.
+At the Photo Shooting Menu, open **Auto capture** right after **Pixel shift shooting** (where the Z 8 and Z 9 have it). While it is on, the camera fires bursts by itself when a subject or movement meets the chosen criteria, for example with the camera on a tripod waiting for wildlife.
 
 | Setting             | Options                                                                          |
 | ------------------- | -------------------------------------------------------------------------------- |
@@ -74,6 +76,8 @@ How to use it:
 For a first test, choose AF-C and Auto-area AF (people), then set Subject detection to 1, Motion to OFF, and Target area to Full frame. Enable Auto capture, leave the menu, and wait about one second before a person enters the frame. Keep your hands off the shutter-release and AF-ON buttons so the camera can start focusing on its own. A physical half-press, full-press, or AF-ON press cancels the remaining automatic shots in the burst. Any exposure already started completes.
 
 These settings are saved in `EXTENSIONS/AUTOCAP.CFG` on the module card (`Z72EXT/` on FAT32). The ON state is not saved. While Auto capture is on, trap focus pauses; pre-capture and pixel shift start from a button press, which pauses Auto capture. Releases go through trap focus's release path. It holds the shutter only while focusing and shooting, so screen capture works while it waits.
+
+Press the help (?) button on any Auto capture row or choice page for that row's help in Nikon's help style ([Menu help](menu-help.md#english)).
 
 ![Live view with Auto capture on, the A status icon above i](images/auto-capture-live-view.jpg)
 

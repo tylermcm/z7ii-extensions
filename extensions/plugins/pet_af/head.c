@@ -1,40 +1,63 @@
 /* SPDX-License-Identifier: MIT */
-/* Gen2 Cat/Dog specialist Pet AF cascade inside the single pet_af slave plugin:
- *   Mode 1 (Cat): body_v3_kd -> head_cat_kd (FLW AP50 0.6189) -> gated eye_w36b8_cat (4.02 px / 70.10%)
- *   Mode 2 (Dog): body_v3_kd -> head_dog_kd (FLW AP50 0.4988) -> gated eye_w36b8_dog (5.71 px / 56.90%)
+/* Unified Gen3 Cat/Dog specialist Pet AF cascade inside the single pet_af slave plugin:
+ *   Stage 1: body_v4_felid_kd (8,036 params, 5ch, ap10k_felid 0.6000, oxford 0.7073)
+ *   Stage 2 (Mode 1 Cat): head_cat_s8_w16_kd (17,544 params, 8ch S8, CatFLW 0.6263, TEST 0.4356)
+ *   Stage 2 (Mode 2 Dog): head_dog_s8_w16_v2 (17,544 params, 8ch S8, DogFLW 0.6326, gap +5.17 pp)
+ *   Stage 3: gated eye_w36b8_cat / eye_w36b8_dog (14,402 params, pet_fast_conv accelerated)
  *
- * The PET request carries the species in source_tick. The reply carries the
- * Q9 stage results for the shared diagnostic export.
+ * Incorporates PR #45 optimizations:
+ *   - super_ws disjoint-lifetime union BSS (179,712 B, saving 112,128 B vs naive)
+ *   - division-free LUT ROI crop (0 integer divisions/frame, bit-exact)
+ *   - pixel-level 8ch S8 input (ARMv7-A usada8/usub8/sel SIMD, 0 memcpy into hw_in)
+ *   - pet_fast_conv.h (L1D tiled PW + zero[72] packed smlabb/usat13/pkhbt DW)
  */
 #include "subject_af_types.h"
 #include "subject_af_peer.h"
 #define Z72_AF_FULL_FRAME
 #include "../bird_af/bird_fixed_infer.h"
-#include "body_v3_kd_weights.h"
-#include "head_cat_kd_weights.h"
-#include "head_dog_kd_weights.h"
+#include "body_v4_felid_kd_weights.h"
+#include "head_cat_s8_w16_kd_weights.h"
+#include "head_dog_s8_w16_v2_weights.h"
 #include "eye_w36b8_cat_weights.h"
 #include "eye_w36b8_dog_weights.h"
 #include "pet_af_cascade_v2.h"
+#include "pet_fast_conv.h"
 
 enum {
     PET_BODY_DISPLAY_GATE_Q9 = -760,
-    PET_HEAD_DISPLAY_CAT_Q9  = -900, /* r13: locked sweet spot (applied=33/33 in Z72DG013) */
-    PET_HEAD_DISPLAY_DOG_Q9  = -840, /* r13: tightened from -900 to cut noisy low-score dog boxes */
-    PET_EYE_STAGE_GATE_Q9    = -800, /* r13: relaxed from -720 for 3-4x more Stage 3 eye triggers */
-    PET_EYE_LOCK_TEST_Q9     =  200, /* r14: restored safe threshold after real Z7II dog hit +613 Q9 */
+    PET_HEAD_DISPLAY_CAT_Q9  = -900, /* Gen3: peak cat sweet spot (matches Z72DG013, unlocks tiny kittens) */
+    PET_HEAD_DISPLAY_DOG_Q9  = -740, /* Gen3: locked dog winner from Z72DG022 (144/144 valid, 3 eye locks) */
+    PET_EYE_STAGE_GATE_Q9    = -800, /* Gen3: relaxed to feed Stage 3 eye on -900 cats & -740 dogs */
+    PET_EYE_LOCK_TEST_Q9     =  200, /* Proven real-camera Eye-AF lock threshold */
     PET_EYE_CH               =   36,
     PET_EYE_BLOCKS           =    8,
     PET_EYE_SIZE             =   32,
 };
 
-/* Static workspaces (reused safely per frame inside the single slave worker) */
-static _Alignas(4) unsigned char pet_roi_frame[BIRD_FRAME_W * BIRD_FRAME_H];
-static _Alignas(4) unsigned char pet_eye_crop[PET_EYE_SIZE * PET_EYE_SIZE];
-
-/* eye_w36b8 buffers */
-static _Alignas(4) int16_t pet_eye_buf0[PET_EYE_GRID * PET_EYE_GRID * PET_EYE_CH];
-static _Alignas(4) int16_t pet_eye_buf1[PET_EYE_GRID * PET_EYE_GRID * PET_EYE_CH];
+/* Disjoint-lifetime super union BSS (179,712 B vs naive 291,840 B -> saves 112,128 B!). */
+static _Alignas(4) union {
+    struct {
+        union {
+            uint8_t roi_frame[BIRD_FRAME_W * BIRD_FRAME_H]; /* 98,304 B */
+            struct {
+                int16_t fine_a[BIRD_BODY_CELLS * 16];       /* 49,152 B */
+                int16_t fine_b[BIRD_BODY_CELLS * 16];       /* 49,152 B */
+            } f;
+        } roi_or_fine;
+        int16_t mid_a[BIRD_MID_CELLS * 28];                 /* 21,504 B */
+        int16_t mid_b[BIRD_MID_CELLS * 28];                 /* 21,504 B */
+        union {
+            int16_t hw_in[BIRD_BODY_CELLS * 8];             /* 24,576 B */
+            int16_t deep_a[BIRD_DEEP_CELLS * 72];           /* 13,824 B */
+        } deep_or_in;
+        int16_t deep_b[BIRD_DEEP_CELLS * 72];               /* 13,824 B */
+    } s2;
+    struct {
+        uint8_t eye_crop[PET_EYE_SIZE * PET_EYE_SIZE];      /*  1,024 B */
+        int16_t eye_buf0[PET_EYE_GRID * PET_EYE_GRID * PET_EYE_CH]; /* 18,432 B */
+        int16_t eye_buf1[PET_EYE_GRID * PET_EYE_GRID * PET_EYE_CH]; /* 18,432 B */
+    } s3;
+} super_ws;
 
 static int bird_fixed_parallel(const int16_t *src, int16_t *dst, unsigned width, unsigned height,
                                const struct bird_fixed_layer *layer, int relu)
@@ -78,22 +101,79 @@ static void pet_report_work(int32_t body_q9, int32_t head_q9, int32_t eye_l_q9, 
 #endif
 }
 
+/* Division-free LUT ROI crop/resize (PR #45 pattern): bit-exact to (x * rw) / W with 0 divisions. */
 static void pet_crop_resize_roi(const unsigned char *src, unsigned rx0, unsigned ry0,
                                 unsigned rx1, unsigned ry1, unsigned char *dst)
 {
     unsigned rw = rx1 > rx0 ? rx1 - rx0 : 1u;
     unsigned rh = ry1 > ry0 ? ry1 - ry0 : 1u;
-    for (unsigned y = 0; y < BIRD_FRAME_H; ++y) {
-        unsigned sy = ry0 + (y * rh) / BIRD_FRAME_H;
-        if (sy >= BIRD_FRAME_H) sy = BIRD_FRAME_H - 1u;
-        const unsigned char *srow = src + sy * BIRD_FRAME_W;
-        unsigned char *drow = dst + y * BIRD_FRAME_W;
-        for (unsigned x = 0; x < BIRD_FRAME_W; ++x) {
-            unsigned sx = rx0 + (x * rw) / BIRD_FRAME_W;
-            if (sx >= BIRD_FRAME_W) sx = BIRD_FRAME_W - 1u;
-            drow[x] = srow[sx];
-        }
+    if (rw > BIRD_FRAME_W) rw = BIRD_FRAME_W;
+    if (rh > BIRD_FRAME_H) rh = BIRD_FRAME_H;
+    uint16_t xs[BIRD_FRAME_W];
+    uint16_t ys[BIRD_FRAME_H];
+    unsigned q = 0u, acc = 0u;
+    for (unsigned x = 0u; x < BIRD_FRAME_W; ++x) {
+        unsigned sx = rx0 + q;
+        if (sx >= BIRD_FRAME_W) sx = BIRD_FRAME_W - 1u;
+        xs[x] = (uint16_t)sx;
+        acc += rw;
+        if (acc >= BIRD_FRAME_W) { acc -= BIRD_FRAME_W; ++q; }
     }
+    q = 0u; acc = 0u;
+    for (unsigned y = 0u; y < BIRD_FRAME_H; ++y) {
+        unsigned sy = ry0 + q;
+        if (sy >= BIRD_FRAME_H) sy = BIRD_FRAME_H - 1u;
+        ys[y] = (uint16_t)sy;
+        acc += rh;
+        if (acc >= BIRD_FRAME_H) { acc -= BIRD_FRAME_H; ++q; }
+    }
+    for (unsigned y = 0u; y < BIRD_FRAME_H; ++y) {
+        const unsigned char *srow = src + (unsigned)ys[y] * BIRD_FRAME_W;
+        unsigned char *drow = dst + y * BIRD_FRAME_W;
+        for (unsigned x = 0u; x < BIRD_FRAME_W; ++x)
+            drow[x] = srow[xs[x]];
+    }
+}
+
+static void pet_upadd_fast(int16_t *dest, const int16_t *src, unsigned w, unsigned h, unsigned ch)
+{
+    for (unsigned y = 0u; y < h; ++y) for (unsigned x = 0u; x < w; ++x) {
+        const int16_t *p = src + ((y / 2u) * (w / 2u) + (x / 2u)) * ch;
+        int16_t *q = dest + (y * w + x) * ch;
+        for (unsigned c = 0u; c < ch; ++c) q[c] = pet_fast_act(q[c] + p[c], 1);
+    }
+}
+
+/* Stage 2 WideHeadStudent (8ch S8, 17,544 params) running inside super_ws with zero memcpy. */
+static void pet_head_s8_w16_forward(const uint8_t *frame_256x384, const struct bird_fixed_layer *layers)
+{
+    pet_s8_input(frame_256x384, super_ws.s2.deep_or_in.hw_in);
+
+    int16_t *fine_a = super_ws.s2.roi_or_fine.f.fine_a;
+    int16_t *fine_b = super_ws.s2.roi_or_fine.f.fine_b;
+    int16_t *mid_a  = super_ws.s2.mid_a;
+    int16_t *mid_b  = super_ws.s2.mid_b;
+    int16_t *deep_a = super_ws.s2.deep_or_in.deep_a;
+    int16_t *deep_b = super_ws.s2.deep_b;
+
+    pet_fast_conv(super_ws.s2.deep_or_in.hw_in, fine_a, BIRD_BODY_W, BIRD_BODY_H, layers + 0, 1);
+    pet_fast_conv(fine_a, fine_b, BIRD_BODY_W, BIRD_BODY_H, layers + 1, 1);
+    pet_fast_conv(fine_b, fine_a, BIRD_BODY_W, BIRD_BODY_H, layers + 2, 1);
+    pet_fast_conv(fine_a, mid_a,  BIRD_BODY_W, BIRD_BODY_H, layers + 3, 1);
+    pet_fast_conv(mid_a,  mid_b,  BIRD_BODY_W / 2u, BIRD_BODY_H / 2u, layers + 4, 1);
+    pet_fast_conv(mid_b,  mid_a,  BIRD_BODY_W / 2u, BIRD_BODY_H / 2u, layers + 5, 1);
+    pet_fast_conv(mid_a,  deep_a, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 6, 1);
+    pet_fast_conv(deep_a, deep_b, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 7, 1);
+    pet_fast_conv(deep_b, deep_a, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 8, 1);
+    pet_fast_conv(deep_a, deep_b, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 9, 1);
+    pet_fast_conv(deep_b, deep_a, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 10, 1);
+    pet_fast_conv(deep_a, deep_b, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 11, 1);
+    pet_fast_conv(deep_b, deep_a, BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 12, 1);
+    pet_fast_conv(deep_a, mid_a,  BIRD_BODY_W / 4u, BIRD_BODY_H / 4u, layers + 13, 1);
+    pet_upadd_fast(mid_b, mid_a, BIRD_BODY_W / 2u, BIRD_BODY_H / 2u, 28u);
+    pet_fast_conv(mid_b, mid_a, BIRD_BODY_W / 2u, BIRD_BODY_H / 2u, layers + 14, 1);
+    pet_upadd_fast(fine_a, mid_a, BIRD_BODY_W, BIRD_BODY_H, 16u);
+    pet_fast_conv(fine_a, bird_cascade_output, BIRD_BODY_W, BIRD_BODY_H, layers + 15, 0);
 }
 
 static void pet_axis(int center, int side, int extent, int out[PET_EYE_SIZE])
@@ -109,20 +189,20 @@ static void pet_eye_forward(const unsigned char *pixels, const struct bird_fixed
                             int16_t out[2 * PET_EYE_GRID * PET_EYE_GRID])
 {
     for (unsigned y = 0; y < PET_EYE_GRID; ++y) for (unsigned x = 0; x < PET_EYE_GRID; ++x) {
-        int16_t *v = pet_eye_buf0 + (y * PET_EYE_GRID + x) * 4;
+        int16_t *v = super_ws.s3.eye_buf0 + (y * PET_EYE_GRID + x) * 4;
         const unsigned char *p = pixels + (2 * y) * PET_EYE_SIZE + 2 * x;
         v[0] = (int)p[0] * 4 - 512;
         v[1] = (int)p[1] * 4 - 512;
         v[2] = (int)p[PET_EYE_SIZE] * 4 - 512;
         v[3] = (int)p[PET_EYE_SIZE + 1] * 4 - 512;
     }
-    bird_fixed_conv(pet_eye_buf0, pet_eye_buf1, PET_EYE_GRID, PET_EYE_GRID, layers, 1);
+    pet_fast_conv(super_ws.s3.eye_buf0, super_ws.s3.eye_buf1, PET_EYE_GRID, PET_EYE_GRID, layers, 1);
     for (unsigned layer = 1; layer < 1 + 2 * PET_EYE_BLOCKS; layer += 2) {
-        bird_fixed_conv(pet_eye_buf1, pet_eye_buf0, PET_EYE_GRID, PET_EYE_GRID, layers + layer, 1);
-        bird_fixed_conv(pet_eye_buf0, pet_eye_buf1, PET_EYE_GRID, PET_EYE_GRID, layers + layer + 1, 1);
+        pet_fast_conv(super_ws.s3.eye_buf1, super_ws.s3.eye_buf0, PET_EYE_GRID, PET_EYE_GRID, layers + layer, 1);
+        pet_fast_conv(super_ws.s3.eye_buf0, super_ws.s3.eye_buf1, PET_EYE_GRID, PET_EYE_GRID, layers + layer + 1, 1);
     }
-    bird_fixed_conv(pet_eye_buf1, bird_cascade_output, PET_EYE_GRID, PET_EYE_GRID,
-                    layers + 1 + 2 * PET_EYE_BLOCKS, 0);
+    pet_fast_conv(super_ws.s3.eye_buf1, bird_cascade_output, PET_EYE_GRID, PET_EYE_GRID,
+                  layers + 1 + 2 * PET_EYE_BLOCKS, 0);
     for (unsigned i = 0; i < 2 * PET_EYE_GRID * PET_EYE_GRID; ++i)
         out[i] = bird_cascade_output[i];
 }
@@ -136,10 +216,10 @@ int z72_pet_af_infer(const unsigned char *image, const struct z72_subject_af_roi
     const struct z72_subject_af_peer_request *req = z72_subject_af_request();
     if (req && req->source_tick == 2u) species = 2u;
 #endif
-    const struct bird_fixed_layer *head_layers = (species == 2u) ? pet_head_dog_layers : pet_head_cat_layers;
-    const struct bird_fixed_layer *eye_layers  = (species == 2u) ? pet_eye_dog_layers  : pet_eye_cat_layers;
+    const struct bird_fixed_layer *head_layers = (species == 2u) ? pet_head_dog16_layers : pet_head_cat16_layers;
+    const struct bird_fixed_layer *eye_layers  = (species == 2u) ? pet_eye_dog_layers    : pet_eye_cat_layers;
 
-    /* Stage 1: body_v3_kd on full 384x256 frame */
+    /* Stage 1: body_v4_felid_kd on full 384x256 frame */
     bird_cascade_input(image, 0, 0, 1, BIRD_BODY_W, BIRD_BODY_H, 8);
     bird_cascade_forward(BIRD_BODY_W, BIRD_BODY_H, pet_body_layers);
     int body_best = -32768;
@@ -160,7 +240,7 @@ int z72_pet_af_infer(const unsigned char *image, const struct z72_subject_af_roi
     unsigned rx0 = 0, ry0 = 0, rx1 = BIRD_FRAME_W, ry1 = BIRD_FRAME_H;
     if (body_best >= PET_BODY_DISPLAY_GATE_Q9 && bw >= 16u && bh >= 16u) {
         body_pass = 1;
-        /* r10/r11/r12: 28% body ROI margin + 3:2 aspect-preserving crop. */
+        /* 28% body ROI margin + 3:2 aspect-preserving crop. */
         int exp_w = (int)(bw * 156u / 100u);
         int exp_h = (int)(bh * 156u / 100u);
         if (exp_w * BIRD_FRAME_H < exp_h * BIRD_FRAME_W)
@@ -180,14 +260,13 @@ int z72_pet_af_infer(const unsigned char *image, const struct z72_subject_af_roi
         ry1 = (unsigned)(y0 + exp_h);
     }
 
-    /* Stage 2: species-specialized head detector (8,036 params) on zoomed 384x256 ROI */
+    /* Stage 2: species-specialized 17.5k 8ch S8 head detector on zoomed 384x256 ROI */
     const unsigned char *head_src = image;
     if (rx0 > 0 || ry0 > 0 || rx1 < BIRD_FRAME_W || ry1 < BIRD_FRAME_H) {
-        pet_crop_resize_roi(image, rx0, ry0, rx1, ry1, pet_roi_frame);
-        head_src = pet_roi_frame;
+        pet_crop_resize_roi(image, rx0, ry0, rx1, ry1, super_ws.s2.roi_or_fine.roi_frame);
+        head_src = super_ws.s2.roi_or_fine.roi_frame;
     }
-    bird_cascade_input(head_src, 0, 0, 1, BIRD_BODY_W, BIRD_BODY_H, 8);
-    bird_cascade_forward(BIRD_BODY_W, BIRD_BODY_H, head_layers);
+    pet_head_s8_w16_forward(head_src, head_layers);
 
     int head_best = -32768;
     unsigned hx = 0, hy = 0, hw = 0, hh = 0;
@@ -211,7 +290,7 @@ int z72_pet_af_infer(const unsigned char *image, const struct z72_subject_af_roi
         return 0;
     }
 
-    /* Stage 3: species-specialized eye_w36b8 (14,402 params) on a 32x32 head crop */
+    /* Stage 3: species-specialized eye_w36b8 (14,402 params) on 32x32 head crop */
     unsigned out_x = hx, out_y = hy, out_w = hw, out_h = hh;
     int eye_ran = 0, eye_lock = 0, geom_ok = 0;
     int32_t eye_l_q9 = -32768, eye_r_q9 = -32768;
@@ -225,10 +304,10 @@ int z72_pet_af_infer(const unsigned char *image, const struct z72_subject_af_roi
         for (int r = 0; r < PET_EYE_SIZE; ++r) {
             const unsigned char *srow = image + ys[r] * BIRD_FRAME_W;
             for (int c = 0; c < PET_EYE_SIZE; ++c)
-                pet_eye_crop[r * PET_EYE_SIZE + c] = srow[xs[c]];
+                super_ws.s3.eye_crop[r * PET_EYE_SIZE + c] = srow[xs[c]];
         }
         int16_t eye_maps[2 * PET_EYE_GRID * PET_EYE_GRID];
-        pet_eye_forward(pet_eye_crop, eye_layers, eye_maps);
+        pet_eye_forward(super_ws.s3.eye_crop, eye_layers, eye_maps);
         struct pet_eye_decode el = pet_eye_decode_subpixel(eye_maps);
         struct pet_eye_decode er = pet_eye_decode_subpixel(eye_maps + PET_EYE_GRID * PET_EYE_GRID);
         eye_l_q9 = el.peak_q9;

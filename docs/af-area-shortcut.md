@@ -1,37 +1,80 @@
 # AF-area shortcuts / AF 区域快捷切换
 
-Assign a photo AF-area shortcut through the camera's native **f2 → Custom controls** menu. Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, the playback, release mode, and delete buttons, the four multi-selector directions, and OK each have an **AF-area mode** entry immediately below **Press**. Pressing an assigned button selects its configured area and keeps it selected after release. Holding the button does not repeat the action.
+In the **Custom Setting Menu → f2 Custom controls**, select Fn1, Fn2, AF-ON, the sub-selector center, movie-record in photo mode, playback, release mode, delete, any multi-selector direction or OK. The **Press** section has two area shortcuts.
 
-在原厂照片 **f2 → 自定义控制** 中，为 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、播放键、释放模式键、删除键、四个方向按钮和 OK 提供 **AF 区域模式**。该项目位于「按下」标题的下一项。按一次切换到指定区域并保持，按住不重复触发，松开不恢复原区域。
+- **AF-area mode** assigns one fixed area. Press the button once to select it.
+- **Cycle AF-area mode** advances to the next checked area on each press. Holding the button does not repeat the action. The area stays selected after release.
+
+### Cycle AF-area mode
+
+1. Highlight **Cycle AF-area mode** and press Right or OK. Each button has its own list. All areas start checked on an unassigned button, including separate Wide-area L and Auto-area subject variants.
+2. Use Up and Down to highlight an area. Press Right or OK to toggle its checkmark. Keep at least one area checked.
+3. Select **Done** at the top and press OK to replace the previous assignment. Press Left to leave without changing it.
+
+For example, check only **Single-point AF**, **Wide-area AF (L)** and **Auto-area AF** on Fn1. Starting at Single-point, three presses select Wide L, Auto-area and Single-point in turn. Fn2 can have a different list.
+
+The cycle follows the order shown in the area list, starting after the current area even when it is unchecked. It skips areas unavailable in the current focus mode. Pinpoint requires AF-S. Dynamic-area and Subject tracking require AF-C. If no other checked area is available, nothing changes.
+
+### 循环切换 AF 区域模式
+
+在 **自定义设定菜单 → f2 自定义控制** 中选择 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、播放键、释放模式键、删除键、四个方向按钮或 OK。在「按下」中选择「AF 区域模式」可直接切换到固定区域，选择「循环切换 AF 区域模式」则每按一次切换到下一个勾选的区域。按住不会连续切换，松开后保持新区域。
+
+1. 选中「循环切换 AF 区域模式」并按右键或 OK。每颗按键单独设置，初次分配时默认全选。
+2. 按上下键移动光标，按右键或 OK 勾选或取消勾选。至少保留一个区域。
+3. 选择顶部的「完成」并按 OK 保存。按左键退出可保留原分配。
+
+按下按钮后，从当前区域开始按列表顺序循环，自动跳过当前对焦模式不可用的区域。微点 AF 仅用于 AF-S，动态区域 AF 和主体跟踪仅用于 AF-C。若没有其他可用选项则保持原区域。
+
+### Available areas / 可选区域
 
 | AF area / 区域 | Choices / 选项 |
 | --- | --- |
 | Pinpoint / 微点 | Pinpoint AF / 微点 AF |
 | Single-point / 单点 | Single-point AF / 单点 AF |
 | Dynamic-area / 动态区域 | Dynamic-area AF / 动态区域 AF |
-| Wide-area / 宽区域 | S, L, L-people, L-animals / S、L、L-人物、L-动物 |
+| Wide-area / 宽区域 | S and L, including separate subject variants for L / S、L，L 可按主体分别选择 |
 | Custom wide-area / 自定义宽区域 | [C1, C2 / C1、C2](custom-wide-area-af.md) |
 | Subject tracking / 主体跟踪 | [Subject tracking in photo AF-C / 照片 AF-C 主体跟踪](subject-tracking.md) |
-| Auto-area / 自动区域 | Normal, people, animals / 普通、人物、动物 |
-| USB external recognition / USB 外接识别 | [Wide-area AF and Auto-area AF (external) / 宽区域 AF 和自动区域 AF（外接）](usb-external-af.md) |
+| Auto-area / 自动区域 | Auto-area AF, including separate subject variants / 自动区域 AF，可按主体分别选择 |
 
 - Shortcuts are **unassigned by default**. Each button can select a different target.
-- The assignment row shows `--` until configured, then shows the selected area's icon. The native Custom controls overview shows the matching icon and localized area name.
+- The assignment row shows `--` until configured. A fixed area shows its icon, while a cycle shows a checkmark. The Custom controls overview shows the corresponding icon and name.
 - The scrolling assignment list preserves the original functions, submenus, and help actions. Choose **None**, or **Default function** for an added button, to clear the shortcut. Assigning another function also replaces it. Leaving the area submenu without confirming preserves the previous choice.
 - A shortcut selects an area; it does not start autofocus. Reassigning AF-ON therefore replaces its normal AF-ON action.
 - The shortcut applies to photo live view on LCD and EVF. Menus, playback, the information display, magnified view, and movie mode retain their native button handling. Native AF availability rules still apply, including the focus-mode restrictions for pinpoint and dynamic-area AF.
 
 - 各按键默认均**未分配**，可分别指定不同区域。
-- 未分配时列表右侧显示 `--`；分配后显示所选区域的图标。自定义控制总览显示对应图标和区域名称。
+- 未分配时列表右侧显示 `--`。固定区域显示所选区域的图标，循环切换显示勾选标记。自定义控制总览显示对应图标和名称。
 - 列表保留原厂功能、子菜单和帮助入口，右侧滚动条提示列表位置。选择「无」或新增按键的「原厂功能」可取消快捷功能。重新分配其他原厂功能后，新分配生效。进入区域子页后直接返回不会更改设置。
 - 此功能只切换区域，不启动自动对焦；把 AF-ON 改为此功能后，该键不再执行原来的 AF-ON 动作。
 - 适用于照片 LCD 和取景器取景。菜单、回放、参数信息页、放大取景及视频保留原厂按键行为。继续遵守原厂 AF 区域可用性规则，包括微点及动态区域与对焦模式之间的限制。
 
-On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assignments, `EXTENSIONS/AFKEYS.CFG` stores the playback, release mode, and delete assignments, and `EXTENSIONS/AFNAV.CFG` stores the multi-selector and OK assignments added in v0.38.0. Available targets include C1, C2, subject tracking, and the dedicated bird, aircraft, vehicle, and external AF areas.
+On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assignments, `EXTENSIONS/AFKEYS.CFG` stores the playback, release mode, and delete assignments, and `EXTENSIONS/AFNAV.CFG` stores the multi-selector and OK assignments added in v0.38.0. The stored area ID also selects its subject variant. C1 and C2 use their own saved subjects.
 
-原有五颗键的分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`，播放键、释放模式键和删除键的分配保存在 `EXTENSIONS/AFKEYS.CFG`。v0.38.0 新增的方向按钮和 OK 的分配保存在 `EXTENSIONS/AFNAV.CFG`。可分配的目标包括 C1、C2、对象跟踪及鸟类、飞机、车辆和外接识别的独立 AF 区域。
+原有五颗键的分配保存在加载卡的 `EXTENSIONS/AFAREA.CFG`，播放键、释放模式键和删除键的分配保存在 `EXTENSIONS/AFKEYS.CFG`。v0.38.0 新增的方向按钮和 OK 的分配保存在 `EXTENSIONS/AFNAV.CFG`。带主体的区域快捷键会选择对应的区域及主体。C1 和 C2 使用各自保存的主体。
 
-## Verification / 验证
+The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settings-folder). Each button has a separate mask keyed by the existing area IDs. Zero means unassigned. The fixed-area files keep their previous format. Existing cycle selections carry over. Check any additional subject variants you want to cycle through. Reassigning a button through f2 replaces its previous function, including any previous cycle for that button.
+
+循环列表保存在[配置目录](quick-start.md#配置目录)中的 `AFCYCLE.CFG`。每颗按键单独保存，零表示未分配。固定区域配置文件沿用原格式。已保存的循环列表会沿用原勾选项，如需循环切换更多主体，可在 f2 补选。重新分配按键将替换该键原来的功能。
+
+## Cycle AF-area mode verification / 循环切换 AF 区域模式验证
+
+循环切换功能已在 Z 7 II 实机验证。 Cycle AF-area mode was verified on a Nikon Z 7 II.
+
+
+On December 23, 2026, the tester confirmed that **Cycle AF-area mode** worked on a Nikon Z 7 II with fork build `v0.42.0+lab.6` and host `1.70-r5`.
+
+In QEMU, the f2 menu loaded a saved list, updated checkmarks on both pages and retained the edited list after **Done**. A separate ARM test with simulated camera services checked all 512 possible selection masks in AF-S and AF-C, including the empty mask that the menu prevents users from saving.
+
+2026 年 12 月 23 日，测试者确认 **循环切换 AF 区域模式** 在 Nikon Z 7 II 实机上工作正常，使用本分支的 `v0.42.0+lab.6` 模块和 `1.70-r5` 主机固件。
+
+QEMU 验证了 f2 菜单读取已保存的列表、两页勾选标记的更新，以及选择「完成」后重新打开列表时保留更改。独立的 ARM 测试使用模拟的相机服务，在 AF-S 和 AF-C 下分别检查了全部 512 种组合，包括菜单不允许保存的空列表。
+
+| Fn2 分配 / Fn2 assignment | AF 区域勾选 / AF-area checklist |
+| --- | --- |
+| ![Fn2 已分配「循环切换 AF 区域模式」 / Fn2 assigned to Cycle AF-area mode](images/af-area-shortcut/cycle-assignment-fn2.png) | ![循环列表分别显示宽区域 L、宽区域 L－人物和宽区域 L－动物 / The cycle list shows separate Wide-area L, L-people and L-animals entries](images/af-area-shortcut/cycle-area-checklist.png) |
+
+## Earlier fixed-area shortcut verification / 原有固定区域快捷键验证
 
 **Hardware verified.** On November 13, 2026, the user confirmed the 50,140-byte complete combined module passed camera testing. The six photographs below show English and Simplified Chinese overviews, button assignment lists, and AF-area choices. Fn1 is assigned Single-point AF and Fn2 shows Wide-area AF (L); the overview retains its title and camera diagram while displaying the assigned name and icon.
 

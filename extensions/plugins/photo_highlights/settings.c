@@ -26,8 +26,19 @@ int zebra_save(z72_u32 pattern,z72_u32 threshold)
     return extension_settings_save(&file,pattern|(threshold<<2));
 }
 
+static int reset(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=zebra_settings(); return 1; }
+    const z72_u32 next=phase==Z72_RESET_RESTORE ? state[0] : 4;
+    if (phase==Z72_RESET_APPLY) return zebra_save(0,1);
+    if (!extension_settings_save(&file,next)) return 0;
+    __atomic_store_n(&selected,next,__ATOMIC_RELEASE);
+    return 1;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_highlights={
     .setup=&zebra_setup,.prepare_hooks=zebra_menu_ready,.install_hooks=zebra_install,
     .after_live=zebra_live,.before_display_packet=zebra_packet_update,.consume_secondary_packet=zebra_packet_cancel,
-    .after_secondary_packet=zebra_packet_complete,.settings_profiles=profiles,
+    .after_secondary_packet=zebra_packet_complete,.settings_profiles=profiles,.reset_custom=reset,
 };

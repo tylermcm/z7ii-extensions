@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include "../../sdk/core/code_copy.h"
 #include "jpeg_crop.h"
+#ifdef Z72_DATE_STAMP
+#include "../date_stamp/stamp.h"
+#endif
 
 enum {
     JPEG_ACTION=0x1012daccu, JPEG_ACTION_BYTES=0x154u,
@@ -9,10 +12,23 @@ enum {
     QUANT_LOAD=0x86u, FINISH_BRANCH=0x152u
 };
 
-static z72_u32 encode_image(z72_u32 request)
+static __attribute__((used)) z72_u32 encode_image(z72_u32 request,z72_u32 owner)
 {
     const z72_u32 area=z72_xpan_slave_crop_area();
-    return z72_xpan_crop_jpeg(request,JPEG_ENCODER,0xc1000000u,0xc8200000u,area);
+#ifdef Z72_DATE_STAMP
+    struct stamp_jpeg stamp;
+    stamp.encoder=JPEG_ENCODER;
+    stamp.owner=owner;
+    if (z72_stamp_slave_snapshot(&stamp.style))
+        return z72_xpan_crop_jpeg(request,z72_stamp_encode,&stamp,0xc1000000u,0xc8200000u,area);
+#endif
+    (void)owner;
+    return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)JPEG_ENCODER,0xc1000000u,0xc8200000u,area);
+}
+
+static __attribute__((naked)) void encode_image_entry(void)
+{
+    __asm__ volatile("mov r1,r4\n b encode_image");
 }
 
 static const struct {
@@ -27,7 +43,7 @@ static const struct {
     {0x054u,0x1012b7d5u},
     {0x090u,0x101675b8u},
     {0x0a0u,0x1012d981u},
-    {0x0a6u,(z72_u32)encode_image},
+    {0x0a6u,(z72_u32)encode_image_entry},
     {0x146u,0x100cbb09u}
 };
 

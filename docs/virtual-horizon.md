@@ -1,6 +1,6 @@
-# 水平仪样式 / Virtual horizon style
+# 水平仪类型 / Virtual horizon type
 
-在 **设定菜单 → 水平仪样式** 中选择 Type A、Type B 或 Type C。回到取景后，按 **DISP** 切到显示水平仪的页面。使用[自定义照片 DISP 页面](custom-disp.md)时，在所用预设中启用「水平仪」。
+在 **自定义设定菜单 → d14 水平仪类型** 中选择 Type A、Type B 或 Type C。回到取景后，按 **DISP** 切到显示水平仪的页面。使用[自定义照片 DISP 页面](custom-disp.md)时，在所用预设中启用「水平仪」。
 
 | 样式 | 显示 |
 | --- | --- |
@@ -8,7 +8,7 @@
 | **Type B** | 底部标尺显示横滚，右侧标尺显示俯仰。两轴各自归零时，对应标尺变绿。 |
 | **Type C** | Z 7II 原厂水平仪，首次使用默认选中。 |
 
-设定菜单右侧显示实际生效的 **A**、**B** 或 **C**。进入子菜单时聚焦当前样式，确认并保存成功后更新。选择保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/HORIZON.CFG`。
+菜单行右侧显示实际生效的 **A**、**B** 或 **C**。进入子菜单时聚焦当前样式，确认并保存成功后更新。选择保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/HORIZON.CFG`。
 
 ## 实机照片 / On-camera photos
 
@@ -28,13 +28,13 @@
 
 ## English
 
-Choose **Type A**, **Type B**, or **Type C** in **Setup Menu → Virtual horizon style**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
+Choose **Type A**, **Type B**, or **Type C** in **Custom Settings menu → d14 Virtual horizon type**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
 
 - **Type A** uses long outer lines to indicate roll and short center marks to indicate pitch. The short marks move up when you tilt the lens down and down when you tilt it up. Each indicator turns green when its axis is level.
 - **Type B** shows roll at the bottom and pitch at the right edge. Each scale turns green when its axis is level.
 - **Type C** uses the Z 7II virtual horizon and is selected by default.
 
-The Setup Menu shows the active letter. The picker opens with the current style highlighted and updates it after a successful save. The setting is stored in `EXTENSIONS/HORIZON.CFG` on the card that loaded `Z72APP.BIN`. The user verified all three styles on a Z 7II on December 9, 2026, as shown in the photographs above.
+The menu row shows the active letter. The picker opens with the current style highlighted and updates it after a successful save. The setting is stored in `EXTENSIONS/HORIZON.CFG` on the card that loaded `Z72APP.BIN`. The user verified all three styles on a Z 7II on December 9, 2026, as shown in the photographs above.
 
 ## 版本更新 / Version history
 

@@ -17,8 +17,43 @@ static struct extension_settings_file extra_configs[]={
     Z72_EXTENSION_SETTINGS("AFNAV",0x314e4641u,nav_valid)
 };
 
+/* One word per f2 button. A zero mask is the unassigned state used by
+ * the f2 dispatcher when replacing a binding or rolling back a failed save. */
+static z72_u32 cycles[Z72_F2_BUTTONS];
+static struct extension_settings_file cycle_config=Z72_EXTENSION_SETTINGS("AFCYCLE",0x31434641u,0);
+
+static int valid_cycles(const z72_u32 *words,z72_u32 count)
+{
+    if (count!=Z72_F2_BUTTONS) return 0;
+    /* Settings load before the menu builds its row table. Save stable IDs. */
+    const z72_u32 valid_mask=(1u<<Z72_AF_MAX)-1u;
+    for (z72_u32 i=0;i<count;++i)
+        if (words[i]&~valid_mask) return 0;
+    return 1;
+}
+
+z72_u32 af_cycle_mask(z72_u32 button)
+{
+    return button<Z72_F2_BUTTONS ? __atomic_load_n(&cycles[button],__ATOMIC_ACQUIRE) : 0;
+}
+
+int af_cycle_save(z72_u32 button,z72_u32 mask)
+{
+    if (button>=Z72_F2_BUTTONS) return 0;
+    if (af_cycle_mask(button)==mask) return 1;
+    z72_u32 next[Z72_F2_BUTTONS];
+    for (z72_u32 i=0;i<Z72_F2_BUTTONS;++i) next[i]=af_cycle_mask(i);
+    next[button]=mask;
+    if (!extension_settings_save_record(&cycle_config,next,Z72_F2_BUTTONS,valid_cycles)) return 0;
+    __atomic_store_n(&cycles[button],mask,__ATOMIC_RELEASE);
+    return 1;
+}
+
 void af_shortcut_load(void)
 {
+    z72_u32 saved[Z72_F2_BUTTONS];
+    if (extension_settings_load_record(&cycle_config,saved,Z72_F2_BUTTONS,valid_cycles))
+        for (z72_u32 i=0;i<Z72_F2_BUTTONS;++i) cycles[i]=saved[i];
     int word=extension_settings_select(&config);
     __atomic_store_n(&assignments,word<0 ? 0u : (z72_u32)word,__ATOMIC_RELEASE);
     for (unsigned slot=0;slot<2;++slot) {

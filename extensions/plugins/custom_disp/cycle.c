@@ -3,8 +3,7 @@
 #include "lcd_presets.h"
 #include "display_state.h"
 #include "photo_status.h"
-enum { Z72_DISP_SHUTTER=1, Z72_DISP_APERTURE=2, Z72_DISP_ISO=4, Z72_DISP_SHOOTING=8,
-       Z72_DISP_RELEASE=16, Z72_DISP_FOCUS=32, Z72_DISP_STATUS=64, Z72_DISP_FOCAL=128 };
+#include "inline_call.h"
 #define DISP_WORD(a) (*(volatile z72_u32 *)(a))
 #define DISP_BYTE(a) (*(volatile unsigned char *)(a))
 #define DISP_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -12,6 +11,7 @@ enum { Z72_DISP_SHUTTER=1, Z72_DISP_APERTURE=2, Z72_DISP_ISO=4, Z72_DISP_SHOOTIN
 #define DISP_INFORMATION_KEY 0x104ea4cfu
 #define DISP_INFORMATION_UPDATE 0x104ea8e9u
 #define DISP_WIDGETS 64u
+#define DISP_ISO_WIDGET 15u
 #define DISP_COUNT_WIDGET 16u
 #define DISP_COUNT_CONTROLS 0xb2bb1f88u
 #define DISP_COUNT_PAINTER 0x10650bd1u
@@ -90,15 +90,17 @@ static z72_u32 disp_context(void)
     return output;
 }
 
+/* No master switch: the module owns the DISP cycle of an output only while
+ * some Display on it differs from the camera's own screens. */
 static int disp_overlays(void)
 {
     z72_u32 output=__atomic_load_n(&active_output,__ATOMIC_ACQUIRE);
     if (!output || output!=disp_context()) return Z72_LCD_NATIVE;
     enum disp_target target=target_for(output);
-    if (!(disp_settings(target)&DISP_MASTER)) return Z72_LCD_NATIVE;
+    if (!disp_customized(target)) return Z72_LCD_NATIVE;
     if (disp_information_visible()) return 0;
     z72_u32 page=__atomic_load_n(&selections[target].preset,__ATOMIC_ACQUIRE);
-    if (page>=DISP_LIVE_PAGES) return Z72_LCD_NATIVE;
+    if (page>=DISP_LIVE_PAGES || disp_stock(target,page)) return Z72_LCD_NATIVE;
     z72_u32 layout=disp_components(target,page);
     return (int)(layout&DISP_GRID_MASK) |
            (layout&DISP_HISTOGRAM ? Z72_LCD_HISTOGRAM : 0) |
@@ -111,7 +113,7 @@ static void disp_count_bracket_paint(z72_u32 object,z72_u32 check_pending)
     enum disp_target target=target_for(output);
     z72_u32 page=__atomic_load_n(&selections[target].preset,__ATOMIC_ACQUIRE);
     if (output && disp_context()==output && !disp_information_visible() &&
-        page<DISP_LIVE_PAGES && !(disp_components(target,page)&Z72_DISP_STATUS))
+        page<DISP_LIVE_PAGES && !disp_stock(target,page) && !(disp_components(target,page)&DISP_BASIC))
         DISP_CALL(0x106361b7u,void,z72_u32,z72_u32)(object,0);
     DISP_CALL(DISP_COUNT_PAINTER,void,z72_u32,z72_u32)(object,check_pending);
 }
@@ -153,17 +155,19 @@ static z72_u32 disp_next(enum disp_target target,z72_u32 start)
 }
 
 static const unsigned char information_groups[DISP_WIDGETS]={
-    [10]=Z72_DISP_SHUTTER,[11]=Z72_DISP_APERTURE,[15]=Z72_DISP_ISO,
-    [5]=Z72_DISP_SHOOTING,[3]=Z72_DISP_RELEASE,[6]=Z72_DISP_FOCUS,
-    [2]=Z72_DISP_STATUS,[7]=Z72_DISP_STATUS,[8]=Z72_DISP_STATUS,[9]=Z72_DISP_STATUS,
-    [13]=Z72_DISP_STATUS,[14]=Z72_DISP_STATUS,[DISP_COUNT_WIDGET]=Z72_DISP_STATUS,[17]=Z72_DISP_STATUS,
-    [26]=Z72_DISP_STATUS,[27]=Z72_DISP_STATUS,[34]=Z72_DISP_STATUS,[38]=Z72_DISP_STATUS,
-    [40]=Z72_DISP_STATUS, /* Native shutter type, separate from shutter speed. */
-    [41]=Z72_DISP_STATUS,[44]=Z72_DISP_STATUS,[46]=Z72_DISP_STATUS,
-    [48]=Z72_DISP_STATUS, /* Silent photography replaces the native shutter type icon. */
-    [50]=Z72_DISP_STATUS,
-    [52]=Z72_DISP_STATUS, /* Native VR indicator beside focal length. */
-    [53]=Z72_DISP_STATUS,[60]=Z72_DISP_FOCAL};
+    /* Shooting mode (5) stays with the exposure row on both outputs, even
+     * though the LCD places it at the top. Metering is 7, shots left is 16. */
+    [5]=DISP_BASIC,[7]=DISP_BASIC,[8]=DISP_BASIC,[9]=DISP_BASIC,
+    [10]=DISP_BASIC,[11]=DISP_BASIC,[13]=DISP_BASIC,[14]=DISP_BASIC,
+    [DISP_ISO_WIDGET]=DISP_BASIC,[DISP_COUNT_WIDGET]=DISP_BASIC,
+    [17]=DISP_BASIC,[34]=DISP_BASIC,
+    /* Focus mode (2), AF-area mode (3), Active D-Lighting (6), release
+     * mode (53) and the other status indicators around the frame. */
+    [2]=DISP_DETAILED,[3]=DISP_DETAILED,[6]=DISP_DETAILED,
+    [26]=DISP_DETAILED,[27]=DISP_DETAILED,[38]=DISP_DETAILED,
+    [40]=DISP_DETAILED,[41]=DISP_DETAILED,[44]=DISP_DETAILED,
+    [46]=DISP_DETAILED,[48]=DISP_DETAILED,[50]=DISP_DETAILED,
+    [52]=DISP_DETAILED,[53]=DISP_DETAILED,[60]=DISP_DETAILED};
 
 static void disp_restore_page(void)
 {
@@ -208,7 +212,7 @@ static void disp_update(void)
     }
     z72_u32 output=photo_mode ? disp_context() : 0;
     enum disp_target target=target_for(output);
-    if (!output || !(disp_settings(target)&DISP_MASTER) ||
+    if (!output || !disp_customized(target) ||
         DISP_CALL(0x1055213bu,z72_u32,void)()!=page_property(output)) {
         disp_restore(photo_mode);
         return;
@@ -247,12 +251,14 @@ static void disp_update(void)
         disp_select_page(target,preset);
     }
     int information=target==DISP_LCD && preset==DISP_LIVE_PAGES;
+    /* A Display at its default is Nikon's own screen N with native masks. */
+    const int stock=!information && disp_stock(target,preset);
     z72_u32 layout=information ? 0 : disp_components(target,preset);
-    z72_u32 base=information ? 4u : (layout&DISP_HORIZON) ? 3u : 0u;
-    z72_u32 details=layout&DISP_DETAILS;
-    /* Show the native ISO adjustment text while the ISO button is held. */
-    if (!information && DISP_BYTE(0xb202be70u)==5) details|=Z72_DISP_ISO;
-    z72_u32 key=(preset<<8)|details;
+    z72_u32 base=information ? 4u : stock ? preset : (layout&DISP_HORIZON) ? 3u : 0u;
+    z72_u32 groups=layout&DISP_INFO_MASK;
+    /* Holding ISO must only reveal ISO when the basic group is off. */
+    z72_u32 iso_adjust=!information && !stock && DISP_BYTE(0xb202be70u)==5;
+    z72_u32 key=((z72_u32)stock<<17)|(iso_adjust<<16)|(preset<<8)|groups;
     z72_u32 dirty=__atomic_exchange_n(&disp_dirty,0,__ATOMIC_ACQ_REL);
     if (key!=disp_mask_key || dirty) {
         /* Explicit ordinary status groups only. Unidentified controls,
@@ -264,8 +270,8 @@ static void disp_update(void)
              * AF operation. Leave the other outputs and third bank native. */
             for (z72_u32 bank=0;bank<2;++bank) {
                 z72_u32 mask=disp_masks[bank][i];
-                if (!information) {
-                    z72_u32 visible=details&ordinary;
+                if (!information && !stock) {
+                    z72_u32 visible=(groups&ordinary) || (iso_adjust && i==DISP_ISO_WIDGET);
                     /* Cover page 0/3 in both native visibility nibbles. */
                     mask=(visible && (mask&1u)) ? 0x99u : 0u;
                 }
@@ -298,7 +304,7 @@ static void disp_update(void)
         z72_photo_status_invalidate();
     }
     if (disp_context()!=output) return;
-    disp_count_brackets(!information && !(details&Z72_DISP_STATUS) && !disp_information_visible());
+    disp_count_brackets(!information && !stock && !(groups&DISP_BASIC) && !disp_information_visible());
     if (target!=DISP_LCD) return;
     /* Page four is a native app transition, not just an OSD property. Retry on
      * the next idle update if the stock controller is temporarily blocked. */
@@ -314,7 +320,7 @@ static z72_u32 disp_can_change(z72_u32 output)
      * earlier GUI pass having installed our layout. Consume the eligible DISP
      * request now; disp_update applies it when rendering can proceed. */
     if (!output || output!=disp_context() || DISP_BYTE(0xb202be70u) ||
-        !(disp_settings(target_for(output))&DISP_MASTER) || !disp_photo_mode() ||
+        !disp_customized(target_for(output)) || !disp_photo_mode() ||
         DISP_CALL(0x1055213bu,z72_u32,void)()!=page_property(output)) return 0;
     /* Match the actual OSD/DISP handler (0x105543d3), rather than the zoom
      * handler's operation flags. Rendering-busy checks belong to disp_update. */
@@ -372,7 +378,7 @@ static void disp_after_refresh(void)
     if (!output || output!=disp_context()) return;
     enum disp_target target=target_for(output);
     struct selection *sel=&selections[target];
-    if (!sel->save_attempts || !(disp_settings(target)&DISP_MASTER)) return;
+    if (!sel->save_attempts || !disp_customized(target)) return;
     z72_u32 now=DISP_CALL(0x1062e59du,z72_u32,void)();
     if (now-sel->changed_ms<400u || DISP_CALL(0x106355a1u,z72_u32,void)()) return;
     if (sel->preset==DISP_LIVE_PAGES ? !disp_information_visible() :
@@ -398,45 +404,46 @@ static z72_u32 disp_information_update(void)
     return result;
 }
 
-static void disp_horizon_white_balance(void)
+/* C 1.70 hides the two normal WB layers unconditionally on horizon page 3.
+ * Reconcile visibility before the native exclusion and dirty checks. Repainting
+ * after submission would show one frame without WB on each refresh. */
+static const struct z72_inline_site wb_visibility_site={
+    .site=0x1055ac2au,.original=0xfa06f7fau,.continuation=0x41f0e8bdu,.island=0x100ffea8u
+};
+static enum z72_inline_result wb_visibility_hook;
+
+static void disp_horizon_white_balance(z72_u32 widget)
 {
-    const z72_u32 widget=38,output=active_output;
-    if (!output || disp_context()!=output || disp_information_visible()) return;
+    const z72_u32 output=active_output;
+    if (widget!=38 || !output || disp_context()!=output || disp_information_visible()) return;
     enum disp_target target=target_for(output);
     z72_u32 preset=selections[target].preset;
     if (DISP_BYTE(0xb202be70u+0x19e)!=3 || DISP_BYTE(0xb202be70u+0x40) ||
-        preset>=DISP_LIVE_PAGES ||
-        !(disp_components(target,preset)&Z72_DISP_STATUS)) return;
+        preset>=DISP_LIVE_PAGES || disp_stock(target,preset) ||
+        !disp_customized(target) || !(disp_components(target,preset)&DISP_DETAILED)) return;
 
     z72_u32 descriptor=DISP_WORD(0x1094aa24u+4*widget);
     z72_u32 control=DISP_WORD(descriptor+0x2c);
-    /* The native WB producer clears the two ordinary icon slots on page 3.
-     * Restore their visibility and let the native updater select the glyphs. */
+    if (control!=0xb181fc0cu) return;
     if (DISP_BYTE(control+1) && DISP_BYTE(control+0x31)) return;
     /* The stock preset-specific path already has its own visibility rules. */
     z72_u32 wb=DISP_BYTE(0xb202be70u+0x18c);
     if (wb>=0x11 && wb<=0x16 && DISP_WORD(0xb202be70u+0x25c)) return;
-    if (z72_display_work_pending() || !DISP_CALL(0x1052336bu,z72_u32,void)() ||
-        DISP_CALL(0x1055503bu,z72_u32,z72_u32)(widget)) return;
-    DISP_BYTE(control)=1;
     DISP_BYTE(control+1)=1;
-    DISP_BYTE(control+0x30)=1;
     DISP_BYTE(control+0x31)=1;
-    DISP_CALL(0x10555007u,void,z72_u32)(widget);
-    DISP_CALL(0x10522ec9u,void,z72_u32)(widget);
-    if (DISP_BYTE(control+1) && DISP_BYTE(control+0x31)) {
-        DISP_CALL(0x10527591u,void,void)();
-        if (!z72_display_work_pending() && disp_context()==output &&
-            DISP_CALL(0x1052273fu,z72_u32,void)() && !z72_display_work_pending() &&
-            disp_context()==output)
-            DISP_CALL(0x105218bbu,void,void)();
-    }
 }
 
-static void disp_after_live(void)
+static z72_u32 disp_wb_visibility(z72_u32 widget)
 {
-    disp_horizon_white_balance();
-    disp_after_refresh();
+    disp_horizon_white_balance(widget);
+    return DISP_CALL(0x1055503bu,z72_u32,z72_u32)(widget);
+}
+
+static void disp_before_live(void)
+{
+    if (wb_visibility_hook==Z72_INLINE_BUSY)
+        wb_visibility_hook=z72_inline_call_install(&wb_visibility_site,(z72_u32)disp_wb_visibility);
+    disp_update();
 }
 
 static int disp_ready(void)
@@ -459,6 +466,6 @@ static void disp_install(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_disp={
     .setup=&disp_menu,.prepare_hooks=disp_ready,.install_hooks=disp_install,
-    .load_settings=disp_load_settings,.consume_live_key=disp_key,.update_live=disp_update,
-    .after_live=disp_after_live,.before_live_idle=disp_update,.after_live_idle=disp_after_refresh
+    .load_settings=disp_load_settings,.reset_custom=disp_reset_monitor,.consume_live_key=disp_key,.update_live=disp_before_live,
+    .after_live=disp_after_refresh,.before_live_idle=disp_before_live,.after_live_idle=disp_after_refresh
 };

@@ -1,0 +1,513 @@
+# SPDX-License-Identifier: MIT
+"""Execute the compiled placement planner/binder on ARM. No firmware fixture.
+
+Run with Python + Unicorn and clang/lld on PATH (or Z72_ZIG pointing at Zig).
+The synthetic stock metadata deliberately omits vendor instructions and images.
+"""
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zlib
+import random
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB
+from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_LR, UC_ARM_REG_SP
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'extensions'))
+import build_modules
+from tools import module
+
+BASE, STACK, STOP, BUFFER = 0x2000000, 0x4000000, 0x5000000, 0x6000000
+HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
+         (0xb18556dc, 0x11820628, 0x11872874, 36, 0xb2bb7e14),
+         (0xb1852724, 0x11766f68, 0x1178a3ac, 29, 0xb2bb9d88),
+         (0xb1853984, 0x117bae48, 0x117c3464, 11, 0xb2bb7524)]
+# Features with root rows, grouped exactly as upstream v0.33.0.
+GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
+          4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
+LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
+         'z72_open_gate_playback',  # v0.35.0
+         'z72_burst_playback', 'z72_film_simulation', 'z72_soft_glow',
+         'z72_release_mode', 'z72_shoulder_countdown', 'z72_custom_evf',
+         'z72_lcd_playback', 'z72_lcd_menus', 'z72_focus_distance',
+         'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
+         'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
+         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll',  # up to v0.44.0
+         'z72_digital_teleconverter')
+HELP_FEATURE = 22  # declares root-row help (label offset 1)
+EMPTY_HELP = 23    # the same, with an empty help text: no ? on that row
+HIDDEN_FEATURE = 19  # its row can be hidden for a whole boot
+POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_text().splitlines()
+             if line.startswith('    P('))
+
+class PlacementTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        d = Path(cls.temp.name)
+        # The fixture keeps the v0.33.0 registry order (indices in GROUPS).
+        # Features added upstream later get IDs after it, without root rows,
+        # so their policy entries compile but take no part in these checks.
+        names = [n for n in build_modules.FEATURES if n not in LATER]
+        names += [n for n in build_modules.FEATURES if n in LATER]
+        (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {len(names)}u\n' + ''.join(
+            f'#define Z72_ID_{name} {i}u\n' for i, name in enumerate(names)))
+        registry = []
+        for i in range(len(names)):
+            group = next((g for g, members in GROUPS.items() if i in members), None)
+            if group is not None:
+                extra = {HELP_FEATURE: ',.label_count=2,.label=label,.help=1',
+                         EMPTY_HELP: ',.label_count=2,.label=empty_label,.help=1',
+                         HIDDEN_FEATURE: ',.visible=visible'}.get(i, '')
+                registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare{extra}}};\n'
+                                f'static const struct z72_feature f{i}={{.setup=&s{i}}};\n')
+            else:
+                registry.append(f'static const struct z72_feature f{i}={{0}};\n')
+        (d/'fixture.c').write_text('''#include "features.h"
+#include "setup_switch.h"
+#include "movie_options.h"
+#include "menu_placement.h"
+#include "native_code_images.h"
+#include "menu_child.h"
+#include "menu_title.h"
+static struct z72_menu_back_patch patch;
+static struct setup_switch_menu choice;
+static z72_u32 value(void) { return 0xd2; }
+static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
+    (void)cell; (void)row; (void)open; choice.header[0]=label; return &choice;
+}
+static const unsigned short *label(z72_u32 language,z72_u32 offset) { (void)language; (void)offset; return u"Text"; }
+static const unsigned short *empty_label(z72_u32 language,z72_u32 offset) { (void)language; return offset ? u"" : u"Text"; }
+static int hidden;
+static int visible(void) { return !hidden; }
+z72_u32 z72_feature_icon_limit(void) { return 5683; }
+/* Every row's map: one event, the stock ? list route and the end marker. */
+static z72_u32 maps[80],events[80][4][4];
+static int custom_available;
+int z72_custom_menu_available(void) { return custom_available; }
+void extension_settings_finish_startup(void) {}
+struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_options *options,z72_u32 label,z72_u32 *cell,z72_u32 row) {
+    (void)i; (void)options; (void)label; (void)cell; (void)row; return (struct z72_menu_page){0};
+}
+''' + ''.join(registry) + 'const struct z72_feature *const z72_feature_registry[]={' +
+            ','.join(f'&f{i}' for i in range(len(names))) + '''};
+z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
+    (void)c;
+    if (!op) { z72_placement_init(); z72_code_images_set_base(0x15e4); z72_code_images_plan(); return 0; }
+    if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
+    if (op==2) {
+        for (z72_u32 r=0;r<80;++r) {
+            maps[r]=(z72_u32)events[r];
+            for (z72_u32 c=0;c<16;++c) events[r][c/4][c%4]=0;
+            events[r][0][0]=0x257; events[r][1][0]=0x252; events[r][2][0]=0x31a;
+        }
+        z72_placement_bind(a,(z72_u32 (*)[7])b,maps,3,0); return 0;
+    }
+    if (op==8) { hidden=a; return 0; }
+    if (op==9) return (z72_u32)events[a];
+    if (op==4) { custom_available=a; return 0; }
+    if (op==5) return z72_menu_patch_back(&patch,(const z72_u32 *)a,(z72_menu_callback)b);
+    if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
+    if (op==6) return z72_title_add_code((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,Z72_TITLE_ENTRIES,c,0x28a);
+    if (op==7) return z72_title_copy((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,c);
+    return 1;
+}
+z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
+''')
+        original = subprocess.run
+        zig = os.environ.get('Z72_ZIG')
+        def run(args, *a, **kw):
+            if zig and str(args[0]) in ('clang', 'ld.lld.exe', 'ld.lld'):
+                args = [zig, 'clang' if args[0]=='clang' else 'ld.lld', *args[1:]]
+                if args[1]=='clang': args += ['-isystem', str(Path(zig).parent/'lib/include')]
+            return original(args, *a, **kw)
+        try:
+            subprocess.run = run
+            cls.image, cls.report = module.build(ROOT/'extensions/sdk/menu/menu_placement.c',
+                ROOT/'extensions/sdk/core/features.c', ROOT/'extensions/sdk/menu/native_code_images.c',
+                ROOT/'extensions/sdk/menu/value_pictures.c', ROOT/'extensions/sdk/menu/value_picture_codec.c',
+                ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
+                include_dirs=(*build_modules.SDK_INCLUDE_DIRS, d))
+        finally:
+            subprocess.run = original
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+        self.uc.mem_map(BASE, 0x100000)
+        self.uc.mem_map(STACK, 0x10000)
+        self.uc.mem_map(STOP, 0x1000)
+        self.uc.mem_map(BUFFER, 0x10000)
+        self.uc.mem_map(0x11600000, 0x300000)
+        self.uc.mem_map(0xb1800000, 0x100000)
+        self.uc.mem_map(0xb2bb0000, 0x20000)
+        header = struct.unpack_from('<4s15I', self.image)
+        code = bytearray(self.image[64:64+header[4]])
+        for pos in range(64+header[4], len(self.image), 4):
+            off, = struct.unpack_from('<I', self.image, pos)
+            v, = struct.unpack_from('<I', code, off)
+            struct.pack_into('<I', code, off, v+BASE)
+        self.uc.mem_write(BASE, bytes(code))
+        for h, rows, maps, count, page in HOSTS:
+            self.write(h+12, rows, maps, 0x80000+count)
+            for i in range(count):
+                self.write(rows+i*28, 0x900+i, 0xffff, 0xffff, 0, 0x1001, 0xd1, 0x100+i)
+        self.write(HOSTS[1][1]+34*28, 0x673)
+        self.write(HOSTS[0][1]+22*28, 0x517)
+        self.write(HOSTS[0][1]+35*28, 0x3fe)
+        self.write(HOSTS[2][1]+6*28, 0x5f9)
+        self.write(HOSTS[3][1]+7*28, 0x178)
+        # Tests start with the complete upstream policy, then mutate table entries
+        # in guest memory to exercise the very same compiled code as later moves.
+        self.table = BASE+self.report['symbols']['placements']
+        self.original_policy = self.uc.mem_read(self.table, POLICY*16)
+        for pos in range(POLICY):
+            feature, host, anchor, order = struct.unpack_from('<4I', self.original_policy, pos*16)
+            group = next((g for g, members in GROUPS.items() if feature in members), None)
+            if group is None: continue  # added after v0.33.0: no root row here
+            host = {0:0,5:0,4:1,1:2,6:2,3:3,2:3}[group]
+            anchor = {0:0,5:0xffff,4:0xffff,1:0x5f9,6:0xffff,3:0,2:0x178}[group]
+            self.write(self.table+pos*16, feature, host, anchor, GROUPS[group].index(feature))
+
+    def write(self, address, *words):
+        self.uc.mem_write(address, struct.pack('<'+'I'*len(words), *words))
+
+    def read(self, address, count=1):
+        return struct.unpack('<'+'I'*count, self.uc.mem_read(address, count*4))
+
+    def call(self, name, *args):
+        for reg, value in zip([UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3], args):
+            self.uc.reg_write(reg, value)
+        self.uc.reg_write(UC_ARM_REG_SP, STACK+0xf000)
+        self.uc.reg_write(UC_ARM_REG_LR, STOP|1)
+        self.uc.emu_start((BASE+self.report['symbols'][name])|1, STOP, count=10000000)
+        return self.uc.reg_read(UC_ARM_REG_R0)
+
+    def init(self): self.call('test_call', 0, 0, 0, 0)
+    def rows(self, host):
+        n = self.call('z72_placement_count', host)
+        return dict((r>>16, r&0xffff) for r in [self.call('test_call', 1, host, j, 0) for j in range(n)])
+    def move(self, feature, host, anchor, order=0):
+        for i in range(POLICY):
+            if self.read(self.table+i*16)[0]==feature:
+                self.write(self.table+i*16, feature, host, anchor, order)
+                return
+        self.fail('No policy entry')
+
+    def test_upstream_positions_and_ids(self):
+        self.init()
+        expected = [{**dict(zip(GROUPS[0],range(10))),20:52,21:53},
+                    dict(zip(GROUPS[4],range(36,44))), {3:7,4:8,6:31}, {8:0,7:9}]
+        for host, rows in enumerate(expected): self.assertEqual(self.rows(host), rows)
+        locations = BASE+self.report['symbols']['locations']
+        self.assertEqual(self.read(locations+38*24+16)[0], 0x2ff6)
+        self.assertEqual(self.read(locations+22*24+16)[0], 0x3323)
+
+    def test_several_blocks_and_explicit_order(self):
+        self.move(38,0,0x3fe)
+        self.move(22,0,0x517)
+        self.move(12,1,0x673)
+        self.move(19,0,0x517,2)
+        self.init()
+        self.assertEqual(self.rows(0)[22]+1,self.rows(0)[19])
+        self.assertLess(self.rows(0)[19],self.rows(0)[38])
+        self.assertEqual(self.rows(1)[12],35)
+        allrows = list(self.rows(0).values())
+        self.assertEqual(len(allrows),len(set(allrows)))
+
+    def test_missing_cross_host_anchor_falls_back_without_losing_row(self):
+        self.move(22,0,0xdead)
+        self.init()
+        self.assertNotIn(22,self.rows(0))
+        self.assertEqual(self.rows(1)[22],39)
+        self.assertEqual(sum(len(self.rows(h)) for h in range(4)),25)
+
+    def test_duplicate_anchor_falls_back(self):
+        self.move(22,0,0x517)
+        self.write(HOSTS[0][1]+23*28,0x517)
+        self.init()
+        self.assertEqual(self.rows(1)[22],39)
+
+    def test_unavailable_custom_host_falls_back(self):
+        self.move(23,4,0xffff)
+        self.init()
+        self.assertEqual(self.rows(1)[23],40)
+
+    def test_copy_keeps_every_stock_row_and_map(self):
+        self.move(38,0,0x3fe)
+        self.move(22,0,0x517)
+        self.init()
+        _, source, maps, count, _ = HOSTS[0]
+        for i in range(count): self.write(maps+i*4,0x123000+i)
+        # Fifth and sixth AAPCS args on stack for direct copy invocation.
+        self.uc.reg_write(UC_ARM_REG_SP,STACK+0xf000)
+        self.write(STACK+0xf000,maps,count)
+        self.call('z72_placement_copy_stock',0,BUFFER,BUFFER+0x4000,source)
+        added = set(self.rows(0).values())
+        stock = [i for i in range(count+len(added)) if i not in added]
+        for i,dest in enumerate(stock):
+            self.assertEqual(self.read(BUFFER+dest*28,7),self.read(source+i*28,7))
+            self.assertEqual(self.read(BUFFER+0x4000+dest*4)[0],0x123000+i)
+
+    def test_binding_refresh_and_direct_cell_follow_destination(self):
+        self.move(22,0,0x517)
+        self.init()
+        self.call('test_call',2,0,BUFFER,0)
+        row = self.rows(0)[22]
+        cell = BUFFER+row*28+20
+        self.assertGreater(self.read(BUFFER+row*28)[0],0x9e4)
+        self.call('test_call',3,22,0,0)
+        self.assertEqual(self.read(cell)[0],0xd2)
+        self.write(BUFFER+0x8000,0xb2bb7e14,999)
+        self.call('z72_placement_status_parent',cell,BUFFER+0x8000,BUFFER+0x8004)
+        self.assertEqual(self.read(BUFFER+0x8000,2),(HOSTS[0][4],row))
+
+    LIST_ROUTE = (0x252, 0x1063af3b, 0x1063af95, 0x430)
+    PAGE_ROUTE = (0x27f, 0x1063af39, 0x1063afcb, 6)
+
+    def help_routes(self, valid=True, limit=0x4000):
+        # Nikon's ? routes: Setup list map row 13 and a stock 0x27f entry, and
+        # the label count beyond which Nikon draws label zero.
+        self.write(0x1180b848+13*16, *self.LIST_ROUTE)
+        self.write(0x117ef188, *self.PAGE_ROUTE[:3], 6 if valid else 0x431)
+        self.write(0xb1810798, limit)
+
+    def row_events(self, row):
+        table = self.call('test_call',9,row,0,0)
+        return [self.read(table+16*i, 4) for i in range(4)]
+
+    def test_root_row_help_words_follow_declaration(self):
+        self.help_routes()
+        self.init()
+        for i in range(36+8): self.write(BUFFER+i*28, 0, 0xffff, 0xffff, 0, 0, 0, 0)
+        self.call('test_call',2,1,BUFFER,0)
+        rows = self.rows(1)
+        helped = self.read(BUFFER+rows[HELP_FEATURE]*28, 3)
+        self.assertGreater(helped[0], 0x9e4)
+        self.assertEqual(helped[1:], (helped[0]+1, helped[0]))
+        # The ? page route is added in the spare entry, before the end marker.
+        self.assertEqual(self.row_events(rows[HELP_FEATURE]),
+                         [(0x257, 0, 0, 0), self.LIST_ROUTE, self.PAGE_ROUTE, (0x31a, 0, 0, 0)])
+        for feature, row in rows.items():
+            if feature != HELP_FEATURE:
+                self.assertEqual(self.read(BUFFER+row*28, 3)[1:], (0xffff, 0xffff))
+                self.assertEqual(self.row_events(row)[2:], [(0x31a, 0, 0, 0), (0, 0, 0, 0)])
+
+    def test_root_row_help_needs_stock_routes_and_room_in_the_label_table(self):
+        for wrong in (dict(valid=False), dict(limit=0x9e5)):
+            with self.subTest(**wrong):
+                self.help_routes(**wrong)
+                self.init()
+                for i in range(36+8): self.write(BUFFER+i*28, 0, 0xffff, 0xffff, 0, 0, 0, 0)
+                self.call('test_call',2,1,BUFFER,0)
+                row = self.rows(1)[HELP_FEATURE]
+                self.assertEqual(self.read(BUFFER+row*28, 3)[1:], (0xffff, 0xffff))
+                self.assertEqual(self.row_events(row)[2:], [(0x31a, 0, 0, 0), (0, 0, 0, 0)])
+
+    def test_hidden_row_leaves_no_gap(self):
+        self.init()
+        shown, locations = self.rows(0), BASE+self.report['symbols']['locations']
+        self.assertEqual(shown[HIDDEN_FEATURE], 5)
+        self.call('test_call',8,1,0,0)
+        self.init()
+        hidden = self.rows(0)
+        self.assertNotIn(HIDDEN_FEATURE, hidden)
+        self.assertEqual(self.call('z72_placement_feature_host', HIDDEN_FEATURE), 8)  # Z72_HOST_COUNT
+        self.assertEqual(sorted(hidden.values()), [*range(9), 51, 52])
+        self.assertEqual(sorted(self.read(locations+f*24+16)[0] for f in hidden),
+                         [0x2fff-i for i in reversed(range(11))])
+
+    def test_hidden_custom_setting_takes_no_number(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        self.write(0x116e0130+20*28,0x26c)
+        self.move(HIDDEN_FEATURE,5,0x26c)
+        self.init()
+        self.assertEqual(self.call('z72_placement_stock_code',5,21),4)
+        self.call('test_call',8,1,0,0)
+        self.init()
+        self.assertEqual(self.rows(5),{})
+        self.assertEqual(self.call('z72_placement_stock_code',5,21),3)
+
+    def test_code_image_reserve_covers_the_shipped_policy(self):
+        self.uc.mem_write(self.table, bytes(self.original_policy))
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        for row, label in ((20,0x26c),(30,0x707)): self.write(0x116e0130+row*28,label)
+        self.init()
+        in_d = [struct.unpack_from('<4I', self.original_policy, i*16)[1] for i in range(POLICY)].count(5)
+        self.assertEqual(self.call('z72_code_images_reserve'), 2*in_d)  # d15 and up, plain and changed
+        self.assertLessEqual(self.call('z72_code_images_plan'), 2*in_d)
+
+    def test_custom_groups_share_one_stock_list_and_keep_group_order(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        self.move(23,4,0xffff)
+        self.move(13,5,0xffff)
+        self.move(0,6,0xffff)
+        self.init()
+        self.assertEqual(self.rows(4),{23:12})
+        self.assertEqual(self.rows(5),{13:34})
+        self.assertEqual(self.rows(6),{0:54})
+        self.assertNotIn(23,self.rows(1))
+        self.assertEqual(self.call('z72_code_image',4,13,0),0x749)
+        self.assertEqual(self.call('z72_code_image',6,13,0),0x773)
+        self.assertGreaterEqual(self.call('z72_code_image',5,15,1),0x15e4)
+
+    def test_mid_group_insert_renumbers_following_codes(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        custom=0x116e0130
+        self.write(custom+20*28,0x26c)  # d2 Max. continuous release
+        self.write(custom+30*28,0x707)  # d12 Framing grid display
+        self.write(custom+51*28,0x7f9)  # f12 and g9 share this label
+        self.write(custom+60*28,0x7f9)
+        self.move(13,5,0x26c)
+        self.move(15,5,0x707)
+        self.move(22,5,0xffff)
+        self.move(0,6,0x7f9)
+        self.init()
+        self.assertEqual(self.rows(5),{13:21,15:32,22:35})
+        self.assertEqual(self.rows(6),{0:55})  # only f12 matches; g9 is ignored
+        self.assertEqual([self.call('z72_placement_code',5,i) for i in range(3)],[3,14,17])
+        self.assertEqual(self.call('z72_placement_code',6,0),13)
+        self.assertEqual([self.call('z72_placement_stock_code',5,r) for r in (19,20,21,30,31,32)],[1,2,4,13,15,16])
+        self.assertEqual(self.call('z72_placement_stock_code',4,11),12)
+        self.assertEqual([self.call('z72_placement_stock_row',5,r) for r in (20,21,30,31,32)],[20,22,31,33,34])
+        self.assertEqual(self.call('z72_placement_stock_row',6,51),54)
+        # Native C 1.70 images for renumbered stock items, plain and changed.
+        self.assertEqual([self.call('z72_code_image',5,n,0) for n in (1,3,10,11,13,14)],
+                         [0x755,0x757,0x75e,0xecc,0xece,0x151b])
+        self.assertEqual([self.call('z72_code_image',5,n,1) for n in (1,3,10,11,13,14)],
+                         [0x797,0x799,0x7a0,0xed0,0xed2,0x151c])
+        self.assertEqual([self.call('z72_code_image',4,n,c) for n,c in ((1,0),(12,1),(13,1))],[0x73d,0x78a,0x78b])
+
+    def test_custom_anchor_outside_its_group_falls_back(self):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        self.write(0x116e0130+40*28,0x26c)  # label exists, but in f, not d
+        self.move(13,5,0x26c)
+        self.init()
+        self.assertEqual(self.rows(5),{})
+        self.assertEqual(self.rows(1)[13],37)
+
+    def test_child_back_patch_preserves_internal_callbacks_and_original_events(self):
+        header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x200
+        self.write(header,0x1000,0,0,0,maps,0x10001)
+        self.write(maps,events)
+        for i in range(16): self.write(events+i*16,0x200+i,0x100001,0x100003,0x430)
+        self.write(events,0x256,0,0,0x431)
+        self.write(events+16,0x271,0x100005,0,0x430)
+        self.write(events+15*16,0x31a,0,0,0)
+        original=bytes(self.uc.mem_read(events,256))
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        patched_maps=self.read(header+16)[0]
+        patched=self.read(patched_maps)[0]
+        self.assertEqual(self.read(patched,4),(0x256,0x100007,0,0x430))
+        self.assertEqual(self.read(patched+16,4),(0x271,0x100005,0,0x430))
+        self.assertEqual(bytes(self.uc.mem_read(events,256)),original)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        self.assertEqual(self.read(header+16)[0],patched_maps)
+
+    def test_child_back_patch_covers_rows_added_to_the_same_list_later(self):
+        """The viewfinder and the monitor display list share a header with 4 and 7 rows."""
+        header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x400
+        self.write(header,0,0,0,0,maps,0x40004)
+        for row in range(7):
+            self.write(maps+4*row,events+0x200*row)
+            for i in range(16): self.write(events+0x200*row+16*i,0x31a if i==15 else 0x1000+i,row,0,0x430)
+            self.write(events+0x200*row,0x256,0,0,0x431)
+        def patched(rows):
+            table=[self.read(p) for p in range(self.read(header+16)[0],self.read(header+16)[0]+4*rows,4)]
+            return [self.read(p[0],4) if p[0] else None for p in table],[self.read(p[0]+16,2) if p[0] else None for p in table]
+        for rows in (4,7,4,7):
+            self.write(header+20,rows<<16|rows)
+            self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+            self.assertEqual(patched(rows),([(0x256,0x100007,0,0x430)]*rows,[(0x1001,row) for row in range(rows)]))
+        self.write(header+20,0x90009)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),0)
+
+    def test_child_back_patch_accepts_a_row_map_with_one_appended_event(self):
+        # Composition reference appends one event: 0x31a is the 17th entry.
+        header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x200
+        self.write(header,0x1000,0,0,0,maps,0x10001)
+        self.write(maps,events)
+        for i in range(17): self.write(events+i*16,0x200+i,0x100001,0x100003,0x430)
+        self.write(events,0x256,0,0,0x431)
+        self.write(events+16*16,0x31a,0,0,0)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        patched=self.read(self.read(header+16)[0])[0]
+        self.assertEqual(self.read(patched,4),(0x256,0x100007,0,0x430))
+        self.assertEqual(self.read(patched+15*16,4),(0x20f,0x100001,0x100003,0x430))
+        self.assertEqual(self.read(patched+16*16),(0x31a,))
+
+    def test_module_title_gets_nikon_code_entry_after_existing_widgets(self):
+        src,dest=BUFFER,BUFFER+0x400
+        title=(0x52e,1,1,0,0x8004e,0x300272,1,0xa250000)
+        back=(0xd43,4,0,0,0x4027c,0x3402cc,0x29b,0x40000)
+        end=(0,0,0,0,0,0,1,1)
+        self.write(src,*title,*back,*end,*(0x77,)*8)
+        original=bytes(self.uc.mem_read(src,4*32))
+        self.assertEqual(self.call('test_call',6,dest,src,0x1777),1)
+        self.assertEqual(self.read(dest,8),(0x52e,1,1,0,0x80074,0x300272,1,0xa250000))
+        self.assertEqual(self.read(dest+32,8),back)
+        self.assertEqual(self.read(dest+64,8),(0x1777,4,1,0,0xa004e,0x2e0072,0x28a,0x7dc0000))
+        self.assertEqual(self.read(dest+96,8),end)
+        self.assertEqual(bytes(self.uc.mem_read(src,4*32)),original)
+        # No Setup-style title text, no image or no terminator: unchanged layout.
+        self.write(src+16,0x80074)
+        self.assertEqual(self.call('test_call',6,dest,src,0x1777),0)
+        self.write(src+16,0x8004e)
+        self.assertEqual(self.call('test_call',6,dest,src,0),0)
+        for e in range(10): self.write(src+e*32,*title)
+        self.assertEqual(self.call('test_call',6,dest,src,0x1777),0)
+
+    def test_stock_title_copy_stops_at_its_own_terminator(self):
+        src,dest=BUFFER,BUFFER+0x400
+        self.write(src,0x803,1,1,0,0x80074,0x300272,1,0x72b0000,
+                   0xece,4,1,0,0xa004e,0x2e0072,0x28a,0x7dc0000,
+                   0,0,0,0,0,0,1,1, 0x21a,1,1,0,0x8004e,0x300272,1,0x72c0000)
+        self.write(dest+3*32,*(0x55,)*8)
+        self.assertEqual(self.call('test_call',7,dest,src,10),2)
+        self.assertEqual(self.read(dest+32,2),(0xece,4))
+        self.assertEqual(self.read(dest+64,8),(0,0,0,0,0,0,1,1))
+        self.assertEqual(self.read(dest+96),(0x55,))
+        self.assertEqual(self.call('test_call',7,dest,src,2),0)
+
+    @staticmethod
+    def png(raw, level=6, strategy=zlib.Z_DEFAULT_STRATEGY):
+        def chunk(kind,data):
+            return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+        compressor=zlib.compressobj(level,zlib.DEFLATED,15,8,strategy)
+        data=compressor.compress(raw)+compressor.flush()
+        return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',36,36,8,0,0,0,0))+chunk(b'IDAT',data)+chunk(b'IEND',b'')
+
+    def test_mask_codec_matches_zlib_for_stored_fixed_and_dynamic_blocks(self):
+        rng=random.Random(7)
+        for level,strategy in [(0,0),(6,zlib.Z_FIXED),(9,zlib.Z_DEFAULT_STRATEGY)]:
+            pixels=bytes(rng.randrange(256) if i%4 else 0 for i in range(1296))
+            raw=b''.join(b'\0'+pixels[y*36:(y+1)*36] for y in range(36))
+            png=self.png(raw,level,strategy)
+            self.uc.mem_write(BUFFER,png)
+            self.assertEqual(self.call('z72_code_decode',BUFFER,len(png),BUFFER+0x4000),1)
+            self.assertEqual(bytes(self.uc.mem_read(BUFFER+0x4000,1296)),pixels)
+            self.call('z72_code_encode',BUFFER+0x4000,BUFFER+0x5000)
+            encoded=bytes(self.uc.mem_read(BUFFER+0x5000,1400))
+            self.assertEqual(zlib.decompress(encoded[41:1384]),raw)
+
+    def test_mask_codec_rejects_bad_crc_truncation_and_oversized_stream(self):
+        valid=self.png((b'\0'+bytes(36))*36)
+        corrupt=bytearray(valid);corrupt[29]^=1
+        oversized=self.png(bytes(1333))
+        for png in [valid[:40],bytes(corrupt),oversized]:
+            self.uc.mem_write(BUFFER,png)
+            self.assertEqual(self.call('z72_code_decode',BUFFER,len(png),BUFFER+0x4000),0)
+
+if __name__=='__main__': unittest.main(verbosity=2)

@@ -84,14 +84,24 @@ RECIPES = [
     ('75%', '75%', [piece(0x3b0, 1, x=10), piece(0x130c, 0, x=26), piece(0x130c, 2, x=43)]),
     ('80%', '80%', [piece(0x3b4, 1, x=10), piece(0x130c, 1, 2, x=26)]),
     ('90%', '90%', [piece(0x32b, 0, x=10), piece(0x130c, 1, 2, x=26)]),
-    # Grid values. d from Nikon's d-1 (custom setting d12), the digit pair
-    # from 125, 3 px after the d; X from XQD between Nikon's single digits,
+    # Grid values. d from Nikon's d-1 (custom setting d12-d14, as renumbered
+    # by the menu placement), digit pairs from 125, 13 and 140, 3 px after
+    # the d; X from XQD between Nikon's single digits,
     # 3 px each side; GOLD from HIGH, OFF, LOW and XQD, spread like FULL.
     ('d12', 'd12', [piece(0x398, 0, x=11), piece(0xf3, 0, 1, x=30)]),
+    ('d13', 'd13', [piece(0x398, 0, x=11), piece(0xf6, 0, 1, x=30)]),
+    ('d14', 'd14', [piece(0x398, 0, x=10), piece(0xf8, 0, 1, x=29)]),
     ('2X2', '2X2', [piece(0x105, 0, x=11), piece(0xe, 1, x=29), piece(0x105, 0, x=46)]),
     ('3X3', '3X3', [piece(0x117, 0, x=10), piece(0xe, 1, x=29), piece(0x117, 0, x=46)]),
     ('4X4', '4X4', [piece(0x121, 0, x=8), piece(0xe, 1, x=29), piece(0x121, 0, x=46)]),
+    ('6X6', '6X6', [piece(0x131, 0, x=10), piece(0xe, 1, x=29), piece(0x131, 0, x=46)]),
     ('GOLD', 'GOLD', [piece(0xce, 2, x=1), piece(0xd1, 0, x=20), piece(0xcf, 0, x=39), piece(0xe, 3, x=58)]),
+    # Auto capture. FIRE in Nikon's FINE layout (R from RAW where FINE has
+    # N); UP from FULL and SKIP at the positions of Nikon's ON; DOWN edge to
+    # edge like NORM from XQD, OFF, LOW and ON.
+    ('FIRE', 'FIRE', [piece(0x259, 0, 1, x=0), piece(0x25a, 0, x=35), piece(0x259, 3, x=56)]),
+    ('UP', 'UP', [piece(0xcd, 1, x=16), piece(0x12ec, 3, x=40)]),
+    ('DOWN', 'DOWN', [piece(0xe, 3, x=0), piece(0xd1, 0, x=15), piece(0xcf, 2, x=32), piece(0x2e6, 1, x=56)]),
 ]
 
 

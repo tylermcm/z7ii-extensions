@@ -21,7 +21,9 @@ enum merge_label {
     MERGE_ALIGN, MERGE_RENDER, MERGE_SAVE, MERGE_CANCELLING,
     MERGE_SAVED, MERGE_NO_CA, MERGE_FAILED, MERGE_CANCELLED_LABEL,
     MERGE_PREVIOUS, MERGE_NEXT, MERGE_BLANK, MERGE_JPEG_LABEL,
-    MERGE_DNG_LABEL, MERGE_STAY,
+    MERGE_DNG_LABEL, MERGE_STAY, MERGE_DNG_FAST_LABEL, MERGE_DNG_ADAPTIVE_LABEL,
+    MERGE_NOT_ALIGNED, MERGE_SAVED_PARTIAL,
+    MERGE_NO_MEMORY, MERGE_CARD_READ, MERGE_SERIES_DIFFER, MERGE_SAVED_DISPLACED,
     MERGE_LABEL_COUNT
 };
 
@@ -52,7 +54,11 @@ static const unsigned short *label(z72_u32 language,z72_u32 index)
             u"Aligning frames",u"Merging and writing",u"Saving file",u"Cancelling",
             u"Saved to memory card",u"Saved without lens CA",u"Merge failed",u"Cancelled",
             u"Previous page",u"Next page",u"",u"JPEG",
-            u"DNG",u"Please stay on this screen",
+            u"DNG",u"Leaving this screen cancels",
+            u"DNG advanced: fast",u"DNG advanced: adaptive",
+            u"Frames not aligned, not saved",u"Saved, not all frames aligned",
+            u"Not enough memory",u"Memory card read error",u"Shooting settings differ",
+            u"Saved, some frames misplaced",
         },
         {
             u"机内合成",u"正在读取照片组",u"没有完整的照片组",u"输出格式",
@@ -60,7 +66,11 @@ static const unsigned short *label(z72_u32 language,z72_u32 index)
             u"正在对齐照片",u"正在合成和写卡",u"正在保存文件",u"正在取消",
             u"已保存到存储卡",u"已保存，未校正镜头色差",u"合成失败",u"已取消",
             u"上一页",u"下一页",u"",u"JPEG",
-            u"DNG",u"请不要退出此页",
+            u"DNG",u"退出此页后停止合成",
+            u"DNG advanced: fast",u"DNG advanced: adaptive",
+            u"照片未对齐，未保存",u"已保存，有照片未对齐",
+            u"内存不足",u"存储卡读取错误",u"照片拍摄设定不同",
+            u"已保存，部分照片位置有误",
         },
         {
             u"機內合成",u"正在讀取相片組",u"沒有完整的相片組",u"輸出格式",
@@ -68,7 +78,11 @@ static const unsigned short *label(z72_u32 language,z72_u32 index)
             u"相片對位中",u"正在合成和寫卡",u"正在儲存檔案",u"正在取消",
             u"已儲存到記憶卡",u"已儲存，未校正鏡頭色差",u"合成失敗",u"已取消",
             u"上一頁",u"下一頁",u"",u"JPEG",
-            u"DNG",u"請不要離開此畫面",
+            u"DNG",u"離開此畫面後停止合成",
+            u"DNG advanced: fast",u"DNG advanced: adaptive",
+            u"相片未對位，未儲存",u"已儲存，有相片未對位",
+            u"記憶體不足",u"記憶卡讀取錯誤",u"相片拍攝設定不同",
+            u"已儲存，部分相片位置有誤",
         }
     };
     return labels[language][index];
@@ -266,13 +280,28 @@ static void merge_menu_update(void)
             status=state.percent<5 ? MERGE_READ : state.percent<25 ? MERGE_ALIGN :
                 state.percent<98 ? MERGE_RENDER : MERGE_SAVE;
         else if (state.result==MERGE_CANCELLED) status=MERGE_CANCELLED_LABEL;
+        else if (state.result==MERGE_ALIGN_ERROR) status=MERGE_NOT_ALIGNED;
+        else if (state.result==MERGE_MEMORY_ERROR) status=MERGE_NO_MEMORY;
+        else if (state.result==MERGE_FILE_ERROR) status=MERGE_CARD_READ;
+        else if (state.result==MERGE_SERIES_ERROR) status=MERGE_SERIES_DIFFER;
         else if (state.result) status=MERGE_FAILED;
-        else status=state.ca==MERGE_CA_APPLIED ? MERGE_SAVED : MERGE_NO_CA;
-        char percentage[5],*end=percentage;
-        if (state.percent>=100) *end++='1';
-        if (state.percent>=10) *end++=(char)('0'+(state.percent/10)%10);
-        *end++=(char)('0'+state.percent%10);
-        *end++='%';
+        else if (state.used<state.frames)
+            status=state.ca==MERGE_CA_NOT_USED ? MERGE_SAVED_PARTIAL : MERGE_SAVED_DISPLACED;
+        else status=state.ca==MERGE_CA_APPLIED || state.ca==MERGE_CA_NOT_USED ? MERGE_SAVED : MERGE_NO_CA;
+        /* After an alignment shortfall the second line shows "used/frames" instead of the
+         * percentage (both at most 32). */
+        int count=!merging && !state.cancel && (status==MERGE_NOT_ALIGNED ||
+            status==MERGE_SAVED_PARTIAL || status==MERGE_SAVED_DISPLACED);
+        unsigned first=count ? state.used : state.percent;
+        char percentage[8],*end=percentage;
+        if (first>=100) *end++=(char)('0'+first/100%10);
+        if (first>=10) *end++=(char)('0'+first/10%10);
+        *end++=(char)('0'+first%10);
+        if (count) {
+            *end++='/';
+            if (state.frames>=10) *end++=(char)('0'+state.frames/10%10);
+            *end++=(char)('0'+state.frames%10);
+        } else *end++='%';
         *end=0;
         merge_menu_text_ascii(scene,MERGE_MENU_PERCENT,MERGE_PERCENT_SLOT,percentage);
     }
@@ -447,6 +476,8 @@ MERGE_ACTION(merge_menu_tif,return merge_menu_start(MERGE_TIFF))
 MERGE_ACTION(merge_menu_nefx,return merge_menu_start(MERGE_NEFX))
 MERGE_ACTION(merge_menu_jpeg,return merge_menu_start(MERGE_JPEG))
 MERGE_ACTION(merge_menu_dng,return merge_menu_start(MERGE_DNG))
+MERGE_ACTION(merge_menu_dng_fast,return merge_menu_start(MERGE_DNG_FAST))
+MERGE_ACTION(merge_menu_dng_adaptive,return merge_menu_start(MERGE_DNG_ADAPTIVE))
 MERGE_ACTION(merge_menu_back,return merge_menu_return())
 #undef MERGE_ACTION
 
@@ -481,8 +512,12 @@ int merge_menu_prepare(void)
         {0x24f,(z72_u32)merge_menu_back,0,0x430},
         {0x2cf,(z72_u32)merge_menu_back,0,0x430}, {0x31a,0,0,0x430}
     };
-    static const unsigned formats[]={MERGE_TIF_LABEL,MERGE_NEFX_LABEL,MERGE_JPEG_LABEL,MERGE_DNG_LABEL};
-    static const z72_menu_callback actions[]={merge_menu_tif,merge_menu_nefx,merge_menu_jpeg,merge_menu_dng};
+    static const unsigned formats[]={MERGE_TIF_LABEL,MERGE_NEFX_LABEL,MERGE_JPEG_LABEL,MERGE_DNG_LABEL,
+                                     MERGE_DNG_FAST_LABEL,MERGE_DNG_ADAPTIVE_LABEL};
+    static const z72_menu_callback actions[]={merge_menu_tif,merge_menu_nefx,merge_menu_jpeg,merge_menu_dng,
+                                              merge_menu_dng_fast,merge_menu_dng_adaptive};
+    _Static_assert(sizeof(formats)/sizeof(*formats)==MERGE_MENU_FORMAT_ROWS &&
+                   sizeof(actions)/sizeof(*actions)==MERGE_MENU_FORMAT_ROWS,"One menu row per format");
     for (unsigned view=0;view<MERGE_MENU_PAGES;++view) {
         int format=view==MERGE_MENU_FORMAT;
         const z72_u32 *source=format ? choice : modal;
@@ -517,7 +552,8 @@ int merge_menu_prepare(void)
             }
         }
         if (format) {
-            header[1]=0x1187c530u;
+            /* Six-row choice layout, as the six-row "Start delay" page in pixel_shift/menu.c. */
+            header[1]=0x1187c550u;
             header[5]=(MERGE_MENU_FORMAT_ROWS<<16)|MERGE_MENU_FORMAT_ROWS;
             __aeabi_memcpy4(title,(const void *)choice[2],24*sizeof(z72_u32));
             title[0][0]=text(MERGE_FORMAT_TITLE);

@@ -11,6 +11,7 @@ typedef unsigned char waveform_plot[WAVEFORM_LEVELS][WAVEFORM_COLUMNS];
 
 extern const struct z72_feature_setup histogram_menu;
 void histogram_load_settings(void);
+int histogram_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 z72_u32 histogram_mode(void);
 enum waveform_view histogram_waveform_view(void);
 int waveform_install(void);

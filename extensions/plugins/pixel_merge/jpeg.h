@@ -24,6 +24,7 @@ static const unsigned char merge_jpeg_zigzag[64]={
     58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63
 };
 
+#ifndef Z72_SUBJECT_AF_SLAVE
 /* T.81 Annex K quantization tables scaled to quality 92, in scan order. */
 static const unsigned char merge_jpeg_quant[2][65]={
     {0,3,2,2,2,2,2,3,2,2,2,3,3,3,3,4,6,
@@ -72,6 +73,7 @@ static void merge_jpeg_data(struct merge_jpeg *jpeg,const unsigned char *data,un
 {
     for (unsigned i=0;i<size;++i) jpeg->buffer[jpeg->used++]=data[i];
 }
+#endif
 
 static void merge_jpeg_marker(struct merge_jpeg *jpeg,unsigned marker)
 {
@@ -79,6 +81,7 @@ static void merge_jpeg_marker(struct merge_jpeg *jpeg,unsigned marker)
     jpeg->buffer[jpeg->used++]=(unsigned char)marker;
 }
 
+#ifndef Z72_SUBJECT_AF_SLAVE
 static void merge_jpeg_segment(struct merge_jpeg *jpeg,unsigned marker,
                                const unsigned char *data,unsigned size)
 {
@@ -134,6 +137,7 @@ static inline void merge_jpeg_header(struct merge_jpeg *jpeg,unsigned width,unsi
 {
     merge_jpeg_header_sampling(jpeg,width,height,orientation,metadata,2);
 }
+#endif
 
 static inline void merge_jpeg_bits(struct merge_jpeg *jpeg,unsigned value,unsigned length)
 {
@@ -165,6 +169,20 @@ static inline void merge_jpeg_value(struct merge_jpeg *jpeg,const struct merge_j
     }
 }
 
+static inline __attribute__((always_inline)) unsigned merge_jpeg_halfwords(int low,int high)
+{
+    return (unsigned short)low|((unsigned)(unsigned short)high<<16);
+}
+
+static inline __attribute__((always_inline)) int merge_jpeg_dot(unsigned samples,unsigned coefficients,int sum)
+{
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+    return __builtin_arm_smlad(samples,coefficients,sum);
+#else
+    return sum+(short)samples*(short)coefficients+(short)(samples>>16)*(short)(coefficients>>16);
+#endif
+}
+
 static inline __attribute__((always_inline))
 void merge_jpeg_dct(short *b,unsigned stride,unsigned shift)
 {
@@ -176,14 +194,22 @@ void merge_jpeg_dct(short *b,unsigned stride,unsigned shift)
     int d0=b[0]-b[7*stride],d1=b[stride]-b[6*stride];
     int d2=b[2*stride]-b[5*stride],d3=b[3*stride]-b[4*stride];
     int even=s0+s3,odd=s1+s2,u=s0-s3,v=s1-s2,round=1<<(shift-1);
+    /* The first pass starts with 8-bit samples centered at zero and
+     * leaves at most 4096 in magnitude. Both passes fit signed halfwords. */
+    unsigned uv=merge_jpeg_halfwords(u,v);
+    unsigned d01=merge_jpeg_halfwords(d0,d1),d23=merge_jpeg_halfwords(d2,d3);
     b[0]=(short)(((even+odd)*2048+round)>>shift);
     b[4*stride]=(short)(((even-odd)*2048+round)>>shift);
-    b[2*stride]=(short)((c2*u+c6*v+round)>>shift);
-    b[6*stride]=(short)((c6*u-c2*v+round)>>shift);
-    b[stride]=(short)((c1*d0+c3*d1+c5*d2+c7*d3+round)>>shift);
-    b[3*stride]=(short)((c3*d0-c7*d1-c1*d2-c5*d3+round)>>shift);
-    b[5*stride]=(short)((c5*d0-c1*d1+c7*d2+c3*d3+round)>>shift);
-    b[7*stride]=(short)((c7*d0-c5*d1+c3*d2-c1*d3+round)>>shift);
+    b[2*stride]=(short)(merge_jpeg_dot(uv,merge_jpeg_halfwords(c2,c6),round)>>shift);
+    b[6*stride]=(short)(merge_jpeg_dot(uv,merge_jpeg_halfwords(c6,-c2),round)>>shift);
+    b[stride]=(short)(merge_jpeg_dot(d23,merge_jpeg_halfwords(c5,c7),
+                       merge_jpeg_dot(d01,merge_jpeg_halfwords(c1,c3),round))>>shift);
+    b[3*stride]=(short)(merge_jpeg_dot(d23,merge_jpeg_halfwords(-c1,-c5),
+                         merge_jpeg_dot(d01,merge_jpeg_halfwords(c3,-c7),round))>>shift);
+    b[5*stride]=(short)(merge_jpeg_dot(d23,merge_jpeg_halfwords(c7,c3),
+                         merge_jpeg_dot(d01,merge_jpeg_halfwords(c5,-c1),round))>>shift);
+    b[7*stride]=(short)(merge_jpeg_dot(d23,merge_jpeg_halfwords(c3,-c1),
+                         merge_jpeg_dot(d01,merge_jpeg_halfwords(c7,-c5),round))>>shift);
 }
 
 static inline int merge_jpeg_quantize(int coefficient,unsigned reciprocal)

@@ -4,6 +4,14 @@
 
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
 
+v0.44.0 使用两阶段定点人物模型。原厂没有给出脸框时，第一阶段找人头和人脸，第二阶段在同一帧精修框并定位眼点。原厂已给出单张脸时，可用第二阶段补眼。提交前会核对当前区域、画面位置和结果时效，保留原厂已有的眼点。
+
+使用 `1.70-r5` 时，在同一卡根目录成对更新 `Z72APP.BIN` 和 `Z72SLV.BIN`。缺少可用副核时，主 E6 可在后台执行推理。 [PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49)
+
+Z 7 II 实机日志记录 353 次人物补检，平均 51 ms、峰值 120 ms，其中副核返回 13 次有效候选。扩展写入 4 帧头框和 12 帧眼框。背身误眼、暗光与画面边缘的表现仍需单独观察。
+
+## 历史模型（v0.43.0 及以前）
+
 相机优先使用原厂结果。原厂没有给出脸框时，联合模型查找人头和人脸，优先采用可用的头框。主 E6 上的独立人眼模型保留原厂已有的眼框，只提交仍与当前画面匹配的近期结果。
 
 - **侧脸或一只眼被遮挡**时，如果原厂给出一张脸且没有眼点，或扩展找到高置信度脸框，扩展可尝试补一只眼。它会把局部图像水平翻转再定位一次，两个结果的位置一致才提交单眼。
@@ -17,7 +25,7 @@
 
 v0.40.0 更新了头脸联合模型的权重，沿用 16 通道 FPN。扩展根据亮度补偿前的取景平均灰度，分档调整弱光输入补偿、人头检测阈值和候选框定位。请成对更新主、副模块。 [定点回放对比](#v0400)
 
-## 回放对比 / Replay comparison
+## 历史回放对比 / Historical replay comparison
 
 以下比较 v0.36.0 和 v0.37.0。普通人像回放把同一批相机记录的原厂结果与各版本的补检结果合并。每张图只统计一次，最后一行按眼框个数统计。回放反映候选和定位表现，实机显示、追焦和合焦还取决于相机后续处理。
 
@@ -60,6 +68,14 @@ v0.40.0 更新了头脸联合模型的权重，沿用 16 通道 FPN。扩展根�
 In the Photo Shooting Menu, open **Enhanced face detection** and choose ON or OFF. It starts ON on first use. The selection is saved to `PEOPLEAF.CFG` on the module card in `Z72EXT` for FAT32 or `EXTENSIONS` for exFAT. [Settings folder](quick-start.md#settings-folder)
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
+
+v0.44.0 uses a two-stage fixed-point people model. When Nikon supplies no face box, the first stage looks for heads and faces. The second refines the box and locates eyes in the same frame. With a single Nikon face box, the second stage can supply missing eyes. The module checks the current area, position and result age before submitting a candidate and preserves Nikon's eye points.
+
+With host `1.70-r5`, update `Z72APP.BIN` and `Z72SLV.BIN` together in the root of the same card. If the companion is unavailable, the main EXPEED 6 can run inference in the background. [PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49)
+
+A Z 7 II log recorded 353 detection attempts averaging 51 ms and peaking at 120 ms, with 13 valid companion responses. The extension supplied head boxes in 4 frames and eye boxes in 12. Back-facing subjects, dim light and frame edges still need dedicated checks.
+
+### Earlier models through v0.43.0
 
 When the camera finds no face, a single model searches for both heads and faces, preferring a usable head box. The separate eye model on the main EXPEED 6 preserves existing stock eyes. With a single stock face lacking eye points or a high-confidence supplemental face, it can add one visible eye after confirming its location in a horizontally flipped crop. Head-only detections still require a pair to add eyes. Low-confidence faces require two eyes for acceptance.
 

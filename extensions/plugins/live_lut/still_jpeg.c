@@ -881,6 +881,13 @@ uint32_t z72_xpan_slave_crop_area(void)
 }
 #endif
 
+#ifdef Z72_DATE_STAMP
+int z72_stamp_slave_snapshot(struct stamp_style *style)
+{
+    return z72_stamp_snapshot(&shared.stamp,style,1);
+}
+#endif
+
 static u32 jpeg(u32 request,u32 a,u32 b,u32 c)
 {
     if(!__atomic_exchange_n(&processing,1,__ATOMIC_ACQUIRE)) {
@@ -908,7 +915,12 @@ static u32 jpeg(u32 request,u32 a,u32 b,u32 c)
         __atomic_store_n(&processing,0,__ATOMIC_RELEASE);
     }
 #ifdef Z72_PHOTO_XPAN
-    if (shared.xpan_ready && z72_xpan_slave_crop_area())
+    int use_shadow=z72_xpan_slave_crop_area()!=0;
+#ifdef Z72_DATE_STAMP
+    struct stamp_style stamp;
+    use_shadow|=z72_stamp_slave_snapshot(&stamp);
+#endif
+    if (shared.xpan_ready && use_shadow)
         return z72_xpan_slave_encode(request,a,b,c);
 #endif
     return CALL(NATIVE_JPEG,u32,u32,u32,u32,u32)(request,a,b,c);
@@ -924,6 +936,9 @@ void z72_jpeg_start(void)
     }
 #ifdef Z72_PHOTO_XPAN
     shared.xpan_ready=z72_xpan_slave_prepare();
+#endif
+#ifdef Z72_DATE_STAMP
+    z72_stamp_slave_preview_install();
 #endif
     z72_slave_peer_clean(&shared,sizeof(shared));
     for (u32 i=0;i<sizeof(full_jpeg_method)/sizeof(*full_jpeg_method);++i) {

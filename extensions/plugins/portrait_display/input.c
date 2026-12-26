@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "portrait.h"
 #include "i_menu.h"
+#include "menu_scroll_trace.h"
 
 enum {
     APP_SWITCH_STOCK=0x1053cf67u,
@@ -133,6 +134,9 @@ static void menu_touch_point(short *point,enum page page,u32 orientation)
 
 static void portrait_touch(const u32 *event)
 {
+#if Z72_MENU_SCROLL_TRACE
+    z72_scroll_trace_input(event);
+#endif
     void (*stock)(const u32 *)=CALL(TOUCH_STOCK,void,const u32 *);
     if (!event || (WORD(DISPLAY_OUTPUTS)&7u)!=1 || !rotation_enabled()) {
         stock(event);

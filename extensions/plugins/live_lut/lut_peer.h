@@ -4,6 +4,9 @@
 
 #include <stdint.h>
 #include "film_grain.h"
+#ifdef Z72_DATE_STAMP
+#include "../date_stamp/stamp.h"
+#endif
 enum {
     FULL_EDGE=256, COLUMN_WORDS=16, DIRECTORY_WORDS=65536*COLUMN_WORDS,
     Y_PATTERNS=4096, C_PATTERNS=16384,
@@ -14,7 +17,11 @@ enum {
 };
 
 enum { LUT_PEER_PROTOCOL=0x4c32375au,
+#ifdef Z72_DATE_STAMP
+       LUT_PEER_VERSION=50, /* Date stamp channel and teleconverter crops. */
+#else
        LUT_PEER_VERSION=48,
+#endif
        FULL_ROWS=16, FULL_WIDTH=8256, LUT_STRENGTH_MAX=10, LUT_WEIGHT_FULL=256 };
 
 static inline unsigned lut_strength_weight(unsigned step)
@@ -72,6 +79,9 @@ struct lut_peer {
 #ifdef Z72_PHOTO_XPAN
     _Alignas(64) uint32_t xpan_area;
     _Alignas(64) uint32_t xpan_ready;
+#endif
+#ifdef Z72_DATE_STAMP
+    struct stamp_channel stamp;
 #endif
 };
 

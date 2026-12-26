@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
 #include "menu_input.h"
+#include "menu_scroll_trace.h"
 #include "user_settings.h"
 
 enum { INPUT_SLOT=0xb1824f14u, INPUT_NATIVE=0x1044f6e1u };
@@ -8,6 +9,11 @@ static int installed_clients;
 
 static z72_u32 dispatch(z72_u32 event,z72_u32 message,z72_u32 c,z72_u32 d)
 {
+#if Z72_MENU_SCROLL_TRACE
+    /* Observe the menu from its first event, even before a list is touched. */
+    if (event==3) SCROLL_TRACE("INPUT",event);
+    else z72_scroll_trace_record(0,0);
+#endif
     z72_user_settings_update();
     const struct z72_menu_input_client *client=0;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
