@@ -9,7 +9,7 @@
 
 typedef z72_u32 u32;
 enum { TITLE, NAME_1_4, NAME_2_0, HELP, LABEL_COUNT };
-enum { FIRST_ROW=0x37d0u, STOCK_OFF_LABEL=0x17au, STOCK_THREE_ROWS=0x1187c510u, STATUS_SLOT=289u };
+enum { FIRST_ROW=0x37d0u, STOCK_OFF_LABEL=0x17au, STOCK_THREE_ROWS=0x1187c510u };
 
 static struct {
     u32 header[6],title[24],rows[TELE_CHOICES][7],maps[TELE_CHOICES];
@@ -29,18 +29,6 @@ const struct extension_settings_profile tele_profiles[]={
     {.file=&config,.defaults=defaults,.count=1,.restore=restore},
     {0},
 };
-
-static u32 value(void) { return tele_choice()==TELE_OFF ? Z72_VALUE_OFF : Z72_VALUE_ON; }
-
-/* The row keeps the kind of value it was bound with, so Off is text as well.
- * The ON and OFF pictures remain for a camera without the text slot. */
-static u32 value_text(void)
-{
-    static const char *const texts[TELE_CHOICES]={[TELE_OFF]="OFF", [TELE_1_4]="1.4x", [TELE_2_0]="2.0x"};
-    if (!Z72_SWITCH_WORD(0xb20287b8u+12u*STATUS_SLOT)) return 0;
-    Z72_SWITCH_CALL(0x10636a07u,void,const char *,u32,u32)(texts[tele_choice()],STATUS_SLOT,2);
-    return STATUS_SLOT;
-}
 
 static void init(const u32 *view)
 {
@@ -143,21 +131,18 @@ static const unsigned short *label(u32 language,u32 offset)
     return offset==HELP ? help_text[language][0] : titles[language];
 }
 
-const struct z72_feature_setup tele_menu={
-    .group=Z72_PHOTO_GROUP,.label_count=LABEL_COUNT,.label=label,.help=HELP,
-    .open=open,.value=value,.value_text_slot=value_text,.bind_page=bind_page,.visible=tele_supported
-};
-
 /* Three separate roles, so Fn1 and Fn2 can each switch their own factor. */
 static u32 first_role,first_icon;
 /* The first three follow the button roles. */
-enum { MENU_1_4, MENU_2_0, MENU_CYCLE, STATUS_1_4, STATUS_2_0, VIEWFINDER_1_4, VIEWFINDER_2_0, ICON_COUNT };
+enum { MENU_1_4, MENU_2_0, MENU_CYCLE, VALUE_1_4, VALUE_2_0, STATUS_1_4, STATUS_2_0, VIEWFINDER_1_4, VIEWFINDER_2_0, ICON_COUNT };
 /* MASK marks a grayscale picture drawn in the row's color, like Nikon's own; the status icons bring their colors. */
 enum { MASK=0x100 };
 static const struct z72_icon_resource pictures[ICON_COUNT]={
     [MENU_1_4]={MASK,sizeof(tele_menu_1_4),{0,0},tele_menu_1_4},
     [MENU_2_0]={MASK,sizeof(tele_menu_2_0),{0,0},tele_menu_2_0},
     [MENU_CYCLE]={MASK,sizeof(tele_menu_cycle),{0,0},tele_menu_cycle},
+    [VALUE_1_4]={MASK,sizeof(tele_value_1_4),{0,0},tele_value_1_4},
+    [VALUE_2_0]={MASK,sizeof(tele_value_2_0),{0,0},tele_value_2_0},
     [STATUS_1_4]={0,sizeof(tele_status_1_4),{0,0},tele_status_1_4},
     [STATUS_2_0]={0,sizeof(tele_status_2_0),{0,0},tele_status_2_0},
     [VIEWFINDER_1_4]={0,sizeof(tele_viewfinder_1_4),{0,0},tele_viewfinder_1_4},
@@ -165,6 +150,19 @@ static const struct z72_icon_resource pictures[ICON_COUNT]={
 };
 _Static_assert(MENU_1_4==(int)TELE_TOGGLE_1_4 && MENU_2_0==(int)TELE_TOGGLE_2_0 && MENU_CYCLE==(int)TELE_STEP,
                "The button pictures follow the roles");
+
+/* The text slot of the value column makes a point as wide as a digit. */
+static u32 value(void)
+{
+    const u32 choice=tele_choice();
+    return choice==TELE_OFF ? (u32)Z72_VALUE_OFF : first_icon+VALUE_1_4+choice-TELE_1_4;
+}
+
+const struct z72_feature_setup tele_menu={
+    .group=Z72_PHOTO_GROUP,.label_count=LABEL_COUNT,.label=label,.help=HELP,
+    .open=open,.value=value,.bind_page=bind_page,.visible=tele_supported
+};
+
 static const unsigned short *role_name(u32 language,u32 role)
 {
     static const unsigned short *const names[][TELE_ROLES]={
