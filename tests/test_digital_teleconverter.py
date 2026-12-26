@@ -6,6 +6,7 @@ state is synthetic memory at the documented C 1.70 addresses, and the native
 JPEG and XMP writers are Python stand-ins.
 """
 from pathlib import Path
+import itertools
 import re
 import struct
 import subprocess
@@ -23,11 +24,12 @@ BASE, STACK, STOP = 0x20000000, 0x30000000, 0x31000000
 NATIVE_XMP, GUI_BUSY, PROPERTY, ENCODER = 0x104f6f2d, 0x106355a1, 0x10100491, 0x10116001
 CLOCK, MODE_DIAL, SAVE_USER = 0x1062e59d, 0x1063c7d5, 0x103e3e1d
 DRAIN_MS = 2000  # jpeg.c
-MODE_M, U1, U2 = 3, 7, 8
+MODE_M, U1, U2, U3 = 3, 7, 8, 9
 WORK = 0xb2a00000
 OFF, X14, X20 = 0, 1, 2                                # TELECONV.CFG and the menu rows
 AREA_SQUARE, AREA_WIDE, AREA_14, AREA_20 = 2, 5, 8, 9  # aspect.h
 ROLE_14, ROLE_20, ROLE_CYCLE = 0, 1, 2
+LCD, EVF = 1, 4                                        # display_state.h
 FX, WIDE, DX = (8256, 5504), (8256, 4640), (5408, 3600)
 AREAS = {0: FX, 4: WIDE, 1: DX}
 # FX and 16:9 are the image sizes from the camera manual, with the RAW margin added.
@@ -53,6 +55,11 @@ void test_shape(u32 area,u32 crop) { selected=area; crop_enabled=crop; }
 void test_bands(u32 w,u32 h,u32 area,struct rect *mask)
 { struct viewport v={0,packed(w,h),packed(w,h)}; bands(&v,packed(w,h),area,mask); }
 '''
+# The real settings files, on a card kept by the test.
+STORAGE = r'''#include "host_version.h"
+#define z72_host_load_slot() Z72_LOAD_SLOT_SD
+#include "../sdk/settings/extension_settings.c"
+'''
 STUBS = r'''#include "../plugins/digital_teleconverter/teleconverter.h"
 /* The display itself is a test of its own, so its calls are never hooked here. */
 z72_u32 z72_inline_call_install_verified(const z72_u32 *site,z72_u32 target);
@@ -60,15 +67,19 @@ z72_u32 z72_inline_call_install_verified(const z72_u32 *site,z72_u32 target) { (
 #include "host_version.h"
 #include "photo_menu.h"
 #include "extension_settings_internal.h"
-z72_u32 host_r5=1,live=1,hook_result,pressed,encoder_area,stored[3],stored_count,saves,save_ok=1;
+z72_u32 host_r5=1,live=1,hook_result,pressed,encoder_area,saves;
 z72_u32 owner=~0u;
 enum z72_host_revision test_host(void);
 enum z72_host_revision test_host(void) { return host_r5 ? Z72_HOST_R5 : (enum z72_host_revision)0; }
-int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
+#ifndef REAL_CARD
+z72_u32 stored[3],stored_count,save_ok=1;
 z72_u32 saved_choice=~0u;
 /* The menu factor on the card, for the regular modes and U1 to U3, as value+1. */
 z72_u32 cards[4];
 static extension_settings_save_route route;
+/* TELELAST.CFG has its own tests with the real files. Here it is never read back. */
+static int last_factor(const struct extension_settings_file *s) { return s->stem[4]=='L'; }
+int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 void extension_settings_route_saves(extension_settings_save_route r) { route=r; }
 int extension_settings_record_valid(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
 { (void)valid; return n==1 && s->valid(w[0]); }
@@ -80,13 +91,16 @@ z72_u32 extension_settings_read_slot(struct extension_settings_file *s,z72_u32 *
 int extension_settings_write_slot(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid,z72_u32 slot)
 {
     if (!save_ok || !extension_settings_record_valid(s,w,n,valid)) return 0;
-    cards[slot]=w[0]+1; saved_choice=w[0]; ++saves; return 1;
+    ++saves;
+    if (!last_factor(s)) { cards[slot]=w[0]+1; saved_choice=w[0]; }
+    return 1;
 }
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v)
 {
     int result=route ? route(s,&v,1,0) : -1;
     return result>=0 ? result : extension_settings_write_slot(s,&v,1,0,0);
 }
+#endif
 int z72_photo_capture_owned(const struct z72_feature *except) { (void)except; return 0; }
 void z72_movie_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
@@ -95,6 +109,7 @@ extern __attribute__((visibility("hidden"))) const struct z72_feature z72_digita
 const struct z72_feature *const z72_feature_registry[]={&z72_digital_teleconverter};
 z72_u32 grading;
 z72_u32 full_jpeg_activity(void) { return grading; }
+#ifndef REAL_CARD
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
 {
     (void)s;
@@ -109,6 +124,11 @@ z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32
     for (z72_u32 i=0;i<stored_count;++i) w[i]=stored[i];
     return stored_count;
 }
+#endif
+/* The passes as startup.c runs them. */
+void test_start(void) { z72_digital_teleconverter.load_settings(); }
+void test_after(z72_u32 idle)
+{ if (idle) z72_digital_teleconverter.after_live_idle(); else z72_digital_teleconverter.after_live(); }
 int z72_f2_photo_context(void) { return (int)live; }
 int z72_f2_pressed(z72_u32 packet,z72_u32 b) { (void)packet; return (pressed>>b)&1; }
 z72_u32 z72_f2_active_target(const struct z72_f2_action *a,z72_u32 b) { return owner==~0u || owner==b ? a->target(b) : 0; }
@@ -131,6 +151,8 @@ z72_u32 test_visible(void) { return tele_menu.visible(); }
 int z72_card_peer_active(void) { return 1; }
 int z72_xpan_jpeg_playback_ready(void) { return 1; }
 int full_master_grain_install(void) { return 1; }
+z72_u32 preview_hooks,preview_works=1;
+int z72_stamp_master_preview_install(void) { ++preview_hooks; return (int)preview_works; }
 z72_u32 encoder_ok=1;
 int full_xpan_jpeg_set(z72_u32 area) { if (encoder_ok) encoder_area=area; return (int)encoder_ok; }
 /* hook_result is the live view frame. The RAW tag writer has its own site and is always ready. */
@@ -141,22 +163,26 @@ int z72_inline_call_install(const z72_u32 *site,z72_u32 target) { (void)target; 
 class Camera:
     """The compiled feature in an ARM emulator."""
     image = symbols = None
+    real_card = False
 
     @classmethod
     def build(cls):
         flags = ['--target=arm-none-eabi', '-mcpu=cortex-a9', '-mthumb', '-mfloat-abi=soft', '-Os', '-ffreestanding',
                  '-fno-builtin', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-DZ72_PHOTO_XPAN', '-I' + str(SDK),
-                 *(f'-I{path}' for path in sorted(SDK.iterdir()) if path.is_dir())]
+                 *(f'-I{path}' for path in sorted(SDK.iterdir()) if path.is_dir()), *['-DREAL_CARD'] * cls.real_card]
         with tempfile.TemporaryDirectory() as folder:
             here = ROOT / 'extensions/tools'
             Path(folder, 'feature_registry.h').write_text('enum { Z72_FEATURE_COUNT=1 };\n')
             objects = []
             units = {'crop': CROP, 'nef': NEF, 'user': USER, 'xpan': XPAN, 'stubs': STUBS,
-                     'jpeg': '#include "../plugins/photo_xpan/jpeg.c"\n',
+                     'jpeg': '#define Z72_DATE_STAMP\n#include "../plugins/photo_xpan/jpeg.c"\n',
                      'zoom': '#include "../plugins/digital_teleconverter/live_zoom.c"\n',
                      'menu': '#include "../plugins/digital_teleconverter/menu.c"\n',
+                     'last': '#include "../plugins/digital_teleconverter/last_factor.c"\n',
                      'control': '#include "host_version.h"\nenum z72_host_revision test_host(void);\n'
                                 '#define z72_host_detect test_host\n#include "../plugins/digital_teleconverter/control.c"\n'}
+            if cls.real_card:
+                units['storage'] = STORAGE
             jobs = []
             for name, text in units.items():
                 source, out = Path(folder, name + '.c'), Path(folder, name + '.o')
@@ -172,7 +198,8 @@ class Camera:
                               'tele_save_button', 'z72_xpan_area', 'z72_xpan_selection', 'z72_xpan_capture_area', 'z72_xpan_live_source', 'saves', 'saved_choice', 'opened',
                               'cards', 'grading', 'z72_user_settings_load', 'z72_user_settings_update', 'test_save_user',
                               'z72_xpan_photo_events', 'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible',
-                              'tele_zoom_update', 'tele_zoom_running', 'tele_status_icon', 'test_icons')),
+                              'tele_zoom_running', 'tele_status_icon', 'test_icons', 'test_start', 'test_after',
+                              'extension_settings_init')),
                             *objects, '-o', str(elf)], check=True)
             data = elf.read_bytes()
         offset, sections = struct.unpack_from('<I', data, 0x20)[0], []
@@ -241,7 +268,7 @@ class Camera:
         self.set('pressed', 0)
         self.call('tele_update')
         self.call('test_update')
-        self.call('tele_zoom_update')
+        self.call('test_after', 0)
 
     def crop(self, area, size):
         if not self.call('test_crop', area, *size, WORK):
@@ -261,8 +288,117 @@ class Camera:
     def bind(self, role, button): return self.call('tele_save_button', role, button, 1)
 
 
+class Card:
+    """The files on the memory card. They outlive the camera's memory."""
+    FOLDER = 'B:\\EXTENSIONS'
+    DONE, MISSING = 0x043a0080, 0x043a0084
+
+    def __init__(self):
+        self.files, self.locked, self.full, self.changes = {}, False, False, []
+        self.broken = None  # a file that cannot be written
+        self.cut = None  # changes left before the power goes
+
+    def path(self, name): return f'{self.FOLDER}\\{name}'
+    def read(self, name): return self.files.get(self.path(name))
+    def leftovers(self): return [path for path in self.files if path.endswith('.TMP')]
+
+    def put(self, name, magic, *words):
+        data = b''.join(struct.pack('<II', word, ~word & 0xffffffff) for word in words)
+        self.files[self.path(name)] = struct.pack('<I', magic) + data
+
+    def change(self, kind, path):
+        """Whether a change of the card happens. Every attempt is noted."""
+        self.changes.append((kind, path))
+        if self.cut is not None:
+            self.cut -= 1
+        return not self.locked and (self.cut is None or self.cut >= 0) and not (self.broken and self.broken in path)
+
+    def attach(self, cam):
+        text = lambda at: (lambda raw: raw[:raw.index(0)].decode())(bytes(cam.uc.mem_read(at, 64)))
+        opened, handles, numbers = {}, {}, itertools.count(1)
+
+        def begin(r):
+            opened[r[0]] = text(r[1])
+            return 0
+
+        def open_file(r):
+            data = self.files.get(opened[r[0]])
+            if data is None:
+                return self.MISSING
+            cam.poke(r[0] + 24, len(data), 0)
+            return self.DONE
+
+        def read(r):
+            data = self.files[opened[r[0]]][:r[2]]
+            cam.uc.mem_write(cam.peek(r[1], 2)[1], data)
+            cam.poke(r[3], len(data))
+            return self.DONE
+
+        def create(r):
+            path = text(r[0])
+            if not self.change('create', path):
+                return -1
+            self.files[path] = b''
+            handles[handle := next(numbers)] = path
+            return handle
+
+        def write(r):
+            length = 0 if self.full or not self.change('write', handles[r[0]]) else r[2]
+            self.files[handles[r[0]]] = bytes(cam.uc.mem_read(cam.peek(r[1], 2)[1], length))
+            cam.poke(r[3], length)
+            return int(length != r[2])
+
+        def remove(r):
+            path = text(r[0])
+            return int(not self.change('remove', path) or self.files.pop(path, None) is None)
+
+        def rename(r):
+            old, new = text(r[0]), text(r[1])
+            if not self.change('rename', new) or old not in self.files or new in self.files:
+                return 1
+            self.files[new] = self.files.pop(old)
+            return 0
+        done = lambda r: self.DONE
+        cam.native.update({at & ~1: job for at, job in {
+            0x105bedc5: done, 0x104d3c01: begin, 0x104d3c05: open_file, 0x104d3d83: read, 0x104d3c91: done,
+            0x1034fa29: done, 0x1034f9ed: done, 0x104d3ef1: lambda r: 1, 0x104d3ea5: done,
+            0x105beb2b: create, 0x105bea79: write, 0x105be9dd: lambda r: 0, 0x105beb81: remove, 0x105beb5b: rename}.items()})
+
+
+class CardCamera(Camera):
+    """The same feature with the real settings files, started like the camera starts it."""
+    real_card = True
+
+    def __init__(self, card, dial=MODE_M):
+        super().__init__()
+        self.card, self.dial, self.clock = card, dial, 1500
+        card.attach(self)
+        self.call('extension_settings_init')
+        assert self.call('z72_user_settings_load')
+        self.call('test_start')
+
+    def live(self, *buttons, idle=0):
+        """One pass of live view, in the order of startup.c."""
+        self.set('pressed', sum(1 << b for b in buttons))
+        self.call('tele_input', WORK)
+        self.set('pressed', 0)
+        self.call('z72_user_settings_update')
+        if not idle:
+            self.call('tele_update')
+        self.call('test_update')
+        self.call('test_after', idle)
+        self.clock = (self.clock + 100) & 0xffffffff
+        return self.call('tele_choice')
+
+    def wait(self, ms, idle=0):
+        for _ in range(ms // 100):
+            self.live(idle=idle)
+        return self.call('tele_choice')
+
+
 def setUpModule():
     Camera.build()
+    CardCamera.build()
 
 
 class CropWindows(unittest.TestCase):
@@ -601,6 +737,23 @@ class Frame(unittest.TestCase):
         cam.call('test_update')
         self.assertEqual(cam.get('encoder_area'), AREA_SQUARE)
 
+    def test_previews_are_only_hooked_for_the_teleconverter(self):
+        """Playback without the crop is no reason to stop cropping."""
+        for works in (1, 0):
+            cam = Camera()
+            cam.set('preview_works', works)
+            cam.call('test_shape', AREA_SQUARE, 1)
+            cam.frame()
+            self.assertEqual((cam.get('preview_hooks'), cam.get('encoder_area')), (0, AREA_SQUARE))
+            cam.call('tele_apply', X20)
+            cam.shooting(True)
+            cam.frame()
+            self.assertEqual(cam.get('preview_hooks'), 0)
+            cam.shooting(False)
+            cam.quiet()
+            self.assertGreater(cam.get('preview_hooks'), 0)
+            self.assertEqual(cam.get('encoder_area'), AREA_20)
+
     def test_shape_stays_visible_if_the_teleconverter_cannot_crop(self):
         for reason in ('companion', 'image area'):
             cam = Camera()
@@ -713,7 +866,7 @@ class Overlay(unittest.TestCase):
             cam.notice(0, 0x041b0090)
             self.assertEqual(self.press(cam, button), [])
             self.assertEqual((cam.call('tele_choice'), cam.call('z72_xpan_area')), (choice, before))
-            self.assertEqual((cam.call('tele_zoom_running'), cam.call('tele_status_icon')), (1, 503 + before - AREA_14))
+            self.assertEqual((cam.call('tele_zoom_running'), cam.call('tele_status_icon', LCD)), (1, 503 + before - AREA_14))
             cam.quiet()
             self.settle(cam)
             self.assertEqual((self.redraws, cam.call('z72_xpan_area')), ([], area))
@@ -770,13 +923,13 @@ class Overlay(unittest.TestCase):
 
     def test_indicator(self):
         cam = self.camera()
-        icons = {OFF: 0, X14: 503, X20: 504}
+        icons = {OFF: (0, 0), X14: (503, 505), X20: (504, 506)}
         for button in (self.FN1, self.FN2, self.FN2, self.OK, self.OK, self.OK):
             self.press(cam, button)
-            self.assertEqual(cam.call('tele_status_icon'), icons[cam.call('tele_choice')])
+            self.assertEqual(tuple(cam.call('tele_status_icon', output) for output in (LCD, EVF)), icons[cam.call('tele_choice')])
         cam.image_area = 8  # 1:1 is never cropped
         self.press(cam, self.FN1)
-        self.assertEqual((cam.call('tele_choice'), cam.call('tele_status_icon')), (X14, 0))
+        self.assertEqual([cam.call('tele_choice')] + [cam.call('tele_status_icon', output) for output in (LCD, EVF)], [X14, 0, 0])
 
 
 class Pictures(unittest.TestCase):
@@ -788,7 +941,8 @@ class Pictures(unittest.TestCase):
     def test_format_is_the_one_the_camera_draws(self):
         cam = Camera()
         seen = set()
-        for i in range(5):
+        sizes = [(72, 36, 8, 0, 0)] * 3 + [(36, 36, 8, 6, 0)] * 2 + [(64, 36, 8, 6, 0)] * 2  # buttons, rear screen, viewfinder
+        for i, wanted in enumerate(sizes):
             entry = cam.call('test_icons', i)
             flags, length, a, b, data = cam.peek(entry, 5)
             png = bytes(cam.uc.mem_read(data, length))
@@ -803,10 +957,10 @@ class Pictures(unittest.TestCase):
                 at += 12 + size
             self.assertEqual((flags, a, b, png[:8], kinds), (0x100 if i < 3 else 0, 0, 0, b'\x89PNG\r\n\x1a\n', [b'IHDR', b'IDAT', b'IEND']))
             button = i < 3
-            self.assertEqual((width, height, depth, color, interlace), (72, 36, 8, 0, 0) if button else (36, 36, 8, 6, 0))
+            self.assertEqual((width, height, depth, color, interlace), wanted)
             self.assertEqual(len(pixels), height * (1 + width * (1 if button else 4)))
             seen.add(pixels)
-        self.assertEqual((len(seen), cam.call('test_icons', 5)), (5, 0))
+        self.assertEqual((len(seen), cam.call('test_icons', len(sizes))), (len(sizes), 0))
 
 
 class UserModes(unittest.TestCase):
@@ -851,6 +1005,367 @@ class UserModes(unittest.TestCase):
         cam.frame(0)
         self.assertEqual(cam.call('test_save_user', 1), 1)
         self.assertEqual(cam.get('cards', 4)[:2], (X20 + 1, X20 + 1))
+
+
+class Standby(unittest.TestCase):
+    """A factor chosen with a button stays through standby. The camera may keep
+    its memory while it sleeps, or load the module again. Both must work."""
+    FN1, FN2, OK = 0, 1, 12
+    KEY = {OFF: OK, X14: FN1, X20: FN2}
+    MENU, LAST, KEYS = 0x31435444, 0x314c5444, 0x314b5444
+    MINIMUM_MS = 1000  # far below the shortest standby timer
+
+    def card(self, menu=None, u1=None, u2=None):
+        card = Card()
+        card.put('TELEKEYS.CFG', self.KEYS, 1 << self.FN1, 1 << self.FN2, 1 << self.OK)
+        for name, factor in (('TELECONV.CFG', menu), ('U1\\TELECONV.CFG', u1), ('U2\\TELECONV.CFG', u2)):
+            if factor is not None:
+                card.put(name, self.MENU, factor)
+        return card
+
+    def start(self, card, dial=MODE_M):
+        cam = CardCamera(card, dial)
+        cam.live()
+        return cam
+
+    def writes(self, card):
+        return [path for kind, path in card.changes if kind == 'create']
+
+    def choose(self, cam, factor):
+        while cam.call('tele_choice') != factor:
+            cam.live(self.KEY[factor])
+
+    def test_factor_returns_after_the_module_is_loaded_again(self):
+        for menu, factor in ((None, X14), (None, X20), (OFF, X14), (OFF, X20), (X14, X20), (X14, OFF), (X20, OFF)):
+            with self.subTest(menu=menu, factor=factor):
+                card = self.card(menu)
+                saved = card.read('TELECONV.CFG')
+                cam = self.start(card)
+                self.assertEqual(cam.call('tele_choice'), menu or OFF)
+                self.choose(cam, factor)
+                self.assertEqual(cam.wait(self.MINIMUM_MS), factor)
+                for _ in range(3):  # and again after every later standby
+                    cam = self.start(card)
+                    area = (0, AREA_14, AREA_20)[factor]
+                    self.assertEqual((cam.call('tele_choice'), cam.get('encoder_area'), cam.call('z72_xpan_area')), (factor, area, area))
+                    self.assertEqual(cam.wait(self.MINIMUM_MS), factor)
+                self.assertEqual(card.read('TELECONV.CFG'), saved)  # the menu file is left alone
+                self.assertEqual(len(self.writes(card)), 1)
+
+    def test_factor_stays_when_memory_is_kept(self):
+        for asleep in (11_000, 3_600_000, 0x80000000, 0xfffffff0):
+            card = self.card(OFF)
+            cam = self.start(card)
+            cam.live(self.FN1)
+            cam.wait(self.MINIMUM_MS)
+            cam.clock = (cam.clock + asleep) & 0xffffffff
+            self.assertEqual(cam.wait(self.MINIMUM_MS), X14)
+            self.assertEqual(cam.live(self.FN2), X20)
+            self.assertEqual(cam.wait(self.MINIMUM_MS), X20)
+            self.assertEqual((len(self.writes(card)), self.start(card).call('tele_choice')), (2, X20))
+
+    def test_a_press_is_stored_soon_but_not_at_once(self):
+        for idle in (0, 1):  # live view runs one of two passes
+            card = self.card(OFF)
+            cam = self.start(card)
+            cam.live(self.FN1)
+            cam.wait(300, idle)
+            self.assertEqual(self.writes(card), [])
+            cam.wait(self.MINIMUM_MS - 300, idle)
+            self.assertEqual(self.writes(card), [card.path('TELELAST.TMP')])
+            self.assertEqual(card.leftovers(), [])
+
+    def test_only_the_gui_task_writes_after_its_live_pass(self):
+        card = self.card(OFF)
+        cam = self.start(card)
+        cam.live(self.FN1)
+        cam.clock += 60_000
+        for name in ('tele_input', 'tele_update', 'z72_user_settings_update', 'test_update'):
+            cam.call(name, 0)
+        self.assertEqual(card.changes, [])
+        cam.live()
+        self.assertEqual(len(self.writes(card)), 1)
+
+    def test_quick_presses_make_one_write(self):
+        card = self.card(OFF)
+        cam = self.start(card)
+        for _ in range(16):
+            cam.live(self.OK)
+            cam.wait(200)
+        self.assertEqual(self.writes(card), [])
+        self.assertEqual(cam.wait(60_000), X14)
+        self.assertEqual((len(self.writes(card)), self.start(card).call('tele_choice')), (1, X14))
+
+    def test_going_back_before_the_write_writes_nothing(self):
+        card = self.card(OFF)
+        cam = self.start(card)
+        cam.live(self.FN1)
+        cam.wait(self.MINIMUM_MS)
+        cam.live(self.FN2)
+        cam.live(self.FN1)
+        cam.wait(5000)
+        self.assertEqual((len(self.writes(card)), self.start(card).call('tele_choice')), (1, X14))
+
+    def test_the_dial_restores_the_saved_factor(self):
+        """Turned while awake, asleep, or off. A button never changes the files of U1 to U3."""
+        for u1, factor, dial in ((X14, X20, U1), (X20, OFF, U1), (X14, X20, MODE_M), (X20, X14, MODE_M)):
+            for other, expected in {MODE_M: OFF, U1: u1, U2: OFF}.items():
+                for turned in ('awake', 'asleep', 'reloaded'):
+                    with self.subTest(u1=u1, dial=dial, other=other, turned=turned):
+                        card = self.card(OFF, u1, OFF)
+                        before = {path: data for path, data in card.files.items() if 'TELECONV' in path}
+                        cam = self.start(card, dial)
+                        self.choose(cam, factor)
+                        cam.wait(self.MINIMUM_MS)
+                        if other == dial:  # the dial has not moved
+                            expected = factor
+                        if turned == 'reloaded':
+                            cam = self.start(card, other)
+                        else:
+                            cam.clock += 600_000 if turned == 'asleep' else 0
+                            cam.dial = other
+                            cam.live()
+                        self.assertEqual(cam.call('tele_choice'), expected)
+                        self.assertEqual(cam.wait(self.MINIMUM_MS), expected)
+                        self.assertEqual(self.start(card, other).call('tele_choice'), expected)
+                        # Back in the first position, the button factor is gone.
+                        saved = {MODE_M: OFF, U1: u1, U2: OFF}[dial]
+                        self.assertEqual(self.start(card, dial).call('tele_choice'), factor if other == dial else saved)
+                        self.assertEqual({path: data for path, data in card.files.items() if 'TELECONV' in path}, before)
+
+    def test_regular_modes_share_the_factor(self):
+        card = self.card(OFF, X20)
+        cam = self.start(card, 1)
+        cam.live(self.FN1)
+        cam.wait(self.MINIMUM_MS)
+        self.assertEqual([self.start(card, dial).call('tele_choice') for dial in (0, 1, 2, 3)], [X14] * 4)
+
+    def test_each_dial_position_wakes_with_its_own_factor(self):
+        for dial, other in itertools.product((MODE_M, U1, U2, U3), repeat=2):
+            card = self.card(OFF)
+            cam = self.start(card, dial)
+            cam.live(self.FN2)
+            cam.wait(self.MINIMUM_MS)
+            self.assertEqual(self.start(card, other).call('tele_choice'), X20 if other == dial else OFF, (dial, other))
+
+    def test_a_turn_of_the_dial_drops_a_waiting_write(self):
+        card = self.card(OFF, X20)
+        cam = self.start(card)
+        cam.live(self.FN1)
+        cam.dial = U1
+        self.assertEqual(cam.wait(5000), X20)
+        self.assertEqual(card.changes, [])
+
+    def test_there_and_back_on_the_dial_is_still_a_turn(self):
+        for written in (True, False):  # with and without time to drop the record
+            for reloaded in (False, True):
+                card = self.card(OFF, X14)
+                cam = self.start(card)
+                cam.live(self.FN2)
+                cam.wait(self.MINIMUM_MS)
+                if reloaded:
+                    cam = self.start(card)
+                self.assertEqual(cam.call('tele_choice'), X20)
+                card.broken = None if written else 'TELELAST'
+                seen = []
+                for cam.dial in (U1, MODE_M):
+                    seen.append(cam.live())
+                self.assertEqual((seen, cam.wait(5000)), ([X14, OFF], OFF), (written, reloaded))
+
+    def confirm(self, cam, factor):
+        """Pick a factor in the menu. Live view does not run there."""
+        def copy(r):
+            cam.uc.mem_write(r[0], bytes(cam.uc.mem_read(r[1], r[2])))
+            return r[0]
+        cam.native[Menu.COPY] = copy
+        title, rows, maps, events = (Menu.MAP + n for n in (0, 0x100, 0x200, 0x300))
+        cam.poke(Menu.STOCK, 1, 2, title, rows, maps, 0x70002)
+        cam.poke(maps, events)
+        cam.poke(events, 0x257, 0x1111, 0x2222, 0x3333)
+        header = cam.call('test_page')
+        cam.symbols = {**cam.symbols, 'confirm': cam.peek(cam.peek(cam.peek(header + 16)[0] + 4 * factor)[0] + 4)[0] & ~1}
+        return cam.call('confirm', 0, 0, 0, 0)
+
+    def test_a_menu_choice_wins(self):
+        for dial, name in ((MODE_M, 'TELECONV.CFG'), (U1, 'U1\\TELECONV.CFG')):
+            for saved, button, menu in itertools.product((OFF, X14, X20), repeat=3):
+                if button == saved:
+                    continue
+                for waited in (0, self.MINIMUM_MS):
+                    with self.subTest(dial=dial, saved=saved, button=button, menu=menu, waited=waited):
+                        card = self.card(saved, saved)
+                        cam = self.start(card, dial)
+                        self.choose(cam, button)
+                        cam.wait(waited)
+                        self.assertEqual((self.confirm(cam, menu), cam.call('tele_choice')), (0, menu))
+                        # The camera goes to sleep in the menu, without another live pass.
+                        self.assertEqual(struct.unpack_from('<I', card.read(name), 4)[0], menu)
+                        self.assertEqual(self.start(card, dial).call('tele_choice'), menu)
+                        self.assertEqual(cam.wait(self.MINIMUM_MS), menu)
+                        self.assertEqual(self.start(card, dial).call('tele_choice'), menu)
+
+    def test_a_menu_choice_that_cannot_be_saved_changes_nothing(self):
+        for waited in (0, self.MINIMUM_MS):
+            card = self.card(OFF)
+            cam = self.start(card)
+            cam.live(self.FN1)
+            cam.wait(waited)
+            card.locked = True
+            self.assertEqual((self.confirm(cam, X20), cam.call('tele_choice')), (1, X14))
+            card.locked = False
+            self.assertEqual(cam.wait(self.MINIMUM_MS), X14)
+            self.assertEqual(self.start(card).call('tele_choice'), X14)
+
+    def test_a_menu_choice_before_the_first_live_view_wins(self):
+        card = self.card(OFF)
+        card.put('TELELAST.CFG', self.LAST, X20 + 1)
+        cam = CardCamera(card)
+        self.assertEqual(self.confirm(cam, X14), 0)
+        self.assertEqual(cam.wait(self.MINIMUM_MS), X14)
+        self.assertEqual(self.start(card).call('tele_choice'), X14)
+
+    def test_a_menu_choice_wins_even_if_the_old_factor_cannot_be_dropped(self):
+        card = self.card(OFF, OFF)
+        card.put('TELELAST.CFG', self.LAST, X20 + 1 | 1 << 4)  # 2.0x, chosen in U1
+        card.broken = 'TELELAST'
+        cam = CardCamera(card)
+        self.assertEqual((self.confirm(cam, X14), cam.wait(5000)), (0, X14))
+        cam.dial = U1
+        self.assertEqual((cam.live(), cam.wait(5000)), (OFF, OFF))
+        self.assertEqual(len(self.writes(card)), 1 + 2 + 2)  # the menu file, then two tries for each change
+
+    def test_nothing_is_written_while_a_photo_begins(self):
+        card = self.card(OFF)
+        cam = self.start(card)
+        cam.live(self.FN1)
+        cam.clock += 60_000
+        cam.call('test_update')
+        cam.shooting(True)
+        cam.call('test_after', 0)
+        self.assertEqual(card.changes, [])
+
+    def test_nothing_is_written_at_a_bad_moment(self):
+        moments = {
+            'taking a photo': (lambda cam: cam.shooting(True), lambda cam: cam.shooting(False)),
+            'photo finished': (lambda cam: cam.notice(1, 0x041f0002), lambda cam: None),
+            'writing a photo': (lambda cam: cam.notice(0, 0x041b0090), lambda cam: None),
+            'effects': (lambda cam: cam.set('grading', 1), lambda cam: cam.set('grading', 0)),
+            'busy screen': (lambda cam: setattr(cam, 'busy', 1), lambda cam: setattr(cam, 'busy', 0)),
+            'menu or playback': (lambda cam: cam.set('live', 0), lambda cam: cam.set('live', 1)),
+            'turning off': (lambda cam: cam.poke(0xb2098508, 0x100), lambda cam: cam.poke(0xb2098508, 0))}
+        for name, (begin, end) in moments.items():
+            for idle in (0, 1):
+                with self.subTest(moment=name, idle=idle):
+                    card = self.card(OFF)
+                    cam = self.start(card)
+                    cam.live(self.FN1)
+                    for _ in range(50):
+                        begin(cam)
+                        cam.wait(1000, idle)
+                        self.assertEqual(card.changes, [])
+                    end(cam)
+                    self.assertEqual(cam.wait(DRAIN_MS + 500), X14)
+                    self.assertEqual((len(self.writes(card)), self.start(card).call('tele_choice')), (1, X14))
+
+    def test_a_card_that_cannot_be_written_is_left_alone(self):
+        for fault in ('locked', 'full'):
+            card = self.card(OFF)
+            cam = self.start(card)
+            setattr(card, fault, True)
+            cam.live(self.FN1)
+            self.assertEqual(cam.wait(120_000), X14)  # it still works
+            self.assertEqual((len(self.writes(card)), card.leftovers()), (2, []), fault)
+            setattr(card, fault, False)
+            cam.wait(120_000)
+            self.assertEqual(len(self.writes(card)), 2)
+            cam.live(self.FN2)  # the next press tries again
+            cam.wait(self.MINIMUM_MS)
+            self.assertEqual((len(self.writes(card)), self.start(card).call('tele_choice')), (3, X20), fault)
+
+    def test_the_second_try_waits_as_well(self):
+        card = self.card(OFF)
+        cam = self.start(card)
+        card.locked = True
+        begun, tries = cam.clock, []
+        cam.live(self.FN1)
+        for _ in range(30):
+            count, now = len(self.writes(card)), cam.clock
+            cam.live()
+            tries += [now - begun] * (len(self.writes(card)) - count)
+        self.assertEqual(tries, [400, 800])
+
+    def test_a_short_fault_gets_a_second_try(self):
+        card = self.card(OFF)
+        cam = self.start(card)
+        cam.live(self.FN1)
+        card.full = True
+        for _ in range(9):
+            if not self.writes(card):
+                cam.live()
+        card.full = False
+        cam.wait(self.MINIMUM_MS)
+        self.assertEqual((len(self.writes(card)), self.start(card).call('tele_choice')), (2, X14))
+
+    def test_power_lost_during_the_write(self):
+        """The next start finds the old factor or the new one, and no other."""
+        for old in (None, X14):
+            seen = set()
+            for cut in range(8):
+                card = self.card(OFF)
+                cam = self.start(card)
+                if old:
+                    self.choose(cam, old)
+                    cam.wait(self.MINIMUM_MS)
+                self.choose(cam, X20)
+                card.cut = cut
+                cam.wait(self.MINIMUM_MS)
+                card.cut = None
+                again = self.start(card)
+                seen.add(again.call('tele_choice'))
+                self.assertIn(again.call('tele_choice'), (old or OFF, X20), cut)
+                self.choose(again, X20 if again.call('tele_choice') != X20 else X14)
+                again.wait(self.MINIMUM_MS)
+                self.assertEqual(self.start(card).call('tele_choice'), again.call('tele_choice'))
+                self.assertEqual(card.leftovers(), [])
+            self.assertEqual(seen, {old or OFF, X20})
+
+    def test_an_unknown_record_counts_as_none(self):
+        good = struct.pack('<III', self.LAST, X20 + 1, ~(X20 + 1) & 0xffffffff)
+        records = {'empty': b'', 'cut': good[:8], 'long': good + bytes(8), 'other file': b'XXXX' + good[4:],
+                   'damaged': good[:4] + b'\x02' + good[5:]}
+        for word in (4, 5, 15, 0x10, 0x14, 0x41, 0x43, 0x101, 0x80000003, 0xffffffff):
+            records[hex(word)] = struct.pack('<III', self.LAST, word, ~word & 0xffffffff)
+        for name, data in records.items():
+            for menu in (OFF, X14):
+                with self.subTest(record=name, menu=menu):
+                    card = self.card(menu)
+                    card.files[card.path('TELELAST.CFG')] = data
+                    cam = self.start(card)
+                    self.assertEqual((cam.call('tele_choice'), cam.wait(5000)), (menu, menu))
+                    self.assertEqual(card.changes, [])
+                    cam.live(self.FN2)
+                    cam.wait(self.MINIMUM_MS)
+                    self.assertEqual(self.start(card).call('tele_choice'), X20)
+
+    def test_older_host_firmware_ignores_the_record(self):
+        card = self.card(OFF)
+        card.put('TELELAST.CFG', self.LAST, X20 + 1)
+        cam = CardCamera(card)
+        cam.set('host_r5', 0)
+        self.assertEqual((cam.live(), cam.wait(5000)), (OFF, OFF))
+        self.assertEqual(card.changes, [])
+
+    def test_photos_keep_their_crop_when_the_factor_returns(self):
+        card = self.card(OFF)
+        card.put('TELELAST.CFG', self.LAST, X20 + 1)
+        cam = CardCamera(card)
+        cam.shooting(True)  # the press that woke the camera also takes a photo
+        self.assertEqual((cam.live(), cam.get('encoder_area')), (X20, 0))
+        cam.shooting(False)
+        cam.wait(DRAIN_MS - 200)
+        self.assertEqual(cam.get('encoder_area'), 0)
+        cam.wait(500)
+        self.assertEqual(cam.get('encoder_area'), AREA_20)
 
 
 class Menu(unittest.TestCase):

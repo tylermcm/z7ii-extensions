@@ -65,6 +65,7 @@ int tele_save_button(u32 role,u32 button,u32 assigned)
 
 void tele_load(void)
 {
+    tele_last_load();
     u32 words[TELE_ROLES]={0};
     if (extension_settings_load_record(&button_config,words,TELE_ROLES,valid_buttons)!=TELE_ROLES) return;
     for (u32 i=0;i<TELE_ROLES;++i) __atomic_store_n(&buttons[i],words[i],__ATOMIC_RELEASE);
@@ -113,8 +114,8 @@ static u32 role_of(u32 button)
     return role;
 }
 
-/* GUI task. A busy screen delays presses without losing any. Buttons do not
- * write the card: the menu choice is the one restored at the next power-on. */
+/* GUI task. A busy screen delays presses without losing any. A press itself
+ * never writes the card, last_factor.c does that a moment later. */
 void tele_update(void)
 {
     if (!__atomic_load_n(&pending,__ATOMIC_ACQUIRE)) return;
@@ -131,13 +132,20 @@ void tele_update(void)
     }
     if (next==before) return;
     tele_apply(next);
+    tele_last_pressed(next);
     z72_photo_menu_refresh_status(&tele_menu);
+}
+
+static void after_pass(void)
+{
+    tele_zoom_update();
+    tele_last_update();
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter={
     .setup=&tele_menu,.resources=&tele_resources,.settings_profiles=tele_profiles,.f2=tele_actions,
     .photo_status_left_icon=tele_status_icon,
     .load_settings=tele_load,.observe_input=tele_input,.update_live=tele_update,
-    .after_live=tele_zoom_update,.after_live_idle=tele_zoom_update,
+    .after_live=after_pass,.after_live_idle=after_pass,
     .before_display_packet=tele_zoom_before,.after_secondary_packet=tele_zoom_after
 };

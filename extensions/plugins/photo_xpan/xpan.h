@@ -17,11 +17,13 @@ extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_
 int z72_xpan_crop_enabled(void);
 int z72_xpan_save_crop(z72_u32 enabled);
 void z72_xpan_jpeg_update(void);
+int z72_xpan_photos_finished(void); /* GUI task: no photo was taken or written for about two seconds. */
 extern __attribute__((visibility("hidden"))) const struct z72_photo_capture_events z72_xpan_photo_events;
 z72_u32 z72_xpan_capture_area(void);
 z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */
 int z72_xpan_jpeg_playback_ready(void);
 int z72_xpan_nef_xmp_ready(void);
 void z72_xpan_nef_xmp_peer(z72_u32 event,z72_u32 packet);
+extern __attribute__((visibility("hidden"))) const struct z72_diagnostics_source z72_xpan_diagnostics;
 
 #endif

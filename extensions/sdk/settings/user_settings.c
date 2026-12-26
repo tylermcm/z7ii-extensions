@@ -153,6 +153,8 @@ static void restore_pending(void)
     restore_waiting=pending;
 }
 
+u32 z72_user_settings_slot(void) { return current_slot; }
+
 static int lock(void) { return !__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE); }
 static void unlock(void) { __atomic_store_n(&busy,0,__ATOMIC_RELEASE); }
 

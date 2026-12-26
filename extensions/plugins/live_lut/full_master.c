@@ -548,6 +548,14 @@ int full_xpan_jpeg_set(uint32_t area)
     z72_slave_peer_clean(&remote->xpan_area,sizeof(remote->xpan_area));
     return 1;
 }
+
+int full_xpan_preview_status(struct z72_preview_status *out)
+{
+    if (!remote) return 0;
+    z72_slave_peer_invalidate(&remote->previews,sizeof(remote->previews));
+    *out=remote->previews;
+    return 1;
+}
 #endif
 
 #ifdef Z72_DATE_STAMP

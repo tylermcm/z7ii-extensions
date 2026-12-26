@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "teleconverter.h"
 #include "../photo_xpan/xpan.h"
+#include "display_state.h"
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
@@ -21,8 +22,9 @@ static int valid(u32 value) { return value<TELE_CHOICES; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("TELECONV",0x31435444u,valid);
 static const u32 defaults[]={TELE_OFF};
 /* Restore also runs when the slot holds the value saved before. Turning the
- * mode dial to or from U1, U2 or U3 must undo a factor chosen with a button. */
-static int restore(const u32 *words,u32 count) { (void)count; tele_apply(words[0]); return 1; }
+ * mode dial to or from U1, U2 or U3 must undo a factor chosen with a button.
+ * Only a start brings that one back. */
+static int restore(const u32 *words,u32 count) { (void)count; tele_apply(tele_last_restore(words[0])); return 1; }
 const struct extension_settings_profile tele_profiles[]={
     {.file=&config,.defaults=defaults,.count=1,.restore=restore},
     {0},
@@ -56,6 +58,7 @@ static u32 save(u32 choice)
     /* A button may have moved the current choice away from the saved one. */
     if (!extension_settings_save(&config,choice)) return 1;
     tele_apply(choice);
+    tele_last_forget();
     z72_photo_menu_refresh_status(&tele_menu);
     return 0;
 }
@@ -148,7 +151,7 @@ const struct z72_feature_setup tele_menu={
 /* Three separate roles, so Fn1 and Fn2 can each switch their own factor. */
 static u32 first_role,first_icon;
 /* The first three follow the button roles. */
-enum { MENU_1_4, MENU_2_0, MENU_CYCLE, STATUS_1_4, STATUS_2_0, ICON_COUNT };
+enum { MENU_1_4, MENU_2_0, MENU_CYCLE, STATUS_1_4, STATUS_2_0, VIEWFINDER_1_4, VIEWFINDER_2_0, ICON_COUNT };
 /* MASK marks a grayscale picture drawn in the row's color, like Nikon's own; the status icons bring their colors. */
 enum { MASK=0x100 };
 static const struct z72_icon_resource pictures[ICON_COUNT]={
@@ -156,7 +159,9 @@ static const struct z72_icon_resource pictures[ICON_COUNT]={
     [MENU_2_0]={MASK,sizeof(tele_menu_2_0),{0,0},tele_menu_2_0},
     [MENU_CYCLE]={MASK,sizeof(tele_menu_cycle),{0,0},tele_menu_cycle},
     [STATUS_1_4]={0,sizeof(tele_status_1_4),{0,0},tele_status_1_4},
-    [STATUS_2_0]={0,sizeof(tele_status_2_0),{0,0},tele_status_2_0}
+    [STATUS_2_0]={0,sizeof(tele_status_2_0),{0,0},tele_status_2_0},
+    [VIEWFINDER_1_4]={0,sizeof(tele_viewfinder_1_4),{0,0},tele_viewfinder_1_4},
+    [VIEWFINDER_2_0]={0,sizeof(tele_viewfinder_2_0),{0,0},tele_viewfinder_2_0}
 };
 _Static_assert(MENU_1_4==(int)TELE_TOGGLE_1_4 && MENU_2_0==(int)TELE_TOGGLE_2_0 && MENU_CYCLE==(int)TELE_STEP,
                "The button pictures follow the roles");
@@ -181,10 +186,14 @@ ROLE(step,TELE_STEP)
 #undef ROLE
 
 /* The crop in use, which can follow a button press by about two seconds. */
-u32 tele_status_icon(void)
+u32 tele_status_icon(u32 output)
 {
-    const u32 area=z72_xpan_area();
-    return area==Z72_VIEW_TELE_1_4 ? first_icon+STATUS_1_4 : area==Z72_VIEW_TELE_2_0 ? first_icon+STATUS_2_0 : 0;
+    const int viewfinder=output==Z72_EVF_OUTPUT;
+    switch (z72_xpan_area()) {
+    case Z72_VIEW_TELE_1_4: return first_icon+(viewfinder ? VIEWFINDER_1_4 : STATUS_1_4);
+    case Z72_VIEW_TELE_2_0: return first_icon+(viewfinder ? VIEWFINDER_2_0 : STATUS_2_0);
+    default: return 0;
+    }
 }
 
 struct z72_f2_action tele_actions[TELE_ROLES]={

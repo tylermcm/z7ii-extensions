@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 """Cases for the enlarged live view on the simulated display. Needs clang, ld.lld, unicorn and numpy.
+--changes [fit any latch pending submit retry last nothing] [0 1]: what the display shows in every refresh while the enlarged view ends or changes.
 --matrix [fit any latch pending submit retry last nothing] [0 1]: every simulated camera, or those with these rules and displays. --random N: random buttons and state changes for about 20 seconds, N is the first seed.
 --split, with any of them: each display has its own registers.
 They can run at the same time. No firmware bytes."""
 import sys; sys.dont_write_bytecode=True
 from simulated_display import *
 import random,re,time
-MODELS=('camera','width','never','resets','late'); REFUSES=('fit','any','latch','pending','submit','retry','last','')
+MODELS=('camera','width','never','resets','late','remembers','again'); REFUSES=('fit','any','latch','pending','submit','retry','last','')
 only=lambda out,*kinds: set(out)<=set(kinds)
+chosen_rules=lambda chosen: [x for x in REFUSES if (x or 'nothing') in chosen] or REFUSES
 MENU,PLAY=0xb1824f0c,0xb1828174
 def start(factor=0,d=0,model='camera',refuses='fit',**k):
     c=Cam(model,refuses,**k); c.display(d); c.live(3)
@@ -21,7 +23,7 @@ def settled(out,kind,wrong,small):
 
 if '--matrix' in sys.argv:
     chosen=sys.argv[sys.argv.index('--matrix')+1:]; displays=[int(x) for x in chosen if x in '01'] or (0,1)
-    for refuses in [x for x in REFUSES if (x or 'nothing') in chosen] or REFUSES:
+    for refuses in chosen_rules(chosen):
         most=0; dropped=0
         for model in MODELS:
             # 'late', 'never', 'width' and 'latch' are worse than the camera of the log. The others change without one wrong picture.
@@ -51,18 +53,87 @@ if '--matrix' in sys.argv:
                             assert set(out[wait+(6 if refuses=='last' else 2):])=={'still'} and clean(c,d) and not c.call('test_both') and out.count('broken')<=wrong,(refuses,model,d,f,wait,late,rare,out)
                             c.byte(PLAY,0); out=c.live(10); assert set(out[-8:])=={'scaler'},(refuses,model,out)
                 dropped+=c.dropped
-        print('B',repr(refuses or 'nothing'),'refused: both factors, off, and playback on five cameras, displays',*displays,'; at most',most,'frames late,',dropped,'dropped')
+        print('B',repr(refuses or 'nothing'),'refused: both factors, off, and playback on',len(MODELS),'cameras, displays',*displays,'; at most',most,'frames late,',dropped,'dropped')
     # the build the owner tested did not switch the scaler off first and lost the frames after 1.4x
     for refuses in ('fit','any'):
         c=start(refuses=refuses); real=c.hook; c.hook=lambda n,*a: None if n=='test_before' else real(n,*a); c.choose(1); c.live(8); c.choose(0); out=c.live(7); assert set(out)=={'scaler'} and c.behind()==7 and c.dropped==7
     print('C without the new first step the display stays at 1.4x on one old frame, as on the camera'); sys.exit()
 
+if '--changes' in sys.argv:
+    # No refresh ever shows the middle of a frame in its own size, as a small picture in the corner. The whole frame may show instead: `whole` refreshes at most.
+    chosen=sys.argv[sys.argv.index('--changes')+1:]; displays=[int(x) for x in chosen if x in '01'] or (0,1); ACTIVE,FILM=0xb181d3a4,0xb25519b8
+    def go(c,n,frames=True):
+        for i in range(n):
+            if frames and not i&1 and (c.refuses!='retry' or len(c.queue[c.d])<3): c.produce(c.d)
+            c.us+=16667; c.message(c.d); c.call('test_gui')
+    def playback(before,after,wait):
+        """Live view stops with a message that is no picture, the camera notes playback, and the photo is announced. In the log it came with the refresh after that."""
+        def run(c):
+            c.message(c.d,3); go(c,before,False); c.byte(PLAY,2); go(c,after,False)
+            # The camera has shown photos only when the scaler had been off for a refresh or more before that. It is not known whether it must be.
+            assert after<8 or not c.use[c.d][0x400]
+            c.picture(wait); go(c,wait+1,False); assert c.kind()=='still',c.seen
+            views=[a for a,b in zip(c.seen,[None]+c.seen) if a!=b]; assert c.refuses=='latch' or views in (['normal','still'],['scaler','normal','still']),(c.model,c.inside,c.d,c.seen)  # One change before the photo, not two.
+            go(c,5,False); assert set(c.seen[-5:])=={'still'}; c.byte(PLAY,0); go(c,8)
+        return run
+    def overlays(c): c.byte(PLAY,2); [(go(c,1,False),c.message(c.d,4,(1,2))) for _ in range(6)]; c.picture(0); go(c,3,False); assert c.kind()=='still'; c.byte(PLAY,0); go(c,8)
+    def menu(c): go(c,3); c.byte(MENU,1); go(c,12,False); go(c,6); c.byte(MENU,0); go(c,8)
+    def off(waits):
+        def run(c): go(c,3); c.choose(0); go(c,waits,False); go(c,8); assert set(c.seen[-6:])=={'normal'}; c.choose(1); go(c,8)
+        return run
+    def off_waiting(c):
+        """Two enlarged frames still wait when the button turns it off: the view must not jump between them."""
+        go(c,4); c.produce(c.d); c.produce(c.d); c.choose(0); c.seen.clear(); go(c,3,False); assert c.refuses=='latch' or set(c.seen)=={'normal'},c.seen
+        go(c,8); c.choose(1); go(c,8)
+    def factor(queued):
+        def run(c): go(c,3); [c.produce(c.d) for _ in range(queued)]; c.choose(3-c.get('choice')); go(c,8)
+        return run
+    def eye(order):
+        def run(c): c.switch(1-c.d,order); go(c,8); c.switch(1-c.d,order); go(c,8)
+        return run
+    def asleep(early):
+        def run(c): c.poke(ACTIVE,0) if early else None; go(c,2,False); c.message(c.d,2); c.power(0); c.us+=2000000; c.power(1); c.message(c.d,9); go(c,8)
+        return run
+    def movie(shape):
+        """The camera's movie frames use the same memory. They have another size or the same one."""
+        def run(c):
+            c.movies=True; c.poke(FILM,1); go(c,3,False); assert c.refuses=='latch' or set(c.seen)=={'normal'},c.seen; photo=c.geo[c.d]; c.geo[c.d]=dict(photo,**shape[c.d]) if shape else photo
+            go(c,12); assert set(c.seen[-6:])=={'normal'} and clean(c,c.d) and c.behind()<=1; c.geo[c.d]=photo; c.poke(FILM,0); go(c,8)
+        return run
+    def review(c): [(go(c,3,False),c.picture(w),go(c,w+6,False),go(c,7)) for w in (0,1)]; c.picture(1); go(c,8)
+    def other(c): [(c.message(c.d,3),go(c,3)) for _ in range(3)]; go(c,6)
+    def stalled(c): c.message(c.d,3); go(c,30,False); assert set(c.seen[-10:])=={'scaler'},c.seen; go(c,8)
+    def exposure(flag):
+        def run(c): c.byte(flag,1); [(c.message(c.d,3),go(c,10,False)) for _ in range(3)]; c.byte(flag,0); go(c,8)
+        return run
+    def twice(c):
+        """The same memory may be handed over twice, for route 0 and 1. The menu opens in between, so the second frame is a normal one: it must not be enlarged."""
+        c.produce(c.d); c.byte(MENU,1); c.produce(c.d,again=True)
+        for _ in range(12): go(c,1,False); assert c.refuses=='latch' or c.behind() or c.kind()=='normal',(c.refuses,c.model,c.seen)
+        c.byte(MENU,0); go(c,8)
+    def magnifier(c): c.poke(0xb202c014,1<<16); go(c,8); assert c.kind()=='normal'; c.poke(0xb202c014,0); go(c,8)
+    CASES={'playback as in the log 1':(playback(6,8,0),17),'playback as in the log 2':(playback(0,16,0),19),'playback as in the log 3':(playback(7,9,0),19),'photo at once':(playback(0,0,0),4),'slow photo':(playback(3,40,2),48),
+        'overlays before the photo':(overlays,3),'menu':(menu,20),'off':(off(0),9),'off in a long exposure':(off(12),21),'off, frames waiting':(off_waiting,12),'other factor':(factor(0),2),'other factor, frames waiting':(factor(2),2),'eye sensor 0':(eye(0),4),'eye sensor 1':(eye(1),4),'eye sensor 2':(eye(2),4),
+        'sleep':(asleep(0),4),'sleep, noted before':(asleep(1),4),'movie':(movie(None),16),'16:9 movie':(movie((dict(h=576,y0=52,y1=628),dict(h=720,y0=120,y1=840))),16),'photo review':(review,12),'other messages':(other,6),'message without new frames':(stalled,20),'messages in an exposure':(exposure(0xb1869364),4),'same memory twice':(twice,12),'magnifier':(magnifier,9)}
+    for refuses in chosen_rules(chosen):
+        most={}; refreshes=0
+        for model in ('camera','resets','remembers','again'):
+            for inside in (0,1):
+                for d in displays:
+                    for f in (1,2):
+                        for name,(run,whole) in CASES.items():
+                            c=start(f,d=d,model=model,refuses=refuses); c.inside=inside; c.seen.clear(); run(c); out=c.seen; refreshes+=len(out); n=out.count('normal'); most[name]=max(most.get(name,0),n)
+                            # 'latch' shows the small picture as before. The log contradicts it: registers read back at once what was written.
+                            assert (refuses=='latch' or 'small' not in out) and n<=whole+2*inside and out[-1]=='scaler' and out.count('broken')<=2*(refuses=='latch'),(refuses,model,inside,d,f,name,out)
+        print('W',repr(refuses or 'nothing'),'refused:',refreshes,'refreshes,','the small picture as before' if refuses=='latch' else 'never the small picture','and the whole one at most:',', '.join(f'{k} {v}' for k,v in most.items()))
+    sys.exit()
+
 if '--random' in sys.argv:
     first=int(sys.argv[sys.argv.index('--random')+1]); t0=time.time(); runs=first; refreshes=0; small=0
     while time.time()-t0<20:
-        rng=random.Random(2000+runs); model=rng.choice(MODELS); refuses=rng.choice(REFUSES); c=start(model=model,refuses=refuses,keeps=runs&1,gap=(0,0,115,170,300)[runs%5]); runs+=1; flags={}; exact=model in ('camera','resets') and refuses not in ('submit','latch','last')
+        rng=random.Random(2000+runs); model=rng.choice(MODELS); refuses=rng.choice(REFUSES); c=start(model=model,refuses=refuses,keeps=runs&1,gap=(0,0,115,170,300)[runs%5]); runs+=1; flags={}; exact=model in ('camera','resets','remembers','again') and refuses not in ('submit','latch','last')
         for ev in range(rng.randrange(8,30)):
-            k=rng.randrange(15)
+            k=rng.randrange(15); c.seen.clear()
             if k<4: c.press()
             elif k==4: c.choose(rng.randrange(3))
             elif k==5: c.display(1-c.d); c.power(1); [q.clear() for q in c.queue.values()]
@@ -79,6 +150,8 @@ if '--random' in sys.argv:
             for _ in range(rng.choice([0,1,3,12])):
                 out=c.live(1,site=rng.choice([None,None,None,2])); refreshes+=2; small+=out.count('small')
                 if exact and k not in (5,9,13): assert 'broken' not in out,(runs-1,ev,k,model,refuses,out,c.shown(),c.geo[c.d])
+            # In the cameras that can follow the log, no refresh shows the middle of a frame in its own size.
+            assert model in ('late','never','width') or refuses=='latch' or 'small' not in c.seen,(runs-1,ev,k,model,refuses,c.seen)
         for a in list(flags): c.byte(a,0)
         c.live(4); f=c.get('choice')
         if model!='never' and f: c.shape_to(); assert set(c.live(20)[-6:])=={'scaler'},(runs-1,model,refuses,c.shown(),c.trial(c.d,f))
@@ -254,5 +327,6 @@ c=Cam(known=False); c.live(3); c.choose(2); c.live(7); assert mask(c,9)==none; c
 for d in (0,1):  # xpan.c must not take the size of the crop for that of the screen
     c=start(d=d); g=c.geo[d]; b=c.banks[d]; [c.poke(b+o,v) for o,v in ((0x2110,1),(0x2200,6),(0x2204,(g['h']+g['y0']*2)<<16|g['w']),(0x132c,g['w']),(0x1328,g['h']+g['y0']*2))]; c.poke(b+0x1100,1 if d==0 else 3); assert c.call('test_scanout',4 if d else 1)==1
     for f in (1,2):
-        c.choose(f); c.live(4); assert c.call('test_scanout',4 if d else 1)==0; real=c.program; seen=[]; c.program=lambda *a: (seen.append((c.reg(d,0x400),c.call('test_scanout',4 if d else 1))),real(*a)); c.choose(0); c.message(d); c.program=real; assert seen==[(0,0)],seen; c.live(3); assert c.call('test_scanout',4 if d else 1)==1
+        c.choose(f); c.live(4); assert c.call('test_scanout',4 if d else 1)==0; real=c.program; seen=[]; c.program=lambda *a: (seen.append((c.reg(d,0x400),c.reg(d,0x204),c.call('test_scanout',4 if d else 1))),real(*a)); c.choose(0); c.message(d); c.program=real; assert seen==[(0,g['h']<<16|g['w'],1)],seen  # The whole frame, before native code runs.
+        keep=c.reg(d,0x204); c.poke(b+0x204,c.trial(d,f)['shown'][0]); assert c.call('test_scanout',4 if d else 1)==0; c.poke(b+0x204,keep); c.live(3); assert c.call('test_scanout',4 if d else 1)==1
 print('V no flash of the dark frame; it appears soon if live view cannot be enlarged')

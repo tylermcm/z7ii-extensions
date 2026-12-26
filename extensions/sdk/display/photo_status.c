@@ -12,14 +12,20 @@
 enum {
     LIVE_POOL=0xb202ce20u, LCD_ROOT=0xb202ce28u, EVF_ROOT=0xb202cfb8u,
     STATUS_SLOT=1189, STATUS_WIDGET_ID=0x2f24, /* 1189–1197, before calibration and battery. */
-    EVF_X=1084, EVF_Y=228, EVF_LEFT_X=80, SPRITE_PAINTER=0x10650bd1u,
-    LEFT_PLACE=Z72_PHOTO_STATUS_COUNT-1 /* The last place of a row moves to the left edge while an icon needs it. */
+    EVF_X=1084, EVF_Y=228, SPRITE_PAINTER=0x10650bd1u,
+    /* The black bar above the viewfinder picture ends at y 54. By photos and the drawing in Nikon's
+     * manual, the battery takes x 81-140 in it, and the power plug or the slot of a battery grip
+     * follows up to about 158. Vibration reduction starts at 246, then come the focal length, flash
+     * and release mode. Only the live view preview indicator (177-227) needs the space between them.
+     * While it is shown, our icon goes left of the battery. */
+    EVF_LEFT_X=160, EVF_LEFT_Y=10, EVF_ASIDE_X=8, PREVIEW_WIDGET=56,
+    LEFT_PLACE=Z72_PHOTO_STATUS_COUNT-1 /* The last place of a row moves to the left while an icon needs it. */
 };
 enum { STATUS_LCD, STATUS_LCD_FALLBACK, STATUS_EVF, STATUS_LAYOUTS };
-static const struct { z72_u32 root,x,y,left_x,left_y; } layouts[STATUS_LAYOUTS]={
-    {LCD_ROOT,Z72_PHOTO_STATUS_LCD_X,Z72_PHOTO_STATUS_LCD_Y,Z72_PHOTO_STATUS_LEFT_X,Z72_PHOTO_STATUS_LEFT_Y},
-    {LCD_ROOT,Z72_PHOTO_STATUS_LCD_FALLBACK_X,Z72_PHOTO_STATUS_LCD_Y,0,0}, /* The row above keeps the left icon. */
-    {EVF_ROOT,EVF_X,EVF_Y,EVF_LEFT_X,EVF_Y}
+static const struct { z72_u32 root,x,y,left_x,left_y,left_width; } layouts[STATUS_LAYOUTS]={
+    {LCD_ROOT,Z72_PHOTO_STATUS_LCD_X,Z72_PHOTO_STATUS_LCD_Y,Z72_PHOTO_STATUS_LEFT_X,Z72_PHOTO_STATUS_LEFT_Y,Z72_PHOTO_STATUS_SIZE},
+    {LCD_ROOT,Z72_PHOTO_STATUS_LCD_FALLBACK_X,Z72_PHOTO_STATUS_LCD_Y,0,0,0}, /* The row above keeps the left icon. */
+    {EVF_ROOT,EVF_X,EVF_Y,EVF_LEFT_X,EVF_LEFT_Y,Z72_PHOTO_STATUS_BAR_WIDTH}
 };
 
 /* The native live GUI owns and frees these objects. Revalidate each slot
@@ -33,6 +39,7 @@ static const struct z72_inline_site status_draw_site={
     .site=0x10637c60u,.original=0xfdaff64cu,.continuation=0x21004a12u,.island=0x100ffeb0u
 };
 static z72_u32 last_page,repaint_passes;
+static int indicator_cut; /* Kept until a stock redraw, because drawing can be interrupted. */
 static volatile z72_u32 invalidated;
 enum { REPAINT_PASSES=8u };
 
@@ -100,6 +107,13 @@ static z72_u32 draw_live_status(z72_u32 root,z72_u32 abort_draw)
     return CALL(0x104847c3u,z72_u32,z72_u32,z72_u32)(root,abort_draw);
 }
 
+static int control_visible(z72_u32 control,z72_u32 root)
+{
+    if (!BYTE(control+1)) return 0;
+    z72_u32 object=WORD(control+0x24);
+    return ram_range(object,0x4c) && WORD(object+0x48)==root && WORD(object+0x28);
+}
+
 static int stock_status_visible(void)
 {
     /* These are the only C 1.70 LCD controls that can occupy the row under i.
@@ -108,22 +122,31 @@ static int stock_status_visible(void)
         {0xb181e59cu,5}, {0xb181f8dcu,2}, {0xb1820894u,3}
     };
     for (z72_u32 i=0;i<sizeof(rows)/sizeof(rows[0]);++i)
-        for (z72_u32 j=0;j<rows[i].count;++j) {
-            z72_u32 control=rows[i].controls+48*j;
-            if (!BYTE(control+1)) continue;
-            z72_u32 object=WORD(control+0x24);
-            if (ram_range(object,0x4c) && WORD(object+0x48)==LCD_ROOT && WORD(object+0x28)) return 1;
-        }
+        for (z72_u32 j=0;j<rows[i].count;++j)
+            if (control_visible(rows[i].controls+48*j,LCD_ROOT)) return 1;
     return 0;
 }
 
-static void place_sprite(z72_u32 object,z72_u32 top_left)
+/* Shown for custom setting d9 while live view does not preview the exposure. */
+static int preview_indicator_visible(void)
 {
-    WORD(object+0x98)=WORD(object+0x10)=top_left;
-    WORD(object+0x9c)=WORD(object+0x14)=top_left+Z72_PHOTO_STATUS_SIZE*0x10001u;
+    const z72_u32 descriptor=WORD(0x1094aa24u+4*PREVIEW_WIDGET);
+    if (!ram_range(descriptor,0x30)) return 0;
+    const z72_u32 controls=WORD(descriptor+0x2c),count=BYTE(descriptor+0x28);
+    if (!ram_range(controls,48*count)) return 0;
+    for (z72_u32 i=0;i<count;++i)
+        if (control_visible(controls+48*i,EVF_ROOT)) return 1;
+    return 0;
 }
 
-static z72_u32 create_sprite(z72_u32 pool,z72_u32 root,z72_u32 slot,z72_u32 icon,z72_u32 top_left)
+/* The box must have the size of the bitmap. */
+static void place_sprite(z72_u32 object,z72_u32 top_left,z72_u32 width)
+{
+    WORD(object+0x98)=WORD(object+0x10)=top_left;
+    WORD(object+0x9c)=WORD(object+0x14)=top_left+(width|(Z72_PHOTO_STATUS_SIZE<<16));
+}
+
+static z72_u32 create_sprite(z72_u32 pool,z72_u32 root,z72_u32 slot,z72_u32 icon,z72_u32 top_left,z72_u32 width)
 {
     z72_u32 object=CALL(0x10634623u,z72_u32,z72_u32,z72_u32,z72_u32)(pool,0,slot);
     if (!object) return 0;
@@ -131,7 +154,7 @@ static z72_u32 create_sprite(z72_u32 pool,z72_u32 root,z72_u32 slot,z72_u32 icon
     HALF(object+4)=2;
     WORD(object+8)=icon;
     WORD(object+0xc)=0; /* Native atlas bitmap. */
-    place_sprite(object,top_left);
+    place_sprite(object,top_left,width);
     WORD(object+0x34)=WORD(object+0x3c)=2; /* Direct RGBA foreground and backdrop. */
     WORD(object+0x38)=0xffffffffu;
     WORD(object+0x40)=0; /* Clear the old bitmap before drawing its RGBA asset. */
@@ -143,19 +166,22 @@ static z72_u32 create_sprite(z72_u32 pool,z72_u32 root,z72_u32 slot,z72_u32 icon
 
 static z72_u32 update_row(z72_u32 layout,z72_u32 pool,z72_u32 slots,const z72_u32 *icons,z72_u32 left,int repaint)
 {
+    const int aside=left && layout==STATUS_EVF && preview_indicator_visible();
+    const z72_u32 left_x=aside ? (z72_u32)EVF_ASIDE_X : layouts[layout].left_x;
     z72_u32 root=layouts[layout].root,dirty=0;
     for (z72_u32 i=0;i<Z72_PHOTO_STATUS_COUNT;++i) {
         z72_u32 slot=STATUS_SLOT+layout*Z72_PHOTO_STATUS_COUNT+i;
         z72_u32 bit=1u<<(slot-STATUS_SLOT);
         const int at_left=left && i==LEFT_PLACE;
         z72_u32 object=WORD(slots+4*slot),icon=at_left ? left : icons ? icons[i] : 0;
-        const z72_u32 top_left=at_left ? layouts[layout].left_x|(layouts[layout].left_y<<16) :
+        const z72_u32 width=at_left ? layouts[layout].left_width : (z72_u32)Z72_PHOTO_STATUS_SIZE;
+        const z72_u32 top_left=at_left ? left_x|(layouts[layout].left_y<<16) :
             (layouts[layout].x+(Z72_PHOTO_STATUS_COUNT-1-i)*Z72_PHOTO_STATUS_STEP)|(layouts[layout].y<<16);
         if (object && !owns_sprite(layout,i,object)) {
             retry_slots&=~bit;
             continue;
         }
-        if (!object && icon) status_objects[layout][i]=object=create_sprite(pool,root,slot,icon,top_left);
+        if (!object && icon) status_objects[layout][i]=object=create_sprite(pool,root,slot,icon,top_left,width);
         if (!object) {
             retry_slots&=~bit;
             continue;
@@ -163,7 +189,7 @@ static z72_u32 update_row(z72_u32 layout,z72_u32 pool,z72_u32 slots,const z72_u3
         if (icon && WORD(object+0x98)!=top_left) {
             /* Give the native painter one pass to clear the old place. */
             if (WORD(object+0x28) || WORD(object+0x44)) icon=0;
-            else place_sprite(object,top_left);
+            else place_sprite(object,top_left,width);
         }
         if (icon && WORD(object+8)!=icon)
             CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(object,icon,0);
@@ -185,6 +211,14 @@ static z72_u32 uncovered(z72_u32 slots,z72_u32 dirty)
     return (dirty&bit) && (WORD(object+0x98)&0xffffu)==Z72_PHOTO_STATUS_LEFT_X ? dirty&~bit : dirty;
 }
 
+/* The preview indicator can appear while our icon is still in its place. Clearing the icon then cuts the indicator. */
+static int covers_preview_indicator(z72_u32 slots)
+{
+    const z72_u32 slot=STATUS_EVF*Z72_PHOTO_STATUS_COUNT+LEFT_PLACE,object=WORD(slots+4*(STATUS_SLOT+slot));
+    return owns_sprite(STATUS_EVF,LEFT_PLACE,object) && (WORD(object+0x98)&0xffffu)==EVF_LEFT_X &&
+        (WORD(object+0x28) || (retry_slots>>slot)&1u) && preview_indicator_visible();
+}
+
 void z72_live_status_update(z72_u32 output_before)
 {
     z72_u32 output=live_status_output();
@@ -199,7 +233,7 @@ void z72_live_status_update(z72_u32 output_before)
     if (status_mode_visible(mode)) {
         for (z72_u32 i=0;i<Z72_FEATURE_COUNT && !movie_layout && !left;++i) {
             const struct z72_feature *feature=z72_feature_registry[i];
-            if (feature->photo_status_left_icon) left=feature->photo_status_left_icon();
+            if (feature->photo_status_left_icon) left=feature->photo_status_left_icon(output);
         }
         for (z72_u32 i=0;i<Z72_FEATURE_COUNT && count<Z72_PHOTO_STATUS_COUNT-!!left;++i) {
             const struct z72_feature *feature=z72_feature_registry[i];
@@ -225,7 +259,9 @@ void z72_live_status_update(z72_u32 output_before)
     if (repaint_passes) --repaint_passes;
     z72_u32 dirty,restore_stock=0;
     if (evf) {
+        indicator_cut|=covers_preview_indicator(slots);
         dirty=update_row(STATUS_EVF,pool,slots,icons,left,repaint);
+        restore_stock=indicator_cut && (dirty>>(STATUS_EVF*Z72_PHOTO_STATUS_COUNT+LEFT_PLACE))&1u;
     } else {
         int landscape=orientation==Z72_LCD_LANDSCAPE || orientation==Z72_LCD_INVERTED;
         if (landscape && stock_status_visible()) {
@@ -246,6 +282,9 @@ void z72_live_status_update(z72_u32 output_before)
         (!movie_layout || CALL(0x10528e91u,z72_u32,void)())) {
         CALL(0x105218bbu,void,void)();
         retry_slots&=~dirty;
-        if (restore_stock) CALL(0x10554cf9u,void,void)();
+        if (restore_stock) {
+            indicator_cut=0;
+            CALL(0x10554cf9u,void,void)();
+        }
     }
 }

@@ -124,7 +124,9 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
-    z72_u32 (*photo_status_left_icon)(void); /* The same, at the left edge. One feature at a time. */
+    /* The same, on the left. One feature at a time. Its bitmap is 36 x 36 pixels for the
+     * rear screen, but Z72_PHOTO_STATUS_BAR_WIDTH x 36 for the viewfinder (Z72_EVF_OUTPUT). */
+    z72_u32 (*photo_status_left_icon)(z72_u32 output);
     int (*reset_custom)(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
     z72_u32 (*movie_status_icon)(void);
     const struct extension_settings_profile *settings_profiles; /* File-terminated list for native U modes. */

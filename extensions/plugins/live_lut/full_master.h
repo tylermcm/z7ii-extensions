@@ -26,6 +26,8 @@ uint32_t full_master_grain_settings(void);
 int full_master_grain_install(void);
 #ifdef Z72_PHOTO_XPAN
 int full_xpan_jpeg_set(uint32_t area);
+struct z72_preview_status;
+int full_xpan_preview_status(struct z72_preview_status *out);
 #endif
 int full_master_grain_worker(unsigned index);
 int full_master_grain_busy(void);

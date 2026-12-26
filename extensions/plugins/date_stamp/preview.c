@@ -1,17 +1,21 @@
 /* SPDX-License-Identifier: MIT */
 #include "stamp.h"
 #include "../../sdk/abi/slave_peer.h"
+#include "../photo_xpan/preview_crop.h"
 
 typedef uint32_t u32;
 
 #ifdef Z72_STAMP_SLAVE
-static u32 preview(u32 request)
+static u32 encode(u32 request)
 {
     u32 (*native)(u32)=(void *)0x1012e28fu;
     struct stamp_style style;
     if (!z72_stamp_slave_snapshot(&style)) return native(request);
     return z72_stamp_encode_previews(request,native,&style);
 }
+
+/* Crop first: the date belongs on the picture that is kept. */
+static u32 preview(u32 request) { return z72_xpan_encode_previews(request,encode); }
 
 void z72_stamp_slave_preview_install(void)
 {
@@ -37,12 +41,14 @@ static __attribute__((naked)) u32 native_preview(u32 request)
     __asm__ volatile("push {r4,lr}\n mov r4,r0\n ldr.w pc, 1f\n .p2align 2\n1: .word 0x102c807b");
 }
 
-static u32 preview(u32 request)
+static u32 encode(u32 request)
 {
     struct stamp_style style;
     if (!z72_stamp_master_snapshot(&style)) return native_preview(request);
     return z72_stamp_encode_previews(request,native_preview,&style);
 }
+
+static u32 preview(u32 request) { return z72_xpan_encode_previews(request,encode); }
 
 int z72_stamp_master_preview_install(void)
 {
