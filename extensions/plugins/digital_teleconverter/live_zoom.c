@@ -661,7 +661,8 @@ void tele_zoom_update(void)
         trying=0;
         started=0;
         dark=LOAD(refreshed[d]);
-        STORE(failed[d],0);
+        /* A display that could not enlarge keeps the dark frame until it can. */
+        if (LOAD(state.views[d].confirmed)==step) STORE(failed[d],0);
     } else if (trying-started>START_MS || trying>NO_FRAMES_MS) STORE(failed[d],1);
     /* Until its first frame, the counts are those of an earlier choice. */
     if (LOAD(made_for[d])!=LOAD(wanted)) {

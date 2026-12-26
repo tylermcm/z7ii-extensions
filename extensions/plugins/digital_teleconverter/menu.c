@@ -149,10 +149,12 @@ const struct z72_feature_setup tele_menu={
 static u32 first_role,first_icon;
 /* The first three follow the button roles. */
 enum { MENU_1_4, MENU_2_0, MENU_CYCLE, STATUS_1_4, STATUS_2_0, ICON_COUNT };
+/* MASK marks a grayscale picture drawn in the row's color, like Nikon's own; the status icons bring their colors. */
+enum { MASK=0x100 };
 static const struct z72_icon_resource pictures[ICON_COUNT]={
-    [MENU_1_4]={0,sizeof(tele_menu_1_4),{0,0},tele_menu_1_4},
-    [MENU_2_0]={0,sizeof(tele_menu_2_0),{0,0},tele_menu_2_0},
-    [MENU_CYCLE]={0,sizeof(tele_menu_cycle),{0,0},tele_menu_cycle},
+    [MENU_1_4]={MASK,sizeof(tele_menu_1_4),{0,0},tele_menu_1_4},
+    [MENU_2_0]={MASK,sizeof(tele_menu_2_0),{0,0},tele_menu_2_0},
+    [MENU_CYCLE]={MASK,sizeof(tele_menu_cycle),{0,0},tele_menu_cycle},
     [STATUS_1_4]={0,sizeof(tele_status_1_4),{0,0},tele_status_1_4},
     [STATUS_2_0]={0,sizeof(tele_status_2_0),{0,0},tele_status_2_0}
 };

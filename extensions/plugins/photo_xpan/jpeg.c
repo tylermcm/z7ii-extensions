@@ -74,7 +74,9 @@ void z72_xpan_jpeg_update(void)
 
     z72_u32 packed=0;
     const z72_u32 capture=z72_xpan_capture_area();
-    if (area || capture>=Z72_VIEW_COUNT) {
+    /* A teleconverter crop counts from the moment it is in use, not from the
+     * button press, or the frame would be drawn again for nothing. */
+    if (capture>=Z72_VIEW_COUNT || (z72_xpan_crop_enabled() && z72_xpan_selection())) {
         const struct z72_crop_source *source=z72_crop_image_area(z72_photo_property(0x169eu));
         if (source) packed=source->width|((z72_u32)source->height<<16);
     }

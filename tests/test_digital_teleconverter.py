@@ -724,6 +724,30 @@ class Overlay(unittest.TestCase):
             shaded = cam.call('tele_choice') == OFF, cam.call('tele_choice') == X20  # leaving, coming back
             self.assertEqual(self.press(cam, button), ['clear', 'refresh'] * any(shaded))
 
+    def test_a_waiting_crop_does_not_redraw_a_saved_shape(self):
+        """A press right after a photo: nothing changes on screen before the crop does."""
+        for shape in range(1, 8):
+            with self.subTest(shape=shape):
+                cam = self.camera(shape)
+                cam.notice(0, 0x041b0090)
+                self.assertEqual(self.press(cam, self.OK), [])
+                self.assertEqual((cam.call('tele_choice'), cam.call('z72_xpan_area')), (X14, shape))
+                cam.quiet()
+                self.settle(cam)
+                self.assertEqual((cam.call('z72_xpan_area'), self.redraws), (AREA_14, ['clear', 'refresh']))
+
+    def test_a_display_without_enlarging_keeps_the_dark_frame(self):
+        cam = self.camera()
+        self.press(cam, self.FN1)
+        self.settle(cam, 80)
+        for button in (self.FN2, self.FN1):
+            self.assertEqual(self.press(cam, button), ['clear', 'refresh'])
+            self.redraws.clear()
+            for _ in range(80):
+                self.settle(cam, 1)
+                self.assertEqual(cam.call('tele_zoom_running'), 0)
+            self.assertEqual(self.redraws, [])
+
     def test_the_dark_frame_still_appears_when_enlarging_fails(self):
         cam = self.camera()
         self.assertEqual(self.press(cam, self.FN1), [])
@@ -777,7 +801,7 @@ class Pictures(unittest.TestCase):
                 if kind == b'IDAT':
                     pixels = zlib.decompress(png[at + 8:at + 8 + size])
                 at += 12 + size
-            self.assertEqual((flags, a, b, png[:8], kinds), (0, 0, 0, b'\x89PNG\r\n\x1a\n', [b'IHDR', b'IDAT', b'IEND']))
+            self.assertEqual((flags, a, b, png[:8], kinds), (0x100 if i < 3 else 0, 0, 0, b'\x89PNG\r\n\x1a\n', [b'IHDR', b'IDAT', b'IEND']))
             button = i < 3
             self.assertEqual((width, height, depth, color, interlace), (72, 36, 8, 0, 0) if button else (36, 36, 8, 6, 0))
             self.assertEqual(len(pixels), height * (1 + width * (1 if button else 4)))
