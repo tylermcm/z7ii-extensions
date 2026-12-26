@@ -76,7 +76,7 @@ z72_u32 test_trap_focus(z72_u32 options) { return trap_detection_enabled(options
 #include "f2_menu.h"
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_f2_controls;
 const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_f2_controls};
-z72_u32 saves,save_ok=1,armed,pre_capture,stored[3],stored_count,geometry,bird_area;
+z72_u32 saves,save_ok=1,armed,pre_capture,stored[16],stored_count,geometry,bird_area;
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; if (!save_ok) return 0; ++saves; return 1; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
@@ -137,13 +137,16 @@ extern __attribute__((visibility("hidden"))) const struct z72_f2_action z72_fn_a
 int test_stock_role(z72_u32 button,z72_u32 binding) { return z72_fn_action.save(button,binding); }
 int af_hold_save(z72_u32,z72_u32); z72_u32 af_hold_target(z72_u32); void af_hold_load(void);
 int test_bind(z72_u32 button,z72_u32 target) { return af_hold_save(button,target); }
+int af_cycle_save(z72_u32,z72_u32); int af_shortcut_save(z72_u32,z72_u32);
+int test_cycle(z72_u32 button,z72_u32 areas) { return af_cycle_save(button,areas); }
+int test_fixed(z72_u32 button,z72_u32 area) { return af_shortcut_save(button,area); }
 z72_u32 test_bound(z72_u32 button) { return af_hold_target(button); }
 /* As after power-on or a U-mode change: the saved bird area waits to resume. */
 int test_bird_saved(z72_u32 area) { return z72_bird_af.settings_profiles[0].restore(&area,1); }
 int test_tracking_saved(z72_u32 on) { return z72_subject_tracking.settings_profiles[0].restore(&on,1); }
 ''',
 }
-EXPORTS = ('test_start', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
+EXPORTS = ('test_start', 'test_cycle', 'test_fixed', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
            'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_remaining', 'trap_button_afon', 'ended_by_key', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
            'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
@@ -774,6 +777,41 @@ class Hold(unittest.TestCase):
         self.assertEqual(cam.area(), AUTO_PEOPLE)
         cam.shooting(2)
         self.rest(cam, SINGLE)
+
+    def test_tap_just_before_a_hold(self):
+        """Both presses may wait for the same pass of the GUI task. The tap comes first."""
+        cycle = sum(1 << (area - 1) for area in (SINGLE, WIDE_S, WIDE_L, AUTO))
+        for role, value, home in (('test_cycle', cycle, WIDE_S), ('test_fixed', WIDE_L, WIDE_L)):
+            for passes in range(4):
+                cam = Camera()
+                cam.poke(0x11824624 + 28 * (WIDE_L - 1), 1)  # the area has a name
+                self.assertEqual(cam.call(role, FN2, value), 1)
+                cam.press(FN2)
+                cam.release(FN2)
+                cam.steps(passes)
+                cam.press(FN1)
+                cam.steps(6)
+                self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True), (role, passes))
+                cam.release(FN1)
+                cam.steps(6)
+                self.assertEqual((cam.area(), cam.down), (home, False), (role, passes))
+
+    def test_tap_during_a_burst_after_a_hold(self):
+        """The next area counts from the photographer's own one, not from the borrowed one."""
+        cam = Camera()
+        self.assertEqual(cam.call('test_cycle', FN2, sum(1 << (area - 1) for area in (SINGLE, WIDE_S, WIDE_L, AUTO))), 1)
+        cam.press(FN1)
+        cam.steps(4)
+        cam.shooting(8)
+        cam.release(FN1)
+        cam.steps(3)
+        cam.press(FN2)
+        cam.release(FN2)
+        cam.steps(3)
+        self.assertEqual(cam.area(), AUTO_PEOPLE)
+        cam.shooting(2)
+        cam.steps(6)
+        self.assertEqual((cam.area(), cam.down), (WIDE_S, False))
 
     def test_focus_mode_change_during_a_hold(self):
         for home, before, after, expected in ((PINPOINT, AF_S, AF_C, SINGLE), (DYNAMIC, AF_C, AF_S, SINGLE),

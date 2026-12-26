@@ -25,6 +25,7 @@ void af_hold_raw(z72_u32 packet); /* Physical keys. */
 void af_hold_input(z72_u32 packet); /* Input task. */
 void af_hold_update(void); /* GUI task. */
 int af_hold_down(void);
+int af_hold_starting(void);
 int af_hold_wants_focus(void); /* Read by the AF-ON engine in trap_focus. */
 extern __attribute__((visibility("hidden"))) struct z72_f2_action af_hold_action;
 extern __attribute__((visibility("hidden"))) const struct z72_diagnostics_source af_hold_diagnostics;

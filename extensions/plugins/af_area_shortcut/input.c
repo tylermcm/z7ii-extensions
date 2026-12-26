@@ -46,12 +46,23 @@ static void af_shortcut_input(z72_u32 packet)
             __atomic_fetch_add(&pending[i],1u,__ATOMIC_RELEASE);
 }
 
+static int af_shortcut_waiting(void)
+{
+    for (u32 i=0;i<Z72_F2_BUTTONS;++i)
+        if (__atomic_load_n(&pending[i],__ATOMIC_ACQUIRE)) return 1;
+    return 0;
+}
+
 /* Called on the existing GUI task before its native snapshot/layout pass.
  * Rendering congestion may defer a request; leaving photo live view cancels
  * it, so a menu, playback or movie transition cannot apply a stale shortcut. */
 static void af_shortcut_update(void)
 {
-    af_hold_update();
+    /* A tap from before the hold comes first: it changes the photographer's
+     * own area, not the one that the hold borrows. */
+    if (!af_hold_starting() || !af_shortcut_waiting()) af_hold_update();
+    /* After a hold, for example during a burst, a tap waits for that area. */
+    if (z72_f2_photo_context() && z72_photo_af_borrowed() && !af_hold_down()) return;
     for (u32 i=0;i<Z72_F2_BUTTONS;++i) {
         u32 presses=__atomic_load_n(&pending[i],__ATOMIC_RELAXED);
         if (!presses) continue;

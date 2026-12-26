@@ -103,7 +103,7 @@ static struct forced {
     u32 shown,left;             /* Number of our frame on display, and of the one the scaler was given up for. */
     u32 waiting,since,refreshes; /* For another picture. */
     u32 paused;
-    u32 stay,stay_since;        /* Number of our frame that stays whole after a message that is no picture. */
+    u32 stay,stay_since;        /* The latest frame at a message that is no picture: ours stay whole up to it. */
     struct sent whole;          /* The frame that this file shows whole, without the scaler. No address: none. */
 } forced[2];
 static struct { u32 seen,when,count; } still[ZOOM_DISPLAYS]; /* The latest still picture that was announced. */
@@ -112,6 +112,7 @@ static struct { u32 seen,when,count; } still[ZOOM_DISPLAYS]; /* The latest still
  * other times than it switches the displays. */
 static u32 awake,awake_display;         /* The registers, and the display that they belonged to. */
 static u32 missed[ZOOM_DISPLAYS];       /* Refreshes in a row in which our scaler could not be set. */
+static u32 plain[ZOOM_DISPLAYS];        /* Number of the latest normal frame seen on display. */
 static u32 unseen[ZOOM_DISPLAYS];       /* The registers could not be read, or no picture was on display. */
 
 const struct zoom_log *tele_zoom_log(void) { return &state; }
@@ -549,7 +550,9 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
 {
     if (channel!=Z72_DISPLAY_SECONDARY || !ram((u32)message,24)) return;
     const u32 command=((const volatile u32 *)message)[4],to=display_for(command);
-    const int picture=zoom_picture_command(command),list=picture ? list_of(message) : UNKNOWN;
+    const int picture=zoom_picture_command(command);
+    /* Before the first enlarged frame, do not even look at the lists. */
+    const int list=picture && (LOAD(sent_count[ZOOM_LCD]) || LOAD(sent_count[ZOOM_EVF])) ? list_of(message) : UNKNOWN;
     /* This only reads the message, so it does not depend on the registers. */
     if (LOAD(sent_count[to]) && list==STILL) {
         still[to].count=LOAD(sent_count[to]);
@@ -588,7 +591,8 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
     show_whole(bank);
     /* Playback and menus change the view once, not twice. */
     if (!often && !exposing()) {
-        forced[s].stay=forced[s].shown;
+        /* Frames that still wait for the display, too. */
+        forced[s].stay=LOAD(sent_count[forced[s].display]);
         forced[s].stay_since=clock_ms();
     }
     ++state.views[d].paused;
@@ -655,7 +659,13 @@ void tele_zoom_after(u32 command,u32 result)
         ++view->unknown;
     }
     if (!number || !frame.ratio || !frame.step) {
+        if (number) plain[d]=number;
         if (forced[s].on) release(bank);
+        return;
+    }
+    /* A newer normal frame in the same memory was not taken after all. Do not go back to ours. */
+    if (!forced[s].on && plain[d] && (int)(number-plain[d])<0) {
+        if (WORD(plane_register(bank))==frame.address) show_whole(bank);
         return;
     }
     /* In both cases the whole frame is the right picture, so do not wait. */
@@ -678,7 +688,8 @@ void tele_zoom_after(u32 command,u32 result)
         ++view->left;
         return;
     }
-    if (forced[s].on==OURS && number==forced[s].stay && (!zoomable() || clock_ms()-forced[s].stay_since<STAY_MS)) {
+    if (forced[s].on==OURS && forced[s].stay && (int)(number-forced[s].stay)<=0 && !exposing() &&
+        (!zoomable() || clock_ms()-forced[s].stay_since<STAY_MS)) {
         if (WORD(plane_register(bank))==frame.address) show_whole(bank);
         return;
     }

@@ -31,6 +31,13 @@ static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
 static u32 button_of(u32 word) { return (word>>BUTTON_SHIFT)&BUTTON_MASK; }
 int af_hold_down(void) { return (LOAD(press)&DOWN)!=0; }
 
+/* A press whose area and focusing are still to come. */
+int af_hold_starting(void)
+{
+    const u32 word=LOAD(press);
+    return (word&DOWN) && LOAD(focusing)!=word && !z72_photo_af_borrowed();
+}
+
 static void let_go(u32 word)
 {
     __atomic_compare_exchange_n(&press,&word,word&~DOWN,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
