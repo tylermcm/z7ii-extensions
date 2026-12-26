@@ -1,8 +1,8 @@
 # 数码增距 / Digital teleconverter
 
-> 已在 Z 7II 实机验证（v0.44.0，宿主固件 r5）：后背屏和取景器放大取景，1.4x、2.0x 和关闭之间切换流畅，图标位置正确，待机后保留倍率，回放显示裁切后的画面。与 v0.45.0 合并后的版本尚未在相机上测试。内嵌预览的裁切改用 v0.45.0 的方式，同时拍摄 RAW + JPEG 时的预览裁切是新加入的，也有待实机确认。
+> 已在 Z 7II 实机验证（v0.44.0 和 v0.45.0，宿主固件 r5）：后背屏和取景器放大取景，1.4x、2.0x 和关闭之间切换流畅，图标位置正确，待机后保留倍率，只拍 RAW、只拍 JPEG 和同时拍摄 RAW + JPEG 时，回放均显示裁切后的画面。
 
-> Verified on a Z 7II (v0.44.0, host firmware r5): the rear screen and the viewfinder enlarge live view, switching between Off, 1.4x, and 2.0x is smooth, the icons are in the right place, the factor stays on after standby, and playback shows the cropped picture. The version merged with v0.45.0 has not been tested on a camera yet. It crops the embedded previews the way v0.45.0 does. Cropped previews with RAW + JPEG are new and still need a check on the camera.
+> Verified on a Z 7II (v0.44.0 and v0.45.0, host firmware r5): the rear screen and the viewfinder enlarge live view, switching between Off, 1.4x, and 2.0x is smooth, the icons are in the right place, the factor stays on after standby, and playback shows the cropped picture for RAW, JPEG, and RAW + JPEG.
 
 **照片拍摄菜单 → 数码增距**可选**关闭、1.4x、2.0x**，把照片裁切到画面中央，视角接近使用更长焦距的镜头。
 
