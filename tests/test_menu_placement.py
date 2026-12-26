@@ -415,6 +415,24 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
         self.assertEqual(self.read(header+16)[0],patched_maps)
 
+    def test_child_back_patch_covers_rows_added_to_the_same_list_later(self):
+        """The viewfinder and the monitor display list share a header with 4 and 7 rows."""
+        header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x400
+        self.write(header,0,0,0,0,maps,0x40004)
+        for row in range(7):
+            self.write(maps+4*row,events+0x200*row)
+            for i in range(16): self.write(events+0x200*row+16*i,0x31a if i==15 else 0x1000+i,row,0,0x430)
+            self.write(events+0x200*row,0x256,0,0,0x431)
+        def patched(rows):
+            table=[self.read(p) for p in range(self.read(header+16)[0],self.read(header+16)[0]+4*rows,4)]
+            return [self.read(p[0],4) if p[0] else None for p in table],[self.read(p[0]+16,2) if p[0] else None for p in table]
+        for rows in (4,7,4,7):
+            self.write(header+20,rows<<16|rows)
+            self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+            self.assertEqual(patched(rows),([(0x256,0x100007,0,0x430)]*rows,[(0x1001,row) for row in range(rows)]))
+        self.write(header+20,0x90009)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),0)
+
     def test_child_back_patch_accepts_a_row_map_with_one_appended_event(self):
         # Composition reference appends one event: 0x31a is the 17th entry.
         header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x200

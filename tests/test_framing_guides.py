@@ -59,6 +59,14 @@ void z72_graphics_native(volatile z72_u32 *m)
     for (int i=0;i<4;++i) native_rect[i]=r[i];
     ++native_calls; m[6]=0x77;
 }
+z72_u32 chained,deferred;
+int z72_graphics_draw_content_after(z72_u32 (*handler)(volatile z72_u32 *),volatile z72_u32 *m)
+{
+    chained+=handler==grid_guide_draw;
+    deferred+=m[3]==(z72_u32)z72_graphics_defer_completion;
+    z72_graphics_native(m);
+    return 0;
+}
 void z72_graphics_defer_completion(z72_u32 c,z72_u32 r) { (void)c; (void)r; }
 int grid_menu_prepare(void) { return 1; }
 void grid_menu_publish(void) {}
@@ -136,6 +144,7 @@ class FramingGuideTests(unittest.TestCase):
         self.uc.mem_write(BASE, bytes(code))
         self.uc.mem_write(0x10500000, b'\x70\x47' * 0x100000)   # every native entry: bx lr
         self.write_exports()
+        self.lcd = False
         self.log, self.state = [], {0x1100: 0x1401, 0x1104: 0x2001, 0x1111: 0x1702, 0x1112: 0x1800,
                                     0x1131: 1, 'width': 0x3f800000, 'paint': 0x55, 'scissor': [10, 20, 30, 40]}
         self.uc.hook_add(UC_HOOK_CODE, self.native, begin=0x10500000, end=0x106fffff)
@@ -170,7 +179,12 @@ class FramingGuideTests(unittest.TestCase):
         result = 0
         s = self.state
         if a == CONTEXT_FN: result = CONTEXT
-        elif a == SIZE_FN: result = 0
+        elif a == SIZE_FN:
+            result = 0xb2a03000 if self.lcd else 0
+            uc.mem_write(0xb2a03000, struct.pack('<2H', 720, 480))
+        elif a == 0x1056a091:                            # canvas -> its number
+            result = 1; uc.mem_write(r[3], struct.pack('<I', 3))
+        elif a == 0x1056a0db: result = 3                 # the active one
         elif name == 'vgGeti': result = s.get(r[0], 0)
         elif name == 'vgSeti': s[r[0]] = r[1]
         elif name == 'vgGetf': result = s['width']
@@ -284,6 +298,8 @@ class FramingGuideTests(unittest.TestCase):
         before = dict((k, v) for k, v in self.state.items() if not isinstance(k, str))
         self.assertEqual(self.live_clear((100, 50, 200, 100)), 1)
         self.assertEqual(self.read(self.symbol('native_calls'))[0], 1)
+        # The clear goes on to the handlers after the guide (Viewfinder area), once.
+        self.assertEqual((self.read(self.symbol('chained'))[0], self.read(self.symbol('deferred'))[0]), (1, 1))
         self.assertEqual(self.read(self.symbol('native_rect'), 4), (100, 50, 200, 100))
         names = [e[0] for e in self.log]
         self.assertIn('vgDrawPath', names)
@@ -333,6 +349,29 @@ class FramingGuideTests(unittest.TestCase):
         self.assertEqual(self.live_clear((0, 0, 720, 480)), 1)   # page follows d13
         self.assertEqual(self.live_clear((0, 0, 100, 100), target=1), 0)   # scratch: full clears only
         self.assertEqual(self.live_clear((0, 0, 720, 480), target=1), 1)
+
+    def test_guide_returns_after_a_silent_erase_also_below_the_dark_frame(self):
+        canvas, shade, line = 0xbd200000, 0x81010101, 0xc0808080
+        self.uc.mem_map(0xbd200000, 0x200000)
+        self.uc.mem_map(0xb2000000, 0x100000)
+        self.op(3); self.op(0, 8)
+        self.lcd = True                                  # both sizes and the canvas are known
+        self.write(0xb181d384, canvas)
+        self.uc.mem_write(0xb1808bd0, struct.pack('<H', 1))
+        for _ in range(25): self.op(5)
+        self.live_clear((0, 0, 720, 480))
+        anchors = self.read(self.symbol('anchors'), self.read(self.symbol('anchor_count'))[0]) if self.op(2, 8) else ()
+        self.assertGreater(len(anchors), 3)
+        kicks = lambda: self.read(self.symbol('grid_guide_kicks'))[0]
+        def paint(*pixels):
+            for i, at in enumerate(anchors): self.write(canvas+4*at, pixels[i % len(pixels)])
+        for erased in ((0,), (shade,), (0, shade)):
+            paint(line); self.op(5); before = kicks()
+            for seen in ((line, shade), (shade, 0, line)):
+                paint(*seen); self.op(5); self.assertEqual(kicks(), before)
+            paint(*erased); self.op(5); self.op(5)
+            self.assertEqual(kicks(), before+1, erased)  # one request, then Nikon clears
+            self.live_clear((0, 0, 720, 480))
 
     def test_line_style_never_draws_and_reset_clears_guide(self):
         self.op(3); self.op(0, 3); self.op(5)

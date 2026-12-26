@@ -16,6 +16,7 @@
 #include "graphics.h"
 #include "lcd_orientation.h"
 #include "f2_menu.h"
+#include "../photo_xpan/xpan.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -267,7 +268,9 @@ static u32 clear_and_stroke(volatile u32 *message,const u32 *rect,u32 style,u32 
         }
     }
     u32 local[7]={message[0],message[1],message[2],(u32)z72_graphics_defer_completion,message[4],message[5],0};
-    z72_graphics_native(local);
+    /* The dark frame of Viewfinder area comes later in the list and needs every
+     * clear. It goes below the guide. */
+    z72_graphics_draw_content_after(grid_guide_draw,local);
     if (count) {
         CALL(VG_SETIV,void,u32,u32,const void *)(VG_SCISSOR_RECTS,count*4,clipped);
         if (!enabled) seti(VG_SCISSORING,1);
@@ -330,14 +333,18 @@ static int active_osd(u32 canvas)
 }
 
 /* 1 if every anchor of the shown guide is transparent, 0 if any is not,
- * -1 if the layer cannot be read. */
+ * -1 if the layer cannot be read. The dark frame of Viewfinder area alone does
+ * not count: it is back right after Nikon blanks the layer, without the guide. */
 static int anchors_erased(void)
 {
     u32 canvas=WORD(LCD_OSD);
     if ((canvas&3u) || canvas<0xbd200000u || canvas>0xd0000000u-LCD_W*LCD_H*4 ||
         !anchor_count || !active_osd(canvas)) return -1;
     const volatile u32 *pixels=(const volatile u32 *)canvas;
-    for (u32 i=0;i<anchor_count;++i) if (pixels[anchors[i]]>>24) return 0;
+    for (u32 i=0;i<anchor_count;++i) {
+        const u32 pixel=pixels[anchors[i]];
+        if ((pixel>>24) && pixel!=Z72_XPAN_SHADE) return 0;
+    }
     return 1;
 }
 

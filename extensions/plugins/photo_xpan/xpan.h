@@ -4,6 +4,8 @@
 #include "aspect.h"
 #include "features.h"
 
+enum { Z72_XPAN_SHADE=0x81010101u }; /* The dark frame on the display overlay. */
+
 z72_u32 z72_xpan_area(void);
 int z72_xpan_save(z72_u32 value);
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_xpan_menu;

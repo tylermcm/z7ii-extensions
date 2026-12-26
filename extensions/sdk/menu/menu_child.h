@@ -9,7 +9,8 @@
  * event (Composition reference). */
 enum { Z72_CHILD_EVENTS=ROTATION_EVENTS+4 };
 struct z72_menu_back_patch {
-    const z72_u32 *header;
+    const z72_u32 *header,*source; /* The list, and its own row maps. */
+    z72_u32 rows;                  /* Rows copied so far. */
     z72_u32 maps[8],events[8][Z72_CHILD_EVENTS][4];
 };
 static inline z72_u32 z72_menu_child_events(const z72_u32 (*events)[4])
@@ -20,13 +21,15 @@ static inline z72_u32 z72_menu_child_events(const z72_u32 (*events)[4])
 static inline int z72_menu_patch_back_events(struct z72_menu_back_patch *patch,const z72_u32 *header,
                                            z72_menu_callback back,int every_leave)
 {
-    if (patch->header==header) return 1;
-    z72_u32 count=header[5]&0xffff;
-    const z72_u32 *maps=(const z72_u32 *)header[4];
-    if (!count || count>8 || patch->header) return 0;
-    for (z72_u32 row=0;row<count;++row)
+    const z72_u32 count=header[5]&0xffff;
+    if (!count || count>8 || (patch->header && patch->header!=header)) return 0;
+    /* One list can be opened with more rows later (monitor and viewfinder displays). */
+    const z72_u32 first=patch->rows;
+    const z72_u32 *maps=patch->header ? patch->source : (const z72_u32 *)header[4];
+    if (count<=first) return 1;
+    for (z72_u32 row=first;row<count;++row)
         if (!z72_menu_child_events((const z72_u32 (*)[4])maps[row])) return 0;
-    for (z72_u32 row=0;row<count;++row) {
+    for (z72_u32 row=first;row<count;++row) {
         const z72_u32 (*events)[4]=(const z72_u32 (*)[4])maps[row];
         const z72_u32 n=z72_menu_child_events(events);
         for (z72_u32 i=0;i<n;++i) {
@@ -38,7 +41,7 @@ static inline int z72_menu_patch_back_events(struct z72_menu_back_patch *patch,c
         }
         patch->maps[row]=(z72_u32)patch->events[row];
     }
-    patch->header=header;
+    patch->header=header; patch->source=maps; patch->rows=count;
     __asm__ volatile("dmb sy" ::: "memory");
     ((z72_u32 *)header)[4]=(z72_u32)patch->maps;
     return 1;
