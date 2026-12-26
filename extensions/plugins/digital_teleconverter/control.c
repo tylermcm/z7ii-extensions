@@ -136,6 +136,7 @@ void tele_update(void)
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter={
     .setup=&tele_menu,.resources=&tele_resources,.settings_profiles=tele_profiles,.f2=tele_actions,
+    .photo_status_left_icon=tele_status_icon,
     .load_settings=tele_load,.observe_input=tele_input,.update_live=tele_update,
     .after_live=tele_zoom_update,.after_live_idle=tele_zoom_update,
     .before_display_packet=tele_zoom_before,.after_secondary_packet=tele_zoom_after

@@ -164,6 +164,11 @@ enum placement relocate_live(struct z72_lcd_box *box)
         box->y=128;
         return NORMAL;
     }
+    if (z72_photo_status_left_box(*box)) {
+        /* DLY takes the matching place in portrait. Move between it and the silent photography icon. */
+        box->x=7; box->y=372;
+        return NORMAL;
+    }
     /* This icon extends below the stock top strip. Give it a separate row
      * below the left-edge status indicators so it cannot cover the shutter. */
     if (live_corner_icon(*box)) {

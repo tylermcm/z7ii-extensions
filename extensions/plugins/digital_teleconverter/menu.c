@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 #include "teleconverter.h"
+#include "../photo_xpan/xpan.h"
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
+#include "icons.h"
 
 typedef z72_u32 u32;
 enum { TITLE, NAME_1_4, NAME_2_0, HELP, LABEL_COUNT };
@@ -144,7 +146,18 @@ const struct z72_feature_setup tele_menu={
 };
 
 /* Three separate roles, so Fn1 and Fn2 can each switch their own factor. */
-static u32 first_role;
+static u32 first_role,first_icon;
+/* The first three follow the button roles. */
+enum { MENU_1_4, MENU_2_0, MENU_CYCLE, STATUS_1_4, STATUS_2_0, ICON_COUNT };
+static const struct z72_icon_resource pictures[ICON_COUNT]={
+    [MENU_1_4]={0,sizeof(tele_menu_1_4),{0,0},tele_menu_1_4},
+    [MENU_2_0]={0,sizeof(tele_menu_2_0),{0,0},tele_menu_2_0},
+    [MENU_CYCLE]={0,sizeof(tele_menu_cycle),{0,0},tele_menu_cycle},
+    [STATUS_1_4]={0,sizeof(tele_status_1_4),{0,0},tele_status_1_4},
+    [STATUS_2_0]={0,sizeof(tele_status_2_0),{0,0},tele_status_2_0}
+};
+_Static_assert(MENU_1_4==(int)TELE_TOGGLE_1_4 && MENU_2_0==(int)TELE_TOGGLE_2_0 && MENU_CYCLE==(int)TELE_STEP,
+               "The button pictures follow the roles");
 static const unsigned short *role_name(u32 language,u32 role)
 {
     static const unsigned short *const names[][TELE_ROLES]={
@@ -158,28 +171,37 @@ static const unsigned short *role_name(u32 language,u32 role)
 #define ROLE(prefix,role) \
 static u32 prefix##_target(u32 button) { return tele_button(role,button); } \
 static int prefix##_save(u32 button,u32 assigned) { return tele_save_button(role,button,assigned); } \
-static u32 prefix##_name(u32 assigned) { (void)assigned; return first_role+role; }
+static u32 prefix##_name(u32 assigned) { (void)assigned; return first_role+role; } \
+static u32 prefix##_icon(u32 assigned) { (void)assigned; return first_icon+MENU_1_4+role; }
 ROLE(low,TELE_TOGGLE_1_4)
 ROLE(high,TELE_TOGGLE_2_0)
 ROLE(step,TELE_STEP)
 #undef ROLE
 
-static u32 icon(u32 assigned) { (void)assigned; return Z72_VALUE_ON; }
+/* The crop in use, which can follow a button press by about two seconds. */
+u32 tele_status_icon(void)
+{
+    const u32 area=z72_xpan_area();
+    return area==Z72_VIEW_TELE_1_4 ? first_icon+STATUS_1_4 : area==Z72_VIEW_TELE_2_0 ? first_icon+STATUS_2_0 : 0;
+}
+
 struct z72_f2_action tele_actions[TELE_ROLES]={
-    [TELE_TOGGLE_1_4]={.target=low_target,.save=low_save,.icon=icon,.name=low_name,.next=&tele_actions[TELE_TOGGLE_2_0]},
-    [TELE_TOGGLE_2_0]={.target=high_target,.save=high_save,.icon=icon,.name=high_name,.next=&tele_actions[TELE_STEP]},
-    [TELE_STEP]={.target=step_target,.save=step_save,.icon=icon,.name=step_name}
+    [TELE_TOGGLE_1_4]={.target=low_target,.save=low_save,.icon=low_icon,.name=low_name,.next=&tele_actions[TELE_TOGGLE_2_0]},
+    [TELE_TOGGLE_2_0]={.target=high_target,.save=high_save,.icon=high_icon,.name=high_name,.next=&tele_actions[TELE_STEP]},
+    [TELE_STEP]={.target=step_target,.save=step_save,.icon=step_icon,.name=step_name}
 };
 
 static void bind(u32 label_id,u32 icon_id)
 {
     enum { NO_BUTTON=1u<<31 };
-    (void)icon_id;
     first_role=label_id;
+    first_icon=icon_id;
     for (u32 role=0;role<TELE_ROLES;++role) {
         tele_actions[role].title=label_id+role;
         /* Zero offers the role on every button. Older hosts cannot crop. */
         tele_actions[role].buttons=tele_supported() ? 0u : NO_BUTTON;
     }
 }
-const struct z72_menu_resources tele_resources={.labels=TELE_ROLES,.label=role_name,.bind=bind};
+const struct z72_menu_resources tele_resources={
+    .labels=TELE_ROLES,.icons=ICON_COUNT,.label=role_name,.images=pictures,.bind=bind
+};

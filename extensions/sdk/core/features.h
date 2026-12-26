@@ -113,6 +113,7 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
+    z72_u32 (*photo_status_left_icon)(void); /* The same, at the left edge. One feature at a time. */
     z72_u32 (*movie_status_icon)(void);
     const struct extension_settings_profile *settings_profiles; /* File-terminated list for native U modes. */
 };

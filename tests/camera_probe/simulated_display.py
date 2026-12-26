@@ -47,7 +47,7 @@ char text[262144]; z72_u32 used,choice,capture_area,live_source;
 void z72_diagnostics_text(struct z72_diagnostic_log *l,const char *k,const char *v){(void)l; while(*k) text[used++]=*k++; text[used++]='='; while(*v) text[used++]=*v++; text[used++]='\\r'; text[used++]='\\n';}
 void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v){(void)l; char b[12],*d=b+11; *d=0; do *--d='0'+v%10; while(v/=10); z72_diagnostics_text(l,k,d);}
 z72_u32 tele_choice(void){return choice;} z72_u32 z72_xpan_capture_area(void){return capture_area;} z72_u32 z72_xpan_live_source(void){return live_source;}
-int z72_xpan_jpeg_update(void){return 0;}
+void z72_xpan_jpeg_update(void){}
 int extension_settings_select(struct extension_settings_file *s){(void)s;return -1;} int extension_settings_save(const struct extension_settings_file *s,z72_u32 v){(void)s;(void)v;return 1;}
 void z72_photo_menu_refresh_status(const struct z72_feature_setup *s){(void)s;}
 const struct z72_feature_setup z72_xpan_menu={0}; const struct z72_photo_capture_events;

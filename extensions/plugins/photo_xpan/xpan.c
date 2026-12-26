@@ -35,7 +35,7 @@ static const struct z72_inline_site osd_clear_site={
 /* Only the graphics task records canvases. The GUI's full clear owns its
  * buffer until its next submission and does not change these records. */
 static struct backdrop backdrops[2][2];
-static u32 selected,activation,redraw_pending;
+static u32 selected,activation;
 static u32 restore_area;
 static int valid(u32 value) { return value<Z72_VIEW_COUNT; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("XPANVIEW",0x314e5058u,valid);
@@ -194,9 +194,14 @@ static __attribute__((target("hwdiv"))) void bands(const struct viewport *view,u
 }
 
 /* An enlarged live view shows the crop itself and needs no shade. */
+static u32 shaded_area(u32 area)
+{
+    return area>=Z72_VIEW_COUNT && tele_zoom_running() ? Z72_VIEW_ORIGINAL : area;
+}
+
 static void frame(const struct viewport *view,u32 size,u32 area,struct rect mask[MASK_BANDS])
 {
-    if (area<Z72_VIEW_COUNT || !tele_zoom_running()) bands(view,size,area,mask);
+    if (shaded_area(area)!=Z72_VIEW_ORIGINAL) bands(view,size,area,mask);
     else for (u32 i=0;i<MASK_BANDS;++i) mask[i]=(struct rect){0};
 }
 
@@ -462,21 +467,14 @@ static void update_teleconverter(void)
     /* Cropped pictures need a visible frame. Install its display hook first. */
     if (request && (!z72_settled_output() || !z72_xpan_photo_live() || !prepare_display())) return;
     __atomic_store_n(&teleconverter,request,__ATOMIC_RELEASE);
-    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
 }
 
 static void update(void)
 {
+    /* The shade of the last redraw. Later clears repeat it without another one. */
+    static u32 drawn_area,drawn_source;
     update_teleconverter();
-    static int enlarged;
-    const int running=tele_zoom_running();
-    if (running!=enlarged) {
-        enlarged=running;
-        __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
-    }
-    if (z72_xpan_jpeg_update())
-        __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
-    if (!restore_area && !__atomic_load_n(&redraw_pending,__ATOMIC_ACQUIRE)) return;
+    z72_xpan_jpeg_update();
     const u32 output=z72_settled_output();
     if (!output || !z72_xpan_photo_live()) return;
     if (restore_area) {
@@ -486,9 +484,12 @@ static void update(void)
         }
         __atomic_store_n(&selected,restore_area,__ATOMIC_RELEASE);
         restore_area=Z72_VIEW_ORIGINAL;
-        __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
         z72_photo_menu_refresh_status(&z72_xpan_menu);
     }
+    /* A redraw makes every control blink. An enlarged live view has no shade,
+     * so switching the teleconverter usually needs none. */
+    const u32 area=shaded_area(z72_xpan_area()),source=area ? z72_xpan_live_source() : 0;
+    if (area==drawn_area && source==drawn_source) return;
     /* Without its task, the stock clear takes the direct renderer path and
      * never dispatches the command through the extension's graphics hook. */
     if (!HALF(GRAPHICS_TASK_ID) || CALL(0x106316d5u,u32,void)()!=output ||
@@ -496,10 +497,12 @@ static void update(void)
     u32 size=0;
     if (!active_canvas(&size) || !valid_size(size)) return;
     struct viewport view;
-    if (z72_xpan_area()!=Z72_VIEW_ORIGINAL && !viewport(output,size,&view)) return;
+    if (area!=Z72_VIEW_ORIGINAL && !viewport(output,size,&view)) return;
     /* A mode change gets one redraw. Output and geometry changes are handled
      * by the native clear messages. Let the native GUI present its own OSD. */
-    if (z72_settled_output()!=output || !__atomic_exchange_n(&redraw_pending,0,__ATOMIC_ACQ_REL)) return;
+    if (z72_settled_output()!=output) return;
+    drawn_area=area;
+    drawn_source=source;
     const u32 whole[7]={0,0,(u16)size,size>>16,0,0,0};
     CALL(0x105a9669u,void,const u32 *)(whole);
     if (z72_settled_output()==output) CALL(0x10554cf9u,void,void)();
@@ -512,7 +515,6 @@ int z72_xpan_save(u32 value)
     if ((value && !prepare_display()) || !extension_settings_save(&config,value)) return 0;
     restore_area=Z72_VIEW_ORIGINAL;
     __atomic_store_n(&selected,value,__ATOMIC_RELEASE);
-    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
     return 1;
 }
 
@@ -524,7 +526,6 @@ int z72_xpan_save_crop(u32 enabled)
     if (enabled==(u32)z72_xpan_crop_enabled()) return 1;
     if (!extension_settings_save(&crop_config,enabled)) return 0;
     __atomic_store_n(&crop_enabled,enabled,__ATOMIC_RELEASE);
-    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
     return 1;
 }
 

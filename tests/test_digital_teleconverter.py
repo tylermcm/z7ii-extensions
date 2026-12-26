@@ -11,6 +11,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import zlib
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP,
                                UC_CPU_ARM_CORTEX_A15)
@@ -53,13 +54,9 @@ void test_bands(u32 w,u32 h,u32 area,struct rect *mask)
 { struct viewport v={0,packed(w,h),packed(w,h)}; bands(&v,packed(w,h),area,mask); }
 '''
 STUBS = r'''#include "../plugins/digital_teleconverter/teleconverter.h"
-#include "../plugins/digital_teleconverter/live_zoom.h"
-/* The enlarged live view is a test of its own. */
-int tele_zoom_running(void) { return 0; }
-int tele_zoom_cropped(z72_u32 size) { (void)size; return 0; }
-void tele_zoom_update(void) {}
-void tele_zoom_before(enum z72_display_channel c,void *m) { (void)c; (void)m; }
-void tele_zoom_after(z72_u32 c,z72_u32 r) { (void)c; (void)r; }
+/* The display itself is a test of its own, so its calls are never hooked here. */
+z72_u32 z72_inline_call_install_verified(const z72_u32 *site,z72_u32 target);
+z72_u32 z72_inline_call_install_verified(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 0; }
 #include "host_version.h"
 #include "photo_menu.h"
 #include "extension_settings_internal.h"
@@ -119,11 +116,12 @@ void z72_photo_menu_refresh_status(const struct z72_feature_setup *s) { (void)s;
 const struct z72_feature_setup z72_xpan_menu={0};
 z72_u32 opened;
 static z72_u32 opener(const z72_u32 *header,const z72_u32 *callbacks) { (void)callbacks; opened=(z72_u32)header; return 7; }
-void test_bind(void) { tele_resources.bind(100,0); }
+void test_bind(void) { tele_resources.bind(100,500); }
+z72_u32 test_icons(z72_u32 i) { return i<tele_resources.icons ? (z72_u32)&tele_resources.images[i] : 0; }
 z72_u32 test_role(z72_u32 role,z72_u32 what)
 {
     const struct z72_f2_action *a=&tele_actions[role];
-    return what==0 ? a->title : what==1 ? a->name(1) : what==2 ? a->buttons : (z72_u32)(a->next ? a->next-tele_actions : 99);
+    return what==0 ? a->title : what==1 ? a->name(1) : what==2 ? a->buttons : what==4 ? a->icon(1) : (z72_u32)(a->next ? a->next-tele_actions : 99);
 }
 z72_u32 test_page(void) { return (z72_u32)tele_menu.bind_page(200,(z72_open_setup_choice)opener).header; }
 z72_u32 test_open(void) { return tele_menu.open(0,0,0,0); }
@@ -155,6 +153,7 @@ class Camera:
             objects = []
             units = {'crop': CROP, 'nef': NEF, 'user': USER, 'xpan': XPAN, 'stubs': STUBS,
                      'jpeg': '#include "../plugins/photo_xpan/jpeg.c"\n',
+                     'zoom': '#include "../plugins/digital_teleconverter/live_zoom.c"\n',
                      'menu': '#include "../plugins/digital_teleconverter/menu.c"\n',
                      'control': '#include "host_version.h"\nenum z72_host_revision test_host(void);\n'
                                 '#define z72_host_detect test_host\n#include "../plugins/digital_teleconverter/control.c"\n'}
@@ -172,7 +171,8 @@ class Camera:
                               'test_shape', 'test_bands', 'tele_load', 'tele_input', 'tele_apply', 'tele_choice', 'tele_button',
                               'tele_save_button', 'z72_xpan_area', 'z72_xpan_selection', 'z72_xpan_capture_area', 'z72_xpan_live_source', 'saves', 'saved_choice', 'opened',
                               'cards', 'grading', 'z72_user_settings_load', 'z72_user_settings_update', 'test_save_user',
-                              'z72_xpan_photo_events', 'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible')),
+                              'z72_xpan_photo_events', 'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible',
+                              'tele_zoom_update', 'tele_zoom_running', 'tele_status_icon', 'test_icons')),
                             *objects, '-o', str(elf)], check=True)
             data = elf.read_bytes()
         offset, sections = struct.unpack_from('<I', data, 0x20)[0], []
@@ -241,6 +241,7 @@ class Camera:
         self.set('pressed', 0)
         self.call('tele_update')
         self.call('test_update')
+        self.call('tele_zoom_update')
 
     def crop(self, area, size):
         if not self.call('test_crop', area, *size, WORK):
@@ -660,6 +661,128 @@ class Frame(unittest.TestCase):
                     self.assertAlmostEqual((bottom[1] - top[3]) / view[1], h / size[1], delta=0.005)
                     self.assertAlmostEqual(left[2] - left[0], view[0] - right[0], delta=1)
                     self.assertAlmostEqual(top[3], view[1] - bottom[1], delta=1)
+
+
+class Overlay(unittest.TestCase):
+    """A redraw of the whole overlay makes every control blink, so it needs a reason."""
+    CLEAR, REFRESH, CANVAS, TABLE = 0x105a9669, 0x10554cf9, 0xc1000000, 0xb2d80000
+    FN1, FN2, OK = 0, 1, 12
+
+    def camera(self, area=0):
+        cam = Camera()
+        self.redraws = []
+        cam.native.update({self.CLEAR & ~1: lambda r: self.redraws.append('clear') or 0,
+                           self.REFRESH & ~1: lambda r: self.redraws.append('refresh') or 0,
+                           0x106316d4: lambda r: 1, 0x1056a0da: lambda r: 1, 0x1062e288: lambda r: 0})
+        cam.poke(0xb1808bd0, 1)               # graphics task
+        cam.poke(0xb1808bf0, self.TABLE)      # its canvases: number 1 is the 720 x 480 overlay
+        cam.poke(self.TABLE + 24, self.CANVAS, 0, 720 << 16, 480, 0, 0)
+        cam.poke(0xb181d384, self.CANVAS)
+        cam.poke(0xb23cd1d0, 0, 480 << 16 | 720)  # grid rectangle
+        for role, button in ((ROLE_14, self.FN1), (ROLE_20, self.FN2), (ROLE_CYCLE, self.OK)):
+            cam.bind(role, button)
+        cam.call('test_bind')
+        cam.call('test_shape', area, 0)
+        self.settle(cam)
+        self.redraws.clear()
+        return cam
+
+    def settle(self, cam, passes=5):
+        for _ in range(passes):
+            cam.frame()
+            cam.clock = (cam.clock + 16) & 0xffffffff
+
+    def press(self, cam, button):
+        self.redraws.clear()
+        cam.frame(button)
+        self.settle(cam)
+        return self.redraws
+
+    def test_switching_an_enlarged_view_redraws_nothing(self):
+        cam = self.camera()
+        for button, factor in ((self.OK, X14), (self.OK, X20), (self.OK, OFF), (self.FN1, X14), (self.FN2, X20),
+                               (self.FN1, X14), (self.FN1, OFF), (self.FN2, X20), (self.FN2, OFF)):
+            self.assertEqual(self.press(cam, button), [], (button, factor))
+            self.assertEqual((cam.call('tele_choice'), cam.call('tele_zoom_running')), (factor, factor != OFF))
+
+    def test_view_keeps_its_factor_until_the_photos_are_finished(self):
+        cam = self.camera()
+        self.press(cam, self.FN1)
+        for button, choice, area in ((self.FN2, X20, AREA_20), (self.FN2, OFF, 0)):
+            before = cam.call('z72_xpan_capture_area')
+            cam.notice(0, 0x041b0090)
+            self.assertEqual(self.press(cam, button), [])
+            self.assertEqual((cam.call('tele_choice'), cam.call('z72_xpan_area')), (choice, before))
+            self.assertEqual((cam.call('tele_zoom_running'), cam.call('tele_status_icon')), (1, 503 + before - AREA_14))
+            cam.quiet()
+            self.settle(cam)
+            self.assertEqual((self.redraws, cam.call('z72_xpan_area')), ([], area))
+
+    def test_a_saved_shape_needs_one_redraw_each_way(self):
+        cam = self.camera(AREA_SQUARE)
+        for button in (self.OK, self.OK, self.OK, self.OK):
+            shaded = cam.call('tele_choice') == OFF, cam.call('tele_choice') == X20  # leaving, coming back
+            self.assertEqual(self.press(cam, button), ['clear', 'refresh'] * any(shaded))
+
+    def test_the_dark_frame_still_appears_when_enlarging_fails(self):
+        cam = self.camera()
+        self.assertEqual(self.press(cam, self.FN1), [])
+        for _ in range(80):  # live view never sends an enlarged frame
+            self.settle(cam, 1)
+        self.assertEqual((cam.call('tele_zoom_running'), self.redraws), (0, ['clear', 'refresh']))
+        self.assertEqual(self.press(cam, self.FN1), ['clear', 'refresh'])
+        self.assertEqual(cam.call('z72_xpan_area'), 0)
+
+    def test_a_busy_display_only_delays_the_redraw(self):
+        cam = self.camera(AREA_SQUARE)
+        cam.bind(ROLE_14, self.FN1)
+        cam.call('tele_apply', X14)
+        cam.busy = 1
+        self.settle(cam)
+        self.assertEqual(self.redraws, [])
+        cam.busy = 0
+        self.settle(cam)
+        self.assertEqual(self.redraws, ['clear', 'refresh'])
+
+    def test_indicator(self):
+        cam = self.camera()
+        icons = {OFF: 0, X14: 503, X20: 504}
+        for button in (self.FN1, self.FN2, self.FN2, self.OK, self.OK, self.OK):
+            self.press(cam, button)
+            self.assertEqual(cam.call('tele_status_icon'), icons[cam.call('tele_choice')])
+        cam.image_area = 8  # 1:1 is never cropped
+        self.press(cam, self.FN1)
+        self.assertEqual((cam.call('tele_choice'), cam.call('tele_status_icon')), (X14, 0))
+
+
+class Pictures(unittest.TestCase):
+    def test_each_role_has_its_own_picture(self):
+        cam = Camera()
+        cam.call('test_bind')
+        self.assertEqual([cam.call('test_role', role, 4) for role in (ROLE_14, ROLE_20, ROLE_CYCLE)], [500, 501, 502])
+
+    def test_format_is_the_one_the_camera_draws(self):
+        cam = Camera()
+        seen = set()
+        for i in range(5):
+            entry = cam.call('test_icons', i)
+            flags, length, a, b, data = cam.peek(entry, 5)
+            png = bytes(cam.uc.mem_read(data, length))
+            width, height, depth, color, _, _, interlace = struct.unpack('>IIBBBBB', png[16:29])
+            kinds, at = [], 8
+            while at < length:
+                size, kind = struct.unpack_from('>I4s', png, at)
+                self.assertEqual(zlib.crc32(png[at + 4:at + 8 + size]), struct.unpack_from('>I', png, at + 8 + size)[0])
+                kinds.append(kind)
+                if kind == b'IDAT':
+                    pixels = zlib.decompress(png[at + 8:at + 8 + size])
+                at += 12 + size
+            self.assertEqual((flags, a, b, png[:8], kinds), (0, 0, 0, b'\x89PNG\r\n\x1a\n', [b'IHDR', b'IDAT', b'IEND']))
+            button = i < 3
+            self.assertEqual((width, height, depth, color, interlace), (72, 36, 8, 0, 0) if button else (36, 36, 8, 6, 0))
+            self.assertEqual(len(pixels), height * (1 + width * (1 if button else 4)))
+            seen.add(pixels)
+        self.assertEqual((len(seen), cam.call('test_icons', 5)), (5, 0))
 
 
 class UserModes(unittest.TestCase):

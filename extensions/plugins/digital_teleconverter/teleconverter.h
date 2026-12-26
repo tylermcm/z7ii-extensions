@@ -12,6 +12,7 @@ int tele_supported(void); /* Cropping needs the second processor, so host r5. */
 z72_u32 tele_choice(void);
 void tele_apply(z72_u32 choice);
 z72_u32 tele_button(z72_u32 role,z72_u32 button);
+z72_u32 tele_status_icon(void); /* Bound picture for live view, or zero. */
 int tele_save_button(z72_u32 role,z72_u32 button,z72_u32 assigned);
 
 void tele_load(void);

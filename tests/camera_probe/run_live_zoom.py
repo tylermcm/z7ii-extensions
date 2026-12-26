@@ -179,6 +179,11 @@ for wait in (6,10,16,24):  # live view takes a while to come back
     c=start(1); c.byte(MENU,1); tick(c,4,gui=False); tick(c,60,False,False); c.byte(MENU,0)
     for i in range(wait): tick(c,1,False); assert c.call('test_running')
     for i in range(6): tick(c,1); assert c.call('test_running')
+for refuses in REFUSES:  # pressed while photos are still being processed: the crop follows later
+    for f,g in ((1,2),(2,1),(1,0),(2,0)):
+        c=start(f,refuses=refuses); step=c.shown()['num']; c.set('choice',g); out=tick(c,60); assert set(out)=={'scaler'} and c.shown()['num']==step and c.call('test_running'),(refuses,f,g,out)
+        c.choose(g); out=tick(c,20); assert set(out[6:])=={'scaler' if g else 'normal'} and (not g or c.shown()['num']!=step),(refuses,f,g,out)
+print('S the enlarged view stays until the crop itself changes')
 print('S still pictures during live view, a factor chosen in the dark, and a slow return of live view')
 # boxes: a point of the native picture lands on the same detail
 rng=random.Random(5)
@@ -214,8 +219,8 @@ for d in (0,1):
         for a,on in ((0xb202c014,1<<16),(MENU,1)):
             keep=c.peek(a&~3); c.poke(a&~3,on<<8*(a&3)); c.live(20); c.poke(a&~3,keep)
             for i in range(12): assert mask(c,7+f)==none; c.live(1)
-        # the crop of the earlier factor stays in use until the photos are finished
-        c.apply(3-f); c.set('capture_area',7+f); c.call('test_gui'); assert none[0] not in mask(c,7+f); c.live(3); assert none[0] not in mask(c,7+f) and c.kind()=='normal'; c.set('capture_area',10-f); assert mask(c,10-f)==none; c.live(4); assert mask(c,10-f)==none and c.kind()=='scaler'
+        # the crop of the earlier factor stays in use, and enlarged, until the photos are finished
+        c.apply(3-f); c.set('capture_area',7+f); c.call('test_gui'); assert mask(c,7+f)==none; c.live(3); assert mask(c,7+f)==none and c.kind()=='scaler'; c.set('capture_area',10-f); assert mask(c,10-f)==none; c.live(4); assert mask(c,10-f)==none and c.kind()=='scaler'
 c=Cam(known=False); c.live(3); c.choose(2); c.live(7); assert mask(c,9)==none; c.live(3); assert none[0] not in mask(c,9); assert mask(c,1)!=none
 for d in (0,1):  # xpan.c must not take the size of the crop for that of the screen
     c=start(d=d); g=c.geo[d]; b=BANKS[d]; [c.poke(b+o,v) for o,v in ((0x2110,1),(0x2200,6),(0x2204,(g['h']+g['y0']*2)<<16|g['w']),(0x132c,g['w']),(0x1328,g['h']+g['y0']*2))]; c.poke(b+0x1100,1 if d==0 else 3); assert c.call('test_scanout',4 if d else 1)==1

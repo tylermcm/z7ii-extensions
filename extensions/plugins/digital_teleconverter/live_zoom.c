@@ -201,6 +201,14 @@ static __attribute__((target("hwdiv"))) int scaler_plan(const struct zoom_pictur
 
 static u32 area_of(u32 step) { return step==TELE_2_0 ? Z72_VIEW_TELE_2_0 : Z72_VIEW_TELE_1_4; }
 
+/* The crop in use. A new choice waits until earlier photos are finished, and
+ * until then the screen keeps showing what the next photo will show. */
+static u32 step_in_use(void)
+{
+    const u32 area=z72_xpan_capture_area();
+    return area==Z72_VIEW_TELE_1_4 ? TELE_1_4 : area==Z72_VIEW_TELE_2_0 ? TELE_2_0 : tele_choice();
+}
+
 static int refuses(u32 d,u32 step) { return (LOAD(refused[d])>>step)&1u; }
 
 /* Submitting task. A new press, image area or frame shape gets its plan with
@@ -618,7 +626,7 @@ static void refuse(u32 d,u32 step,u32 why)
 /* GUI task. */
 void tele_zoom_update(void)
 {
-    const u32 step=tele_choice();
+    const u32 step=step_in_use();
     if (step!=LOAD(state.step)) choose(step);
     if (!step) {
         STORE(wanted,0);
@@ -675,7 +683,7 @@ void tele_zoom_update(void)
 /* With the crop, this is true at once, or the dark frame would flash. */
 int tele_zoom_running(void)
 {
-    const u32 output=z72_settled_output(),step=tele_choice();
+    const u32 output=z72_settled_output(),step=step_in_use();
     if (!step || !output || WORD(MOVIE) || z72_xpan_capture_area()!=area_of(step)) return 0;
     const u32 d=display_of(output);
     return LOAD(state.views[d].confirmed)==step || (!refuses(d,step) && !LOAD(failed[d]));
