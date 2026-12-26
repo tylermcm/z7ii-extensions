@@ -476,7 +476,8 @@ static void bind_status_icon(z72_u32 first_label,z72_u32 first_icon)
 
 static z72_u32 status_icon(void)
 {
-    return trap_available() && (trap_options()&TRAP_ENABLED) ? status_icon_id : 0;
+    /* Paused while Auto capture is on, whose own icon needs the place. */
+    return trap_available() && !auto_armed() && (trap_options()&TRAP_ENABLED) ? status_icon_id : 0;
 }
 
 static const struct z72_icon_resource status_images[]={

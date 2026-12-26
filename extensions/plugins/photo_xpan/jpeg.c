@@ -55,7 +55,7 @@ const struct z72_photo_capture_events z72_xpan_photo_events={
     }
 };
 
-int z72_xpan_jpeg_update(void)
+void z72_xpan_jpeg_update(void)
 {
     if (!playback_ready)
         playback_ready=z72_xpan_jpeg_playback_ready();
@@ -74,12 +74,11 @@ int z72_xpan_jpeg_update(void)
 
     z72_u32 packed=0;
     const z72_u32 capture=z72_xpan_capture_area();
-    if (area || capture>=Z72_VIEW_COUNT) {
+    /* A teleconverter crop counts from the moment it is in use, not from the
+     * button press, or the frame would be drawn again for nothing. */
+    if (capture>=Z72_VIEW_COUNT || (z72_xpan_crop_enabled() && z72_xpan_selection())) {
         const struct z72_crop_source *source=z72_crop_image_area(z72_photo_property(0x169eu));
         if (source) packed=source->width|((z72_u32)source->height<<16);
     }
-    const int moved=__atomic_exchange_n(&live_source,packed,__ATOMIC_ACQ_REL)!=packed;
-    /* A saved shape is drawn before its crop is ready. Only the teleconverter
-     * frame waits for it. */
-    return moved || (capture!=previous && (capture>=Z72_VIEW_COUNT || previous>=Z72_VIEW_COUNT));
+    __atomic_store_n(&live_source,packed,__ATOMIC_RELEASE);
 }

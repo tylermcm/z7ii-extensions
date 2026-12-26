@@ -6,6 +6,7 @@
 #include "photo_capture_state.h"
 #include "photo_menu.h"
 #include "xpan.h"
+#include "../digital_teleconverter/live_zoom.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -34,7 +35,7 @@ static const struct z72_inline_site osd_clear_site={
 /* Only the graphics task records canvases. The GUI's full clear owns its
  * buffer until its next submission and does not change these records. */
 static struct backdrop backdrops[2][2];
-static u32 selected,activation,redraw_pending;
+static u32 selected,activation;
 static u32 restore_area;
 static int valid(u32 value) { return value<Z72_VIEW_COUNT; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("XPANVIEW",0x314e5058u,valid);
@@ -62,7 +63,7 @@ u32 z72_xpan_area(void)
     return capture>=Z72_VIEW_COUNT && z72_xpan_live_source() ? capture : z72_xpan_selection();
 }
 
-static int photo_live(void)
+int z72_xpan_photo_live(void)
 {
     const u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),operation=BYTE(0xb202be70u);
     if (z72_photo_powering_off() || WORD(0xb25519b8u) ||
@@ -105,7 +106,9 @@ static int scanout_view(u32 output,struct viewport *view)
         (u16)extent>panel_w || (extent>>16)>panel_h || panel_w>1280u || panel_h>960u ||
         left+width>(u16)extent || top+height>(extent>>16) ||
         driver!=WORD(0xb180856cu) || (WORD(bank+0x1100)&255u)!=route ||
-        origin!=WORD(bank+0x600) || size!=WORD(bank+0x204) || extent!=WORD(bank+0x2204)) return 0;
+        origin!=WORD(bank+0x600) || size!=WORD(bank+0x204) || extent!=WORD(bank+0x2204) ||
+        /* The teleconverter turns the scaler off for moments. The whole picture is larger. */
+        tele_zoom_cropped(size)) return 0;
     *view=(struct viewport){origin,packed(left+width,top+height),extent};
     return 1;
 }
@@ -188,6 +191,18 @@ static __attribute__((target("hwdiv"))) void bands(const struct viewport *view,u
         mask[0]=(struct rect){left,top,left+shade,bottom};
         mask[1]=(struct rect){right-shade,top,right,bottom};
     }
+}
+
+/* An enlarged live view shows the crop itself and needs no shade. */
+static u32 shaded_area(u32 area)
+{
+    return area>=Z72_VIEW_COUNT && tele_zoom_running() ? Z72_VIEW_ORIGINAL : area;
+}
+
+static void frame(const struct viewport *view,u32 size,u32 area,struct rect mask[MASK_BANDS])
+{
+    if (shaded_area(area)!=Z72_VIEW_ORIGINAL) bands(view,size,area,mask);
+    else for (u32 i=0;i<MASK_BANDS;++i) mask[i]=(struct rect){0};
 }
 
 static int ram(u32 address,u32 bytes)
@@ -320,7 +335,7 @@ static u32 draw(volatile u32 *message)
     const u32 output=z72_settled_output();
     if (!output) return 0;
     const u32 area=z72_xpan_area();
-    int paint=area!=Z72_VIEW_ORIGINAL && photo_live();
+    int paint=area!=Z72_VIEW_ORIGINAL && z72_xpan_photo_live();
     u32 size=0;
     struct rect mask[MASK_BANDS];
     const u32 address=active_canvas(&size);
@@ -339,7 +354,7 @@ static u32 draw(volatile u32 *message)
     if (paint) {
         struct viewport view;
         if (!viewport(output,size,&view)) return 0;
-        bands(&view,size,area,mask);
+        frame(&view,size,area,mask);
         paint=visible_mask(mask);
     }
     if (!paint && !last->address) return 0;
@@ -408,7 +423,7 @@ static u32 clear_osd(const void *request,u32 timeout)
     const u32 area=z72_xpan_area();
     if (result!=1u || area==Z72_VIEW_ORIGINAL) return result;
     const u32 output=z72_settled_output();
-    if (!output || !photo_live()) return result;
+    if (!output || !z72_xpan_photo_live()) return result;
     const u16 *dma=request;
     const u32 address=((const u32 *)request)[2],width=dma[1]/4u,height=dma[3];
     if (!osd_buffer(address)) return result;
@@ -417,7 +432,7 @@ static u32 clear_osd(const void *request,u32 timeout)
     const u32 size=width|(height<<16);
     if (dma[0] || dma[1]!=dma[2] || (dma[1]&3u) || dma[6] || dma[7] ||
         !viewport(output,size,&view)) return result;
-    bands(&view,size,area,mask);
+    frame(&view,size,area,mask);
     if (!visible_mask(mask)) return result;
     volatile u32 *pixels=osd_pixels(address,size);
     if (!pixels) return result;
@@ -450,19 +465,18 @@ static void update_teleconverter(void)
     const u32 request=__atomic_load_n(&teleconverter_request,__ATOMIC_ACQUIRE);
     if (request==z72_xpan_teleconverter()) return;
     /* Cropped pictures need a visible frame. Install its display hook first. */
-    if (request && (!z72_settled_output() || !photo_live() || !prepare_display())) return;
+    if (request && (!z72_settled_output() || !z72_xpan_photo_live() || !prepare_display())) return;
     __atomic_store_n(&teleconverter,request,__ATOMIC_RELEASE);
-    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
 }
 
 static void update(void)
 {
+    /* The shade of the last redraw. Later clears repeat it without another one. */
+    static u32 drawn_area,drawn_source;
     update_teleconverter();
-    if (z72_xpan_jpeg_update())
-        __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
-    if (!restore_area && !__atomic_load_n(&redraw_pending,__ATOMIC_ACQUIRE)) return;
+    z72_xpan_jpeg_update();
     const u32 output=z72_settled_output();
-    if (!output || !photo_live()) return;
+    if (!output || !z72_xpan_photo_live()) return;
     if (restore_area) {
         if (!prepare_display()) {
             if (activation!=Z72_INLINE_BUSY) restore_area=Z72_VIEW_ORIGINAL;
@@ -470,9 +484,12 @@ static void update(void)
         }
         __atomic_store_n(&selected,restore_area,__ATOMIC_RELEASE);
         restore_area=Z72_VIEW_ORIGINAL;
-        __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
         z72_photo_menu_refresh_status(&z72_xpan_menu);
     }
+    /* A redraw makes every control blink. An enlarged live view has no shade,
+     * so switching the teleconverter usually needs none. */
+    const u32 area=shaded_area(z72_xpan_area()),source=area ? z72_xpan_live_source() : 0;
+    if (area==drawn_area && source==drawn_source) return;
     /* Without its task, the stock clear takes the direct renderer path and
      * never dispatches the command through the extension's graphics hook. */
     if (!HALF(GRAPHICS_TASK_ID) || CALL(0x106316d5u,u32,void)()!=output ||
@@ -480,10 +497,12 @@ static void update(void)
     u32 size=0;
     if (!active_canvas(&size) || !valid_size(size)) return;
     struct viewport view;
-    if (z72_xpan_area()!=Z72_VIEW_ORIGINAL && !viewport(output,size,&view)) return;
+    if (area!=Z72_VIEW_ORIGINAL && !viewport(output,size,&view)) return;
     /* A mode change gets one redraw. Output and geometry changes are handled
      * by the native clear messages. Let the native GUI present its own OSD. */
-    if (z72_settled_output()!=output || !__atomic_exchange_n(&redraw_pending,0,__ATOMIC_ACQ_REL)) return;
+    if (z72_settled_output()!=output) return;
+    drawn_area=area;
+    drawn_source=source;
     const u32 whole[7]={0,0,(u16)size,size>>16,0,0,0};
     CALL(0x105a9669u,void,const u32 *)(whole);
     if (z72_settled_output()==output) CALL(0x10554cf9u,void,void)();
@@ -496,7 +515,6 @@ int z72_xpan_save(u32 value)
     if ((value && !prepare_display()) || !extension_settings_save(&config,value)) return 0;
     restore_area=Z72_VIEW_ORIGINAL;
     __atomic_store_n(&selected,value,__ATOMIC_RELEASE);
-    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
     return 1;
 }
 
@@ -508,7 +526,6 @@ int z72_xpan_save_crop(u32 enabled)
     if (enabled==(u32)z72_xpan_crop_enabled()) return 1;
     if (!extension_settings_save(&crop_config,enabled)) return 0;
     __atomic_store_n(&crop_enabled,enabled,__ATOMIC_RELEASE);
-    __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);
     return 1;
 }
 

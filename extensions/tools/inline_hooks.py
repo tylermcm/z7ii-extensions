@@ -12,6 +12,9 @@ class HookConflict(ValueError):
 # LLVM folds address expressions and preserves nested descriptors in arrays.
 SITE = re.compile(r"%struct\.z72_inline_site \{ i32 (-?\d+), i32 -?\d+, i32 -?\d+, i32 (-?\d+) \}")
 LOAD = re.compile(r"\bload (?:atomic )?(?:volatile )?(i\d+|ptr), \S+ inttoptr \(i32 (-?\d+) to ")
+# Hooks in one plain array may share an island if they all call one function. The
+# installer refuses the island for any other target.
+ARRAY = re.compile(r"\[\d+ x %struct\.z72_inline_site\] \[")
 CODE_START, CODE_END = 0x10000000, 0x10900000
 
 
@@ -24,8 +27,9 @@ def inspect_unit(compiler, source):
             descriptors = SITE.findall(line)
             if not descriptors or len(descriptors) != line.count("%struct.z72_inline_site {"):
                 raise HookConflict(f"{source} ({name}): expected constant z72_inline_site descriptors")
+            shared = bool(ARRAY.search(line))
             for site, island in descriptors:
-                hooks.append((int(site), int(island), source, name))
+                hooks.append((int(site), int(island), source, name, shared))
         elif line.startswith("define "):
             function = line.split("@", 1)[1].split("(", 1)[0]
         elif "alloca %struct.z72_inline_site" in line:
@@ -46,12 +50,16 @@ def check(compiler, sources):
             hooks.extend(descriptors)
             loads.extend(reads)
 
-    reserved, modified = {}, {}
-    for site, island, source, name in hooks:
+    reserved, modified, arrays = {}, {}, {}
+    for site, island, source, name, shared in hooks:
         owner = f"{source} ({name}, hook {site:#010x})"
         for kind, start, alignment in (("site", site, 2), ("island", island, 8)):
             if start % alignment or not CODE_START <= start <= CODE_END - 8:
                 raise HookConflict(f"{owner}: invalid {kind} {start:#010x}")
+            if kind == "island" and shared:
+                if arrays.get(start) == (source, name):
+                    continue
+                arrays[start] = source, name
             # The installer also checks the four bytes following the branch.
             for address in range(start, start + 8):
                 if address in reserved:

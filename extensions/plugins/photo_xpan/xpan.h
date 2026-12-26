@@ -11,11 +11,12 @@ z72_u32 z72_xpan_selection(void); /* Saved Viewfinder area, also while the telec
 z72_u32 z72_xpan_teleconverter(void);
 void z72_xpan_set_teleconverter(z72_u32 area); /* Z72_VIEW_TELE_* or Z72_VIEW_ORIGINAL. */
 int z72_xpan_save(z72_u32 value);
+int z72_xpan_photo_live(void); /* Normal photo live view: no menu, playback, magnifier or movie. */
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_xpan_menu;
 
 int z72_xpan_crop_enabled(void);
 int z72_xpan_save_crop(z72_u32 enabled);
-int z72_xpan_jpeg_update(void);
+void z72_xpan_jpeg_update(void);
 extern __attribute__((visibility("hidden"))) const struct z72_photo_capture_events z72_xpan_photo_events;
 z72_u32 z72_xpan_capture_area(void);
 z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */

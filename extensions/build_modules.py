@@ -129,7 +129,8 @@ FEATURES = {
     "z72_photo_xpan": ("photo_xpan/xpan.c", "photo_xpan/menu.c", "photo_xpan/jpeg.c",
                        "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c"),
     # Uses the crop, frame and file tags of z72_photo_xpan.
-    "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c"),
+    "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c",
+                                  "digital_teleconverter/live_zoom.c"),
     # Uses the JPEG hooks shared by Film simulation, Flexible Color, and photo XPAN.
     "z72_date_stamp": ("date_stamp/menu.c", "date_stamp/style.c", "date_stamp/render.c",
                        "date_stamp/preview.c", "date_stamp/color_picker.c"),
