@@ -30,6 +30,21 @@
 #include "ps_internal.h"   /* ps_field_eval */
 #include "ps_lens.h"
 
+#ifdef EMU_SMP
+#include "ps_assist.h"
+extern int emu_start_helper(void);
+static _Alignas(64) ps_assist assist;
+static unsigned claimed;
+
+void emu_helper_loop(void)
+{
+    for (;;) {
+        if (ps_assist_try(&assist)) __atomic_fetch_add(&claimed, 1u, __ATOMIC_RELAXED);
+        else __asm__ volatile("yield");
+    }
+}
+#endif
+
 #ifndef EMU_ACT_W
 #define EMU_ACT_W 256
 #endif
@@ -329,6 +344,7 @@ static int run_case(emu_ctx *c, const emu_case *k, uint8_t *mem, size_t mem_size
     }
 
     job.params = &prm;
+    job.reuse_rows = 1;                     /* same arena policy as advanced.h */
     job.frames = k->frames;
     job.info = info;
     job.source.ctx = c; job.source.read_rows = read_rows;
@@ -336,6 +352,10 @@ static int run_case(emu_ctx *c, const emu_case *k, uint8_t *mem, size_t mem_size
     job.hal.ctx = c; job.hal.ticks_us = ticks_us; job.hal.cancelled = no_cancel;
     job.hal.progress = no_progress; job.hal.yield = note_yield;
     job.profile = &prof;
+#ifdef EMU_SMP
+    job.assist = &assist;
+    unsigned before = __atomic_load_n(&claimed, __ATOMIC_RELAXED);
+#endif
 
     size_t need = ps_job_memory(&prm, k->frames, info);
     if (!need || (size_t)(end - cur) < need) return PS_ERR_MEMORY;
@@ -363,6 +383,11 @@ static int run_case(emu_ctx *c, const emu_case *k, uint8_t *mem, size_t mem_size
     if (rc == PS_OK) rc = ps_merge(&job);
     if (p->stack_used) st_merge = p->stack_used(st_top);
     uint64_t t2 = p->ticks ? p->ticks() : 0;
+#ifdef EMU_SMP
+    unsigned count = __atomic_load_n(&claimed, __ATOMIC_RELAXED) - before;
+    out(c, "HELPER "); out(c, k->name); out(c, " slices="); put_u64(c, count); out(c, "\n");
+    if (!count || ps_assist_state(&assist) != PS_IDLE || arena.peak > need) return PS_ERR_ARGS;
+#endif
     if (t2 - g_yield_last > g_yield_gap) g_yield_gap = t2 - g_yield_last;
     if (t2 - g_poll_last > g_poll_gap) g_poll_gap = t2 - g_poll_last;
 
@@ -500,6 +525,9 @@ int emu_run_all(const emu_plat *p, uint8_t *mem, size_t mem_size)
     c.plat = p;
     g_ticks = p->ticks;
     g_ticks_per_s = p->ticks_per_s;
+#ifdef EMU_SMP
+    if (emu_start_helper()) { out(&c, "CPU_ON failed\n"); return 1; }
+#endif
     int fail = 0;
     for (unsigned i = 0; i < sizeof CASES / sizeof CASES[0]; ++i)
         if (run_case(&c, &CASES[i], mem, mem_size) != PS_OK) fail = 1;

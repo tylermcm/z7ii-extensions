@@ -10,6 +10,7 @@ typedef z72_u32 u32;
 #define HALF(a) (*(volatile unsigned short *)(a))
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 enum { WIDE_MIN=5, WIDE_STOCK=20, WIDE_FIXED_MAX=25, WIDE_MAX=40,
+       WIDE_SMALL_SIZE=1, /* Outside the packed C1/C2 dimensions. */
        WIDE_DEFAULT_SIZE=WIDE_STOCK|(WIDE_STOCK<<8) };
 enum { TEXT_ROOT,TEXT_C1,TEXT_C2,TEXT_SUBJECT,TEXT_PEOPLE,TEXT_ANIMALS,TEXT_OFF,
        TEXT_SIZE,TEXT_DONE,TEXT_COUNT };
@@ -19,6 +20,7 @@ int wide_af_scaled_extent(int stock,int steps,int extent);
 int wide_af_fit_start(int start,int low,int high);
 u32 wide_geometry_ready(void);
 u32 wide_geometry_set(u32 width,u32 height);
+int wide_small_display_size(int width,int height,short *w,short *h);
 u32 wide_geometry_clear(void);
 u32 wide_display_ready(void);
 void wide_display_install(void);

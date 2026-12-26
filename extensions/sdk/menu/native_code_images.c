@@ -162,8 +162,9 @@ void z72_code_encode(const u8 pixels[1296],u8 png[1400])
     put(png+1388,0); put(png+1392,0x49454e44); put(png+1396,crc(png+1392,4));
 }
 
-static u8 generated[Z72_CODE_GENERATED][1400];
-static u32 base,planned,last[2],first_index[2],registered;
+enum { CODE_PLACES=16, VALUE_PLACES=3 };
+static u8 generated[Z72_CODE_GENERATED][1400],shown[CODE_PLACES][1400] __attribute__((aligned(4)));
+static u32 ids[Z72_CODE_GENERATED],base,planned,last[2],codes,places,used;
 int z72_code_images_prepare(void)
 {
     const struct z72_icon_resource *atlas=(const struct z72_icon_resource *)0x110595dcu;
@@ -187,42 +188,58 @@ int z72_code_images_prepare(void)
     }
     return 1;
 }
-static u32 registered_above(u32 top) { return top>=15 ? (top-14)*2 : 0; }
-z72_u32 z72_code_images_reserve(void)
+static u32 codes_above(u32 top) { return top>=15 ? top-14 : 0; }
+z72_u32 z72_code_images_reserve(z72_u32 room)
 {
     u32 total=0;
     for (u32 g=0;g<2;++g) {
         const u32 host=g ? Z72_HOST_D : Z72_HOST_A;
         const u32 top=z72_placement_group_end(host)-z72_placement_group_first(host)+z72_placement_planned(host);
-        total+=registered_above(top>29 ? 29 : top);
+        total+=codes_above(top>29 ? 29 : top);
     }
-    return total;
+    /* Each code has a plain and a changed picture. Without room for both,
+     * leave some places to the value pictures and keep one for every code. */
+    const u32 rest=room>VALUE_PLACES ? room-VALUE_PLACES : 0;
+    places=2*total;
+    if (places>rest) places=rest>total ? rest : total;
+    if (places>CODE_PLACES) places=CODE_PLACES;
+    if (total>places || total>room) places=0;
+    return places;
 }
 z72_u32 z72_code_images_plan(void)
 {
     /* Recomputed on each call: cheap, and the placement tests re-plan. */
-    registered=0;
+    codes=0;
     for (u32 g=0;g<2;++g) {
         const u32 host=g ? Z72_HOST_D : Z72_HOST_A;
         /* Highest code shown: the stock group plus every item placed in it. */
         u32 top=z72_placement_group_end(host)-z72_placement_group_first(host)+z72_placement_count(host);
         if (top>29) top=29;
         last[g]=top;
-        first_index[g]=registered;
-        registered+=registered_above(top);
+        codes+=codes_above(top);
     }
     planned=1;
-    return registered;
+    return places;
 }
 void z72_code_images_set_base(z72_u32 first_icon) { base=first_icon; }
 void z72_code_images_install(struct z72_icon_resource *atlas)
 {
     if (!planned || !base) return;
+    for (u32 i=0;i<places;++i) atlas[base+i]=(struct z72_icon_resource){0x100,1400,{0,0},shown[i]};
+}
+static int own(u32 host,u32 n) { return (host==Z72_HOST_A || host==Z72_HOST_D) && n>=15 && n<=29; }
+int z72_code_known(u32 host,u32 n)
+{
+    if (!own(host,n)) return z72_code_image(host,n,0) && z72_code_image(host,n,1);
+    return planned && base && n<=last[host==Z72_HOST_D] && codes<=places;
+}
+/* Codes that have no place yet, neither for their plain nor their changed picture. */
+static u32 waiting(void)
+{
+    u32 n=0;
     for (u32 g=0;g<2;++g)
-        for (u32 n=15;n<=last[g];++n)
-            for (u32 changed=0;changed<2;++changed)
-                atlas[base+first_index[g]+(n-15)*2+changed]=
-                    (struct z72_icon_resource){0x100,1400,{0,0},generated[g*30+(n-15)*2+changed]};
+        for (u32 i=0;i<2*codes_above(last[g]);i+=2) n+=!ids[g*30+i] && !ids[g*30+i+1];
+    return n;
 }
 u32 z72_code_image(u32 host,u32 n,u32 changed)
 {
@@ -234,10 +251,12 @@ u32 z72_code_image(u32 host,u32 n,u32 changed)
     if (host==Z72_HOST_D && n==14) return 0x151bu+changed;
     if (host==Z72_HOST_A && n==14) return 0xb2eu+changed;
     if (host==Z72_HOST_F && n>=13 && n<=20) return (changed ? 0x7b5 : 0x773)+n-13;
-    if ((host==Z72_HOST_A || host==Z72_HOST_D) && n>=15 && n<=29) {
-        const u32 g=host==Z72_HOST_D;
-        if (!planned || !base || n>last[g]) return 0;
-        return base+first_index[g]+(n-15)*2+changed;
-    }
-    return 0;
+    if (!own(host,n) || !z72_code_known(host,n)) return 0;
+    const u32 i=(host==Z72_HOST_D)*30+(n-15)*2+changed,other=ids[i^1];
+    if (ids[i]) return ids[i];
+    /* A second picture of the same code must leave one place for every other code. */
+    if (used>=places || (other && places-used<=waiting())) return other;
+    for (u32 b=0;b<sizeof(*shown);++b) shown[used][b]=generated[i][b];
+    __asm__ volatile("dmb sy" ::: "memory");
+    return ids[i]=base+used++;
 }

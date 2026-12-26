@@ -23,10 +23,16 @@ u32 test_calls(u32 s,u32 i){return state.calls[s][i];} u32 test_why(u32 s){retur
 ''',
 'live':'#include "../sdk/display/live_frame.c"\nu32 test_frame(u32 r,const void *p,u32 f){return frame_ready(r,p,f);}\n',
 'wide':'''#include "../plugins/custom_wide_af/display.c"
-u32 test_draw(u32 r,u32 q,u32 c,u32 d){enum{X=WIDE_DISPLAY_RENDERER}; return wide_display_draw(X,(const struct wide_display_rect *)r,(unsigned char *)q,c,d);}
+u32 test_draw(u32 r,u32 q,u32 c,u32 d){enum{X=WIDE_DISPLAY_RENDERER}; return wide_display_draw(X,(const struct z72_af_display_rect *)r,(unsigned char *)q,c,d);}
 void test_bitmap_ready(u32 v){bitmap_hook=v;}
 int wide_af_scaled_extent(int s,int n,int e){int v=s*n/10; return v>e?e:v;} int wide_af_fit_start(int s,int l,int h){return s>h?h:s<l?l:s;}
 u32 wide_scale; u32 wide_af_live_scale(void){return wide_scale;}
+u32 small_known=1; int wide_small_display_size(int w,int h,short *a,short *b){*a=w*2/3; *b=h*2/3; return (int)small_known;}
+/* Dynamic-area M spreads the dots and leaves out the last one. */
+static u32 spread(const struct z72_af_display_rect *r,u32 n,const short *view,struct z72_af_display_rect *out)
+{(void)view; out[0]=r[0]; for (u32 i=1;i<n-1;++i){out[i]=r[i]; out[i].x+=(r[i].x-r[0].x)/2; out[i].y+=(r[i].y-r[0].y)/2;} return n-1;}
+static const struct z72_photo_af_area medium={.assist_points=spread};
+u32 medium_on; const struct z72_photo_af_area *z72_photo_af_extension(u32 id){return medium_on && id==Z72_AF_DYNAMIC_M ? &medium : 0;}
 ''',
 'xpan':'''#include "../plugins/photo_xpan/xpan.c"
 void test_update(void){update();}
@@ -52,9 +58,9 @@ static const struct z72_feature one={.after_live=tele_zoom_update},none={0};
 const struct z72_feature *const z72_feature_registry[]={&one,&none};
 '''}
 UNITS['stubs']='#include "photo_capture_hooks.h"\n#include "diagnostics.h"\n'+UNITS['stubs'].replace('const struct z72_photo_capture_events;','const struct z72_photo_capture_events z72_xpan_photo_events={0};')
-EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('choice','capture_area','live_source','parked','wide_scale')
+EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('choice','capture_area','live_source','parked','wide_scale','small_known','medium_on')
 T.Program.build(UNITS,EXPORTS,2)
-SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffcf8,)*6
+SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffed0,)*6
 CODE=0x10000000; CB=0x900000; ALIAS=0xbaa00000; TABLE=0xb2b74000
 ROOT={0:0xb1d697dc,1:0xb1d6ad3c}; SPLIT='--split' in sys.argv  # Each display with its own registers. As logged, both used the same ones.
 P=16777619; PI=pow(P,-1,1<<32); M=0xffffffff
@@ -300,9 +306,10 @@ class Cam(T.Program):
         s.lit={0:on,1:on} if s.split else {s.d:on,1-s.d:0}; s.protect(); s.poke(0xb181d3a4,(4 if s.d else 1) if (on if bits is None else bits) else 0)
     def draw(s,r):
         sp=s.uc.reg_read(UC_ARM_REG_SP); disp=s.peek(sp); n=r[3]; s.drawn.append((r[1],n,[struct.unpack('<4hI',s.uc.mem_read(r[1]+12*i,12)) for i in range(min(n,42))])); return 5
+    fewer=0
     def boxes(s,rects,kind,d,view=(0,0,1024,682),canvas=(0,0,1024,682)):
         R,Q=0xb1fa3bc0,0xb1fa3dc8; s.uc.mem_write(R,b''.join(struct.pack('<4hI',*b,7) for b in rects)); s.uc.mem_write(Q,bytes([kind,0])+struct.pack('<4h',*canvas)+struct.pack('<4h',*view)); s.drawn.clear()
-        assert s.call('test_draw',R,Q,len(rects),4 if d else 1)==5; a,n,b=s.drawn[0]; assert n==len(rects); return a==R,[x[:4] for x in b]
+        assert s.call('test_draw',R,Q,len(rects),4 if d else 1)==5; a,n,b=s.drawn[0]; assert n==len(rects)-s.fewer; return a==R,[x[:4] for x in b]
     def trial(s,d,step):
         v=list(s.peek(s.call('test_trial',d,step-1),s.call('test_words'))); r={}
         for name,n in (('tries',1),('ended',1),('asked',1),('first',1),('last',1),('native',4),('shown',4),('ratio',1),('scale',1),('x',1),('y',1),('zoomed',1),('plain',1),('gap',1),('boxes',1),('first_box',1),('kept',1),('written',1),('foreign',1),('before',5),('after',5)):

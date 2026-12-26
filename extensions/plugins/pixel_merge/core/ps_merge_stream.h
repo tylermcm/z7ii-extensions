@@ -164,6 +164,7 @@ static unsigned mg_stream_work(struct mg_stream_buffer *buffer,unsigned op)
         job.out_height=buffer->out_height;
         job.band_first=1;
         job.band_step=2;
+        job.reuse_rows=1;
         job.frames_aligned=buffer->frames_aligned;
         job.state=&buffer->state;
         ps_copy(job.field,buffer->field,sizeof(job.field));

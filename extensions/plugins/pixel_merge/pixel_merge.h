@@ -3,6 +3,7 @@
 #define Z72_PIXEL_MERGE_H
 
 #include "z72.h"
+#include "core/ps_assist.h"
 
 #define WORD(a) (*(volatile z72_u32 *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -45,7 +46,7 @@ static inline void merge_sleep(z72_u32 interval) { CALL(0x103dc539u,void,z72_u32
  * standard formats the frames of the set less the displaced ones; 0 if alignment did not run. */
 unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_requested)(void),
                            unsigned *ca_status,unsigned *used,unsigned format,
-                           void (*progress)(unsigned));
+                           void (*progress)(unsigned),ps_assist *assist);
 void merge_output_log(struct z72_diagnostic_log *log);
 
 int merge_reserve(void);

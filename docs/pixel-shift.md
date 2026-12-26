@@ -48,7 +48,7 @@ flowchart TD
 
 ### 机内合成
 
-在 **照片拍摄菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。同一组的全部 NEF 须存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG、DNG、DNG advanced: fast 或 DNG advanced: adaptive**。
+在 **照片拍摄菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。同一组的全部 NEF 须存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG、DNG、DNG advanced: fast 或 DNG advanced: adaptive**。选中某个格式后按机身的 `?` 键，可查看该格式的说明。
 
 | 输出格式 | 原片要求 | 结果 |
 | --- | --- | --- |
@@ -59,9 +59,11 @@ flowchart TD
 | DNG advanced: fast | 14 位未压缩或无损压缩 NEF | 亚像素整体对齐，输出线性 DNG |
 | DNG advanced: adaptive | 14 位未压缩或无损压缩 NEF | 使用局部位移和运动判断合成，输出线性 DNG |
 
-TIF、NEFX、JPEG 和普通 DNG 会检查每张原片的位置，再按预定位移合成。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度百分比下方会提示「退出此页后停止合成」：打开其他菜单页、回放或拍摄都会停止合成，并删除未完成的文件。需要取消时，按 MENU 或点右上角的返回键。输出 TIF、NEFX、JPEG 或 DNG 时，若显示「已保存，部分照片位置有误」，表示文件已保存，但部分照片与预定位置不符，画面可能出现重影。下方数字为位置正确的张数和总张数。
+TIF、NEFX、JPEG 和普通 DNG 会检查每张原片的位置，再按预定位移合成。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度条下方显示百分比和「取消」按钮。需要取消时，按 OK 或点按该按钮，也可以按 MENU 或点右上角的返回键。打开其他菜单页、回放或拍摄同样会停止合成。未完成的文件会被删除。输出 TIF、NEFX、JPEG 或 DNG 时，若显示「已保存，部分照片位置有误」，表示文件已保存，但部分照片与预定位置不符，画面可能出现重影。下方数字为位置正确的张数和总张数。
 
-自 v0.44.0 起，使用 `1.70-r5` 宿主并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`，六种格式均可使用双 E6。普通格式由两核分摊配准探测、RAW 解码与累加，副 E6 负责色差校正和成片处理。高级 DNG 的两核分别配准部分原片，并交替计算完整条带。主 E6 统一读写卡。副 E6 不可用时，合成可以走兼容路径。 [单 E6 与双 E6 实机数据](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
+如需记录本次合成耗时，请在待机或开始下一次合成前，选择「设定菜单 → [导出日志](firmware-version.md#导出日志--export-log)」。完成、取消或失败后均不会自动写入日志。双卡使用时，日志保存在加载模块的卡上，成品保存在原片所在卡上。
+
+自 v0.44.0 起，使用 `1.70-r5` 宿主并按[安装说明](quick-start.md#复制模块)复制完整卡载包，六种格式均可使用双 E6。普通格式由两核分摊配准探测、RAW 解码与累加，副 E6 负责色差校正和成片处理。高级 DNG 的两核分别配准部分原片，并交替计算完整条带。主 E6 统一读写卡。副 E6 不可用时，合成可以走兼容路径。 [单 E6 与双 E6 实机数据](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
 
 2026-12-01 的 16 张实机测试中，输出 JPEG 约 **4 分钟**，输出 DNG 约 **8 分钟**。
 
@@ -112,7 +114,7 @@ In continuous mode, each full press starts one series. Single-set mode turns its
 
 ### In-camera merge
 
-Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All NEFs in a series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, DNG, DNG advanced: fast, or DNG advanced: adaptive**.
+Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All NEFs in a series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, DNG, DNG advanced: fast, or DNG advanced: adaptive**. With a format highlighted, press the camera's `?` button to read about it.
 
 | Output | Source NEFs | Result |
 | --- | --- | --- |
@@ -123,7 +125,9 @@ Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and s
 | DNG advanced: fast | 14-bit uncompressed or lossless compressed NEF | Linear DNG with global subpixel alignment |
 | DNG advanced: adaptive | 14-bit uncompressed or lossless compressed NEF | Linear DNG with local alignment and motion-aware merging |
 
-TIF, NEFX, JPEG and standard DNG check where each original was taken and merge it at its planned position. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. The message below the percentage says that leaving the progress screen cancels the merge: opening another menu page, playback or shooting stops it and deletes the unfinished file. Press MENU or tap the back button in the top-right corner to cancel. With TIF, NEFX, JPEG and DNG, **Saved, some frames misplaced** means that the file was saved, but some shots do not match their planned position and the picture may show double edges. The numbers below give the shots in place and the shots in the series. A series whose shots differ in ISO, shutter speed, aperture, focal length or lens is not merged.
+TIF, NEFX, JPEG and standard DNG check where each original was taken and merge it at its planned position. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. The percentage and a **Cancel** button appear below the progress bar. Press OK or tap the button to cancel. MENU and the back button in the top-right corner also cancel, and so does opening another menu page, playback or shooting. The unfinished file is deleted. With TIF, NEFX, JPEG and DNG, **Saved, some frames misplaced** means that the file was saved, but some shots do not match their planned position and the picture may show double edges. The numbers below give the shots in place and the shots in the series. A series whose shots differ in ISO, shutter speed, aperture, focal length or lens is not merged.
+
+To record merge times, choose **Setup Menu → [Export log](firmware-version.md#导出日志--export-log)** before standby or the next merge. A completed, cancelled or failed merge does not create a log automatically. With two cards, the log goes to the module card and the merged picture goes to the card containing the originals.
 
 On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.011 seconds** for NEFX.
 
@@ -235,6 +239,17 @@ DSC_8019 至 DSC_8026 合成为 8256 × 5504 的 NEFX。DSC_8019 through DSC_802
 ![8 张合成照片 / Eight-shot merge](images/pixel-shift/nx-8-merged.png)
 
 ## 版本更新 / Version history
+
+### v0.45.0
+
+- 双 EXPEED 6 可调用各自的第二个核心参与合成。减少重复读取原片，修复 JPEG、NEFX 输出和自适应 DNG 配准数据的缓存同步问题。 [PR #57](https://github.com/JKWTCN/z7ii-extensions/pull/57)
+- Both EXPEED 6 processors can use their second core for merging. Reduced repeated reads of the originals and fixed cache synchronization for JPEG and NEFX output and adaptive DNG alignment data.
+- 六种格式均有独立帮助页。缩略图下方显示文件名和张数，例如 `DSC_8943 (4)`。进度页显示百分比和「取消」按钮。 [PR #66](https://github.com/JKWTCN/z7ii-extensions/pull/66)
+- Each of the six formats has its own help page. Thumbnails show the filename and shot count, including the underscore in names such as `DSC_8943 (4)`. The progress screen shows a percentage and a **Cancel** button.
+
+Z 7 II 实机已验证文件名显示。一次 4 张 JPEG 合成用时 **30.706 秒**，成功保存 5,504 行图像，回退条带数为 0。该数据仅代表本次测试。
+
+The filename display was verified on a Z 7 II. One four-shot JPEG merge took **30.706 seconds** and saved all 5,504 rows with no fallback bands. This timing applies to that run only.
 
 ### v0.44.0
 

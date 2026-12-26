@@ -20,6 +20,11 @@ static const struct z72_crop_source z72_crop_sources[Z72_SOURCE_COUNT]={
 
 struct z72_aspect_crop { uint16_t width,height,left,top; };
 
+static inline int z72_crop_is_teleconverter(uint32_t area)
+{
+    return area>=Z72_VIEW_COUNT && area<Z72_CROP_COUNT;
+}
+
 static inline const struct z72_crop_source *z72_crop_image_area(uint32_t image_area)
 {
     for (uint32_t i=0;i<Z72_SOURCE_COUNT;++i)

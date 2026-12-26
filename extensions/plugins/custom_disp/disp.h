@@ -3,6 +3,8 @@
 #define Z72_EXTENSION_CUSTOM_DISP_H
 #include "features.h"
 enum disp_target { DISP_LCD, DISP_EVF, DISP_TARGETS };
+enum { DISP_EV_WIDGET=14 };
+enum disp_mode { DISP_PHOTO, DISP_MOVIE, DISP_MODES };
 /* DISP_MASTER is kept set in every saved record (format marker since the
  * master switch was removed); the custom cycle of an output runs while any of
  * its words differs from its default. */
@@ -23,6 +25,9 @@ int disp_save_components(enum disp_target target,z72_u32 page,z72_u32 value);
 int disp_reset_monitor(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 int disp_reset_viewfinder(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 void disp_settings_changed(void);
+int disp_exposure_page(enum disp_mode mode);
+int disp_exposure_enabled(enum disp_mode mode);
+void disp_exposure_update(void);
 extern const struct z72_feature_setup disp_menu;
 z72_u32 disp_customized(enum disp_target target);
 /* A Display still at its default is the camera's own screen N (Nikon draws it). */

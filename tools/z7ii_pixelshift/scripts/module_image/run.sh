@@ -63,7 +63,9 @@ image() {  # cpu ram_base ram_end out
   "$LLD" -T "$EMU/emu.ld" --defsym=RAM_BASE="$2" --defsym=RAM_END="$3" --no-undefined \
          -o "$4" "$o/start.o" "$o/boot_labels.o" "$o/blob.o"
 }
-QARGS=(-nographic -monitor none -serial none -semihosting-config enable=on,target=native -m 256M)
+# The vexpress-a9 board has an audio device. Keep host audio warnings out
+# of the serial output compared with virt on headless builders.
+QARGS=(-nographic -audio none -monitor none -serial none -semihosting-config enable=on,target=native -m 256M)
 run() {  # label machine cpu elf
   local r=0
   "$QEMU" -M "$2" -cpu "$3" "${QARGS[@]}" -kernel "$4" > "$W/$1.txt" 2>&1 || r=$?

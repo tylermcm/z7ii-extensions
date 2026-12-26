@@ -254,7 +254,7 @@ const void *z72_pixel_merge_peer_start(void)
 
 static struct {
     uint32_t open, bands, rows, fallback_bands, copy_us, slave_us, wait_us;
-    uint32_t align_frames, probe_bands, post_rows, post_us, accum_rows, pipeline, pipeline_retries, band_rows;
+    uint32_t align_frames, probe_bands, post_rows, post_us, helper_steps, accum_rows, pipeline, pipeline_retries, band_rows;
 } mg_peer_stats;
 static uint32_t mg_peer_command;
 
@@ -274,6 +274,7 @@ void z72_pixel_merge_peer_reset(void)
     MG_PEER_STORE(post_rows, 0);
     MG_PEER_STORE(post_us, 0);
     MG_PEER_STORE(probe_bands,0);
+    MG_PEER_STORE(helper_steps,0);
     MG_PEER_STORE(accum_rows,0);
     MG_PEER_STORE(pipeline,0);
     MG_PEER_STORE(pipeline_retries,0);
@@ -300,6 +301,7 @@ void z72_pixel_merge_peer_log(struct z72_diagnostic_log *log)
     MG_PEER_REPORT(post_rows);
     MG_PEER_REPORT(post_us);
     MG_PEER_REPORT(probe_bands);
+    MG_PEER_REPORT(helper_steps);
     MG_PEER_REPORT(accum_rows);
     MG_PEER_REPORT(pipeline);
     MG_PEER_REPORT(pipeline_retries);

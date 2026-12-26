@@ -62,7 +62,7 @@ enum { OURS=1, LEFT };  /* The scaler: on for our frame, or off for good althoug
 static const struct { u32 start,bytes,hash; } native_code[]={
     {0x10269566u,0x124u,0xe5acc702u}, {0x10269a6eu,0x2c8u,0xeab9dcd3u}
 };
-enum { ISLAND=0x100ffcf8u };  /* One for all: they call the same function, which knows the call by its return address. The build check knows the name. */
+enum { ISLAND=0x100ffed0u };  /* One for all: they call the same function, which knows the call by its return address. The build check knows the name. */
 static const struct z72_inline_site same_target_sites[ZOOM_SITES]={
     {.site=0x1026961eu,.original=0xfe54f7ffu,.continuation=0,.island=ISLAND},
     {.site=0x10269666u,.original=0xfe30f7ffu,.continuation=0,.island=ISLAND},

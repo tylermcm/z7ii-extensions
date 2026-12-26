@@ -108,15 +108,22 @@ def ret_type(prefix):
 
 
 def parse_ll(path):
-    """Returns (functions, address_taken): functions[name] = dict(local, sig, direct, native,
+    """Returns (functions, address_taken, aliases): functions[name] = dict(local, sig, direct, native,
     indirect[list of sig]); address_taken = set of names."""
     funcs = {}
+    aliases = {}
     cur = None
     taken = set()
     defined_sig = {}
     with open(path, encoding="utf-8", errors="replace") as fh:
         lines = fh.read().split("\n")
     for line in lines:
+        if line.startswith("@") and " alias " in line:
+            # Clang emits a stack-usage entry only for the implementation,
+            # for example __aeabi_memclr8, while calls can use either name.
+            alias = re.match(r'^@("?[\w.$]+"?) = .*?\balias\b.*?, ptr @("?[\w.$]+"?)\s*$', line)
+            if alias:
+                aliases[alias[1].strip('"')] = alias[2].strip('"')
         m = DEFINE_RE.match(line)
         if m:
             prefix, name = m.group(1), m.group(2).strip('"')
@@ -164,7 +171,7 @@ def parse_ll(path):
             continue
         for rm in re.finditer(r'@("?[\w.$]+"?)', body):
             taken.add(rm.group(1).strip('"'))
-    return funcs, taken
+    return funcs, taken, aliases
 
 
 # ------------------------------------------------------------------ object parsing
@@ -293,7 +300,17 @@ def main():
         loaded = list(pool.map(load, a.stems))
     tu_ir = []
     for tu, stem in enumerate(a.stems):
-        (funcs, taken), frames, (syms, direct, indirect, realign) = loaded[tu]
+        (funcs, taken, aliases), frames, (syms, direct, indirect, realign) = loaded[tu]
+        # Objdump can label the code by either symbol. Preserve the machine
+        # calls and alignment adjustments regardless of the label it picked.
+        for alias, body in aliases.items():
+            if body not in funcs or body not in frames:
+                continue
+            funcs[alias] = funcs[body]
+            frames[alias] = frames[body]
+            direct[body] = direct[alias] = set(direct.get(body, ())) | set(direct.get(alias, ()))
+            indirect[body] = indirect[alias] = max(indirect.get(body, 0), indirect.get(alias, 0))
+            realign[body] = realign[alias] = max(realign.get(body, 0), realign.get(alias, 0))
         tu_ir.append(funcs)
         taken_names[tu] = taken
         for name, is_local in syms.items():

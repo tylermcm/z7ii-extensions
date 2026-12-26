@@ -8,7 +8,7 @@ Checks, without any camera or firmware:
     copies (self-test), so a lax validator cannot pass silently;
   - after relocation at a test base, every word of every z72_feature in the registry is
     zero or a relocated pointer into the module (no stray absolute values);
-  - the layout is compared, structure only, with releases/latest/Z72APP.BIN.
+  - the layout is compared, structure only, with releases/latest/Z72MAIN.BIN.
 
 Usage: check_image.py [--image FILE] [--workdir DIR] [--reference FILE]
   Without --image the module is built from the working tree with the upstream LLVM
@@ -209,7 +209,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--image", type=Path, help="check this file instead of building")
     ap.add_argument("--workdir", type=Path, help="write the built Z72APP.BIN here")
-    ap.add_argument("--reference", type=Path, default=ROOT / "releases/latest/Z72APP.BIN")
+    ap.add_argument("--reference", type=Path, default=ROOT / "releases/latest/Z72MAIN.BIN")
     args = ap.parse_args()
 
     failures = 0

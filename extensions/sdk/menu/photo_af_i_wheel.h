@@ -78,17 +78,24 @@ static void af_i_wheel_open(z72_u32 key)
         return;
     }
     af_i_wheel_stock=count;
+    z72_u32 selected=z72_photo_af_selected_target();
     for (z72_u32 i=0;i<count;++i) {
         af_i_wheel_icons[i]=HALF(AF_I_WHEEL_ICONS+2*i);
         af_i_wheel_titles[i]=WORD(AF_I_WHEEL_TITLES+4*i);
+        if (selected==Z72_AF_WIDE_S && af_i_wheel_titles[i]==z72_photo_af_name(selected)) index=i;
+        const struct z72_photo_af_area *style=z72_photo_af_base_style(af_i_wheel_titles[i]);
+        if (!style) continue;
+        af_i_wheel_titles[i]=style->base_label;
+        af_i_wheel_icons[i]=(unsigned short)style->base_icon;
     }
     af_i_wheel_count=count+z72_photo_af_available_targets(wheel_ids);
     for (z72_u32 i=count;i<af_i_wheel_count;++i) {
         z72_u32 id=wheel_ids[i-count];
+        if (id==selected) index=i;
         af_i_wheel_icons[i]=(unsigned short)z72_photo_af_icon(id);
         af_i_wheel_titles[i]=z72_photo_af_name(id);
     }
-    af_i_wheel_index=selected_index(wheel_ids,count,af_i_wheel_count,index);
+    af_i_wheel_index=index;
     WORD(AF_I_APP_STATE+0x80)=af_i_wheel_index;
     CALL(0x105c2a01u,void,z72_u32)(4);
     CALL(0x105c73d3u,void,z72_u32,z72_u32,z72_u32,z72_u32,z72_u32)(

@@ -7,8 +7,8 @@
 #ifdef Z72_DATE_STAMP
 #include "../date_stamp/stamp.h"
 #endif
-#ifdef Z72_PHOTO_XPAN
-#include "../photo_xpan/preview_crop.h"
+#ifdef Z72_SKIN_SOFTENING
+#include "../skin_softening/peer.h"
 #endif
 enum {
     FULL_EDGE=256, COLUMN_WORDS=16, DIRECTORY_WORDS=65536*COLUMN_WORDS,
@@ -20,10 +20,12 @@ enum {
 };
 
 enum { LUT_PEER_PROTOCOL=0x4c32375au,
-#ifdef Z72_DATE_STAMP
-       LUT_PEER_VERSION=51, /* Date stamp channel, teleconverter crops and their previews. */
+#ifdef Z72_SKIN_SOFTENING
+       LUT_PEER_VERSION=53, /* Skin softening channel and teleconverter crops. Test builds used 51 and 52. */
+#elif defined(Z72_DATE_STAMP)
+       LUT_PEER_VERSION=49, /* Production date stamp channel without trial counters. */
 #else
-       LUT_PEER_VERSION=48,
+       LUT_PEER_VERSION=47,
 #endif
        FULL_ROWS=16, FULL_WIDTH=8256, LUT_STRENGTH_MAX=10, LUT_WEIGHT_FULL=256 };
 
@@ -57,6 +59,8 @@ static inline int lut_job_valid(uint32_t width,uint32_t rows,int chroma)
 struct lut_worker_state { _Alignas(64) uint32_t value; };
 
 
+enum { LUT_XPAN_JPEG_READY=1, LUT_XPAN_PREVIEWS_READY=2 };
+
 struct lut_peer {
     /* The main E6 writes the header and table, only while consumers are idle. */
     _Alignas(64) struct {
@@ -82,10 +86,12 @@ struct lut_peer {
 #ifdef Z72_PHOTO_XPAN
     _Alignas(64) uint32_t xpan_area;
     _Alignas(64) uint32_t xpan_ready;
-    _Alignas(64) struct z72_preview_status previews;
 #endif
 #ifdef Z72_DATE_STAMP
     struct stamp_channel stamp;
+#endif
+#ifdef Z72_SKIN_SOFTENING
+    struct z72_skin_peer skin;
 #endif
 };
 

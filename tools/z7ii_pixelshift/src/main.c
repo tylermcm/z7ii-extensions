@@ -555,6 +555,7 @@ static int run_core(burst *b, const run_cfg *cfg, ps_sink sink, ps_hal hal, run_
     static ps_job job;   /* large (fields); one job at a time */
     memset(&job, 0, sizeof job);
     job.params = &p;
+    job.reuse_rows = b->from_files != 0;
     job.frames = b->frames;
     job.info = b->info;
     burst_initial_guess(b, job.init_dx_q8, job.init_dy_q8);

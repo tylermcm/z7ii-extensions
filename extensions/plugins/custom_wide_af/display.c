@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
+#include "photo_af.h"
 #include "diagnostics.h"
 #include "inline_call.h"
 #include "../digital_teleconverter/live_zoom.h"
@@ -11,7 +12,7 @@
 #define WIDE_DISPLAY_DRAW_NATIVE 0x10767d11u
 #define WIDE_DISPLAY_REQUEST 0xb1fa3dc8u
 
-enum { WIDE_DISPLAY_BITMAP=1, WIDE_DISPLAY_WITH_SUBJECT=7,
+enum { WIDE_DISPLAY_BITMAP=1, DYNAMIC_DISPLAY=6, WIDE_DISPLAY_WITH_SUBJECT=7,
        WIDE_DISPLAY_PITCH_X=16, WIDE_DISPLAY_PITCH_Y=2, WIDE_DISPLAY_BORDER=2,
        SLOT_BYTES=0x303fu<<7, BANK_SLOTS=5, PIXEL_BYTES=3 };
 
@@ -79,12 +80,7 @@ void wide_display_update(void)
         __atomic_store_n(&bitmap_hook,z72_inline_call_install(&bitmap_site,(u32)bitmap_address),__ATOMIC_RELEASE);
 }
 
-struct wide_display_rect {
-    short x,y,width,height;
-    z72_u32 attributes;
-};
-
-typedef z72_u32 (*wide_display_draw_fn)(z72_u32,const struct wide_display_rect *,
+typedef z72_u32 (*wide_display_draw_fn)(z72_u32,const struct z72_af_display_rect *,
                                         unsigned char *,z72_u32,z72_u32);
 
 static void wide_display_resize_axis(short *origin,short *size,int steps,int low,int high,int pitch)
@@ -110,23 +106,25 @@ static void wide_display_resize_axis(short *origin,short *size,int steps,int low
 /* Move a box with the picture and keep what remains visible. One outside the
  * view stays as a thin mark at its nearest edge, so the focus point never
  * disappears. The scale and the start are in 1/ZOOM_UNIT. */
-static void zoom_axis(short *origin,short *size,int low,int high,u32 scale,int start)
+static int zoom_axis(short *origin,short *size,int low,int high,u32 scale,int start)
 {
     const int begin=(high-low)*start;
     int first=low+(((*origin-low)*(int)scale+begin)>>12),last=low+(((*origin+*size-low)*(int)scale+begin)>>12);
+    const int inside=first>=low && last<=high;
     if (first<low) first=low;
     if (last>high) last=high;
     if (first>high-4) first=high-4;
     if (last<first+4) last=first+4;
     *origin=first;
     *size=last-first;
+    return inside;
 }
 _Static_assert(ZOOM_UNIT==1<<12,"Focus box scale");
 
-static void zoom_box(struct wide_display_rect *box,const short *viewport,const struct zoom_plan *zoom)
+static int zoom_box(struct z72_af_display_rect *box,const short *viewport,const struct zoom_plan *zoom)
 {
-    zoom_axis(&box->x,&box->width,viewport[0],viewport[2],zoom->scale,zoom->x);
-    zoom_axis(&box->y,&box->height,viewport[1],viewport[3],zoom->scale,zoom->y);
+    const int inside=zoom_axis(&box->x,&box->width,viewport[0],viewport[2],zoom->scale,zoom->x);
+    return zoom_axis(&box->y,&box->height,viewport[1],viewport[3],zoom->scale,zoom->y) && inside;
 }
 
 /* The bitmap allocator pads the size. Keep the padded frame inside, too. */
@@ -139,7 +137,7 @@ static void align_axis(short *origin,short *size,int low,int high,int pitch)
     *size=length;
 }
 
-static int bitmap_fits(const struct wide_display_rect *box)
+static int bitmap_fits(const struct z72_af_display_rect *box)
 {
     const u32 pitch=(box->width+WIDE_DISPLAY_PITCH_X-1)&-WIDE_DISPLAY_PITCH_X;
     const u32 capacity=__atomic_load_n(&bitmap_hook,__ATOMIC_ACQUIRE)==Z72_INLINE_READY ?
@@ -149,12 +147,12 @@ static int bitmap_fits(const struct wide_display_rect *box)
     return 0;
 }
 
-static z72_u32 wide_display_draw(z72_u32 renderer,const struct wide_display_rect *rect,
+static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_rect *rect,
                                  unsigned char *request,z72_u32 count,z72_u32 display)
 {
     enum { MOST_BOXES=42 };
     /* One display task draws. This list is too large for its stack. */
-    static struct wide_display_rect zoomed[MOST_BOXES];
+    static struct z72_af_display_rect zoomed[MOST_BOXES];
     wide_display_draw_fn draw=(wide_display_draw_fn)WIDE_DISPLAY_DRAW_NATIVE;
     enlarged_request=0;
     if (renderer!=WIDE_DISPLAY_RENDERER || (z72_u32)rect!=0xb1fa3bc0u ||
@@ -166,13 +164,26 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct wide_display_rect
     const int bitmap=(count==1 && request[0]==WIDE_DISPLAY_BITMAP) ||
         (count==2 && request[0]==WIDE_DISPLAY_WITH_SUBJECT);
     const struct zoom_plan *zoom=right-left>=64 && bottom-top>=64 ? tele_zoom_boxes(display) : 0;
+    /* This is the sole owner of the LCD/EVF focus renderer. Dynamic AF
+     * supplies the optional type-6 adjustment through its registered area. */
+    struct z72_af_display_rect points[9];
+    if (request[0]==DYNAMIC_DISPLAY && count>1 && count<=9) {
+        const struct z72_photo_af_area *area=z72_photo_af_extension(Z72_AF_DYNAMIC_M);
+        u32 n=area && area->assist_points ? area->assist_points(rect,count,viewport,points) : 0;
+        if (n) {
+            rect=points;
+            count=n;
+        }
+    }
     if (!bitmap) {
         if (!zoom || !count || count>MOST_BOXES) return draw(renderer,rect,request,count,display);
+        u32 kept=0;
         for (u32 i=0;i<count;++i) {
-            zoomed[i]=rect[i];
-            zoom_box(&zoomed[i],viewport,zoom);
+            zoomed[kept]=rect[i];
+            /* Only the focus point stays at the edge, not its assist points. */
+            if (zoom_box(&zoomed[kept],viewport,zoom) || !i || request[0]!=DYNAMIC_DISPLAY) ++kept;
         }
-        return draw(renderer,zoomed,request,count,display);
+        return draw(renderer,zoomed,request,kept,display);
     }
 
     z72_u32 scale=wide_af_live_scale();
@@ -184,10 +195,19 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct wide_display_rect
     if (rect[0].width<4 || rect[0].height<4)
         return draw(renderer,rect,request,count,display);
 
-    int enlarged=zoom!=0 || width_steps>WIDE_STOCK || height_steps>WIDE_STOCK;
-    struct wide_display_rect resized[2];
+    struct z72_af_display_rect resized[2];
     resized[0]=rect[0];
     if (count==2) resized[1]=rect[1];
+    if (scale==WIDE_SMALL_SIZE) {
+        short w,h;
+        if (wide_small_display_size(rect->width,rect->height,&w,&h)) {
+            resized[0]=(struct z72_af_display_rect){rect->x+(rect->width-w)/2,rect->y+(rect->height-h)/2,
+                                                    w,h,rect->attributes};
+        }
+        if (!zoom) return draw(renderer,resized,request,count,display);
+        width_steps=height_steps=WIDE_STOCK;
+    }
+    int enlarged=zoom!=0 || width_steps>WIDE_STOCK || height_steps>WIDE_STOCK;
     if (zoom) {
         /* The size on the whole picture first, as without the zoom. */
         wide_display_resize_axis(&resized[0].x,&resized[0].width,width_steps,left,right,0);

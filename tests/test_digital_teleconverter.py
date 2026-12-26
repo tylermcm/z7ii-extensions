@@ -151,8 +151,10 @@ z72_u32 test_visible(void) { return tele_menu.visible(); }
 int z72_card_peer_active(void) { return 1; }
 int z72_xpan_jpeg_playback_ready(void) { return 1; }
 int full_master_grain_install(void) { return 1; }
-z72_u32 preview_hooks,preview_works=1;
-int z72_stamp_master_preview_install(void) { ++preview_hooks; return (int)preview_works; }
+z72_u32 preview_hooks,preview_works=7;
+int z72_film_master_preview_install(void) { ++preview_hooks; return (int)(preview_works&1u); }
+int z72_xpan_rgb_preview_install(void) { ++preview_hooks; return (int)(preview_works>>1&1u); }
+int z72_xpan_nef_preview_install(void) { ++preview_hooks; return (int)(preview_works>>2&1u); }
 z72_u32 encoder_ok=1;
 int full_xpan_jpeg_set(z72_u32 area) { if (encoder_ok) encoder_area=area; return (int)encoder_ok; }
 /* hook_result is the live view frame. The RAW tag writer has its own site and is always ready. */
@@ -737,22 +739,28 @@ class Frame(unittest.TestCase):
         cam.call('test_update')
         self.assertEqual(cam.get('encoder_area'), AREA_SQUARE)
 
-    def test_previews_are_only_hooked_for_the_teleconverter(self):
-        """Playback without the crop is no reason to stop cropping."""
-        for works in (1, 0):
+    def test_photos_are_only_cropped_together_with_their_previews(self):
+        for works in range(8):
             cam = Camera()
             cam.set('preview_works', works)
-            cam.call('test_shape', AREA_SQUARE, 1)
-            cam.frame()
-            self.assertEqual((cam.get('preview_hooks'), cam.get('encoder_area')), (0, AREA_SQUARE))
-            cam.call('tele_apply', X20)
-            cam.shooting(True)
             cam.frame()
             self.assertEqual(cam.get('preview_hooks'), 0)
-            cam.shooting(False)
-            cam.quiet()
-            self.assertGreater(cam.get('preview_hooks'), 0)
-            self.assertEqual(cam.get('encoder_area'), AREA_20)
+            for area, factor in ((AREA_SQUARE, OFF), (AREA_20, X20)):
+                cam.call('test_shape', AREA_SQUARE, 1)
+                cam.call('tele_apply', factor)
+                cam.quiet()
+                self.assertEqual(cam.get('encoder_area'), area if works == 7 else 0, works)
+
+    def test_previews_are_not_hooked_during_a_photo(self):
+        cam = Camera()
+        cam.call('tele_apply', X20)
+        cam.shooting(True)
+        cam.frame()
+        self.assertEqual(cam.get('preview_hooks'), 0)
+        cam.shooting(False)
+        cam.quiet()
+        self.assertGreater(cam.get('preview_hooks'), 0)
+        self.assertEqual(cam.get('encoder_area'), AREA_20)
 
     def test_shape_stays_visible_if_the_teleconverter_cannot_crop(self):
         for reason in ('companion', 'image area'):

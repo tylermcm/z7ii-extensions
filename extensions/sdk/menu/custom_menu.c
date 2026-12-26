@@ -260,13 +260,12 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
     if (!custom.ready) return 0;
     for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h) {
         for (u32 i=0;i<z72_placement_count(h);++i)
-            if (!z72_code_image(h,z72_placement_code(h,i),0)) return 0;
+            if (!z72_code_known(h,z72_placement_code(h,i))) return 0;
         /* Every renumbered stock item needs both of its native images and an
          * image for its new number; otherwise keep the upstream layout. */
         for (u32 r=z72_placement_group_first(h);r<z72_placement_group_end(h);++r) {
             const u32 native=r-z72_placement_group_first(h)+1,shown=z72_placement_stock_code(h,r);
-            if (shown!=native && (!z72_code_image(h,native,0) || !z72_code_image(h,native,1) ||
-                                  !z72_code_image(h,shown,0) || !z72_code_image(h,shown,1))) return 0;
+            if (shown!=native && (!z72_code_known(h,native) || !z72_code_known(h,shown))) return 0;
         }
     }
     z72_placement_copy_stock(Z72_HOST_A,custom.rows,custom.maps,
