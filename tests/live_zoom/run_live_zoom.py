@@ -66,10 +66,10 @@ if '--changes' in sys.argv:
         for i in range(n):
             if frames and not i&1 and (c.refuses!='retry' or len(c.queue[c.d])<3): c.produce(c.d)
             c.us+=16667; c.message(c.d); c.call('test_gui')
-    def playback(before,after,wait):
+    def playback(before,after,wait,queued=0):
         """Live view stops with a message that is no picture, the camera notes playback, and the photo is announced. In the log it came with the refresh after that."""
         def run(c):
-            c.message(c.d,3); go(c,before,False); c.byte(PLAY,2); go(c,after,False)
+            [c.produce(c.d) for _ in range(queued)]; c.message(c.d,3); go(c,before,False); c.byte(PLAY,2); go(c,after,False)
             # The camera has shown photos only when the scaler had been off for a refresh or more before that. It is not known whether it must be.
             assert after<8 or not c.use[c.d][0x400]
             c.picture(wait); go(c,wait+1,False); assert c.kind()=='still',c.seen
@@ -106,15 +106,16 @@ if '--changes' in sys.argv:
     def exposure(flag):
         def run(c): c.byte(flag,1); [(c.message(c.d,3),go(c,10,False)) for _ in range(3)]; c.byte(flag,0); go(c,8)
         return run
+    def exposed_late(c): c.message(c.d,3); go(c,1,False); c.byte(0xb1869364,1); go(c,40,False); c.byte(0xb1869364,0); go(c,8)
     def twice(c):
         """The same memory may be handed over twice, for route 0 and 1. The menu opens in between, so the second frame is a normal one: it must not be enlarged."""
         c.produce(c.d); c.byte(MENU,1); c.produce(c.d,again=True)
         for _ in range(12): go(c,1,False); assert c.refuses=='latch' or c.behind() or c.kind()=='normal',(c.refuses,c.model,c.seen)
         c.byte(MENU,0); go(c,8)
     def magnifier(c): c.poke(0xb202c014,1<<16); go(c,8); assert c.kind()=='normal'; c.poke(0xb202c014,0); go(c,8)
-    CASES={'playback as in the log 1':(playback(6,8,0),17),'playback as in the log 2':(playback(0,16,0),19),'playback as in the log 3':(playback(7,9,0),19),'photo at once':(playback(0,0,0),4),'slow photo':(playback(3,40,2),48),
+    CASES={'playback as in the log 1':(playback(6,8,0),17),'playback as in the log 2':(playback(0,16,0),19),'playback as in the log 3':(playback(7,9,0),19),'playback, a frame waiting':(playback(6,8,0,1),18),'playback noted late':(playback(17,8,0),30),'photo at once':(playback(0,0,0),4),'slow photo':(playback(3,40,2),48),
         'overlays before the photo':(overlays,3),'menu':(menu,20),'off':(off(0),9),'off in a long exposure':(off(12),21),'off, frames waiting':(off_waiting,12),'other factor':(factor(0),2),'other factor, frames waiting':(factor(2),2),'eye sensor 0':(eye(0),4),'eye sensor 1':(eye(1),4),'eye sensor 2':(eye(2),4),
-        'sleep':(asleep(0),4),'sleep, noted before':(asleep(1),4),'movie':(movie(None),16),'16:9 movie':(movie((dict(h=576,y0=52,y1=628),dict(h=720,y0=120,y1=840))),16),'photo review':(review,12),'other messages':(other,6),'message without new frames':(stalled,20),'messages in an exposure':(exposure(0xb1869364),4),'same memory twice':(twice,12),'magnifier':(magnifier,9)}
+        'sleep':(asleep(0),4),'sleep, noted before':(asleep(1),4),'movie':(movie(None),16),'16:9 movie':(movie((dict(h=576,y0=52,y1=628),dict(h=720,y0=120,y1=840))),16),'photo review':(review,12),'other messages':(other,6),'message without new frames':(stalled,20),'messages in an exposure':(exposure(0xb1869364),4),'exposure noted after the message':(exposed_late,3),'same memory twice':(twice,12),'magnifier':(magnifier,9)}
     for refuses in chosen_rules(chosen):
         most={}; refreshes=0
         for model in ('camera','resets','remembers','again'):

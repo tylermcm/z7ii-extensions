@@ -93,7 +93,7 @@ class Cam(T.Program):
     The camera of the owner's photos cannot be 'pending' or '': the build before would not have got stuck.
     A display that is switched on has no picture yet. Not known: does it find the scaler as the other one left it?"""
     def __init__(s,model='camera',refuses='fit',known=True,split=SPLIT,keeps=True,gap=0):
-        s.seen=[]; s.inside=s.movies=False; s.gap=gap; s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
+        s.seen=[]; s.mixed=set(); s.inside=s.movies=False; s.gap=gap; s.split,s.keeps=split,keeps; s.banks={0:0x20144000,1:0x20140000 if split else 0x20144000}; s.driver={0:0xb180126c,1:0xb1801250 if split else 0xb180126c}
         s.uc=uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB); uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         s.code=(ctypes.c_char*CB).from_buffer(bytearray(base));
         for a in (CODE,ALIAS): uc.mem_map_ptr(a,CB,UC_PROT_ALL,ctypes.addressof(s.code))
@@ -161,11 +161,12 @@ class Cam(T.Program):
         if not s.lit[d]: return
         new=s.next[d] if s.refuses=='latch' else s.settings(d)
         if s.refuses in ('latch','pending') and not s.fits(d,new): s.dropped+=1; return
-        s.use[d]=dict(new)
+        s.use[d]=dict(new); s.refreshes+=1
         if s.due[d]: s.on[d],s.number[d]=s.due[d]
         if s.refuses=='latch': [s.poke(s.banks[d]+o,v) for o,v in new.items()]
         s.seen.append(s.kind(d))
     due={0:None,1:None}
+    refreshes=0
     def protect(s,write=1):
         """Registers of a display that is off must not be touched."""
         for b in set(s.banks.values()): s.uc.mem_protect(b,0x4000,(UC_PROT_READ|UC_PROT_WRITE*write) if s.whose(b) is not None else UC_PROT_NONE)
@@ -243,12 +244,15 @@ class Cam(T.Program):
         d=s.d if d is None else d; v=s.use[d]; a,size,place=v[0x210],v[0x204],v[0x600]; slot,off=divmod(a-FRAMES,SLOT); pitch=s.on[d]['pitch']
         r=v[0x404] if v[0x400] else 0x101; assert v[0x404]&0x1f1f==v[0x408]&0x1f1f or not v[0x400]
         # Both planes start at the same pixel: the second one has half as many lines.
-        assert not a or v[0x220]==(0xcbfdd800 if a==0xcbf33000 else FRAMES+slot*SLOT+COLOR+off//pitch//2*pitch+off%pitch),(hex(a),hex(v[0x220]))
-        return dict(still=a==0xcbf33000,slot=slot,left=off%pitch,top=off//pitch,w=size&0xffff,h=size>>16&0x3fff,num=r&31,den=r>>8&31,x=place&0xffff,y=place>>16)
+        mixed=bool(a) and v[0x220]!=(0xcbfdd800 if a==0xcbf33000 else FRAMES+slot*SLOT+COLOR+off//pitch//2*pitch+off%pitch)
+        # With 'latch', our code learns once from its first plane address that registers read back late. A frame that waited then may show for one refresh in the colors of another.
+        if mixed: s.mixed.add(s.refreshes); assert s.refuses=='latch' and len(s.mixed)<=1,(hex(a),hex(v[0x220]))
+        return dict(mixed=mixed,still=a==0xcbf33000,slot=slot,left=off%pitch,top=off//pitch,w=size&0xffff,h=size>>16&0x3fff,num=r&31,den=r>>8&31,x=place&0xffff,y=place>>16)
     def kind(s,d=None):
         """normal, empty, scaler (enlarged by the display), small (the middle, not enlarged), still or broken."""
         d=s.d if d is None else d; v=s.shown(d); g=s.on[d]
         if not s.use[d][0x210]: return 'empty'  # No frame yet.
+        if v['mixed']: return 'broken'
         if v['still']: return 'still' if (v['w'],v['h'],v['num'],v['den'],v['x'],v['y'])==(g['w'],g['h'],1,1,g['x0'],g['y0']) else 'broken'
         if (v['left'],v['top'],v['w'],v['h'],v['num'],v['den'],v['x'],v['y'])==(g['l'],g['t'],g['w'],g['h'],1,1,g['x0'],g['y0']): return 'normal'
         inside=v['left']+v['w']<=g['l']+g['w'] and v['top']+v['h']<=g['t']+g['h'] and v['x']+v['w']*v['num']//v['den']<=g['x1'] and v['y']+v['h']*v['num']//v['den']<=g['y1']
