@@ -5,6 +5,7 @@
 #include "inline_call.h"
 #include "setup_switch.h"
 #include "features.h"
+#include "menu_placement.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -20,13 +21,13 @@ enum { IDLE, ADD, REPLAY };
 struct item { u16 root_row, candidate_row, root_page, child_page, allowed; };
 struct list { _Alignas(4) u16 ids[LIMIT]; };
 struct menu_source {
-    u32 group, root, page, header, stock_rows, stock_maps, size, tab;
+    u32 host, root, page, header, stock_rows, stock_maps, size, tab;
 };
 static const struct menu_source sources[]={
-    {Z72_PLAYBACK_GROUP,0xb1853984u,0x12,0xb1852facu,0x1178c2ccu,0x117a1c40u,11,0x1000},
-    {Z72_PHOTO_GROUP,0xb18556dcu,0x46,0xb1852fc4u,0x1178c400u,0x117a1c6cu,36,0x2000},
-    {Z72_MOVIE_GROUP,0xb1852724u,0xfd,0xb185303cu,0x1178cae4u,0x117a1d68u,29,0x3000},
-    {Z72_SETUP_GROUP,Z72_SETUP_MENU,0x1ed,0xb1853114u,0x1178d778u,0x117a1f34u,42,0x5000},
+    {Z72_HOST_PLAYBACK,0xb1853984u,0x12,0xb1852facu,0x1178c2ccu,0x117a1c40u,11,0x1000},
+    {Z72_HOST_PHOTO,0xb18556dcu,0x46,0xb1852fc4u,0x1178c400u,0x117a1c6cu,36,0x2000},
+    {Z72_HOST_MOVIE,0xb1852724u,0xfd,0xb185303cu,0x1178cae4u,0x117a1d68u,29,0x3000},
+    {Z72_HOST_SETUP,Z72_SETUP_MENU,0x1ed,0xb1853114u,0x1178d778u,0x117a1f34u,42,0x5000},
 };
 enum { SOURCES=sizeof(sources)/sizeof(sources[0]), MAX_STOCK_ROWS=42 };
 static const u32 feature_keys[Z72_FEATURE_COUNT]=Z72_FEATURE_MENU_KEYS;
@@ -356,12 +357,12 @@ static int prepare_candidates(void)
         u32 label=first;
         first+=z72_feature_label_count(i);
         if (!setup || !setup->open) continue;
-        u32 group=setup->group;
-        if (group==Z72_SETUP_BOTTOM_GROUP) group=Z72_SETUP_GROUP;
-        if (group==Z72_MOVIE_BOTTOM_GROUP) group=Z72_MOVIE_GROUP;
-        if (group==Z72_PLAYBACK_TOP_GROUP) group=Z72_PLAYBACK_GROUP;
+        /* The placement table decides the list, not the upstream group. Rows in
+         * Custom Settings or inside another item have no candidate list here:
+         * how a favorite reopens Nikon's shared Custom page is not known. */
+        const u32 host=z72_placement_feature_host(i);
         u32 s=0;
-        while (s<SOURCES && sources[s].group!=group) ++s;
+        while (s<SOURCES && sources[s].host!=host) ++s;
         if (s==SOURCES) continue;
         const struct menu_source *source=&sources[s];
         const u32 *root=(const u32 *)source->root;

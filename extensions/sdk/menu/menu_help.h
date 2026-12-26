@@ -39,9 +39,10 @@ static inline int z72_menu_help_bind(z72_u32 row[7],z72_u32 (*events)[4],z72_u32
     return 1;
 }
 
-/* Check both stock routes before installing them on an extension row. */
-static inline void z72_menu_root_help(z72_u32 row[7],z72_u32 (*events)[4],z72_u32 count,
-                                      z72_u32 body,z72_u32 title)
+/* Check both stock routes before installing them on an extension row.
+ * Capacity is what the map storage holds, at least count. */
+static inline void z72_menu_row_help(z72_u32 row[7],z72_u32 (*events)[4],z72_u32 count,
+                                     z72_u32 capacity,z72_u32 body,z72_u32 title)
 {
     /* The native label lookup substitutes label zero at or beyond this limit. */
     z72_u32 limit=*(const volatile z72_u32 *)0xb1810798u;
@@ -50,6 +51,13 @@ static inline void z72_menu_root_help(z72_u32 row[7],z72_u32 (*events)[4],z72_u3
     const z72_u32 *stock_page=(const z72_u32 *)0x117ef188u;
     for (z72_u32 i=0;i<4;++i)
         if (stock_list[i]!=z72_help_list_route[i] || stock_page[i]!=z72_help_page_route[i]) return;
-    z72_menu_help_bind(row,events,count,count+Z72_HELP_EXTRA_EVENTS,body,title);
+    z72_menu_help_bind(row,events,count,capacity,body,title);
+}
+
+/* Rows of a host list, whose maps keep Z72_HELP_EXTRA_EVENTS spare entries. */
+static inline void z72_menu_root_help(z72_u32 row[7],z72_u32 (*events)[4],z72_u32 count,
+                                      z72_u32 body,z72_u32 title)
+{
+    z72_menu_row_help(row,events,count,count+Z72_HELP_EXTRA_EVENTS,body,title);
 }
 #endif

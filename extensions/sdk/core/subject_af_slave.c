@@ -27,12 +27,22 @@ void z72_subject_af_report_eye(const struct z72_subject_af_peer_eye *eye)
 #include "../../plugins/live_lut/isp_peer.h"
 #include "../../plugins/live_lut/lut_peer.h"
 #include "../../plugins/diagnostics/exception.h"
-__attribute__((used,section(".z72_peer"))) static struct z72_isp_peer_directory peer={
-    .subject_af={Z72_SUBJECT_AF_PEER_PROTOCOL,Z72_SUBJECT_AF_PEER_VERSION,sizeof(mailbox),&mailbox},
-    .marker=ISP_PEER_DIRECTORY_MAGIC,
-    .isp={ISP_PEER_PROTOCOL,ISP_PEER_VERSION,sizeof(z72_isp_slave_mailbox),&z72_isp_slave_mailbox},
-    .jpeg={LUT_PEER_PROTOCOL,LUT_PEER_VERSION,sizeof(z72_jpeg_mailbox),&z72_jpeg_mailbox},
-    .exception_magic=EXCEPTION_MAGIC,.exception=exception_snapshot
+#ifdef Z72_PIXEL_MERGE_PEER
+#include "../../plugins/pixel_merge/peer.h"
+#endif
+__attribute__((used,section(".z72_peer"))) static struct {
+    struct z72_isp_peer_directory base;
+#ifdef Z72_PIXEL_MERGE_PEER
+    struct z72_pixel_merge_peer_extension pixel_merge;
+#endif
+} peer={
+    .base={
+        .subject_af={Z72_SUBJECT_AF_PEER_PROTOCOL,Z72_SUBJECT_AF_PEER_VERSION,sizeof(mailbox),&mailbox},
+        .marker=ISP_PEER_DIRECTORY_MAGIC,
+        .isp={ISP_PEER_PROTOCOL,ISP_PEER_VERSION,sizeof(z72_isp_slave_mailbox),&z72_isp_slave_mailbox},
+        .jpeg={LUT_PEER_PROTOCOL,LUT_PEER_VERSION,sizeof(z72_jpeg_mailbox),&z72_jpeg_mailbox},
+        .exception_magic=EXCEPTION_MAGIC,.exception=exception_snapshot
+    }
 };
 
 enum { CARD_SERVICE_RING_SLOT=0xc144f5a4u, CARD_SERVICE_RING=0xc14873d8u,
@@ -60,7 +70,7 @@ static void install_wake(int id)
     u32 native=CARD_SERVICE_NATIVE;
     if (__atomic_compare_exchange_n((u32 *)CARD_SERVICE_CALLBACK,&native,(u32)receive_wake,0,
                                     __ATOMIC_RELEASE,__ATOMIC_RELAXED))
-        peer.wake_command=Z72_SLAVE_WAKE_COMMAND;
+        peer.base.wake_command=Z72_SLAVE_WAKE_COMMAND;
 }
 #else
 __attribute__((used,section(".z72_peer"))) static const struct z72_slave_peer_header peer={
@@ -161,6 +171,13 @@ u32 z72_main(const struct z72_slave_api *api)
     if (id<=0 || CALL(0x1003c2f0u,int,int,u32)(id,0)<0) return 1;
 #ifdef Z72_ISP_SLAVE_SERVICE
     install_wake(id);
+#ifdef Z72_PIXEL_MERGE_PEER
+    peer.pixel_merge.control=z72_pixel_merge_peer_start();
+    if (peer.pixel_merge.control) {
+        peer.pixel_merge.protocol=Z72_PIXEL_MERGE_PEER_PROTOCOL;
+        peer.pixel_merge.check=~(uint32_t)Z72_PIXEL_MERGE_PEER_PROTOCOL;
+    }
+#endif
 #endif
     z72_slave_peer_clean(&peer,sizeof(peer));
     return 0;

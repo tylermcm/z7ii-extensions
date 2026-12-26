@@ -7,7 +7,7 @@
 ```mermaid
 flowchart TD
     nef["一组 4／8／16／32 张 NEF<br/>A series of 4, 8, 16 or 32 NEFs"]
-    nef --> camera["机内合成 / In-camera merge<br/>TIF · NEFX · JPEG · DNG"]
+    nef --> camera["机内合成 / In-camera merge<br/>TIF · NEFX · JPEG · DNG · DNG Fast · DNG Adaptive"]
     nef --> parsek["Parsek NEFX · Windows<br/>NEFX"]
     nef --> nx["尼康工坊 / NX Studio<br/>NEFX"]
 ```
@@ -31,13 +31,24 @@ flowchart TD
 | 开始拍摄延迟     | 关闭、1 秒、2 秒、3 秒、5 秒、10 秒       | 10 秒 |
 | 拍摄间隔         | 0 秒、1 秒、2 秒、3 秒、5 秒、10 秒、关闭 | 0 秒 |
 
+拍摄组未能完成时，取景画面会显示原因，持续十秒。其中的数字为出错的那一张。
+
+| 提示 | 处理方法 |
+| --- | --- |
+| 未开始拍摄：照相机未准备完成 | 检查上述设置，等待写卡结束后重试 |
+| 第 7/16 张：照相机未准备完成 | 照相机未能准备好下一张，请重拍整组 |
+| 第 7/16 张：传感器未就位 | 多次尝试后传感器仍未到位，请重拍整组 |
+| 第 7/16 张：未能保存 | 照片未拍摄或未写入，请检查存储卡剩余空间 |
+| 照片已保存，但未能编组 | 照片都在卡上，但无法列为照片组，可在电脑上合成 |
+| 拍摄设置恢复失败 | 检查静音拍摄、释放模式、NEF 记录和减震设置 |
+
 「开启（连续）」下，每次全按快门启动一组。「开启（单组）」仅启动一组，结束后自动关闭。拍摄间隔设为「0 秒」或「关闭」时，等上一张写卡完成并且传感器移到下一位置后立即拍摄。连续模式开关、张数、延迟和间隔保存在加载模块的卡上的 `EXTENSIONS/PIXELDEV.CFG` 中，开机时恢复。单组模式每次开机后可重新启用。
 
 启用后，取景会显示当前张数。 [照片拍摄状态图标](photo-capture-status.md)
 
 ### 机内合成
 
-在 **照片拍摄菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。同一组的全部 NEF 须存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG 或 DNG**。
+在 **照片拍摄菜单 → 像素变化拍摄 → 机内合成** 选择照片组。相机先扫描 SD 卡，再扫描 CFexpress Type B 卡槽，每页显示最多六组。同一组的全部 NEF 须存放在同一张卡上。按 OK 或点选缩略图，然后选择 **TIF、NEFX、JPEG、DNG、DNG advanced: fast 或 DNG advanced: adaptive**。
 
 | 输出格式 | 原片要求 | 结果 |
 | --- | --- | --- |
@@ -45,10 +56,12 @@ flowchart TD
 | NEFX | 14 位未压缩 NEF | 可在尼康工坊继续显影和导出的合成文件 |
 | JPEG | 14 位未压缩或早期 14 位无损压缩 NEF | 全尺寸 8 位 sRGB JPEG，保留可用的 EXIF 和方向 |
 | DNG | 14 位未压缩或早期 14 位无损压缩 NEF | 未压缩的 16 位线性 RGB DNG，保留拍摄白平衡供后期调整 |
+| DNG advanced: fast | 14 位未压缩或无损压缩 NEF | 亚像素整体对齐，输出线性 DNG |
+| DNG advanced: adaptive | 14 位未压缩或无损压缩 NEF | 使用局部位移和运动判断合成，输出线性 DNG |
 
-机内合成会先对齐原片。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度百分比下方会提示「请不要退出此界面」。需要取消时，按 MENU 或点右上角的返回键。
+TIF、NEFX、JPEG 和普通 DNG 会检查每张原片的位置，再按预定位移合成。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度百分比下方会提示「退出此页后停止合成」：打开其他菜单页、回放或拍摄都会停止合成，并删除未完成的文件。需要取消时，按 MENU 或点右上角的返回键。输出 TIF、NEFX、JPEG 或 DNG 时，若显示「已保存，部分照片位置有误」，表示文件已保存，但部分照片与预定位置不符，画面可能出现重影。下方数字为位置正确的张数和总张数。
 
-四张一组的实机合成耗时为 TIF **74.411 秒**、NEFX **75.011 秒**。
+自 v0.44.0 起，使用 `1.70-r5` 宿主并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`，六种格式均可使用双 E6。普通格式由两核分摊配准探测、RAW 解码与累加，副 E6 负责色差校正和成片处理。高级 DNG 的两核分别配准部分原片，并交替计算完整条带。主 E6 统一读写卡。副 E6 不可用时，合成可以走兼容路径。 [单 E6 与双 E6 实机数据](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
 
 2026-12-01 的 16 张实机测试中，输出 JPEG 约 **4 分钟**，输出 DNG 约 **8 分钟**。
 
@@ -84,11 +97,22 @@ Single-card recording saves one NEF per exposure. Starting with v0.37.0, you can
 | Start delay      | Off, 1 s, 2 s, 3 s, 5 s, 10 s         | 10 s    |
 | Shot interval    | 0 s, 1 s, 2 s, 3 s, 5 s, 10 s, Off    | 0 s     |
 
+If a series stops before it is complete, live view shows the reason for ten seconds. The number is the shot that failed.
+
+| Message | What to do |
+| --- | --- |
+| Not started: camera busy | Check the settings above, wait for the card to finish writing and try again |
+| Shot 7/16: camera busy | The camera was not ready for the next shot. Shoot the series again |
+| Shot 7/16: sensor error | The sensor did not reach its position after several attempts. Shoot the series again |
+| Shot 7/16: not saved | The picture was not taken or not written. Check the space on the card |
+| Saved, photos not grouped | All the pictures are on the card, but the camera cannot list them as a series. Merge them on a computer |
+| Restore settings failed | Check silent photography, release mode, NEF recording and vibration reduction |
+
 In continuous mode, each full press starts one series. Single-set mode turns itself off when the series ends. With the interval set to **0 s** or **Off**, the next shot starts as soon as the previous file write completes and the sensor settles at its next position. The continuous-mode switch, shot count, delay and interval are restored from `EXTENSIONS/PIXELDEV.CFG` on the card that loads the module. Single-set mode can be armed again after power-up.
 
 ### In-camera merge
 
-Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All NEFs in a series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, or DNG**.
+Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and select a series. The camera scans the SD slot first, then the CFexpress Type B slot, and shows up to six series per page. All NEFs in a series must be on the same card. Press OK or tap a thumbnail, then select **TIF, NEFX, JPEG, DNG, DNG advanced: fast, or DNG advanced: adaptive**.
 
 | Output | Source NEFs | Result |
 | --- | --- | --- |
@@ -96,8 +120,10 @@ Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and s
 | NEFX | 14-bit uncompressed | A merged file that NX Studio can develop and export |
 | JPEG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Full-resolution 8-bit sRGB JPEG with available EXIF and orientation |
 | DNG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Uncompressed 16-bit linear RGB DNG with the as-shot white balance available for editing |
+| DNG advanced: fast | 14-bit uncompressed or lossless compressed NEF | Linear DNG with global subpixel alignment |
+| DNG advanced: adaptive | 14-bit uncompressed or lossless compressed NEF | Linear DNG with local alignment and motion-aware merging |
 
-The camera aligns the originals before merging. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. A message below the percentage asks you to stay on the progress screen. Press MENU or tap the back button in the top-right corner to cancel.
+TIF, NEFX, JPEG and standard DNG check where each original was taken and merge it at its planned position. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. The message below the percentage says that leaving the progress screen cancels the merge: opening another menu page, playback or shooting stops it and deletes the unfinished file. Press MENU or tap the back button in the top-right corner to cancel. With TIF, NEFX, JPEG and DNG, **Saved, some frames misplaced** means that the file was saved, but some shots do not match their planned position and the picture may show double edges. The numbers below give the shots in place and the shots in the series. A series whose shots differ in ISO, shutter speed, aperture, focal length or lens is not merged.
 
 On-camera merge of a four-shot series took **74.411 seconds** for TIF and **75.011 seconds** for NEFX.
 
@@ -115,6 +141,25 @@ The Windows GUI and command-line tool accept 4, 8, 16 or 32 full-size, 14-bit FX
 
 1. Open a complete NEF series in NX Studio and select **Pixel shift merge** in the toolbar. With **Generate one image** selected, 4- and 8-shot series produce 8256 × 5504 images, while 16- and 32-shot series produce 16512 × 11008 images.
 2. Choose a destination and start the merge. The resulting NEFX is ready for editing and export. [NX Studio Pixel Shift Merge help](https://www.nikonimglib.com/nxstdo/onlinehelp/en/merge_pixel_shift_pictures_53.html)
+
+## 单 E6 与双 E6 实机合成对照 / Single and dual E6 camera timings
+
+测试在 Z 7 II 上使用同组 4 张原片（DSC_8943–8946），按格式比较合成开始到保存完成的实机耗时。两种双 E6 构建都使用副 E6。v0.44.0 的 TIF 和 NEFX 数据来自保留 LCD 布局的组合构建，其余来自双 E6 完整流水线组合构建。每个表格单元对应一次实测。
+
+The camera timings use the same four Z 7 II originals (DSC_8943–8946). Each time runs from the start of merging to a successful save. Both dual-E6 builds use the second processor. The v0.44.0 TIF and NEFX runs used the combined build that retains the LCD layout. The other v0.44.0 runs used the full-pipeline build. Each entry is a single camera run.
+
+| 格式 / Format | 旧双 E6 / Earlier dual E6 | v0.44.0 双 E6 / Dual E6 | 耗时缩短 / Time saved |
+| --- | ---: | ---: | ---: |
+| TIF | 86.888 s | 75.013 s | 11.875 s (13.7%) |
+| NEFX | 78.014 s | 64.400 s | 13.614 s (17.5%) |
+| JPEG | 84.465 s | 69.300 s | 15.165 s (18.0%) |
+| 普通 DNG / Standard DNG | 74.871 s | 63.156 s | 11.715 s (15.6%) |
+| DNG advanced: fast | 190.052 s | 164.767 s | 25.285 s (13.3%) |
+| DNG advanced: adaptive | 452.318 s | 331.121 s | 121.197 s (26.8%) |
+
+同组原片的 v0.17 **单 E6 NEFX** 用时 **77.206 秒**，v0.44.0 **双 E6 NEFX** 用时 **64.400 秒**，少 **12.806 秒（16.6%）**。这是两版实现的端到端时间对照。JPEG 两次都成功保存，实机日志报告的文件大小分别为 1,795,306 和 2,505,668 字节。
+
+The **single-E6 NEFX** run on v0.17 took **77.206 s** with the same originals. The **dual-E6 NEFX** run on v0.44.0 took **64.400 s**, saving **12.806 s (16.6%)** across the two implementations. Both JPEG runs saved successfully. The camera logs record file sizes of 1,795,306 and 2,505,668 bytes.
 
 ## 组前延时实机对照 / Start-delay camera test
 
@@ -169,6 +214,8 @@ The photographer recorded a 2-second delay for the two earlier four-shot sets. T
 
 ![合成结果已保存到存储卡 / Merge saved to the memory card](images/pixel-shift/camera-merge-saved.jpg)
 
+![v0.44.0 机内输出格式列表，包含快速和自适应高级 DNG / v0.44.0 in-camera output list with fast and adaptive advanced DNG](images/pixel-shift/v0440-output-formats.png)
+
 ## 尼康工坊示例 / NX Studio examples
 
 ### 4 张 / 4 shots
@@ -188,6 +235,11 @@ DSC_8019 至 DSC_8026 合成为 8256 × 5504 的 NEFX。DSC_8019 through DSC_802
 ![8 张合成照片 / Eight-shot merge](images/pixel-shift/nx-8-merged.png)
 
 ## 版本更新 / Version history
+
+### v0.44.0
+
+- 机内合成新增 DNG advanced: fast 和 DNG advanced: adaptive，六种输出格式均可使用双 E6。 [实机合成对照](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
+- In-camera merge adds DNG advanced: fast and DNG advanced: adaptive. All six formats can use both EXPEED 6 processors. [Camera timings](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
 
 ### v0.37.0
 

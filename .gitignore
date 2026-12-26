@@ -5,3 +5,6 @@ __pycache__/
 /tools/ibis_nefx_repair/target/
 /tools/parsek_nefx/target/
 /tools/zrv_cinemadng/target/
+
+/graphify-out/
+/tools/z7ii_pixelshift/build/

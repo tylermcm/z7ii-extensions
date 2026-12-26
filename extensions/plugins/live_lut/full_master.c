@@ -550,6 +550,20 @@ int full_xpan_jpeg_set(uint32_t area)
 }
 #endif
 
+#ifdef Z72_DATE_STAMP
+int z72_stamp_remote_ready(void)
+{
+    if (!connect_jpeg()) return 0;
+    z72_slave_peer_invalidate(&remote->xpan_ready,sizeof(remote->xpan_ready));
+    return remote->xpan_ready!=0;
+}
+
+void z72_stamp_remote_publish(const struct stamp_style *style)
+{
+    if (remote) z72_stamp_publish(&remote->stamp,style,1);
+}
+#endif
+
 int full_grain_ready(void)
 {
     return connect_jpeg() && install_release_hook();

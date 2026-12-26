@@ -27,6 +27,9 @@ z72_u32 z72_photo_af_icon(z72_u32 target);
 z72_u32 z72_photo_af_outline(z72_u32 foreground);
 /* The i menu filters the added targets for the current photo focus mode. */
 z72_u32 z72_photo_af_available_targets(z72_u32 *ids);
+/* Full list for f2 cycling, including each available native subject variant. */
+z72_u32 z72_photo_af_cycle_targets(z72_u32 *ids);
+z72_u32 z72_photo_af_current(void); /* Target ID of the area in use, or zero. */
 z72_u32 z72_photo_af_selected_target(void);
 z72_u32 z72_photo_af_sync_icon(void);
 int z72_photo_af_hud_ready(void);
@@ -37,7 +40,6 @@ int z72_photo_af_leave_extensions(void);
 int z72_photo_af_select(z72_u32 target);
 /* Only the camera's own ten areas, without touching the extension areas. */
 int z72_photo_af_select_native(z72_u32 target);
-z72_u32 z72_photo_af_current(void); /* Target ID of the area in use, or zero. */
 
 /* Use another native area for a while. Extension areas are suspended as they
  * are in movie mode, so nothing is written to the card, and they resume once

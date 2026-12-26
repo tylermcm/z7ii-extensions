@@ -11,11 +11,13 @@ v0.38.0 在照片模式的「自定义设定菜单 → f2 自定义控制」中�
 
 新增按键默认执行原厂动作。选「原厂功能」可恢复默认，选「无」可取消该键在适用拍摄场景中的动作。方向按钮和 OK 的自定义只在照片取景中生效，菜单和回放仍可使用它们导航。若为删除键分配「保护」或「评级」，回放时该键执行所选功能。
 
-新增按键也支持 AF 区域快捷切换、按住 AF 区域 + AF-ON 和构图辅助。Fn1、Fn2 等支持「释放模式」分配，也可使用各自列表中的「播放」选项。 [AF 区域快捷切换](af-area-shortcut.md) · [构图辅助](composition-reference.md)
+新增按键也支持 AF 区域快捷切换、循环切换 AF 区域模式、按住 AF 区域 + AF-ON 和构图辅助。Fn1、Fn2 等支持「释放模式」分配，也可使用各自列表中的「播放」选项。 [AF 区域快捷切换](af-area-shortcut.md) · [构图辅助](composition-reference.md)
 
 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、四个方向按钮和 OK 可在「按下」中分配「屏幕截图」。 [屏幕截图](screen-capture.md)
 
 从 v0.43.0 起，这些按键也可在「按下」中分配「切换对焦旋向（长按）」。使用非 CPU 镜头正常取景时，按住约 0.6 秒即可切换旋向。 [非 CPU 镜头合焦辅助](non-cpu-focus-assist.md#v0430)
+
+从 v0.44.0 起，照片 f2 中可单独分配按下动作的 13 个机身按键都支持此动作。原厂按键包括 Fn1、Fn2、AF-ON、副选择器中央和录像键。扩展按键包括删除键、播放键、释放模式键、多重选择器的四个方向键和 OK 键。
 
 「按下」中还可分配「数码增距 1.4x」「数码增距 2.0x」和「数码增距 切换」，按一次即可切换，无需按住。 [数码增距](digital-teleconverter.md)
 
@@ -47,11 +49,13 @@ v0.38.0 adds the four multi-selector directions and the OK button to **Custom Se
 2. Press **OK** to save and return to the f2 overview with the same button selected. Zoom, rating, and synchronized release open an options page first. Confirm the parameter to save or go back to keep the current assignment.
 3. Use **Default function** to restore the button's original behavior. Multi-selector and OK assignments apply in photo live view. These controls continue to navigate menus and playback.
 
-The added buttons also support AF-area shortcuts, Hold: AF area + AF-ON, and Composition reference. [AF-area shortcuts](af-area-shortcut.md) · [Composition reference](composition-reference.md#english)
+The added buttons also support AF-area shortcuts, **Cycle AF-area mode**, Hold: AF area + AF-ON, and Composition reference. [AF-area shortcuts](af-area-shortcut.md) · [Composition reference](composition-reference.md#english)
 
 Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, the four multi-selector directions, and OK can be assigned **Screen capture** under **Press**. [Screen capture](screen-capture.md#english)
 
 Starting with v0.43.0, these controls can also be assigned **Toggle focus direction (hold)** under **Press**. Hold the assigned control for about 0.6 seconds in normal live view with a non-CPU lens to switch directions. [Non-CPU lens focus assist](non-cpu-focus-assist.md#english)
+
+Starting with v0.44.0, all 13 body buttons with individual press assignments in photo f2 support this action. The five stock assignments are Fn1, Fn2, AF-ON, sub-selector center, and Movie record. The eight extension assignments are Delete, Playback, Release mode, the four multi-selector directions, and OK.
 
 v0.43.0 adds **Direction key (up/down/left/right)** under **Press**. For example, assign **Direction key (left)** to Fn1. In Wide-area AF (L), C1, and C2, these assignments move the focus area or select a subject according to **Wide-area subject switching**. [Multiple subject detection boxes](subject-af-multiple-boxes.md#english)
 
@@ -62,6 +66,13 @@ Assignments are saved on the card that loaded the module. Native assignments for
 Starting with v0.33.1, you can keep your photo f2 assignments and turn on [Extended shutter speeds (mode M)](movie-slow-shutter.md#v0331) after entering live view.
 
 ## 版本更新 / Version history
+
+### v0.44.0
+
+- 「切换对焦旋向（长按）」支持照片 f2 中可分配按下动作的全部 13 个机身按键，涵盖 5 个原厂按键和 8 个扩展按键。删除键、播放键和释放模式键已通过 Z 7 II 实机验证。 [#33](https://github.com/JKWTCN/z7ii-extensions/issues/33)
+- 补全简体中文「方向键（上／下／左／右）」的「键」字。
+- **Toggle focus direction (hold)** is available for all 13 body buttons with individual press assignments in photo f2, covering five stock and eight extension assignments. Delete, Playback, and Release mode were verified on a Z 7 II. [#33](https://github.com/JKWTCN/z7ii-extensions/issues/33)
+- Restored the missing character in the Simplified Chinese labels for the four direction assignments.
 
 ### v0.43.0
 

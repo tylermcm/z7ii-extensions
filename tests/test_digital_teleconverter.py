@@ -38,7 +38,7 @@ STOCK_JPEG = {(8256, 5504), (6192, 4128), (4128, 2752), (5408, 3600), (4048, 269
 CROP = r'''#include "../plugins/photo_xpan/jpeg_crop.h"
 unsigned int test_crop(unsigned a,unsigned w,unsigned h,struct z72_aspect_crop *c) { return z72_aspect_crop(a,w,h,c); }
 unsigned int test_jpeg(unsigned request,unsigned native,unsigned area)
-{ return z72_xpan_crop_jpeg(request,native,0xb1800000u,0xb5f00000u,area); }
+{ return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)native,0xb1800000u,0xb5f00000u,area); }
 '''
 USER = r'''#include "../sdk/settings/user_settings.c"
 u32 test_save_user(u32 slot) { return save_slot(slot); }

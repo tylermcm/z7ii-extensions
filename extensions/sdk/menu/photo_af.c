@@ -15,6 +15,9 @@ static struct {
     u32 header[6],rows[Z72_AF_MAX][7],maps[Z72_AF_MAX],callbacks[5],events[Z72_AF_MAX][EVENTS][4];
 } page;
 
+static const unsigned char native_areas[Z72_AF_NATIVE]={0,1,2,3,4,4,4,6,6,6};
+static const unsigned char native_subjects[Z72_AF_NATIVE]={0,0,0,0,0,1,2,0,1,2};
+
 static const z72_u32 stock_confirm[Z72_AF_NATIVE]={
     0x106a7b0d,0x106a7b17,0x106a7b21,0x106a7b2b,0x106a7b35,
     0x106a7b4f,0x106a7b69,0x106a7b83,0x106a7b9d,0x106a7bb7
@@ -86,10 +89,38 @@ u32 z72_photo_af_available_targets(u32 *ids)
     return n;
 }
 
+static int native_blocked(u32 id)
+{
+    return (id==1 && CALL(0x10580591u,u32,u32,u32)(0x45,0)) ||
+        (id==3 && CALL(0x10580591u,u32,u32,u32)(0x46,0));
+}
+
+u32 z72_photo_af_cycle_targets(u32 *ids)
+{
+    if (z72_photo_af_movie()) return 0;
+    u32 focus=CALL(0x1063c7d5u,u32,u32)(0x56b),n=0;
+    if (focus!=1 && focus!=2) return 0;
+    for (u32 id=1;id<=Z72_AF_NATIVE;++id)
+        if ((id!=1 || focus==1) && (id!=3 || focus==2) && !native_blocked(id)) ids[n++]=id;
+    return n+z72_photo_af_available_targets(ids+n);
+}
+
 u32 z72_photo_af_selected_target(void)
 {
     for (u32 r=Z72_AF_NATIVE;r<count;++r)
         if (extra[targets[r]]->selected()) return targets[r];
+    return 0;
+}
+
+u32 z72_photo_af_current(void)
+{
+    u32 selected=z72_photo_af_selected_target();
+    if (selected) return selected;
+    u32 area=CALL(0x1063c7d5u,u32,u32)(0x56c),subject=0;
+    if (area==4 || area==6)
+        subject=CALL(0x1063c7d5u,u32,u32)(area==4 ? 0x58a : 0x58b);
+    for (u32 r=0;r<Z72_AF_NATIVE;++r)
+        if (native_areas[r]==area && native_subjects[r]==subject) return r+1;
     return 0;
 }
 
@@ -120,14 +151,6 @@ int z72_photo_af_leave_extensions(void)
     return ok;
 }
 
-static const unsigned char native_areas[Z72_AF_NATIVE]={0,1,2,3,4,4,4,6,6,6};
-static const unsigned char native_subjects[Z72_AF_NATIVE]={0,0,0,0,0,1,2,0,1,2};
-
-static int native_blocked(u32 id)
-{
-    return (id==1 && CALL(0x10580591u,u32,u32,u32)(0x45,0)) || (id==3 && CALL(0x10580591u,u32,u32,u32)(0x46,0));
-}
-
 static int set_native(u32 id)
 {
     u32 area=native_areas[id-1];
@@ -140,17 +163,6 @@ static int set_native(u32 id)
 int z72_photo_af_select_native(u32 id)
 {
     return id && id<=Z72_AF_NATIVE && !native_blocked(id) && set_native(id);
-}
-
-u32 z72_photo_af_current(void)
-{
-    u32 id=z72_photo_af_selected_target();
-    if (id) return id;
-    u32 area=CALL(0x1063c7d5u,u32,u32)(0x56c);
-    u32 subject=area==4 || area==6 ? CALL(0x1063c7d5u,u32,u32)(area==4 ? 0x58a : 0x58b) : 0;
-    for (id=1;id<=Z72_AF_NATIVE;++id)
-        if (native_areas[id-1]==area && native_subjects[id-1]==subject) return id;
-    return 0;
 }
 
 /* Called from the shared GUI pass after the f2 availability check. */

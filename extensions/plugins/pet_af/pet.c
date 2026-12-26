@@ -175,7 +175,7 @@ void pet_af_install(void)
 
 static void collect(struct z72_diagnostic_log *log)
 {
-    z72_diagnostics_text(log,"model","gen2_r14b_catdog_specialists");
+    z72_diagnostics_text(log,"model","gen3_cascade_s8_w16");
     u32 m=pet_af_mode();
     z72_diagnostics_text(log,"mode",m==PET_AF_CAT ? "cat" : m==PET_AF_DOG ? "dog" : "off");
     z72_diagnostics_u32(log,"enabled",!!pet_af_enabled_epoch());

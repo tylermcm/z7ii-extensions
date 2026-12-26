@@ -112,6 +112,8 @@ int auto_armed(void) { return (int)armed; }
 z72_u32 pre_capture_switch_on(void) { return pre_capture; }
 z72_u32 trap_options(void) { return TRAP_DEFAULT; }
 const struct z72_feature_setup trap_menu={0};
+int trap_reset_custom(enum z72_reset_phase p,z72_u32 s[Z72_RESET_WORDS]) { (void)p; (void)s; return 0; }
+void z72_placement_status_parent(z72_u32 *c,z72_u32 *p,z72_u32 *r) { (void)c; (void)p; (void)r; }
 const struct extension_settings_profile trap_settings_profiles[]={{0}};
 z72_u32 mf_session(void) { return 0; }
 int mf_rangefinder_state(z72_u32 t) { (void)t; return 0; }

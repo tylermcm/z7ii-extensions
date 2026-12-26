@@ -104,6 +104,18 @@ The table compares how the camera and NX Studio render version 0310 Flexible Col
 
 ## 版本更新 / Version history
 
+### v0.44.0
+
+NP3 校准库新增 `PORTRA-400.NP3` R2，共 116 条记录。将原始 NP3 放在模块加载卡的 `CUSTOMPC` 中。Z 7 II 在同一暖光场景复拍，每张机内 JPEG 均与同次曝光的 NEF 在 NX Studio 中套用原始 NP3 后的显影结果对照。 [校准库](../extensions/plugins/flexible_color/calibration/Z72NPCAL.BIN)
+
+The NP3 calibration library adds `PORTRA-400.NP3` R2, bringing the total to 116 records. Keep the original NP3 in `CUSTOMPC` on the module card. The Z 7 II retest used the same warm-lit scene. Each camera JPEG was compared with its matching NEF developed in NX Studio with the original NP3. [Calibration library](../extensions/plugins/flexible_color/calibration/Z72NPCAL.BIN)
+
+| 实拍 / Capture | 平均 / Mean ΔE76 | 第 95 百分位 / 95th percentile ΔE76 |
+| --- | ---: | ---: |
+| 校准前 / Before calibration · DSC_7056、DSC_7057 | 14.74 | 21.92 |
+| R1 · DSC_7058 | 6.09 | 10.64 |
+| R2 · DSC_7059 | 3.77 | 6.43 |
+
 ### v0.42.0
 
 [NP3 校准库](../extensions/plugins/flexible_color/calibration/Z72NPCAL.BIN)新增 `filmic_fabio.NP3` 和 `vitalityfilm.NP3`（机内显示 `mangofilm`），共 115 条记录。复拍时每张机内 JPEG 均与同次曝光的 NEF 在 NX Studio 中套用原始 NP3 后的显影结果对照。

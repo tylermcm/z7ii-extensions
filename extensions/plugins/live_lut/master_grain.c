@@ -10,6 +10,9 @@
 #include "../photo_xpan/jpeg_crop.h"
 #include "../photo_xpan/xpan.h"
 #endif
+#ifdef Z72_DATE_STAMP
+#include "../date_stamp/stamp.h"
+#endif
 
 typedef z72_u32 u32;
 #define WORD(a) (*(const volatile u32 *)(a))
@@ -189,7 +192,7 @@ static void master_grain(const struct luma_surface *s,struct film_grain grain,u3
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-static u32 master_jpeg(u32 request)
+static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
 {
     u32 packed=full_master_grain_settings();
     u32 idle=JPEG_IDLE;
@@ -224,10 +227,24 @@ static u32 master_jpeg(u32 request)
     }
 #ifdef Z72_PHOTO_XPAN
     const u32 area=z72_xpan_capture_area();
-    if (area)
-        return z72_xpan_crop_jpeg(request,MAIN_JPEG,0xb1800000u,0xb5f00000u,area);
+#ifdef Z72_DATE_STAMP
+    struct stamp_jpeg stamp;
+    stamp.encoder=MAIN_JPEG;
+    stamp.owner=owner;
+    if (z72_stamp_master_snapshot(&stamp.style))
+        return z72_xpan_crop_jpeg(request,z72_stamp_encode,&stamp,0xb1800000u,0xb5f00000u,area);
 #endif
+    if (area)
+        return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)MAIN_JPEG,0xb1800000u,0xb5f00000u,area);
+#endif
+    (void)owner;
     return CALL(MAIN_JPEG,u32,u32)(request);
+}
+
+/* The native full JPEG action retains its per-photo owner in r4. */
+static __attribute__((naked)) void master_jpeg_entry(void)
+{
+    __asm__ volatile("mov r1,r4\n b master_jpeg");
 }
 
 int full_master_grain_install(void)
@@ -235,6 +252,6 @@ int full_master_grain_install(void)
     static const struct z72_inline_site site={
         .site=0x102c7948u,.original=0xfd0bf7ebu,.continuation=0x141cf8d4u,.island=0x100ffd30u
     };
-    if(hook==Z72_INLINE_BUSY) hook=z72_inline_call_install(&site,(u32)master_jpeg);
+    if(hook==Z72_INLINE_BUSY) hook=z72_inline_call_install(&site,(u32)master_jpeg_entry);
     return hook==Z72_INLINE_READY;
 }

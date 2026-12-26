@@ -12,7 +12,7 @@ The tester confirmed the 2×2 grid and the five-option menu order on the combine
 
 ## Usage / 使用
 
-In d12, choose Off, 2×2, 3×3, 4×4, or Golden ratio. The 2×2 option draws one horizontal and one vertical line through the center. The selected type is saved to `EXTENSIONS/GRIDDEV.CFG` and restored after restart.
+In d12 (listed as d13 in this fork), choose Off, 2×2, 3×3, 4×4, 6×6, or Golden ratio. The 2×2 option draws one horizontal and one vertical line through the center (a center cross). Golden ratio is the phi grid: lines at 0.382 and 0.618 of the frame. 6×6 draws five lines each way with Nikon's own grid renderer. Golden spiral (four corners), golden triangles (two directions) and dynamic symmetry are drawn by the module on the rear monitor: see [composition guides](composition-guides.md). The selected type is saved to `EXTENSIONS/GRIDDEV.CFG` and restored after restart.
 
 在原厂 d12「取景网格显示」中选择关闭、2×2、3×3、4×4 或黄金分割。2×2 在取景画面中央绘制一横一竖。所选类型保存到 `EXTENSIONS/GRIDDEV.CFG`，重启后恢复。
 

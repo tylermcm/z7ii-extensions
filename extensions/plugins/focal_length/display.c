@@ -15,13 +15,16 @@ typedef z72_u32 u32;
 static const struct z72_inline_site focal_submit_site={
     .site=0x10528242u,.original=0xfca3f7fbu,.continuation=0xf240bd7fu,.island=0x100ffe50u
 };
-static enum z72_inline_result focal_submit_hook;
+static const struct z72_inline_site focal_visibility_site={
+    .site=0x1055d244u,.original=0xfef9f7f7u,.continuation=0x41f0e8bdu,.island=0x100ffcf0u
+};
+static enum z72_inline_result focal_submit_hook,focal_visibility_hook;
 
 /* Track the widget and text we last submitted so the native GUI can retain
  * its layout and disabling the extension can clear the supplemental text. */
 static u32 focal_value,focal_object,focal_output,focal_layout;
 static char focal_text[16];
-static u32 gui_depth,output_before,mode_before,native_painted;
+static u32 gui_depth,output_before,mode_before;
 
 /* Some adapters report focal length only while the zoom ring is moving.
  * This sample belongs to the observed lens connection, not to a HUD widget. */
@@ -54,9 +57,12 @@ int focal_ready(void)
 
 static int focal_text_current(u32 output)
 {
-    /* Native text slot 19 is shared with the stock focal renderer, which can
-     * repaint the same object from the PZ snapshot between live passes. */
-    u32 slot=BYTE(0xb181dc1cu+19u*2u+(output==Z72_EVF_OUTPUT));
+    /* Kind 19 selects the font. The text slot is the last byte field in
+     * widget 60's control, also stored as the text object's resource ID. */
+    u32 slot=BYTE(FOCAL_CONTROL+0x2c);
+    u32 font=BYTE(0xb181dc1cu+19u*2u+(output==Z72_EVF_OUTPUT));
+    if (WORD(focal_object+8)!=slot || WORD(focal_object+0xc)!=2 ||
+        WORD(0xb20287b4u+slot*12u+8u)!=font) return 0;
     u32 address=WORD(0xb20287b4u+slot*12u+4u);
     if (address<0xb1800000u || address>0xc0000000u-sizeof(focal_text)) return 0;
     const volatile char *current=(const volatile char *)address;
@@ -79,6 +85,28 @@ static int focal_live_context(u32 mode,u32 state)
         (op==0 || op==2 || op==5) && !BYTE(DISPLAY_SNAPSHOT+0x1a6) &&
         (mode==0 ? state==0 : state<=3) && !WORD(0xb181dabcu) &&
         (menu<1 || menu>3) && (playback<1 || playback>3);
+}
+
+/* Keep the non-PZ readout in the stock visibility pass. Otherwise the
+ * power-zoom check can erase it before the supplemental pass restores it.
+ * The native force-hidden and DISP exclusions still run after this step. */
+static u32 focal_visibility(u32 widget)
+{
+    if (widget==FOCAL_WIDGET && BYTE(FOCAL_CONTROL) && !BYTE(FOCAL_CONTROL+1) &&
+        !native_power_zoom() && focal_enabled() && z72_active_live_output() &&
+        focal_live_context(WORD(0xb25519b8u),BYTE(DISPLAY_SNAPSHOT+0x1a7)) && sample_lens(1))
+        BYTE(FOCAL_CONTROL+1)=1;
+    return CALL(0x1055503bu,u32,u32)(widget);
+}
+
+static int focal_current(u32 value,u32 object,u32 output,u32 layout)
+{
+    if (!value || value!=focal_value || !object || object!=focal_object ||
+        output!=focal_output || layout!=focal_layout || !BYTE(FOCAL_CONTROL+1) ||
+        !WORD(object+0x28)) return 0;
+    u32 box=FOCAL_CONTROL+4u+8u*CALL(0x10620b9du,u32,void)();
+    return WORD(object+0x10)==WORD(box) && WORD(object+0x14)==WORD(box+4) &&
+        focal_text_current(output);
 }
 
 static void submit_focal(u32 value,u32 object,u32 output,u32 layout,u32 style)
@@ -104,8 +132,13 @@ static void submit_native_focal(u32 kind,u32 widget,u32 item,const char *text,u3
             if (output && style==(output==Z72_EVF_OUTPUT ? 0x2f8u : 1u)) {
                 u32 value=sample_lens(1);
                 if (value) {
-                    submit_focal(value,WORD(FOCAL_CONTROL+0x24),output,mode*4+state,style);
-                    native_painted=1;
+                    u32 object=WORD(FOCAL_CONTROL+0x24);
+                    /* A native refresh can clear the entire canvas. Reuse
+                     * the text but include its pixels in that same batch. */
+                    if (focal_current(value,object,output,mode*4+state))
+                        WORD(object+0x44)=1;
+                    else
+                        submit_focal(value,object,output,mode*4+state,style);
                     return;
                 }
                 text="";
@@ -154,9 +187,7 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
     }
     /* Recording may change the native layout without changing the text object. */
     u32 layout=mode*4+state;
-    if ((!value && !focal_object) ||
-        (value && value==focal_value && object==focal_object && output==focal_output && layout==focal_layout &&
-         BYTE(FOCAL_CONTROL+1) && (native_painted || !CALL(0x10551fefu,u32,void)()) && focal_text_current(output))) return;
+    if ((!value && !focal_object) || focal_current(value,object,output,layout)) return;
 
     BYTE(FOCAL_CONTROL)=1;
     BYTE(FOCAL_CONTROL+1)=!!value;
@@ -188,7 +219,8 @@ void focal_before_live(void)
     if (++gui_depth==1) {
         if (focal_submit_hook==Z72_INLINE_BUSY)
             focal_submit_hook=z72_inline_call_install(&focal_submit_site,(u32)submit_native_focal);
-        native_painted=0;
+        if (focal_submit_hook==Z72_INLINE_READY && focal_visibility_hook==Z72_INLINE_BUSY)
+            focal_visibility_hook=z72_inline_call_install(&focal_visibility_site,(u32)focal_visibility);
         output_before=WORD(Z72_ACTIVE_OUTPUT_BITS)&7u;
         mode_before=WORD(0xb25519b8u);
     }

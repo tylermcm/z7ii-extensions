@@ -6,7 +6,7 @@ typedef z72_u32 u32;
 enum {
     HEADER=0xb1856c24u, PAGE=0xb2bc4720u, STOCK_ROWS=14, EVENTS=42,
     EMPTY_HEADER=0xb1856c0cu, EMPTY_PAGE=0xb2bc46f4u, EMPTY_EVENTS=11,
-    CHOICE=0xb2bc3f64u, MAX_ROWS=STOCK_ROWS+2*Z72_FEATURE_COUNT
+    CHOICE=0xb2bc3f64u, MAX_ROWS=STOCK_ROWS+8
 };
 static u32 rows[MAX_ROWS][7],maps[MAX_ROWS],events[MAX_ROWS][EVENTS][4],row_count;
 static u32 empty_events[EMPTY_EVENTS+1][4],empty_map;

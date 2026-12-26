@@ -107,37 +107,37 @@ static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
 static const unsigned short *const titles[]={u"Digital teleconverter",u"数码增距",u"數碼增距"};
 
 /* Help text for the ? key, with Nikon-style explicit line breaks. */
-static const unsigned short *const help_text[]={
-    u"Crop photos to the center of the\n"
-    u"frame, for the angle of view of a\n"
-    u"lens about 1.4x or 2.0x longer.\n"
-    u"JPEG pictures are cropped. NEF\n"
-    u"(RAW) pictures keep every pixel\n"
-    u"and store a crop that you can undo\n"
-    u"in software such as Lightroom.\n"
-    u"Choose image size Large and image\n"
-    u"area FX, DX, or 16:9.",
-    u"将照片裁切到画面中央，效果相当于\n"
-    u"焦距更长的镜头 (1.4x 或 2.0x)。\n"
-    u"JPEG 照片会被裁切。NEF (RAW)\n"
-    u"保存全部像素，并加入可在\n"
-    u"Lightroom 中取消的裁切。\n"
-    u"请选择图像尺寸 L，影像区域 FX、\n"
-    u"DX 或 16:9。",
-    u"將照片裁切到畫面中央，效果相當於\n"
-    u"焦距更長的鏡頭 (1.4x 或 2.0x)。\n"
-    u"JPEG 照片會被裁切。NEF (RAW)\n"
-    u"儲存全部像素，並加入可在\n"
-    u"Lightroom 中取消的裁切。\n"
-    u"請選擇影像尺寸 L，影像區域 FX、\n"
-    u"DX 或 16:9。",
+static const unsigned short *const help_text[][1]={
+    {u"Crop photos to the center of the\n"
+     u"frame, for the angle of view of a\n"
+     u"lens about 1.4x or 2.0x longer.\n"
+     u"JPEG pictures are cropped. NEF\n"
+     u"(RAW) pictures keep every pixel\n"
+     u"and store a crop that you can undo\n"
+     u"in software such as Lightroom.\n"
+     u"Choose image size Large and image\n"
+     u"area FX, DX, or 16:9."},
+    {u"将照片裁切到画面中央，效果相当于\n"
+     u"焦距更长的镜头 (1.4x 或 2.0x)。\n"
+     u"JPEG 照片会被裁切。NEF (RAW)\n"
+     u"保存全部像素，并加入可在\n"
+     u"Lightroom 中取消的裁切。\n"
+     u"请选择图像尺寸 L，影像区域 FX、\n"
+     u"DX 或 16:9。"},
+    {u"將照片裁切到畫面中央，效果相當於\n"
+     u"焦距更長的鏡頭 (1.4x 或 2.0x)。\n"
+     u"JPEG 照片會被裁切。NEF (RAW)\n"
+     u"儲存全部像素，並加入可在\n"
+     u"Lightroom 中取消的裁切。\n"
+     u"請選擇影像尺寸 L，影像區域 FX、\n"
+     u"DX 或 16:9。"},
 };
 
 static const unsigned short *label(u32 language,u32 offset)
 {
     if (offset==NAME_1_4) return u"1.4x";
     if (offset==NAME_2_0) return u"2.0x";
-    return offset==HELP ? help_text[language] : titles[language];
+    return offset==HELP ? help_text[language][0] : titles[language];
 }
 
 const struct z72_feature_setup tele_menu={

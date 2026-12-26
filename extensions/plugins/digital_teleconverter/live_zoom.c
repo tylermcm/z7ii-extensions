@@ -50,15 +50,16 @@ enum { OURS=1, LEFT };  /* The scaler: on for our frame, or off for good althoug
 static const struct { u32 start,bytes,hash; } native_code[]={
     {0x10269566u,0x124u,0xe5acc702u}, {0x10269a6eu,0x2c8u,0xeab9dcd3u}
 };
-static const struct z72_inline_site sites[ZOOM_SITES]={
-    {.site=0x1026961eu,.original=0xfe54f7ffu,.continuation=0,.island=0x100ffcf0u},
-    {.site=0x10269666u,.original=0xfe30f7ffu,.continuation=0,.island=0x100ffcf8u},
-    {.site=0x10269b82u,.original=0xfba2f7ffu,.continuation=0,.island=0x100ffd00u},
-    {.site=0x10269bd4u,.original=0xfb79f7ffu,.continuation=0,.island=0x100ffea8u},
-    {.site=0x10269cdcu,.original=0xfaf5f7ffu,.continuation=0,.island=0x100ffed0u},
+enum { ISLAND=0x100ffcf8u };  /* One for all: they call the same function, which knows the call by its return address. The build check knows the name. */
+static const struct z72_inline_site same_target_sites[ZOOM_SITES]={
+    {.site=0x1026961eu,.original=0xfe54f7ffu,.continuation=0,.island=ISLAND},
+    {.site=0x10269666u,.original=0xfe30f7ffu,.continuation=0,.island=ISLAND},
+    {.site=0x10269b82u,.original=0xfba2f7ffu,.continuation=0,.island=ISLAND},
+    {.site=0x10269bd4u,.original=0xfb79f7ffu,.continuation=0,.island=ISLAND},
+    {.site=0x10269cdcu,.original=0xfaf5f7ffu,.continuation=0,.island=ISLAND},
     /* A log showed one more caller, but not when the camera uses it. The hashes do
      * not cover it, so the others work without it if its call looks different. */
-    {.site=0x10269a1eu,.original=0xfc54f7ffu,.continuation=0,.island=0x100ffed8u}
+    {.site=0x10269a1eu,.original=0xfc54f7ffu,.continuation=0,.island=ISLAND}
 };
 static struct zoom_log state;
 /* What the GUI task wants on the displays: step | size of the image area<<8,
@@ -291,7 +292,7 @@ static u32 frame_submit(u32 route,u32 config,const u32 *rect,const u32 *surface,
     if (d==ZOOM_DISPLAYS || WORD(MOVIE) || (!LOAD(state.step) && !LOAD(sent_count[d])))
         return native(route,config,rect,surface,owner,secondary);
     u32 site=0;
-    while (site<ZOOM_SITES && from!=sites[site].site+4u) ++site;
+    while (site<ZOOM_SITES && from!=same_target_sites[site].site+4u) ++site;
     struct zoom_view *view=&state.views[d];
     if (site<ZOOM_SITES) {
         ++state.calls[secondary!=0][site];
@@ -660,7 +661,7 @@ static int hooks_ready(void)
     int ready=1;
     for (u32 i=0;i<ZOOM_SITES;++i) {
         if (state.hooks[i]==Z72_INLINE_BUSY)
-            state.hooks[i]=z72_inline_call_install_verified(&sites[i],(u32)frame_submit);
+            state.hooks[i]=z72_inline_call_install_verified(&same_target_sites[i],(u32)frame_submit);
         if (state.hooks[i]!=Z72_INLINE_READY && i<ZOOM_SITES-1u) ready=0;
     }
     return ready;

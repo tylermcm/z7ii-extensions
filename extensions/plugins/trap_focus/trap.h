@@ -12,6 +12,7 @@ int trap_save(z72_u32 options);
 int trap_available(void);
 /* Shared burst engine (Auto capture). Request and cancel are posted to the
  * native input task; busy stays set until the last shot is released. */
+int trap_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 int trap_request_burst(z72_u32 shots,z72_u32 manual_epoch);
 void trap_cancel_burst(void);
 int trap_burst_busy(void);
