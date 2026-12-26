@@ -106,23 +106,25 @@ static void wide_display_resize_axis(short *origin,short *size,int steps,int low
 /* Move a box with the picture and keep what remains visible. One outside the
  * view stays as a thin mark at its nearest edge, so the focus point never
  * disappears. The scale and the start are in 1/ZOOM_UNIT. */
-static void zoom_axis(short *origin,short *size,int low,int high,u32 scale,int start)
+static int zoom_axis(short *origin,short *size,int low,int high,u32 scale,int start)
 {
     const int begin=(high-low)*start;
     int first=low+(((*origin-low)*(int)scale+begin)>>12),last=low+(((*origin+*size-low)*(int)scale+begin)>>12);
+    const int inside=first>=low && last<=high;
     if (first<low) first=low;
     if (last>high) last=high;
     if (first>high-4) first=high-4;
     if (last<first+4) last=first+4;
     *origin=first;
     *size=last-first;
+    return inside;
 }
 _Static_assert(ZOOM_UNIT==1<<12,"Focus box scale");
 
-static void zoom_box(struct z72_af_display_rect *box,const short *viewport,const struct zoom_plan *zoom)
+static int zoom_box(struct z72_af_display_rect *box,const short *viewport,const struct zoom_plan *zoom)
 {
-    zoom_axis(&box->x,&box->width,viewport[0],viewport[2],zoom->scale,zoom->x);
-    zoom_axis(&box->y,&box->height,viewport[1],viewport[3],zoom->scale,zoom->y);
+    const int inside=zoom_axis(&box->x,&box->width,viewport[0],viewport[2],zoom->scale,zoom->x);
+    return zoom_axis(&box->y,&box->height,viewport[1],viewport[3],zoom->scale,zoom->y) && inside;
 }
 
 /* The bitmap allocator pads the size. Keep the padded frame inside, too. */
@@ -175,11 +177,13 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
     }
     if (!bitmap) {
         if (!zoom || !count || count>MOST_BOXES) return draw(renderer,rect,request,count,display);
+        u32 kept=0;
         for (u32 i=0;i<count;++i) {
-            zoomed[i]=rect[i];
-            zoom_box(&zoomed[i],viewport,zoom);
+            zoomed[kept]=rect[i];
+            /* Only the focus point stays at the edge, not its assist points. */
+            if (zoom_box(&zoomed[kept],viewport,zoom) || !i || request[0]!=DYNAMIC_DISPLAY) ++kept;
         }
-        return draw(renderer,zoomed,request,count,display);
+        return draw(renderer,zoomed,request,kept,display);
     }
 
     z72_u32 scale=wide_af_live_scale();

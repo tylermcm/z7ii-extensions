@@ -42,9 +42,9 @@
 - 开启时会暂时取代[取景区域](viewfinder-area.md)的画幅，关闭后恢复。
 - 像素变化拍摄的机内合成始终使用完整画幅，8 张和 32 张系列的 NEF 不带裁切框。
 - **机内回放**：全屏和缩略图显示的是照片内嵌的小预览。相机生成预览时，数码增距会把保留的范围放大到预览的原尺寸，因此新拍的 JPEG 和 NEF 回放时都是裁切后的画面。2.0x 的预览会稍软。只拍 RAW 时，实测每张照片因此多用约 0.4 秒。RAW + JPEG 要为两个文件各做一次。
-  - 放大查看 NEF 时，相机改用内嵌的全尺寸 JPEG，它也只保留裁切后的范围。
+  - NEF 图像尺寸为 L 时，放大查看会改用内嵌的全尺寸 JPEG，它也只保留裁切后的范围。尺寸为 M 或 S 时，放大后可能显示整个画面。
   - 回放中的对焦点标记仍按整个画面定位，可能对不上裁切后的画面。
-  - 图像尺寸为 M 或 S 的 JPEG，以及此前拍摄的照片，预览保持不变。NEF 的图像尺寸为 M 或 S 时，预览可能已裁切，但 NEF 不带裁切框。8 张和 32 张像素变化系列也是如此。
+  - 图像尺寸为 M 或 S 的 JPEG，以及此前拍摄的照片，预览保持不变。NEF 的图像尺寸为 M 或 S 时，预览可能已裁切，但 NEF 可能不带裁切框。8 张和 32 张像素变化系列的预览也可能已裁切，而 NEF 不带裁切框。
 - DX 的 RAW 尺寸没有公开样片可核对。如果尺寸与预期不符，NEF 将不写入裁切框，照片本身不受影响。
 
 菜单中的倍率保存在 `TELECONV.CFG`，按键分配保存在 `TELEKEYS.CFG`，最近用按键选择的倍率保存在 `TELELAST.CFG`。
@@ -89,9 +89,9 @@ About half a second after the last press, the factor is written to `TELELAST.CFG
 - While it is on, it replaces the [Viewfinder area](viewfinder-area.md#english) shape, which returns when you turn it off.
 - In-camera pixel shift merges use the full image size, and NEFs from 8- and 32-shot series carry no crop.
 - **Camera playback:** the full screen and thumbnail views show small previews stored in the photo. While the camera makes them, the teleconverter enlarges the part it keeps to the size of the preview, so new JPEG and NEF photos play back cropped. Previews at 2.0x look slightly soft. This added about 0.4 seconds to each RAW-only photo when measured. RAW + JPEG needs it once for each file.
-  - Zooming in on a NEF switches to its full-size embedded JPEG, which also keeps only the cropped area.
+  - With NEF size Large, zooming in switches to the full-size embedded JPEG, which also keeps only the cropped area. At size M or S, zooming in may show the whole picture.
   - Focus point marks in playback still refer to the whole picture and may not match the cropped one.
-  - Previews do not change for JPEGs at image size M or S, or for photos taken earlier. With a NEF at size M or S, the previews can be cropped although the NEF carries no crop. The same goes for 8- and 32-shot pixel shift series.
+  - Previews do not change for JPEGs at image size M or S, or for photos taken earlier. With a NEF at size M or S, the previews can be cropped although the NEF may carry no crop. In 8- and 32-shot pixel shift series they can be cropped, too, while the NEFs never carry a crop.
 - No public DX sample was available to confirm the DX RAW dimensions. If they differ from what is expected, the NEF is saved without the crop tag, and the picture itself is unaffected.
 
 The factor from the menu is saved in `TELECONV.CFG`, the button assignments in `TELEKEYS.CFG`, and the last factor chosen with a button in `TELELAST.CFG`.

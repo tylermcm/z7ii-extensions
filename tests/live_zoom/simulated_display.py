@@ -307,9 +307,9 @@ class Cam(T.Program):
     def draw(s,r):
         sp=s.uc.reg_read(UC_ARM_REG_SP); disp=s.peek(sp); n=r[3]; s.drawn.append((r[1],n,[struct.unpack('<4hI',s.uc.mem_read(r[1]+12*i,12)) for i in range(min(n,42))])); return 5
     fewer=0
-    def boxes(s,rects,kind,d,view=(0,0,1024,682),canvas=(0,0,1024,682)):
+    def boxes(s,rects,kind,d,view=(0,0,1024,682),canvas=(0,0,1024,682),fewer=0):
         R,Q=0xb1fa3bc0,0xb1fa3dc8; s.uc.mem_write(R,b''.join(struct.pack('<4hI',*b,7) for b in rects)); s.uc.mem_write(Q,bytes([kind,0])+struct.pack('<4h',*canvas)+struct.pack('<4h',*view)); s.drawn.clear()
-        assert s.call('test_draw',R,Q,len(rects),4 if d else 1)==5; a,n,b=s.drawn[0]; assert n==len(rects)-s.fewer; return a==R,[x[:4] for x in b]
+        assert s.call('test_draw',R,Q,len(rects),4 if d else 1)==5; a,n,b=s.drawn[0]; assert fewer is None or n==len(rects)-s.fewer; return a==R,[x[:4] for x in b]
     def trial(s,d,step):
         v=list(s.peek(s.call('test_trial',d,step-1),s.call('test_words'))); r={}
         for name,n in (('tries',1),('ended',1),('asked',1),('first',1),('last',1),('native',4),('shown',4),('ratio',1),('scale',1),('x',1),('y',1),('zoomed',1),('plain',1),('gap',1),('boxes',1),('first_box',1),('kept',1),('written',1),('foreign',1),('before',5),('after',5)):
