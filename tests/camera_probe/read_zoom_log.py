@@ -7,7 +7,7 @@ sg = lambda x: x - (x >> 31 << 32)
 def pic(s, c, a, b): return f'{lo(s)}x{hi(s)} at ({lo(c)},{hi(c)}) -> ({lo(a)},{hi(a)})-({lo(b)},{hi(b)})' + (f' = {lo(b)-lo(a)}x{hi(b)-hi(a)}' if b else '')
 ratio = lambda r: f'{r & 31}/{r >> 8 & 31}'
 def scaler(v): return f'scaler {"ON" if v[1] == 1 else "off" if not v[1] else hex(v[1])} ratio {ratio(v[2])},{ratio(v[3])}'
-START = t.find('enlarge_hooks=')
+START = t.find('scaler_hooks=')
 if START < 0: sys.exit('no display section of this version in this log')
 lines = t[START:].split('\n'); at = 0
 def take(key):
@@ -15,38 +15,32 @@ def take(key):
     out = []
     while at < len(lines) and lines[at].startswith(key + '='): out += [int(x, 16) for x in lines[at].split('=')[1].split()]; at += 1
     return out
-STEPS = ['off', '2.0x', '1.4x', '2.0x by the display', '1.4x by the display']
-KIND = {0: 'unknown', 0x14422: 'uncached', 0x14426: 'cached'}
+STEPS = ['off', '1.4x', '2.0x']
+since = lambda a, b: (a - b) & 0xffffffff
 def trial(n, z, title):
-    print(f'\n** {STEPS[n]}: {z[0]} tries, latest' if title else '\n  longest try before that:', ['ran', 'ENDED: no frames', 'ENDED: not possible for this frame', 'ENDED: too slow'][z[1]])
+    print(f'\n** {STEPS[n]}: {z[0]} tries, latest' if title else '\n  longest try before that:', ['ran', 'ENDED: no frames', 'ENDED: not possible for this frame', 'ENDED: frames never reached the display'][z[1]])
     print(f'  normal {pic(*z[5:9])}\n  ours   {pic(*z[9:13])} ratio {ratio(z[13])} box scale {z[14] / 4096:.3f} start {sg(z[15]) / 4096:.3f},{sg(z[16]) / 4096:.3f}')
-    ms = lambda x: f'{(x - z[2]) & 0xffffffff} ms' if x else 'never'
-    print(f'  after the button: first enlarged frame {ms(z[3])}, first boxes {ms(z[21])}; ran for {(z[4] - z[3]) & 0xffffffff} ms')
+    ms = lambda x: f'{since(x, z[2])} ms' if x else 'never'
+    print(f'  after the button: first enlarged frame {ms(z[3])}, first boxes {ms(z[21])}; ran for {since(z[4], z[3])} ms')
     print(f'  frames enlarged {z[17]}, plain {z[18]}, longest pause {z[19]} ms, boxes drawn {z[20]}')
-    if n < 3:
-        for name, q in (('smooth', z[26:30]), ('plain', z[22:26])):
-            if q[0]: print(f'  {name}: {q[0]} frames, {q[1] / q[0] / 1000:.2f} ms each, longest {q[2] / 1000:.2f} ms, {q[3] / q[0] / 1000:.1f} ms from frame to frame')
-        print(f'  shown twice {z[30]}, unsuitable memory {z[31]}, two at once {z[32]}')
-        a, b, c, e = z[33:37]
-        print(f'  when the display takes the frame: enlarged picture intact {a}, first row lost {b}, last row lost {c}, both lost {e}',
-              '-> THE CAMERA STILL WRITES AFTER HANDING OVER' if b + c + e > 3 + a // 20 else '')
-    else:
-        regs = lambda q: f'size {lo(q[0])}x{hi(q[0]) & 0x3fff} {scaler(q)} place ({lo(q[4])},{hi(q[4])})'
-        print(f'  registers as wanted {z[37]} times, written {z[38]}, scaler in use by the camera {z[39]}\n    before {regs(z[40:45])}\n    after  {regs(z[45:50])}')
-h = take('enlarge_hooks')
-print('step at export:', STEPS[h[0]], '| native code', {0: 'not checked', 1: 'known', 2: 'DIFFERENT'}.get(h[1], h[1]), '| submit hooks', [('waiting', 'ok', 'REFUSED')[x] for x in h[2:]])
+    regs = lambda q: f'size {lo(q[0])}x{hi(q[0]) & 0x3fff} {scaler(q)} place ({lo(q[4])},{hi(q[4])})'
+    print(f'  registers as wanted {z[22]} times, written {z[23]}, scaler in use by the camera {z[24]}\n    before {regs(z[25:30])}\n    after  {regs(z[30:35])}')
+h = take('scaler_hooks')
+print('factor at export:', STEPS[h[0]], '| native code', {0: 'not checked', 1: 'known', 2: 'DIFFERENT'}.get(h[1], h[1]), '| submit hooks', [('waiting', 'ok', 'REFUSED')[x] for x in h[2:]])
 c, p = take('calls'), take('pressed')
-print('submit calls 1-5 with a step on: first use', c[:5], 'second use', c[5:10], 'routes', [[i for i in range(32) if r >> i & 1] for r in c[10:15]])
+print('submit calls 1-6 since the first factor: first use', c[:6], 'second use', c[6:12], 'routes', [[i for i in range(32) if r >> i & 1] for r in c[12:18]])
 WHY = ['no display', 'no picture size', 'crop not active', 'not live view', 'hooks not ready', 'refused earlier']
-print('pressed:', dict(zip(STEPS, p[:5])), '| last reason not to run:', {STEPS[i]: [w for b, w in enumerate(WHY) if p[5 + i] >> b & 1] for i in range(1, 5) if p[5 + i]})
+print('chosen:', dict(zip(STEPS, p[:3])), '| last reason not to run:', {STEPS[i]: [w for b, w in enumerate(WHY) if p[3 + i] >> b & 1] for i in (1, 2) if p[3 + i]})
+last = None
 while at < len(lines):
     l = lines[at]
     if l.startswith('display='):
         print('\n=====', l[8:]); at += 1; v = take('view')
-        print(f'frames {v[0]}, left alone {v[3]}, {v[2] / 1000:.1f} ms apart ({1e6 / v[2] if v[2] else 0:.1f} fps); quality now {["plain", "smooth"][v[4]]}; memory {KIND.get(v[6], hex(v[6]))}; latest frame: {STEPS[v[7]]}, boxes follow {STEPS[v[8]]}')
-        s = v[11:18]
-        print(f'  displays in use {v[9]:x}; second display {"never" if not v[10] else "shows memory %08x" % v[10]}')
-        print(f'  latest frame: format {lo(s[0])} pitch {hi(s[0])} rows {lo(s[2])} shows', pic(hi(s[2]) | lo(s[3]) << 16, hi(s[3]) | lo(s[4]) << 16, v[18], v[19]), f'Y {s[5]:08x} UV {s[6]:08x} word1 {s[1]:08x}')
+        print(f'frames {v[0]}; latest frame: {STEPS[v[3]]}, seen on the display: {STEPS[v[4]]}')
+        print(f'  scaler off before a message {v[5]} times, off for good while our frame stayed {v[6]}, off for another picture {v[7]}; still pictures announced {v[8]}', '(normal when playback starts; otherwise another picture did not replace ours)' if v[6] else '')
+        s = v[9:16]
+        print(f'  displays in use {v[1]:x}; second display {"never" if not v[2] else "shows memory %08x" % v[2]}')
+        print(f'  latest frame: format {lo(s[0])} pitch {hi(s[0])} rows {lo(s[2])} shows', pic(hi(s[2]) | lo(s[3]) << 16, hi(s[3]) | lo(s[4]) << 16, v[16], v[17]), f'Y {s[5]:08x} UV {s[6]:08x} word1 {s[1]:08x}')
     elif l.startswith('state='):
         s = l[6:]; at += 1; k = take('taken'); c = take('cell'); r = dict(zip(OFF, take('registers')))
         print(f'\n-- {s} (time {k[0]}, frame {k[1]} ms old, picture grid {k[2]:08x} {k[3]:08x})')
@@ -56,6 +50,12 @@ while at < len(lines):
     elif l.startswith('trial='):
         n = int(l[6:]); at += 1; trial(n, take('result'), 1); z = take('longest')
         if z: trial(n, z, 0)
+    elif l.startswith('trace='):
+        w = [int(x, 16) for x in l[6:].split()]; at += 1
+        if last is None: print('\n===== messages around changes: display and registers after each')
+        elif since(w[0], last) > 200: print(f'   ... {since(w[0], last)} ms')
+        last = w[0]
+        print(f'  {w[0]} {"viewfinder" if w[1] >> 8 & 0x20 else "screen"} {w[1] & 255:02x}: frame {w[7] & 0xffffff} factor {STEPS[w[7] >> 28]} latest {STEPS[w[7] >> 24 & 3]} | {w[2]:08x} {lo(w[3])}x{hi(w[3]) & 0x3fff} place ({lo(w[6])},{hi(w[6])}) {scaler([0, w[4], w[5], w[5]])}')
     else:
         if l.startswith('touch='): print(l)
         elif l.startswith('['): break

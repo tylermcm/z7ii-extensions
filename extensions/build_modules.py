@@ -122,7 +122,7 @@ FEATURES = {
                        "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c"),
     # Uses the crop, frame and file tags of z72_photo_xpan.
     "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c",
-                                  "digital_teleconverter/live_zoom.c", "digital_teleconverter/enlarge.c"),
+                                  "digital_teleconverter/live_zoom.c"),
     # Notes the display registers after the teleconverter has set them.
     "z72_camera_probe": ("camera_probe/probe.c", "camera_probe/raw_files.c", "camera_probe/zoom_log.c"),
     "z72_composition_reference": (

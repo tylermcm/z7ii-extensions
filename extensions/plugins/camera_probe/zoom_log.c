@@ -20,7 +20,7 @@ enum {
     /* States with room for one note each. */
     FX, DX, WIDE, OTHER_AREA, STEP_1, AFTER_TEST=STEP_1+ZOOM_STEPS-1, STATES,
     STEADY_MS=500, STEP_MS=1500,
-    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8
+    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8, TRACES=128
 };
 static const u16 offsets[REGISTERS]={
     0x110,0x200,0x204,0x210,0x214,0x218,0x21c,0x220,0x224,0x228,0x22c,0x240,0x250,0x260,
@@ -33,6 +33,9 @@ static struct { u32 when,cell[CELL_WORDS]; } last_frame[ZOOM_DISPLAYS];
 static u32 image_area=~0u,state_key=~0u,state_since,tested,frame_hook;
 static struct { u32 when,words[TOUCH_WORDS]; } touches[TOUCHES];
 static u32 touch_count;
+/* The display after each message around a change, latest ones. */
+static struct { u32 when,command,address,size,scaler,x,place,frames; } traces[TRACES];
+static u32 trace_count;
 
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
 
@@ -65,7 +68,6 @@ void probe_zoom_frame(u32 route,u32 frame)
     if (!readable(frame,4u*CELL_WORDS)) return;
     last_frame[d].when=clock_ms();
     copy(last_frame[d].cell,frame,CELL_WORDS);
-    tele_zoom_shown(route,frame);
 }
 
 static u32 state_now(void)
@@ -85,12 +87,27 @@ static u32 state_now(void)
 void probe_zoom_after(u32 command,u32 result)
 {
     (void)result;
-    if (!zoom_picture_command(command)) return;
+    /* Only a display that is on is refreshed. */
+    if (!zoom_picture_command(command) || (command&255u)<0x1eu) return;
     const u32 driver=WORD(0xb180856cu),output=z72_settled_output();
     if (!output || (driver!=0xb1801250u && driver!=0xb180126cu)) return;
     const u32 d=output==Z72_EVF_OUTPUT ? ZOOM_EVF : ZOOM_LCD,offset=WORD(driver+4u);
+    /* A message for the other display: this one may be off. */
+    if (d!=((command&0xffffff00u)==0x42062000u ? ZOOM_EVF : ZOOM_LCD)) return;
     if (offset!=(driver==0xb180126cu ? 0x4000u : 0u)) return;
     const u32 bank=0x20140000u+offset,now=clock_ms(),state=state_now(),now_in=state|(d<<8);
+    const struct zoom_log *zoom=tele_zoom_log();
+    if (zoom->trace) {
+        const u32 i=trace_count++%TRACES;
+        traces[i].when=now;
+        traces[i].command=command;
+        traces[i].address=WORD(bank+0x210u);
+        traces[i].size=WORD(bank+0x204u);
+        traces[i].scaler=WORD(bank+0x400u);
+        traces[i].x=WORD(bank+0x404u);
+        traces[i].place=WORD(bank+0x600u);
+        traces[i].frames=zoom->views[d].frames|(zoom->step<<28)|(zoom->views[d].zoomed<<24);
+    }
     if (now_in!=state_key) {
         state_key=now_in;
         state_since=now;
@@ -139,9 +156,9 @@ static void words(struct z72_diagnostic_log *log,const char *key,const u32 *list
 
 void probe_zoom_collect(struct z72_diagnostic_log *log)
 {
-    static const char *const names[STATES]={"fx","dx","16_9","other_area","step_1","step_2","step_3","step_4","after_test"};
+    static const char *const names[STATES]={"fx","dx","16_9","other_area","enlarged_1_4","enlarged_2_0","after_test"};
     const struct zoom_log *zoom=tele_zoom_log();
-    words(log,"enlarge_hooks",&zoom->step,2u+ZOOM_SITES);
+    words(log,"scaler_hooks",&zoom->step,2u+ZOOM_SITES);
     words(log,"calls",(const u32 *)&zoom->calls,3u*ZOOM_SITES);
     words(log,"pressed",zoom->pressed,2u*ZOOM_STEPS);
     for (u32 d=0;d<ZOOM_DISPLAYS;++d) {
@@ -163,6 +180,8 @@ void probe_zoom_collect(struct z72_diagnostic_log *log)
                 words(log,"longest",(const u32 *)&zoom->longest[d][i],sizeof(zoom->longest[d][i])/4u);
         }
     }
+    for (u32 i=trace_count>TRACES ? trace_count-TRACES : 0;i<trace_count;++i)
+        words(log,"trace",&traces[i%TRACES].when,8);
     for (u32 i=0;i<touch_count && i<TOUCHES;++i) words(log,"touch",&touches[i].when,1u+TOUCH_WORDS);
 }
-_Static_assert(ZOOM_STEPS==5,"Names of the steps");
+_Static_assert(ZOOM_STEPS==3,"Names of the steps");
