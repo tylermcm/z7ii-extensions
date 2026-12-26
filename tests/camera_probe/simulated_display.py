@@ -5,6 +5,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1])); sys.dont_write_byte
 import test_af_area_hold as T
 from unicorn import *; from unicorn.arm_const import *
 import numpy as np
+REAL_PIXELS='--pixels' in sys.argv
 EX=T.ROOT/'extensions'
 inline=(EX/'sdk/core/inline_call.c').read_text()
 def body(src,head,new):
@@ -17,16 +18,26 @@ T.UNITS.clear()
 T.UNITS.update({
 'inline':inline,
 'zoom':'''#include "../plugins/digital_teleconverter/live_zoom.c"
-u32 test_plan(const struct zoom_picture *n,u32 area,u32 source,struct zoom_plan *o){return make_plan(n,area,source,o);}
-u32 test_press(u32 c){return tele_zoom_next(c);} void test_stop(void){tele_zoom_stop();} void test_gui(void){tele_zoom_update();}
-void test_before(u32 c,u32 m){tele_zoom_before(c,(void*)m);} void test_after(u32 c,u32 r){tele_zoom_after(c,r);}
-u32 test_scale(u32 o){const struct zoom_plan *p=tele_zoom_boxes(o); return p ? p->scale : 0;} u32 test_running(void){return tele_zoom_running();} u32 test_forced(void){return forced[1].on ? BANK+0x4000u : forced[0].on ? BANK : 0;} u32 test_both(void){return forced[0].on+forced[1].on;} u32 test_log_at(u32 i){return ((const u32 *)&state)[i];} u32 test_why(u32 i){return state.why[i];} u32 test_longest(u32 d,u32 s,u32 i){return state.longest[d][s][i];} u32 test_calls(u32 a,u32 b){return state.calls[a][b];}
-u32 test_state(u32 d,u32 i){return (u32)&state.trials[d][i];} u32 test_view(u32 d){return (u32)&state.views[d];} u32 test_words(void){return sizeof(struct zoom_trial)/4;}
+u32 test_press(u32 c){return tele_zoom_next(c);} void test_choose(u32 c){tele_zoom_choose(c);} void test_gui(void){tele_zoom_update();}
+void test_after(u32 c,u32 r){tele_zoom_after(c,r);}
+u32 test_scale(u32 o){const struct zoom_plan *p=tele_zoom_boxes(o); return p ? p->scale : 0;} u32 test_running(void){return tele_zoom_running();} u32 test_both(void){return forced[0].on+forced[1].on;}
+u32 test_trial(u32 d,u32 i){return (u32)&state.trials[d][i];} u32 test_view(u32 d){return (u32)&state.views[d];} u32 test_words(void){return sizeof(struct zoom_trial)/4;} u32 test_view_words(void){return sizeof(struct zoom_view)/4;}
+u32 test_calls(u32 s,u32 i){return state.calls[s][i];} u32 test_why(u32 s){return state.why[s];} u32 test_refused(u32 d){return refused[d];} u32 test_changing(u32 v){const u32 old=changing; changing=v; return old;}
+''',
+'enlarge':'''#include "../plugins/digital_teleconverter/enlarge.c"
+''' if REAL_PIXELS else '''#define enlarge_frame real_enlarge_frame
+#define enlarge_intact real_enlarge_intact
+#include "../plugins/digital_teleconverter/enlarge.c"
+#undef enlarge_frame
+#undef enlarge_intact
+u32 enlarge_intact(const struct enlarge_shape *s,u32 y) { (void)s; return *(volatile u32 *)y==0x656e6c61u ? 3 : 0; }
+/* Marks the memory instead of a million pixels. The camera clears the mark. */
+int enlarge_frame(const struct enlarge_shape *s,u32 y,u32 uv,int smooth,int cached) { u32 *m=(u32 *)y; (void)uv; CALL(0x103a30f0u|1u,void,unsigned long long *)((unsigned long long *)(m+8)); if (m[0]==0x656e6c61u) { m[4]=1; return 0; } m[0]=0x656e6c61u; m[1]=s->num; m[2]=(u32)smooth; m[3]=(u32)cached; return 1; }
 ''',
 'live':'#include "../sdk/display/live_frame.c"\nu32 test_frame(u32 r,const void *p,u32 f){return frame_ready(r,p,f);}\n',
 'log':'''#include "../plugins/camera_probe/zoom_log.c"
 void test_collect(void){probe_zoom_collect(0);} void test_sample(void){probe_zoom_live();} void test_touch(u32 e){probe_touch((const u32*)e);}
-void test_pbefore(u32 c,u32 m){probe_zoom_before(c,(void*)m);} void test_pafter(u32 c){probe_zoom_after(c,1);}
+void test_pafter(u32 c){probe_zoom_after(c,1);}
 ''',
 'wide':'''#include "../plugins/custom_wide_af/display.c"
 u32 test_draw(u32 r,u32 q,u32 c,u32 d){enum{X=WIDE_DISPLAY_RENDERER}; return wide_display_draw(X,(const struct wide_display_rect *)r,(unsigned char *)q,c,d);}
@@ -54,7 +65,7 @@ void z72_xpan_nef_xmp_peer(z72_u32 e,z72_u32 p){(void)e;(void)p;}
 void z72_graphics_defer_completion(z72_u32 e,z72_u32 r){(void)e;(void)r;}
 int z72_graphics_draw_content_after(z72_u32 (*a)(volatile z72_u32*),volatile z72_u32 *m){(void)a;(void)m;return 0;}
 void probe_zoom_frame(z72_u32,z72_u32);
-static const struct z72_feature one={.observe_display_frame=tele_zoom_frame},two={.observe_display_frame=probe_zoom_frame},none={0};
+static const struct z72_feature one={.after_live=tele_zoom_update},two={.observe_display_frame=probe_zoom_frame},none={0};
 const struct z72_feature *const z72_feature_registry[]={&one,&two,&none,&none,&none};
 '''})
 T.UNITS['stubs']='#include "photo_capture_hooks.h"\n#include "diagnostics.h"\n'+T.UNITS['stubs'].replace('const struct z72_photo_capture_events;','const struct z72_photo_capture_events z72_xpan_photo_events={0};')
@@ -80,24 +91,38 @@ for s,w in zip(SITES,WORDS): base[s-CODE:s-CODE+4]=struct.pack('<I',w)
 base[0x103e1dea-CODE:0x103e1dea-CODE+8]=struct.pack('<II',0xfbc0f0f5,0xf20d983d)
 for st,n,h in ((0x10269566,0x124,0xe5acc702),(0x10269a6e,0x2c8,0xeab9dcd3)): base[st-CODE:st-CODE+n]=forge(bytes(base[st-CODE:st-CODE+n]),h)
 LCD=dict(rows=704,pitch=1024,w=1024,h=682,l=0,t=0,x0=0,y0=0,x1=1024,y1=682)
+EVF=dict(rows=896,pitch=1280,w=1280,h=852,l=0,t=0,x0=0,y0=54,x1=1280,y1=906)
+FRAMES,SLOT,SLOTS=0xdc000000,0x1c4000,4
 class Cam(T.Camera):
-    def __init__(s,model='scales',route=(0,2),known=True):
+    """The display as logged on the camera (model 'camera'): each refresh message sets the address of the next frame.
+    Size and place are set only for a target that starts on an even line, and the scaler is never used.
+    'width': only for a target of at least 640 pixels in the frame. 'never': size and place stay as they are.
+    'resets': as 'camera', but the scaler is switched off with every size. 'late': registers change after the message.
+    'writes': the camera writes the picture only after it has handed over the frame."""
+    def __init__(s,model='camera',known=True,cost=4000):
         s.uc=uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB); uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         s.code=(ctypes.c_char*CB).from_buffer(bytearray(base));
         for a in (CODE,ALIAS): uc.mem_map_ptr(a,CB,UC_PROT_ALL,ctypes.addressof(s.code))
         if not known: s.code[0x10269570-CODE]=b'\x55'
-        for a,l in ((T.BASE,0x200000),(T.STACK-0x100000,0x200000),(T.STOP,0x1000),(CODE+CB,0x700000),(0xb0000000,0x6000000),(0x20140000+0x100000000*0,0x10000) if 0 else (0x31100000,0x1000),(0xc0000000,0x100000)): uc.mem_map(a,l)
-        s.regs=(ctypes.c_char*0x10000).from_buffer(bytearray(0x10000))
-        uc.mem_unmap(T.BASE,0x200000); uc.mem_map(T.BASE,0x140000); uc.mem_map_ptr(0x20140000,0x10000,UC_PROT_READ|UC_PROT_WRITE,ctypes.addressof(s.regs))
-        for a,d in s.image: assert a+len(d)<0x20140000; uc.mem_write(a,d)
+        for a,l in ((T.BASE,0x140000),(T.STACK-0x100000,0x200000),(T.STOP,0x1000),(CODE+CB,0x700000),(0xb0000000,0x6000000),(FRAMES,SLOT*SLOTS)): uc.mem_map(a,l)
+        s.regs=(ctypes.c_char*0x10000).from_buffer(bytearray(0x10000)); uc.mem_map_ptr(0x20140000,0x10000,UC_PROT_READ|UC_PROT_WRITE,ctypes.addressof(s.regs))
+        for a,d in s.image: assert a+len(d)<T.BASE+0x140000; uc.mem_write(a,d)
         for p in range(0x100,0x109): s.poke(TABLE+4*p,((ALIAS>>20)+p-0x100)<<20|0xc426); s.poke(TABLE+4*((ALIAS>>20)+p-0x100),((ALIAS>>20)+p-0x100)<<20|0x14426)
-        s.model,s.route=model,route; s.clock=5000; s.idle=True; s.area=0; s.queue={0:[],1:[]}; s.n=0; s.calls=[]; s.shown={0:None,1:None}; s.drawn=[]; s.geo={0:dict(LCD),1:dict(LCD)}; s.native_ratio={0:0x101,1:0x101}; s.dead=False; s.cmd=0
-        s.native={0x1062e59c:lambda r:s.clock,0x10100490:lambda r:s.area if r[0]==0x169e else 0,0x102692ca:s.submit,0x104d756e:lambda r:0x77,0x10767d10:s.draw,0x106332fe:lambda r:0,0x106316d4:lambda r:1}
+        s.memory(0x14422)
+        s.model,s.cost=model,cost; s.us=5000000; s.idle=True; s.area=0; s.queue={0:[],1:[]}; s.n=0; s.calls=[]; s.drawn=[]; s.geo={0:dict(LCD),1:dict(EVF)}; s.shape={}; s.on=dict(s.geo); s.period=33333; s.writes=[]
+        s.native={0x1062e59c:lambda r:(s.us//1000)&M,0x103a30f0:s.stopwatch,0x10100490:lambda r:s.area if r[0]==0x169e else 0,0x102692ca:s.submit,0x104d756e:lambda r:0x77,0x10767d10:s.draw,0x106332fe:lambda r:0,0x106316d4:lambda r:1,
+            0x10360fac:s.copy,0x1034fa28:lambda r:0,0x1034f9ec:lambda r:0}
         uc.hook_add(UC_HOOK_CODE,s._native,begin=0x10000000,end=0x10ffffff)
         s.poke(0xb202f728,0xb1821b1c); s.byte(0xb23f6a80,2); s.display(0)
         for d in ROOT: s.poke(ROOT[d]+0xc,8)
-        for b in BANKS.values(): s.poke(b+0x110,1); s.poke(b+0x404,0x101,0x101)
-        s.poke(0x20144000+0x1100,1); s.poke(0x20140000+0x1100,3); s.poke(0xb1801250+4,0); s.poke(0xb180126c+4,0x4000); s.poke(0xb1808580,0xb1900000)
+        for d,b in BANKS.items(): g=s.geo[d]; s.poke(b+0x110,1); s.poke(b+0x204,g['h']<<16|g['w']); s.poke(b+0x600,g['y0']<<16|g['x0']); s.poke(b+0x404,0x101,0x101); s.poke(b+0x240,g['pitch']); s.poke(b+0x1100,3 if d else 1)
+        s.poke(0xb1801250+4,0); s.poke(0xb180126c+4,0x4000); s.poke(0xb1808580,0xb1900000)
+    def memory(s,kind):
+        for p in range(FRAMES>>20,(FRAMES+SLOT*SLOTS>>20)+1): s.poke(TABLE+4*p,p<<20|kind)
+    def stopwatch(s,r):
+        if r[0]>=FRAMES: s.us+=s.cost  # Called by the enlarger that only marks the memory.
+        s.uc.mem_write(r[0],struct.pack('<Q',s.us)); return 0
+    def copy(s,r): s.uc.mem_write(r[0],bytes(s.uc.mem_read(r[1],r[2]))); return 0
     def _native(s,uc,a,size,u):
         if any(a in (x,i,i+4) for x,i in zip(SITES+(0x103e1dea,),ISL+(0x100fff40,))): return
         if a in [x+4 for x in SITES]+[0x103e1dee]: return
@@ -110,64 +135,82 @@ class Cam(T.Camera):
     def reg(s,d,o): return s.peek(BANKS[d]+o)
     # native queue function
     def submit(s,r):
-        sp=s.uc.reg_read(UC_ARM_REG_SP); owner,second=s.peek(sp,2); w=s.peek(r[3],7); t=s.peek(r[2]+0x18,2); d=0 if r[0]==s.route[0] else 1
+        sp=s.uc.reg_read(UC_ARM_REG_SP); owner,second=s.peek(sp,2); w=s.peek(r[3],7); t=s.peek(r[2]+0x18,2); d=0 if r[0]<=1 else 1
         s.calls.append((r[0],r[1],r[2],w,t,owner,second));
         if second or s.peek(0xb25519b8): return 0x1234
         cell=ROOT[d]+0xf8+0x88*(s.n%8); s.n+=1; s.uc.mem_write(cell,bytes(0x88)); s.poke(cell,1,*w); s.poke(cell+0x70,*t); s.poke(cell+0x6c,s.n)
-        s.queue[d].append(cell); s.pointers(d); return 0x1234
-    def pointers(s,d):
-        q=s.queue[d]; s.poke(ROOT[d]+0x10,*(q+[0]*8)[:8])
+        s.queue[d].append(cell); s.shape[cell]=s.geo[d]; return 0x1234
     def bl(s,site,r0,r1,r2,r3,*stack):
         sp=T.STACK-64; s.poke(sp,*stack)
         for i,v in enumerate((r0,r1,r2,r3)): s.uc.reg_write(UC_ARM_REG_R0+i,v)
-        s.uc.reg_write(UC_ARM_REG_SP,sp); s.uc.emu_start(site|1,site+4,count=100000); assert s.uc.reg_read(UC_ARM_REG_PC)==site+4 and s.uc.reg_read(UC_ARM_REG_SP)==sp; return s.uc.reg_read(UC_ARM_REG_R0)
+        s.uc.reg_write(UC_ARM_REG_SP,sp); s.uc.emu_start(site|1,site+4,count=50000000); assert s.uc.reg_read(UC_ARM_REG_PC)==site+4 and s.uc.reg_read(UC_ARM_REG_SP)==sp; return s.uc.reg_read(UC_ARM_REG_R0)
     def surface(s,d,y):
-        g=s.geo[d]; return (2|g['pitch']<<16,0x55|g['w']<<16 if 0 else g['w']<<16|g['w'],g['rows']|g['w']<<16,g['h']|g['l']<<16,g['t']|0xabc0000,y,y+g['pitch']*g['rows'])
-    def produce(s,d,site=0,bypass=False,secondary=0):
-        y=0xb4000000+0x1c4000*(s.n%4); g=s.geo[d]; w=s.surface(d,y); S0,R0=0xb0400000,0xb0400100; s.poke(S0,*w,0xdead,0xbeef); s.poke(R0,1,2,3,4,5,6,g['x0']|g['y0']<<16,g['x1']|g['y1']<<16)
-        if bypass:
-            s.poke(T.STACK-8,9,secondary); s.uc.reg_write(UC_ARM_REG_SP,T.STACK-8); s.submit([s.route[d],7,R0,S0]); return
-        assert s.bl(SITES[site],s.route[d],7,R0,S0,9,secondary)==0x1234
+        g=s.geo[d]; return (2|g['pitch']<<16,g['pitch']<<16|g['pitch'],g['rows']|g['w']<<16,g['h']|g['l']<<16,g['t']|0xabc0000,y,y+g['pitch']*g['rows'])
+    def picture(s,y,g):
+        """The camera writes a new frame into this memory."""
+        if REAL_PIXELS: s.uc.mem_write(y,s.scene(g))
+        else: s.poke(y,0x11111111,0,0,0,0)
+    def produce(s,d,site=None,route=None,secondary=0,again=False):
+        site={0:0,1:1}[d] if site is None else site; route=(5 if d else 1) if route is None else route
+        y=FRAMES+SLOT*((s.n-again)%SLOTS); g=s.geo[d]; w=s.surface(d,y); S0,R0=0xb0400000,0xb0400100; s.poke(S0,*w,0xdead,0xbeef); s.poke(R0,1,2,3,4,5,6,g['x0']|g['y0']<<16,g['x1']|g['y1']<<16)
+        if not again and not secondary: s.picture(y,g)
+        assert s.bl(SITES[site],route,7,R0,S0,9,secondary)==0x1234
+        if s.model=='writes' and not again and not secondary: s.picture(y,g)
         assert s.peek(S0,9)==w+(0xdead,0xbeef) and s.peek(R0,6)==(1,2,3,4,5,6)
-    def message(s,d,cmd,payload=0):
-        m=0xb0500000; s.poke(m,0,0,0,0,(0x42062000 if d else 0x42060000)|cmd,payload)
-        s.cmd=(0x42062000 if d else 0x42060000)|cmd; s.call('test_before',1,m); s.call('test_pbefore',1,m); return m
-    def after(s): s.call('test_after',s.cmd,1); s.call('test_pafter',s.cmd)
-    def consume(s,d,late=False):
-        """One vertical blank: a refresh message, the next frame, its registers."""
-        if not late: s.message(d,0x1e); s.after()
+    def program(s,d):
+        """The native handler: the next frame, if there is one."""
         if not s.queue[d]: return
-        cell=s.queue[d].pop(0); c=s.peek(cell,0x88//4)
-        s.pointers(d) if not late else None
-        s.poke(0xb0600000,*range(12)); s.call('test_frame',s.route[d] if s.route[d]!=3 else 2,0xb0600000,cell)
-        c=s.peek(cell,0x88//4); w,h,l,t=c[3]>>16,c[4]&0xffff,c[4]>>16,c[5]&0xffff; x0,y0,x1,y1=c[0x70//4]&0xffff,c[0x70//4]>>16,c[0x74//4]&0xffff,c[0x74//4]>>16
-        assert l+w<=(c[1]>>16) and t+h<=(c[3]&0xffff) and x1>x0 and y1>y0
-        s.shown[d]=(w,h,l,t,x0,y0,x1,y1)
-        if s.model=='stops' and (w,h)!=(s.geo[d]['w'],s.geo[d]['h']): s.dead=True
-        s.poke(0xb0700000,1,0xb0700010); s.poke(0xb0700010,0x100,0xb0700020); s.poke(0xb0700020,*range(13))
-        m=s.message(d,4,0xb0700000); b=BANKS[d]
-        if s.dead: return
-        g=s.geo[d]
-        if s.model=='ignores': w,h,x0,y0=g['w'],g['h'],g['x0'],g['y0']
-        s.poke(b+0x204,h<<16|w); s.poke(b+0x600,y0<<16|x0)
-        if s.model=='scales' or s.native_ratio[d]!=0x101:
-            n=(x1-x0)/w; best=min(((abs(a/q-n),q<<8|a) for q in range(1,32) for a in range(1,32)))[1]
-            s.poke(b+0x400,int(best!=0x101),best,best)
-        elif s.model=='enable_only': s.poke(b+0x400,0)
-        elif s.model=='ratio_only': s.poke(b+0x404,0x101,0x101)
-        elif s.model=='resets': s.poke(b+0x400,0,0x101,0x101)
-        s.after()
-    def live(s,n,site=0,gui=True,**k):
+        cell=s.queue[d].pop(0); s.on[d]=s.shape[cell]; c=s.peek(cell,0x88//4)
+        w,h,l,t=c[3]>>16,c[4]&0xffff,c[4]>>16,c[5]&0xffff; x0,y0,x1,y1=c[0x70//4]&0xffff,c[0x70//4]>>16,c[0x74//4]&0xffff,c[0x74//4]>>16; pitch=c[1]>>16
+        assert l+w<=pitch and t+h<=(c[3]&0xffff) and x1>x0 and y1>y0; b=BANKS[d]
+        s.poke(b+0x210,c[6]+t*pitch+l); s.poke(b+0x220,c[7]+t//2*pitch+l)
+        takes={'width':w>=640,'never':False}.get(s.model,not y0&1)
+        if takes and (s.reg(d,0x204),s.reg(d,0x600))!=(h<<16|w,y0<<16|x0):
+            s.poke(b+0x204,h<<16|w); s.poke(b+0x600,y0<<16|x0)
+            if s.model=='resets': s.poke(b+0x400,0,0x101,0x101)
+        s.call('test_frame',2 if d else 0,0xb0600000,cell)
+    def message(s,d,cmd=0x1f):
+        """One message of the display task. The registers count at the end of it."""
+        if s.model=='late': s.after(d,cmd); s.program(d)
+        else: s.program(d); s.after(d,cmd)
+    def after(s,d,cmd): c=(0x42062000 if d else 0x42060000)|cmd; s.call('test_after',c,1); s.call('test_pafter',c)
+    def shown(s,d=None):
+        """What the display reads: part of which frame memory, scale and place."""
+        d=s.d if d is None else d; b=BANKS[d]; a,size,place=s.reg(d,0x210),s.reg(d,0x204),s.reg(d,0x600); slot,off=divmod(a-FRAMES,SLOT); pitch=s.reg(d,0x240)
+        r=s.reg(d,0x404) if s.reg(d,0x400) else 0x101; assert s.reg(d,0x404)&0x1f1f==s.reg(d,0x408)&0x1f1f
+        return dict(slot=slot,left=off%pitch,top=off//pitch,w=size&0xffff,h=size>>16&0x3fff,num=r&31,den=r>>8&31,x=place&0xffff,y=place>>16,mark=s.peek(FRAMES+SLOT*slot,4) if 0<=slot<SLOTS else None)
+    def whole(s,v,d=None):
+        g=s.on[s.d if d is None else d]; return (v['left'],v['top'],v['w'],v['h'],v['num'],v['den'],v['x'],v['y'])==(g['l'],g['t'],g['w'],g['h'],1,1,g['x0'],g['y0'])
+    def kind(s,d=None):
+        """normal, memory (enlarged in memory), scaler (enlarged by the display) or broken."""
+        d=s.d if d is None else d; v=s.shown(d); g=s.on[d]
+        if s.whole(v,d): return 'memory' if v['mark'] and v['mark'][0] in (0x656e6c61,0x10111110) else 'normal'
+        inside=v['left']+v['w']<=g['l']+g['w'] and v['top']+v['h']<=g['t']+g['h'] and v['x']+v['w']*v['num']//v['den']<=g['x1'] and v['y']+v['h']*v['num']//v['den']<=g['y1']
+        middle=abs(2*v['left']+v['w']-2*g['l']-g['w'])<=20 and abs(2*v['top']+v['h']-2*g['t']-g['h'])<=6; covers=v['w']*v['num']/v['den']>=.95*g['w'] and v['h']*v['num']/v['den']>=.95*g['h']
+        return 'scaler' if inside and middle and covers and v['num']>v['den'] and v['left']>g['l'] else 'broken'
+    def live(s,n,site=None,gui=True,frames=True,**k):
+        """n frames at 30 per second; the display is refreshed twice as often. Returns what it showed."""
+        out=[]
         for i in range(n):
-            s.clock+=16
-            if not s.dead: s.produce(s.d,site,**k)
-            s.consume(s.d)
-            if gui: s.call('test_sample'); s.call('test_gui')
+            start=s.us
+            if frames: s.produce(s.d,site,**k)
+            for _ in range(2):
+                s.message(s.d); out.append(s.kind())
+                if gui: s.call('test_sample'); s.call('test_gui')
+            s.us=max(start+s.period,s.us)
+        return out
+    def apply(s,f): s.set('choice',f); s.set('capture_area',{0:0,1:8,2:9}[f]); s.set('live_source',s.source() if f else 0)
+    def source(s): return 8256|(5504 if s.geo[s.d]['h']!=576 else 4640)<<16
+    def shape_to(s,**g):
+        """Another image area: the frame and the size of the photo change together."""
+        s.geo[s.d]=dict(EVF if s.d else LCD,**g)
+        if s.get('choice'): s.set('live_source',s.source())
+    def press(s):
+        f=s.call('test_press',s.get('choice')); s.apply(f); return f
+    def choose(s,f): s.call('test_choose',f); s.apply(f)
     def power(s,on):
         """Registers of a display that is off must not be touched."""
         s.poke(0xb181d3a4,(4 if s.d else 1) if on else 0); s.uc.mem_protect(0x20140000,0x10000,UC_PROT_READ|UC_PROT_WRITE if on else UC_PROT_NONE)
-    def press(s,factor=None):
-        f=s.call('test_press',s.get('choice')); s.set('choice',f); s.set('capture_area',{0:0,1:8,2:9}[f]); s.set('live_source',8256|5504<<16 if f else 0); return f
     def draw(s,r):
         sp=s.uc.reg_read(UC_ARM_REG_SP); disp=s.peek(sp); n=r[3]; s.drawn.append((r[1],n,[struct.unpack('<4hI',s.uc.mem_read(r[1]+12*i,12)) for i in range(min(n,42))])); return 5
     def boxes(s,rects,kind,d,view=(0,0,1024,682),canvas=(0,0,1024,682)):
@@ -176,6 +219,10 @@ class Cam(T.Camera):
     def log(s):
         s.set('used',0); s.uc.reg_write(UC_ARM_REG_SP,T.STACK); s.uc.reg_write(UC_ARM_REG_LR,T.STOP|1); s.uc.emu_start(s.symbols['test_collect']|1,T.STOP); return bytes(s.uc.mem_read(s.symbols['text'],s.get('used'))).decode()
     def trial(s,d,step):
-        v=s.peek(s.call('test_state',d,step-1),s.call('test_words')); names='tries ended asked begun first last'.split(); r=dict(zip(names,v)); r['native']=v[6:10]; r['shown']=v[10:14]; r['ratio'],r['scale']=v[14:16]; r['x'],r['y']=[x-(x>>31<<32) for x in v[16:18]]; v=v[:16]+v[18:]
-        r.update(zip('zoomed plain gap'.split(),v[16:19])); r['submits']=v[19:24]; r.update(zip('edits answer scaled unscaled other'.split(),v[24:29])); r['registers']=v[29:34]; r.update(zip('forced pending boxes first_box'.split(),v[34:38])); assert len(v)==38; return r
+        v=list(s.peek(s.call('test_trial',d,step-1),s.call('test_words'))); r={}
+        for name,n in (('tries',1),('ended',1),('asked',1),('first',1),('last',1),('native',4),('shown',4),('ratio',1),('scale',1),('x',1),('y',1),('zoomed',1),('plain',1),('gap',1),('boxes',1),('first_box',1),('work_plain',4),('work_smooth',4),('again',1),('unsuitable',1),('busy',1),('intact',1),('lost_first',1),('lost_last',1),('lost',1),('kept',1),('written',1),('foreign',1),('before',5),('after',5)):
+            r[name]=v.pop(0) if n==1 else [v.pop(0) for _ in range(n)]
+        assert not v; return r
+    def view(s,d):
+        v=list(s.peek(s.call('test_view',d),s.call('test_view_words'))); r=dict(zip('frames last interval measured quality over memory outputs second zoomed confirmed'.split(),v)); r['surface']=v[11:18]; r['place']=v[18:]; assert len(v)==20; return r
 T.Camera.get=lambda s,n:s.peek(s.symbols[n]); T.Camera.set=lambda s,n,v:s.poke(s.symbols[n],v)

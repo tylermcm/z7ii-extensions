@@ -7,54 +7,56 @@ sg = lambda x: x - (x >> 31 << 32)
 def pic(s, c, a, b): return f'{lo(s)}x{hi(s)} at ({lo(c)},{hi(c)}) -> ({lo(a)},{hi(a)})-({lo(b)},{hi(b)})' + (f' = {lo(b)-lo(a)}x{hi(b)-hi(a)}' if b else '')
 ratio = lambda r: f'{r & 31}/{r >> 8 & 31}'
 def scaler(v): return f'scaler {"ON" if v[1] == 1 else "off" if not v[1] else hex(v[1])} ratio {ratio(v[2])},{ratio(v[3])}'
-START = t.find('zoom_hooks=')
-if START < 0: sys.exit('no display section in this log')
+START = t.find('enlarge_hooks=')
+if START < 0: sys.exit('no display section of this version in this log')
 lines = t[START:].split('\n'); at = 0
 def take(key):
     global at
     out = []
     while at < len(lines) and lines[at].startswith(key + '='): out += [int(x, 16) for x in lines[at].split('=')[1].split()]; at += 1
     return out
-h = take('zoom_hooks'); name = {0: 'waiting', 1: 'ok', 2: 'refused/other'}
-print('step at export', h[0], '| native code', {0: 'not checked', 1: 'known', 2: 'DIFFERENT'}.get(h[1], h[1]), '| frame hook', h[2], '| submit hooks', h[3:])
+STEPS = ['off', '2.0x', '1.4x', '2.0x by the display', '1.4x by the display']
+KIND = {0: 'unknown', 0x14422: 'uncached', 0x14426: 'cached'}
+def trial(n, z, title):
+    print(f'\n** {STEPS[n]}: {z[0]} tries, latest' if title else '\n  longest try before that:', ['ran', 'ENDED: no frames', 'ENDED: not possible for this frame', 'ENDED: too slow'][z[1]])
+    print(f'  normal {pic(*z[5:9])}\n  ours   {pic(*z[9:13])} ratio {ratio(z[13])} box scale {z[14] / 4096:.3f} start {sg(z[15]) / 4096:.3f},{sg(z[16]) / 4096:.3f}')
+    ms = lambda x: f'{(x - z[2]) & 0xffffffff} ms' if x else 'never'
+    print(f'  after the button: first enlarged frame {ms(z[3])}, first boxes {ms(z[21])}; ran for {(z[4] - z[3]) & 0xffffffff} ms')
+    print(f'  frames enlarged {z[17]}, plain {z[18]}, longest pause {z[19]} ms, boxes drawn {z[20]}')
+    if n < 3:
+        for name, q in (('smooth', z[26:30]), ('plain', z[22:26])):
+            if q[0]: print(f'  {name}: {q[0]} frames, {q[1] / q[0] / 1000:.2f} ms each, longest {q[2] / 1000:.2f} ms, {q[3] / q[0] / 1000:.1f} ms from frame to frame')
+        print(f'  shown twice {z[30]}, unsuitable memory {z[31]}, two at once {z[32]}')
+        a, b, c, e = z[33:37]
+        print(f'  when the display takes the frame: enlarged picture intact {a}, first row lost {b}, last row lost {c}, both lost {e}',
+              '-> THE CAMERA STILL WRITES AFTER HANDING OVER' if b + c + e > 3 + a // 20 else '')
+    else:
+        regs = lambda q: f'size {lo(q[0])}x{hi(q[0]) & 0x3fff} {scaler(q)} place ({lo(q[4])},{hi(q[4])})'
+        print(f'  registers as wanted {z[37]} times, written {z[38]}, scaler in use by the camera {z[39]}\n    before {regs(z[40:45])}\n    after  {regs(z[45:50])}')
+h = take('enlarge_hooks')
+print('step at export:', STEPS[h[0]], '| native code', {0: 'not checked', 1: 'known', 2: 'DIFFERENT'}.get(h[1], h[1]), '| submit hooks', [('waiting', 'ok', 'REFUSED')[x] for x in h[2:]])
 c, p = take('calls'), take('pressed')
-print('submit calls 1-5: first use', c[:5], 'second use', c[5:10], 'routes', [[i for i in range(32) if r >> i & 1] for r in c[10:15]])
+print('submit calls 1-5 with a step on: first use', c[:5], 'second use', c[5:10], 'routes', [[i for i in range(32) if r >> i & 1] for r in c[10:15]])
 WHY = ['no display', 'no picture size', 'crop not active', 'not live view', 'hooks not ready', 'refused earlier']
-print('button: off/1/2/3 pressed', p[:4], '| last reason not to run', {i: [w for b, w in enumerate(WHY) if p[4 + i] >> b & 1] for i in range(1, 4) if p[4 + i]})
+print('pressed:', dict(zip(STEPS, p[:5])), '| last reason not to run:', {STEPS[i]: [w for b, w in enumerate(WHY) if p[5 + i] >> b & 1] for i in range(1, 5) if p[5 + i]})
 while at < len(lines):
     l = lines[at]
     if l.startswith('display='):
-        print('\n=====', l[8:]); at += 1
-        c = take('commands'); print('display commands', {hex(i): n for i, n in enumerate(c) if n})
-        v = take('view'); n = 8
-        print(f'frames {v[0]} steady {v[3]} method {["none", "SUBMIT CALL", "QUEUE EDIT", "SUBMIT CALL + QUEUE EDIT"][v[5]]} confirmed step {v[6]}; normal live view {pic(*v[8:12])}')
-        for i in range(5):
-            if v[12 + i] or v[17 + i]: print(f'  submit call {i + 1}: matched {v[12 + i]}, wrong {v[17 + i]}, route {v[22 + i]}')
-        print('  frames without a submit call:', v[27])
-        if any(v[28:50]): print('  first difference: submitted', [f'{x:08x}' for x in v[28:39]], '\n                    shown    ', [f'{x:08x}' for x in v[39:50]])
+        print('\n=====', l[8:]); at += 1; v = take('view')
+        print(f'frames {v[0]}, left alone {v[3]}, {v[2] / 1000:.1f} ms apart ({1e6 / v[2] if v[2] else 0:.1f} fps); quality now {["plain", "smooth"][v[4]]}; memory {KIND.get(v[6], hex(v[6]))}; latest frame: {STEPS[v[7]]}, boxes follow {STEPS[v[8]]}')
+        s = v[11:18]
+        print(f'  displays in use {v[9]:x}; second display {"never" if not v[10] else "shows memory %08x" % v[10]}')
+        print(f'  latest frame: format {lo(s[0])} pitch {hi(s[0])} rows {lo(s[2])} shows', pic(hi(s[2]) | lo(s[3]) << 16, hi(s[3]) | lo(s[4]) << 16, v[18], v[19]), f'Y {s[5]:08x} UV {s[6]:08x} word1 {s[1]:08x}')
     elif l.startswith('state='):
-        s = l[6:]; at += 1; k = take('taken'); c = take('cell'); p = take('packet'); im = take('image'); ca = take('cache'); r = dict(zip(OFF, take('registers')))
-        print(f'\n-- {s} (time {k[0]}, key {k[1]:x}, frame {k[2]} ms old, image descriptor {k[3]} ms old)')
+        s = l[6:]; at += 1; k = take('taken'); c = take('cell'); r = dict(zip(OFF, take('registers')))
+        print(f'\n-- {s} (time {k[0]}, frame {k[1]} ms old, picture grid {k[2]:08x} {k[3]:08x})')
         print(f'  frame: type {c[0]} format {lo(c[1])} pitch {hi(c[1])} size {hi(c[2])}x{lo(c[3])} shows', pic(c[3] >> 16 | (c[4] & 0xffff) << 16, c[4] >> 16 | (c[5] & 0xffff) << 16, c[28], c[29]), f'Y {c[6]:08x}')
         print(f'  registers: on {r[0x110]:x} format {r[0x200]:x} size {lo(r[0x204])}x{hi(r[0x204])} pitch {r[0x240]:x}/{r[0x250]:x} place ({lo(r[0x600])},{hi(r[0x600])})', scaler([0, r[0x400], r[0x404], r[0x408]]), f'display {r[0x1100]:x}')
-        for a, b in (('packet', p), ('image', im), ('cache', ca)): print(f'  {a}:', ' '.join(f'{x:08x}' for x in b))
         print('  planes:', ' '.join(f'{r[o]:08x}' for o in OFF[3:11]), '| other:', ' '.join(f'{o:x}={r[o]:x}' for o in (0x260, 0x1328, 0x132c, 0x2204, 0x2208, 0x2810)))
     elif l.startswith('trial='):
-        n = int(l[6:]); at += 1; v = take('result'); z = v[:]
-        print(f'\n** step {n} ({["2.0x", "1.4x", "2.0x + our scaler"][n - 1]}): {z[0]} tries,', ['ran', 'ENDED: no frames', 'ENDED: no ratio'][z[1]])
-        print(f'  normal {pic(*z[6:10])}\n  ours   {pic(*z[10:14])} ratio {ratio(z[14])} box scale {z[15] / 4096:.3f} start {sg(z[16]) / 4096:.3f},{sg(z[17]) / 4096:.3f}')
-        print(f'  button -> crop ready {z[3] - z[2]} ms -> first enlarged frame {z[4] - z[2] if z[4] else "never"} ms; first boxes {z[-1] - z[2] if z[-1] else "never"} ms')
-        print(f'  frames enlarged {z[18]}, plain {z[19]}, longest pause {z[20]} ms; submits {z[21:26]}, queue edits {z[26]}, native answer {z[27]:x}')
-        a, b, o = z[28:31]; q = z[31:36]
-        if z[0] > 1: print('  longest run:', dict(zip(('enlarged', 'plain', 'pause', 'scaled', 'unscaled', 'other', 'first ms', 'boxes ms'), take('longest'))))
-        else: take('longest')
-        verdict = 'WE switched the scaler on' if z[36] else 'THE CAMERA SCALES BY ITSELF' if a > 10 * (b + o) and not z[36] else 'camera shows our crop but does NOT scale' if b > a else 'our crop does not reach the registers' if o > a + b else 'mixed'
-        print(f'  displayed: scaled {a}, unscaled {b}, other size {o} -> {verdict}; last size {lo(q[0])}x{hi(q[0]) & 0x3fff} {scaler(q)} place ({lo(q[4])},{hi(q[4])}); switched on by us {z[36]}, release waited {z[37]}')
-    elif l.startswith('look='):
-        w = [int(x, 16) for x in l[5:].split()]; at += 1
-        while len(w) < 19: w += [int(x, 16) for x in lines[at].split('=')[1].split()]; at += 1
-        print(f'playback look at {w[0]} {"viewfinder" if w[1] else "screen"}: size {lo(w[2])}x{hi(w[2])} place ({lo(w[5])},{hi(w[5])}) scaler {w[3]:x} ratio {w[4]:x} image', ' '.join(f'{x:08x}' for x in w[6:]))
+        n = int(l[6:]); at += 1; trial(n, take('result'), 1); z = take('longest')
+        if z: trial(n, z, 0)
     else:
-        if l.startswith(('callers=', 'touch=', 'other_commands=')): print(l)
+        if l.startswith('touch='): print(l)
         elif l.startswith('['): break
         at += 1

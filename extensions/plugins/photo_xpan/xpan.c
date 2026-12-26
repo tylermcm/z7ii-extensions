@@ -197,8 +197,8 @@ static __attribute__((target("hwdiv"))) void frame(const struct viewport *view,u
                                                    struct rect mask[MASK_BANDS])
 {
     const u32 w=(u16)size,h=size>>16,x_scale=(u16)view->extent,y_scale=view->extent>>16;
-    const u32 step=area>=Z72_VIEW_COUNT ? tele_zoom_step() : 0;
-    if (step && tele_zoom_running())
+    const u32 step=area>=Z72_VIEW_COUNT ? tele_zoom_squares() : 0;
+    if (area>=Z72_VIEW_COUNT && tele_zoom_running())
         for (u32 i=0;i<SHADES;++i) mask[i]=(struct rect){0};
     else bands(view,size,area,mask);
     const u32 x0=(u16)view->origin*w/x_scale,x1=(u16)view->end*w/x_scale;
@@ -477,7 +477,7 @@ static void update(void)
 {
     update_teleconverter();
     static u32 zoom;
-    const u32 zoom_now=tele_zoom_step()|(tele_zoom_running() ? ZOOM_STEPS : 0u);
+    const u32 zoom_now=tele_zoom_squares()|(tele_zoom_running() ? 8u : 0u);
     if (zoom_now!=zoom) {
         zoom=zoom_now;
         __atomic_store_n(&redraw_pending,1,__ATOMIC_RELEASE);

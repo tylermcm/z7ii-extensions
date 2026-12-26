@@ -1,12 +1,12 @@
 # 数码增距 / Digital teleconverter
 
-> 尚未经过实机验证。目前只在电脑上用 ARM 仿真运行过编译后的代码。 Not tested on a camera yet. So far the compiled code has only run in an ARM emulator on a computer.
+> 测试中。第一个放大取景的测试版在 Z 7II 上画面异常，现已改用新方法，新方法尚未经过实机验证。 In testing. The first test version of the enlarged live view showed a broken picture on a Z 7II. It now works in another way that has not been tested on a camera yet.
 
 **照片拍摄菜单 → 数码增距**可选**关闭、1.4x、2.0x**，把照片裁切到画面中央，视角接近使用更长焦距的镜头。
 
 - **这是裁切**，不会增加细节，也不会像光学增距镜那样损失光圈。倍率以当前「选择影像区域」为基准，因此可以与 DX 叠加。
 - **JPEG** 直接按裁切后的尺寸保存。**NEF（RAW）**保留全部像素，并写入可在 Lightroom 中取消的裁切框。
-- **实时取景**用遮幅标出会被记录的范围，画面本身不放大。遮幅在图像尺寸为 L 且影像区域受支持时与裁切一致。为避免影响缓存中尚未处理的照片，倍率在最后一张照片处理完约 2 秒后切换，遮幅随之改变。请等遮幅出现后再拍摄。
+- **实时取景**：用按键开启时，后背屏和取景器直接放大显示会被记录的范围，边缘黑框以外的部分不会被记录（测试中）。从菜单开启、影像区域形状不适合放大，或放大速度跟不上取景时，则用遮幅标出该范围，画面本身不放大。放大只影响显示，不影响照片。遮幅在图像尺寸为 L 且影像区域受支持时与裁切一致。为避免影响缓存中尚未处理的照片，倍率在最后一张照片处理完约 2 秒后切换，遮幅随之改变。请等遮幅出现后再拍摄。
 
 | 影像区域 | 1.4x | 2.0x |
 | --- | --- | --- |
@@ -26,6 +26,8 @@
 
 无需按住。1.4x 开启时按下 2.0x 键会直接切换到 2.0x，反之亦然。按键选择的倍率不写入存储卡，保持到关机，或将模式拨盘转到 U1、U2、U3 或从这些档位转出为止。菜单中保存的倍率会在下次开机时恢复。「保存用户设定」保存的是菜单中选择的倍率，不包括用按键开启的倍率。
 
+> 当前测试版中，「数码增距 切换」依次为：2.0x（1 个方块）→ 1.4x（2 个方块）→ 由显示电路放大的 2.0x（3 个）和 1.4x（4 个）→ 关闭。后两档是实验，画面可能不正常。
+
 ## 使用条件
 
 - 宿主固件 `1.70-r5`，以及同一张卡上配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。更新时请同时替换两个文件，否则数码增距、图片裁切、3D LUT、胶片模拟和柔光都不会生效。此时菜单仍可能显示 1.4x 或 2.0x，但取景中没有数码增距遮幅。旧宿主不显示此菜单和按键功能。
@@ -44,7 +46,7 @@
 
 - **It is a crop.** It adds no detail, and unlike an optical teleconverter it costs no light. The factor multiplies the current **Choose image area** setting, so it can be combined with DX.
 - **JPEG** pictures are saved at the cropped size. **NEF (RAW)** pictures keep every pixel and carry a crop you can undo in Lightroom.
-- **Live view** marks the recorded area with a frame. The picture itself is not enlarged. At image size Large, the frame matches the recorded crop. To protect photos still being processed, the factor changes about 2 seconds after the last photo is finished, and the frame changes with it. Wait for the frame before you shoot.
+- **Live view:** When you switch it on with a button, the rear screen and the viewfinder show the recorded area enlarged (in testing). Anything under the thin black border is not recorded. When it is switched on in the menu, or when enlarging is not possible or too slow for live view, a dark frame marks the recorded area instead. Enlarging changes only the display, never the photo. At image size Large, the frame matches the recorded crop. To protect photos still being processed, the factor changes about 2 seconds after the last photo is finished, and the frame changes with it. Wait for the frame before you shoot.
 
 | Image area | 1.4x | 2.0x |
 | --- | --- | --- |
@@ -64,6 +66,8 @@ In **Custom Settings Menu → f2 Custom controls**, pick Fn1, Fn2, or another bu
 
 Nothing needs to be held. With 1.4x on, the 2.0x button switches straight to 2.0x, and the other way around. A factor chosen with a button is not written to the card. It lasts until the camera is turned off, or until you turn the mode dial to or from U1, U2, or U3. The factor saved in the menu returns at the next power-on. **Save user settings** stores the factor chosen in the menu, not one switched on with a button.
 
+> In the current test version, **Teleconverter cycle** goes 2.0x (one square) → 1.4x (two squares) → 2.0x (three) and 1.4x (four) enlarged by the display itself → Off. The last two are an experiment and may look wrong.
+
 ### Requirements and limits
 
 - Host firmware `1.70-r5`, with matching `Z72APP.BIN` and `Z72SLV.BIN` on the same card. Replace both files together when updating. With a mismatched pair, the teleconverter, Image crop, 3D LUTs, Film simulation, and Soft glow do not take effect. The menu can still show 1.4x or 2.0x, but live view shows no teleconverter frame. Older hosts do not show the menu item or the button functions.
@@ -78,4 +82,4 @@ Settings are saved in `TELECONV.CFG` and buttons in `TELEKEYS.CFG`.
 
 ## Tests
 
-`tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, and the live view frame. It needs clang, lld, and `pip install unicorn`.
+`tests/test_teleconverter_enlarge.py` compares each enlarged pixel with an exact reference. `tests/camera_probe/run_live_zoom.py` runs the enlarged live view on a simulated display that behaves like the one in a camera log. `tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, and the live view frame. They need clang, lld, and `pip install unicorn numpy`.

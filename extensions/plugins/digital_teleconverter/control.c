@@ -102,9 +102,9 @@ void tele_input(u32 packet)
 static u32 after_press(u32 current,u32 role)
 {
     if (role==TELE_STEP) return tele_zoom_next(current);
-    tele_zoom_stop();
-    const u32 factor=role==TELE_TOGGLE_1_4 ? TELE_1_4 : TELE_2_0;
-    return current==factor ? TELE_OFF : factor;
+    const u32 factor=role==TELE_TOGGLE_1_4 ? TELE_1_4 : TELE_2_0,next=current==factor ? TELE_OFF : factor;
+    tele_zoom_choose(next);
+    return next;
 }
 
 static u32 role_of(u32 button)
@@ -138,6 +138,5 @@ void tele_update(void)
 __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter={
     .setup=&tele_menu,.resources=&tele_resources,.settings_profiles=tele_profiles,.f2=tele_actions,
     .load_settings=tele_load,.observe_input=tele_input,.update_live=tele_update,
-    .after_live=tele_zoom_update,.after_live_idle=tele_zoom_update,.observe_display_frame=tele_zoom_frame,
-    .before_display_packet=tele_zoom_before,.after_secondary_packet=tele_zoom_after
+    .after_live=tele_zoom_update,.after_live_idle=tele_zoom_update,.after_secondary_packet=tele_zoom_after
 };

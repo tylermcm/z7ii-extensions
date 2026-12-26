@@ -1,9 +1,13 @@
 /* SPDX-License-Identifier: MIT */
-/* Test version: does the camera enlarge live view when it gets a smaller part
- * of a frame for the same place on the screen? Frame memory is never changed. */
+/* Enlarged live view. A frame is changed just before native code queues it for
+ * the display. Two ways: enlarge.c rewrites the picture in its memory, so the
+ * display gets a normal frame. Or, as a test, the display gets a smaller part
+ * of the frame and its scaler is switched on here, because the camera does not
+ * do that: in live view, its magnifier, and playback it shows frames 1:1. */
 #include "live_zoom.h"
 #include "display_state.h"
-#include "live_frame.h"
+#include "enlarge.h"
+#include "inline_call.h"
 #include "photo_capture_state.h"
 #include "teleconverter.h"
 #include "../photo_xpan/xpan.h"
@@ -12,24 +16,24 @@ typedef z72_u32 u32;
 typedef unsigned short u16;
 #define WORD Z72_DISPLAY_WORD
 #define BYTE Z72_DISPLAY_BYTE
-#define HALF(a) (*(volatile u16 *)(a))
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define LOAD(v) __atomic_load_n(&(v),__ATOMIC_ACQUIRE)
 #define STORE(v,x) __atomic_store_n(&(v),x,__ATOMIC_RELEASE)
-#define ORDER() __asm__ volatile("dmb ish" ::: "memory")
 
 enum {
     SUBMIT=0x102692cbu, HASH_START=2166136261u, HASH_STEP=16777619u, GOOD=1, BAD=2,
-    /* Native frame queues: eight descriptors, and three more that are in use. */
-    LCD_QUEUE=0xb1d697dcu, EVF_QUEUE=0xb1d6ad3cu, CELLS=0xf8, CELL_BYTES=0x88, QUEUED=8, IN_USE=3,
-    CROPPED=1, NV12=2, SURFACE_WORDS=7, RECT_WORDS=8, HEAP=0xb1800000u, HEAP_END=0xb5f00000u,
+    MOVIE=0xb25519b8u, PAGE_TABLE=0xb2b74000u, SECTION=20, UNCACHED=0x14422, CACHED=0x14426,
+    NV12=2, SURFACE_WORDS=7, RECT_WORDS=8, HEAP=0xb1800000u, HEAP_END=0xb5f00000u,
     /* Display registers. */
-    DRIVER=0xb180856cu, BANK=0x20140000u, SIZE=0x204, SCALER=0x400, SCALE_X=0x404, SCALE_Y=0x408, PLACE=0x600,
-    RATIO_BITS=0x1f1f, SAME_SIZE=0x101,
-    /* Watch this many frames before changing the first one. */
-    MOST_BORDER=48, MATCHES=20, NO_MATCH_FRAMES=90, STEADY=3, MOST_PLAIN=40,
-    PROVEN_FRAMES=20, NO_FRAMES_MS=1000,
-    SUBMIT_CALL=1, QUEUE_EDIT=2
+    DRIVER=0xb180856cu, BANK=0x20140000u, SIZE=0x204, PLANE=0x210, PLANE_IN_USE=0x260,
+    SCALER=0x400, SCALE_X=0x404, SCALE_Y=0x408, PLACE=0x600,
+    RATIO_BITS=0x1f1f, SAME_SIZE=0x101, SIZE_BITS=0x3fffffff,
+    MOST_BORDER=48, PROVEN_FRAMES=20, NO_FRAMES_MS=1000, PASS_MS=100,
+    /* The time between frames is measured first. Smooth enlarging may take
+     * three quarters of it. Plain enlarging may take longer if the camera then
+     * hands over fewer frames, but the task always keeps some time to rest. */
+    MEASURE=4, LONGEST_GAP_US=100000, SMOOTH_MAX_US=25000, PLAIN_MAX_US=45000,
+    SMOOTH_OVER=4, PLAIN_OVER=8
 };
 
 /* The calls that hand a finished frame to the display queue, in the two native
@@ -45,40 +49,63 @@ static const struct z72_inline_site sites[ZOOM_SITES]={
     {.site=0x10269cdcu,.original=0xfaf5f7ffu,.continuation=0,.island=0x100ffed0u}
 };
 static const unsigned char factors[ZOOM_STEPS]={
-    [ZOOM_OFF]=TELE_OFF, [ZOOM_2_0]=TELE_2_0, [ZOOM_1_4]=TELE_1_4, [ZOOM_2_0_SCALER]=TELE_2_0
+    [ZOOM_OFF]=TELE_OFF, [ZOOM_2_0]=TELE_2_0, [ZOOM_1_4]=TELE_1_4,
+    [ZOOM_2_0_SCALER]=TELE_2_0, [ZOOM_1_4_SCALER]=TELE_1_4
 };
 
 static struct zoom_log state;
+static u32 squares,asked;
+/* What the GUI task wants on the displays: step | size of the image area<<8,
+ * as its number in z72_crop_sources plus one | number of the press<<16.
+ * Zero while there is no crop. */
+static u32 wanted,presses;
+/* Written by the task that submits frames. Others read the plan in use. */
 static struct zoom_plan plans[ZOOM_DISPLAYS][2];
+static struct enlarge_shape shapes[ZOOM_DISPLAYS][2];
 static u32 active[ZOOM_DISPLAYS];   /* One plus the index of the plan in use. */
-static u32 running[ZOOM_DISPLAYS];  /* The step of that plan, and the picture size it was made for. */
-static u32 made_for[ZOOM_DISPLAYS];
-static u32 refused[ZOOM_DISPLAYS];  /* Steps that stopped the picture, as bits. */
-static u32 asked;
-/* What the submit calls passed on, for comparison with the frame that arrives. */
-static struct { u32 y,uv,site,route; struct zoom_picture picture; u32 words[SURFACE_WORDS]; } submitted[8];
+static u32 made_for[ZOOM_DISPLAYS],made_pitch[ZOOM_DISPLAYS];
+static u32 refused[ZOOM_DISPLAYS];  /* Steps that did not work here, as bits. */
+/* One frame at a time: from choosing the plan until the picture is enlarged. */
+static u32 changing;
+/* The latest frames of the scaler steps: where each starts, and its size and
+ * place on the screen. A ratio of zero is a normal frame. */
+static struct { u32 address,size,place,ratio,native_size,native_place,display; } submitted[8];
 static u32 submit_count;
-static u32 plain_run[ZOOM_DISPLAYS];  /* Frames without our crop in a row. */
-/* Display task only: the scalers this module switched on, one for each register bank. */
-static struct { u32 on,ratio,size,x,y; } forced[2];
+/* Display task only: what this module changed in each of the two register banks. */
+static struct { u32 on,ratio,size,place,x,y,native_size,native_place; } forced[2];
 #define FORCED(bank) forced[((bank)-BANK)/0x4000u]
 
 const struct zoom_log *tele_zoom_log(void) { return &state; }
 u32 tele_zoom_step(void) { return LOAD(state.step); }
+u32 tele_zoom_squares(void) { return LOAD(squares) ? LOAD(state.step) : 0; }
 
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
+static u32 clock_us(void)
+{
+    unsigned long long time;
+    CALL(0x103a30f1u,void,unsigned long long *)(&time);
+    return (u32)time;
+}
 static u32 display_of(u32 output) { return output==Z72_EVF_OUTPUT ? ZOOM_EVF : ZOOM_LCD; }
+static int by_scaler(u32 step) { return step>=ZOOM_2_0_SCALER; }
+static u32 step_of(u32 want) { return want&255u; }
+static int locked(void) { return !__atomic_exchange_n(&changing,1u,__ATOMIC_ACQUIRE); }
+
+/* A new press may try again what was too slow before. Not a step that stopped the frames. */
+static void pressed(u32 next,u32 count_squares)
+{
+    STORE(asked,clock_ms());
+    ++state.pressed[next];
+    for (u32 d=0;d<ZOOM_DISPLAYS;++d) __atomic_fetch_and(&refused[d],0xffffu,__ATOMIC_ACQ_REL);
+    STORE(presses,presses+1u);
+    STORE(squares,count_squares);
+    STORE(state.step,next);
+}
 
 static const struct zoom_plan *current(u32 display)
 {
     const u32 index=LOAD(active[display]);
-    return index ? &plans[display][index-1u] : 0;
-}
-
-static struct zoom_trial *trial(u32 display)
-{
-    const u32 step=LOAD(running[display]);
-    return &state.trials[display][step ? step-1u : 0];
+    return index && plans[display][index-1u].ratio ? &plans[display][index-1u] : 0;
 }
 
 static int same(const struct zoom_picture *a,const struct zoom_picture *b)
@@ -86,302 +113,23 @@ static int same(const struct zoom_picture *a,const struct zoom_picture *b)
     return a->size==b->size && a->corner==b->corner && a->start==b->start && a->end==b->end;
 }
 
-void tele_zoom_stop(void) { STORE(state.step,ZOOM_OFF); }
+void tele_zoom_choose(u32 factor)
+{
+    pressed(factor==TELE_2_0 ? ZOOM_2_0 : factor==TELE_1_4 ? ZOOM_1_4 : ZOOM_OFF,0);
+}
 
 u32 tele_zoom_next(u32 factor)
 {
-    const u32 before=LOAD(state.step);
-    u32 next=before && factors[before]==factor ? (before+1u)%ZOOM_STEPS : ZOOM_2_0;
-    asked=clock_ms();
-    ++state.pressed[next];
-    STORE(state.step,next);
+    const u32 before=tele_zoom_squares();
+    const u32 next=before && factors[before]==factor ? (before+1u)%ZOOM_STEPS : ZOOM_2_0;
+    pressed(next,next!=ZOOM_OFF);
     return factors[next];
 }
 
 /* The words at descriptor+0xc..+0x14, which the submit call has at surface+8. */
-static struct zoom_picture picture_of(u32 a,u32 b,u32 c,u32 start,u32 end)
+static struct zoom_picture picture_of(const u32 *surface,const u32 *rect)
 {
-    return (struct zoom_picture){(a>>16)|(b<<16),(b>>16)|(c<<16),start,end};
-}
-
-static u32 active_view(u32 display)
-{
-    return z72_settled_output()==(display==ZOOM_EVF ? Z72_EVF_OUTPUT : Z72_LCD_OUTPUT) && z72_xpan_photo_live();
-}
-
-static u32 frame_submit(u32 route,u32 config,const u32 *rect,const u32 *surface,u32 owner,u32 secondary)
-{
-    typedef u32 (*submit_fn)(u32,u32,const u32 *,const u32 *,u32,u32);
-    const submit_fn native=(submit_fn)SUBMIT;
-    const u32 from=(u32)__builtin_return_address(0)&~1u;
-    /* Movies use the same calls. They never pass this line changed. */
-    if (WORD(0xb25519b8u) || !LOAD(state.step)) {
-        /* This frame leaves no note, so an older note for its memory is wrong now. */
-        STORE(submit_count,0);
-        return native(route,config,rect,surface,owner,secondary);
-    }
-    u32 site=0;
-    while (site<ZOOM_SITES && from!=sites[site].site+4u) ++site;
-    if (site==ZOOM_SITES) return native(route,config,rect,surface,owner,secondary);
-    ++state.calls[secondary!=0][site];
-    state.routes[site]|=1u<<(route<31u ? route : 31u);
-    if (secondary) return native(route,config,rect,surface,owner,secondary);
-
-    struct zoom_picture picture=picture_of(surface[2],surface[3],surface[4],rect[6],rect[7]);
-    u32 image[2*SURFACE_WORDS],target[RECT_WORDS],changed=0;
-    for (u32 d=0;d<ZOOM_DISPLAYS && !changed;++d) {
-        const struct zoom_plan *plan=current(d);
-        const struct zoom_view *view=&state.views[d];
-        if (!plan || !(LOAD(view->method)&SUBMIT_CALL) || view->matched[site]<MATCHES ||
-            view->route[site]!=route || !same(&picture,&plan->native) || !active_view(d)) continue;
-        /* Native code needs seven words. Pass a few more of its own, if they can be read. */
-        const int more=(u32)surface>=HEAP && (u32)surface<=HEAP_END-sizeof(image);
-        for (u32 i=0;i<2u*SURFACE_WORDS;++i) image[i]=i<SURFACE_WORDS || more ? surface[i] : 0;
-        for (u32 i=0;i<RECT_WORDS;++i) target[i]=rect[i];
-        picture=plan->shown;
-        image[2]=(image[2]&0xffffu)|(picture.size<<16);
-        image[3]=(picture.size>>16)|(picture.corner<<16);
-        image[4]=(image[4]&0xffff0000u)|(picture.corner>>16);
-        target[6]=picture.start;
-        target[7]=picture.end;
-        ++trial(d)->submits[site];
-        changed=d+1u;
-    }
-    const u32 slot=__atomic_fetch_add(&submit_count,1,__ATOMIC_RELAXED)%8u;
-    STORE(submitted[slot].y,0);
-    submitted[slot].uv=surface[6];
-    submitted[slot].site=site;
-    submitted[slot].route=route;
-    submitted[slot].picture=picture;
-    for (u32 i=0;i<SURFACE_WORDS;++i) submitted[slot].words[i]=surface[i];
-    STORE(submitted[slot].y,surface[5]);
-    if (!changed) return native(route,config,rect,surface,owner,secondary);
-    const u32 result=native(route,config,target,image,owner,secondary);
-    trial(changed-1u)->answer=result;
-    return result;
-}
-
-static int cell(u32 root,u32 frame)
-{
-    return frame>=root+CELLS && frame<root+CELLS+QUEUED*CELL_BYTES && !((frame-root-CELLS)%CELL_BYTES);
-}
-
-/* Compare the frame that reached the display with the submit call that made it. */
-static void compare(struct zoom_view *view,u32 frame,const struct zoom_picture *picture)
-{
-    const u32 y=WORD(frame+0x18u),count=LOAD(submit_count);
-    for (u32 age=1;age<=8u && age<=count;++age) {
-        const u32 slot=(count-age)%8u;
-        if (LOAD(submitted[slot].y)!=y) continue;
-        const u32 site=submitted[slot].site;
-        if (view->matched[site]>=MATCHES) return;
-        const int equal=submitted[slot].uv==WORD(frame+0x1cu) && same(&submitted[slot].picture,picture) &&
-            submitted[slot].words[0]==WORD(frame+4u) &&
-            (!view->matched[site] || view->route[site]==submitted[slot].route);
-        if (equal) {
-            view->route[site]=submitted[slot].route;
-            ++view->matched[site];
-            return;
-        }
-        /* Start again: only frames that match in a row count. */
-        view->matched[site]=0;
-        if (!view->wrong[site]++) {
-            for (u32 i=0;i<SURFACE_WORDS;++i) {
-                view->difference.submitted[i]=submitted[slot].words[i];
-                view->difference.shown[i]=WORD(frame+4u+4u*i);
-            }
-            view->difference.submitted[7]=submitted[slot].picture.start;
-            view->difference.submitted[8]=submitted[slot].picture.end;
-            view->difference.submitted[9]=site;
-            view->difference.submitted[10]=submitted[slot].route;
-            view->difference.shown[7]=picture->start;
-            view->difference.shown[8]=picture->end;
-            view->difference.shown[9]=WORD(frame+0x6cu);
-            view->difference.shown[10]=view->route[site];
-        }
-        return;
-    }
-    ++view->unknown;
-}
-
-/* The display has taken this frame out of its queue. */
-void tele_zoom_frame(u32 route,u32 frame)
-{
-    const u32 d=route==2u ? ZOOM_EVF : ZOOM_LCD,step=LOAD(state.step);
-    struct zoom_view *view=&state.views[d];
-    if (!step || !cell(d==ZOOM_EVF ? EVF_QUEUE : LCD_QUEUE,frame) || WORD(frame)!=CROPPED || HALF(frame+4u)!=NV12) {
-        STORE(view->zoomed,0);
-        return;
-    }
-    const struct zoom_picture picture=picture_of(WORD(frame+0xcu),WORD(frame+0x10u),WORD(frame+0x14u),
-                                                 WORD(frame+0x70u),WORD(frame+0x74u));
-    const struct zoom_plan *plan=current(d);
-    const int zoomed=plan && same(&picture,&plan->shown);
-    const u32 now=clock_ms(),gap=now-view->last;
-    STORE(view->zoomed,zoomed);
-    /* A frame enlarged a moment ago is not a normal one. */
-    if (!zoomed && !same(&picture,&plans[d][0].shown) && !same(&picture,&plans[d][1].shown)) {
-        if (same(&picture,&view->native)) {
-            if (view->steady<STEADY) STORE(view->steady,view->steady+1u);
-        } else {
-            STORE(view->steady,0);
-            STORE(view->sequence,view->sequence+1u);
-            ORDER();
-            view->native=picture;
-            ORDER();
-            STORE(view->sequence,view->sequence+1u);
-        }
-    }
-    /* Another call can take over later, for example with another image area. */
-    if (!(LOAD(view->method)&QUEUE_EDIT)) compare(view,frame,&picture);
-    if (plan) {
-        struct zoom_trial *t=trial(d);
-        if (zoomed) {
-            if (!t->zoomed) t->first=now;
-            t->last=now;
-            ++t->zoomed;
-            STORE(plain_run[d],0);
-        } else {
-            ++t->plain;
-            STORE(plain_run[d],plain_run[d]+1u);
-        }
-        if (t->zoomed+t->plain>1u && gap>t->gap) t->gap=gap;
-    }
-    ++view->frames;
-    STORE(view->last,now);
-}
-
-/* Frames that do not pass the submit calls above can still be changed while
- * they wait. In this order, a half-changed descriptor stays inside its frame. */
-static void edit_queue(u32 d,const struct zoom_plan *plan)
-{
-    const u32 root=d==ZOOM_EVF ? EVF_QUEUE : LCD_QUEUE;
-    if (WORD(root+0xcu)!=QUEUED) return;
-    for (u32 i=0;i<QUEUED+IN_USE;++i) {
-        const u32 at=WORD(root+(i<QUEUED ? 0x10u+4u*i : 0x714u+4u*(i-QUEUED)));
-        if (!cell(root,at) || WORD(at)!=CROPPED || HALF(at+4u)!=NV12) continue;
-        const struct zoom_picture picture=picture_of(WORD(at+0xcu),WORD(at+0x10u),WORD(at+0x14u),
-                                                     WORD(at+0x70u),WORD(at+0x74u));
-        if (!same(&picture,&plan->native)) continue;
-        HALF(at+0xeu)=(u16)plan->shown.size;
-        WORD(at+0x10u)=(plan->shown.size>>16)|(plan->shown.corner<<16);
-        HALF(at+0x14u)=(u16)(plan->shown.corner>>16);
-        WORD(at+0x70u)=plan->shown.start;
-        WORD(at+0x74u)=plan->shown.end;
-        ORDER();
-        ++trial(d)->edits;
-    }
-}
-
-/* Registers of the display in use, or zero while it is changing or off. */
-static u32 register_bank(u32 *display)
-{
-    const u32 driver=WORD(DRIVER),evf=BYTE(0xb180854cu);
-    if ((driver!=0xb1801250u && driver!=0xb180126cu) || evf>1u) return 0;
-    const u32 offset=WORD(driver+4u);
-    if (offset!=(driver==0xb180126cu ? 0x4000u : 0u)) return 0;
-    if (!(WORD(Z72_ACTIVE_OUTPUT_BITS)&(evf ? (u32)Z72_EVF_OUTPUT : (u32)Z72_LCD_OUTPUT))) return 0;
-    if ((WORD(BANK+offset+0x1100u)&255u)!=(evf ? 3u : 1u)) return 0;
-    *display=evf ? ZOOM_EVF : ZOOM_LCD;
-    return BANK+offset;
-}
-
-/* Only undo what is still ours. Native code may have set all, some or none of
- * these registers since. With a ratio of its own, the scaler is its own, too. */
-static void release_scaler(u32 bank)
-{
-    const u32 ours=FORCED(bank).ratio,x=WORD(bank+SCALE_X)&RATIO_BITS,y=WORD(bank+SCALE_Y)&RATIO_BITS;
-    if ((x==ours || x==SAME_SIZE) && (y==ours || y==SAME_SIZE)) {
-        if (WORD(bank+SCALER)==1u) WORD(bank+SCALER)=0;
-        if (x==ours) WORD(bank+SCALE_X)=FORCED(bank).x;
-        if (y==ours) WORD(bank+SCALE_Y)=FORCED(bank).y;
-        __asm__ volatile("dsb sy" ::: "memory");
-    }
-    FORCED(bank).on=0;
-}
-
-/* Display task, before the native handler. */
-void tele_zoom_before(enum z72_display_channel channel,void *message)
-{
-    const u32 step=LOAD(state.step),address=(u32)message,held=forced[0].on || forced[1].on;
-    if (channel!=Z72_DISPLAY_SECONDARY || (!step && !held)) return;
-    if ((address&3u) || address<0xb0000000u || address>0xc0000000u-24u) return;
-    if (!zoom_picture_command(WORD(address+16u))) return;
-    u32 d;
-    const u32 bank=register_bank(&d);
-    if (!bank) return;
-    const struct zoom_plan *plan=current(d);
-    const int live=plan && active_view(d);
-    /* The next picture has its normal size again: scaler off first. */
-    if (FORCED(bank).on && (step!=ZOOM_2_0_SCALER || !live || LOAD(running[d])!=step ||
-                            !LOAD(state.views[d].zoomed) || plan->ratio!=FORCED(bank).ratio)) release_scaler(bank);
-    /* The other display is not running. Its scaler has to wait until it is. */
-    if (FORCED(bank^0x4000u).on) ++trial(d)->pending;
-    if (live && step && (LOAD(state.views[d].method)&QUEUE_EDIT)) edit_queue(d,plan);
-}
-
-/* Within five percent of the wanted ratio, or more. The camera may always use
- * its scaler for a display, with a ratio that does not follow our crop. */
-static int enlarges(u32 ratio,u32 wanted)
-{
-    return (ratio&31u)*(wanted>>8)*20u>=(wanted&31u)*(ratio>>8)*19u;
-}
-
-/* Display task, after the native handler. Look at what it did with our crop. */
-void tele_zoom_after(u32 command,u32 result)
-{
-    (void)result;
-    const u32 step=LOAD(state.step);
-    if ((!step && !forced[0].on && !forced[1].on) || !zoom_picture_command(command)) return;
-    u32 d;
-    const u32 bank=register_bank(&d);
-    if (!bank) return;
-    /* Another picture than the one our scaler is for: it goes off at once. */
-    if (FORCED(bank).on && (!step || (WORD(bank+SIZE)&0x3fffffffu)!=FORCED(bank).size)) release_scaler(bank);
-    if (!step) return;
-    const struct zoom_plan *plan=current(d);
-    /* Right after the button, the plan is still the one of the step before. */
-    if (!plan || LOAD(running[d])!=step || !LOAD(state.views[d].zoomed) || !active_view(d)) return;
-    struct zoom_trial *t=trial(d);
-    u32 *seen=t->registers;
-    seen[0]=WORD(bank+SIZE);
-    seen[1]=WORD(bank+SCALER);
-    seen[2]=WORD(bank+SCALE_X);
-    seen[3]=WORD(bank+SCALE_Y);
-    seen[4]=WORD(bank+PLACE);
-    const u32 x=seen[2]&RATIO_BITS,y=seen[3]&RATIO_BITS;
-    const int ours=(seen[0]&0x3fffffffu)==plan->shown.size;
-    const u32 again=FORCED(bank).on;
-    if (ours && seen[1]==1u && enlarges(x,plan->ratio) && enlarges(y,plan->ratio)) {
-        ++t->scaled;
-        STORE(state.views[d].confirmed,step);
-        return;
-    }
-    STORE(state.views[d].confirmed,0);
-    if (!ours) {
-        ++t->other;
-        return;
-    }
-    ++t->unscaled;
-    /* Last step only. The camera already shows our crop at its own size, and
-     * these three registers enlarge it. No address, size or place is written. */
-    if (step!=ZOOM_2_0_SCALER || (seen[1] && !again) || !(WORD(bank+0x110u)&1u) ||
-        (x!=SAME_SIZE && !(again && x==FORCED(bank).ratio)) ||
-        (y!=SAME_SIZE && !(again && y==FORCED(bank).ratio))) return;
-    if (!again) {
-        FORCED(bank).x=seen[2];
-        FORCED(bank).y=seen[3];
-        FORCED(bank).ratio=plan->ratio;
-        FORCED(bank).size=plan->shown.size;
-        FORCED(bank).on=1;
-    }
-    WORD(bank+SCALE_X)=(seen[2]&~(u32)RATIO_BITS)|plan->ratio;
-    WORD(bank+SCALE_Y)=(seen[3]&~(u32)RATIO_BITS)|plan->ratio;
-    __asm__ volatile("dsb sy" ::: "memory");
-    WORD(bank+SCALER)=1;
-    __asm__ volatile("dsb sy" ::: "memory");
-    ++t->forced;
-    STORE(state.views[d].confirmed,step);
+    return (struct zoom_picture){(surface[2]>>16)|(surface[3]<<16),(surface[3]>>16)|(surface[4]<<16),rect[6],rect[7]};
 }
 
 static __attribute__((target("hwdiv"))) int reduced(u32 a,u32 b)
@@ -395,8 +143,10 @@ static __attribute__((target("hwdiv"))) int reduced(u32 a,u32 b)
 }
 
 /* The scaler takes a numerator and a denominator up to 31. Show the same as
- * the photo or slightly more, never less than 99.7 percent of it. */
-static __attribute__((target("hwdiv"))) int make_plan(const struct zoom_picture *native,u32 area,u32 source,
+ * the photo or slightly more, never less than 99.7 percent of it. On the
+ * camera the size and place of a target that starts on an odd line were not
+ * used, so it always starts on an even one. */
+static __attribute__((target("hwdiv"))) int scaler_plan(const struct zoom_picture *native,u32 area,u32 source,
                                                       struct zoom_plan *out)
 {
     const u32 width=(u16)native->size,height=native->size>>16;
@@ -427,7 +177,7 @@ static __attribute__((target("hwdiv"))) int make_plan(const struct zoom_picture 
                 if (cost>=best || left<(native->corner&0xffffu) || left+w>(native->corner&0xffffu)+width) continue;
                 best=cost;
                 const u32 top=(native->corner>>16)+(((height-h)/2u)&~1u);
-                const u32 tx=x0+(across-tw)/2u,ty=y0+(down-th)/2u;
+                const u32 tx=x0+(across-tw)/2u,ty=y0+((down-th)/2u&~1u);
                 out->shown.size=w|(h<<16);
                 out->shown.corner=left|(top<<16);
                 out->shown.start=tx|(ty<<16);
@@ -447,6 +197,351 @@ static __attribute__((target("hwdiv"))) int make_plan(const struct zoom_picture 
     return 1;
 }
 
+/* The whole picture stays where it is and shows its middle. */
+static __attribute__((target("hwdiv"))) int memory_plan(const struct zoom_picture *native,u32 pitch,u32 area,u32 source,
+                                                        struct zoom_plan *out,struct enlarge_shape *shape)
+{
+    struct z72_aspect_crop window;
+    if (!z72_aspect_crop(area,(u16)source,source>>16,&window) ||
+        !enlarge_shape(shape,pitch,native->size,native->corner,area==Z72_VIEW_TELE_2_0,
+                       window.width|((u32)window.height<<16),source)) return 0;
+    out->native.size=out->shown.size=native->size;
+    out->native.corner=out->shown.corner=native->corner;
+    out->native.start=out->shown.start=native->start;
+    out->native.end=out->shown.end=native->end;
+    out->ratio=shape->num|(shape->den<<8);
+    out->scale=shape->num*ZOOM_UNIT/shape->den;
+    out->x=out->y=-(int)((shape->num-shape->den)*(ZOOM_UNIT/2)/shape->den);
+    return 1;
+}
+
+static u32 area_of(u32 step) { return factors[step]==TELE_2_0 ? Z72_VIEW_TELE_2_0 : Z72_VIEW_TELE_1_4; }
+
+/* Submitting task. A new press, image area or frame shape gets its plan with
+ * its first frame, so no frame is ever changed with the plan of another. */
+/* Bits for a step that stopped the frames, and 16 bits further one that was too slow. */
+static int refuses(u32 d,u32 step) { return (LOAD(refused[d])&(0x10001u<<step))!=0; }
+
+/* Only with `changing` held. */
+static const struct zoom_plan *plan_for(u32 d,u32 want,const struct zoom_picture *picture,u32 pitch)
+{
+    static u32 latest[ZOOM_DISPLAYS];
+    const u32 step=step_of(want),index=active[d];
+    if (index && made_for[d]==want && made_pitch[d]==pitch &&
+        same(picture,&plans[d][index-1u].native)) return current(d);
+
+    const struct z72_crop_source *from=&z72_crop_sources[((want>>8)&255u)-1u];
+    const u32 source=from->width|((u32)from->height<<16);
+    /* Always the other one: a reader may still use the plan before. */
+    const u32 next=latest[d]^=1u;
+    struct zoom_plan *plan=&plans[d][next];
+    /* A picture with black bars inside the frame would have another shape. */
+    const u32 across=(u16)picture->size*from->height,down=(picture->size>>16)*from->width;
+    const int good=(across>down ? across-down : down-across)<=down/100u &&
+        (by_scaler(step) ? scaler_plan(picture,area_of(step),source,plan) :
+                           memory_plan(picture,pitch,area_of(step),source,plan,&shapes[d][next]));
+    if (!good) {
+        plan->native.size=picture->size;
+        plan->native.corner=picture->corner;
+        plan->native.start=picture->start;
+        plan->native.end=picture->end;
+        plan->ratio=0;
+    }
+    struct zoom_trial *t=&state.trials[d][step-1u];
+    struct zoom_trial *longest=&state.longest[d][step-1u];
+    const u32 tries=t->tries,keep=t->zoomed>longest->zoomed;
+    for (u32 i=0;i<sizeof(*t)/4u;++i) {
+        if (keep) ((volatile u32 *)longest)[i]=((const volatile u32 *)t)[i];
+        ((volatile u32 *)t)[i]=0;
+    }
+    t->tries=tries+1u;
+    t->ended=good ? ZOOM_RUNNING : ZOOM_NO_RATIO;
+    t->asked=LOAD(asked);
+    for (u32 i=0;i<sizeof(*plan)/4u;++i) ((volatile u32 *)&t->plan)[i]=((const volatile u32 *)plan)[i];
+    made_for[d]=want;
+    made_pitch[d]=pitch;
+    /* Every press tries the smooth way again. */
+    state.views[d].quality=ZOOM_SMOOTH;
+    state.views[d].over=0;
+    STORE(active[d],next+1u);
+    return good ? plan : 0;
+}
+
+/* Cached or uncached memory that the processor may read and write, or zero. */
+static u32 frame_memory(u32 address,u32 bytes)
+{
+    if (!bytes || address<0x40000000u || address>0xffffffffu-bytes) return 0;
+    u32 kind=0;
+    for (u32 page=address>>SECTION;page<=(address+bytes-1u)>>SECTION;++page) {
+        const u32 entry=WORD(PAGE_TABLE+4u*page)^(page<<SECTION);
+        if ((entry!=UNCACHED && entry!=CACHED) || (kind && entry!=kind)) return 0;
+        kind=entry;
+    }
+    return kind;
+}
+
+/* Too slow for a while: enlarge without smoothing, then not at all. `gap` is
+ * the time since the frame before. The time on the clock includes other tasks. */
+static void judge(u32 d,u32 step,struct zoom_view *view,struct zoom_trial *t,u32 us,u32 gap)
+{
+    const u32 smooth=view->quality==ZOOM_SMOOTH;
+    u32 limit=PLAIN_MAX_US;
+    if (smooth) {
+        limit=view->interval/4u*3u;
+        if (!limit || limit>SMOOTH_MAX_US) limit=SMOOTH_MAX_US;
+    }
+    if (us<=limit && us<=gap-gap/8u) {
+        view->over=0;
+        return;
+    }
+    if (++view->over<(smooth ? SMOOTH_OVER : PLAIN_OVER)) return;
+    view->over=0;
+    if (smooth) {
+        view->quality=ZOOM_PLAIN;
+        return;
+    }
+    /* Other tasks have more to do while a photo is taken and saved. That passes. */
+    if (!z72_photo_capture_idle()) return;
+    t->ended=ZOOM_TOO_SLOW;
+    __atomic_fetch_or(&refused[d],0x10000u<<step,__ATOMIC_ACQ_REL);
+}
+
+/* Only with `changing` held. */
+static int enlarge(u32 d,u32 step,struct zoom_view *view,struct zoom_trial *t,const u32 *surface,u32 gap)
+{
+    const u32 pitch=surface[0]>>16,rows=surface[2]&0xffffu,y=surface[5],uv=surface[6];
+    const struct enlarge_shape *shape=&shapes[d][active[d]-1u];
+    const u32 kind=frame_memory(y,pitch*rows);
+    view->memory=WORD(PAGE_TABLE+4u*(y>>SECTION))^(y>>SECTION<<SECTION);
+    if (((y|uv)&63u) || uv<y || uv-y<pitch*rows || shape->top+shape->height>rows ||
+        !kind || frame_memory(uv,pitch*rows/2u)!=kind) {
+        ++t->unsuitable;
+        return 0;
+    }
+    const u32 quality=view->quality,began=clock_us();
+    const int fresh=enlarge_frame(shape,y,uv,quality==ZOOM_SMOOTH,kind==CACHED);
+    const u32 us=clock_us()-began;
+    if (!fresh) {
+        ++t->again;
+        return 1;
+    }
+    ++t->work[quality].frames;
+    t->work[quality].total+=us;
+    if (us>t->work[quality].most) t->work[quality].most=us;
+    judge(d,step,view,t,us,gap);
+    return 1;
+}
+
+/* The display takes a frame from the queue later. This note tells what it was. */
+static void note_scaler_frame(u32 d,const u32 *surface,const struct zoom_picture *native,const struct zoom_plan *plan)
+{
+    const struct zoom_picture *picture=plan ? &plan->shown : native;
+    const u32 count=submit_count,slot=count%8u,pitch=surface[0]>>16;
+    STORE(submitted[slot].address,0);
+    submitted[slot].size=picture->size;
+    submitted[slot].place=picture->start;
+    submitted[slot].ratio=plan ? plan->ratio : 0;
+    submitted[slot].native_size=native->size;
+    submitted[slot].native_place=native->start;
+    submitted[slot].display=d;
+    STORE(submitted[slot].address,surface[5]+(picture->corner>>16)*pitch+(picture->corner&0xffffu));
+    STORE(submit_count,count+1u);
+}
+
+static u32 frame_submit(u32 route,u32 config,const u32 *rect,const u32 *surface,u32 owner,u32 secondary)
+{
+    typedef u32 (*submit_fn)(u32,u32,const u32 *,const u32 *,u32,u32);
+    const submit_fn native=(submit_fn)SUBMIT;
+    const u32 from=(u32)__builtin_return_address(0)&~1u;
+    /* Movies use the same calls. They never pass this line changed. */
+    if (WORD(MOVIE) || !LOAD(state.step)) return native(route,config,rect,surface,owner,secondary);
+    u32 site=0;
+    while (site<ZOOM_SITES && from!=sites[site].site+4u) ++site;
+    /* As logged on the camera. */
+    const u32 d=route<=1u ? ZOOM_LCD : route==4u || route==5u ? ZOOM_EVF : ZOOM_DISPLAYS;
+    if (site<ZOOM_SITES) {
+        ++state.calls[secondary!=0][site];
+        state.routes[site]|=1u<<(route<31u ? route : 31u);
+    }
+    if (d==ZOOM_DISPLAYS) return native(route,config,rect,surface,owner,secondary);
+    struct zoom_view *view=&state.views[d];
+    if (secondary) view->second=surface[5];
+    if (site==ZOOM_SITES || secondary) return native(route,config,rect,surface,owner,secondary);
+
+    const struct zoom_picture picture=picture_of(surface,rect);
+    const u32 now=clock_us(),before=view->last,gap=now-before<LONGEST_GAP_US ? now-before : LONGEST_GAP_US;
+    /* One call site hands over the same frame twice, with routes 0 and 1. */
+    const int repeated=view->frames && surface[5]==view->surface[5];
+    if (view->frames && !view->zoomed && !repeated) {
+        if (gap<LONGEST_GAP_US) view->interval=view->interval ? (3u*view->interval+gap)/4u : gap;
+        ++view->measured;
+    }
+    ++view->frames;
+    if (!repeated) view->last=now;
+    view->outputs=WORD(Z72_ACTIVE_OUTPUT_BITS);
+    for (u32 i=0;i<SURFACE_WORDS;++i) view->surface[i]=surface[i];
+    view->place[0]=picture.start;
+    view->place[1]=picture.end;
+
+    const u32 want=LOAD(wanted),step=step_of(want);
+    if (!want) {
+        STORE(view->zoomed,0);
+        STORE(view->confirmed,0);
+        return native(route,config,rect,surface,owner,secondary);
+    }
+    const struct zoom_plan *plan=0;
+    struct zoom_trial *t=&state.trials[d][step-1u];
+    struct zoom_picture shown=picture;
+    if (view->measured>=MEASURE && !refuses(d,step) && (surface[0]&0xffffu)==NV12 && z72_xpan_photo_live()) {
+        if (locked()) {
+            plan=plan_for(d,want,&picture,surface[0]>>16);
+            if (plan && !by_scaler(step) && !enlarge(d,step,view,t,surface,gap)) plan=0;
+            if (by_scaler(step)) note_scaler_frame(d,surface,&picture,plan);
+            if (plan) {
+                shown.size=plan->shown.size;
+                shown.corner=plan->shown.corner;
+                shown.start=plan->shown.start;
+                shown.end=plan->shown.end;
+            }
+            STORE(changing,0);
+        } else ++t->busy;
+    }
+    if (!plan) {
+        STORE(view->zoomed,0);
+        STORE(view->confirmed,0);
+        if (t->zoomed) ++t->plain;
+        return native(route,config,rect,surface,owner,secondary);
+    }
+    const u32 ms=clock_ms();
+    if (!t->zoomed++) t->first=ms;
+    else if (ms-t->last>t->gap) t->gap=ms-t->last;
+    if (view->zoomed==step && !by_scaler(step) && !repeated) t->work[view->quality].between+=gap;
+    t->last=ms;
+    STORE(view->zoomed,step);
+    if (!by_scaler(step)) {
+        STORE(view->confirmed,step);
+        return native(route,config,rect,surface,owner,secondary);
+    }
+
+    /* Native code needs seven words. Pass a few more of its own, if they can be read. */
+    u32 image[2*SURFACE_WORDS],target[RECT_WORDS];
+    const int more=(u32)surface>=HEAP && (u32)surface<=HEAP_END-sizeof(image);
+    for (u32 i=0;i<2u*SURFACE_WORDS;++i) image[i]=i<SURFACE_WORDS || more ? surface[i] : 0;
+    for (u32 i=0;i<RECT_WORDS;++i) target[i]=rect[i];
+    image[2]=(image[2]&0xffffu)|(shown.size<<16);
+    image[3]=(shown.size>>16)|(shown.corner<<16);
+    image[4]=(image[4]&0xffff0000u)|(shown.corner>>16);
+    target[6]=shown.start;
+    target[7]=shown.end;
+    return native(route,config,target,image,owner,secondary);
+}
+
+/* Registers of the display in use, or zero while it is changing or off. */
+static u32 register_bank(u32 *display)
+{
+    const u32 driver=WORD(DRIVER),evf=BYTE(0xb180854cu);
+    if ((driver!=0xb1801250u && driver!=0xb180126cu) || evf>1u) return 0;
+    const u32 offset=WORD(driver+4u);
+    if (offset!=(driver==0xb180126cu ? 0x4000u : 0u)) return 0;
+    if (!(WORD(Z72_ACTIVE_OUTPUT_BITS)&(evf ? (u32)Z72_EVF_OUTPUT : (u32)Z72_LCD_OUTPUT))) return 0;
+    if ((WORD(BANK+offset+0x1100u)&255u)!=(evf ? 3u : 1u)) return 0;
+    *display=evf ? ZOOM_EVF : ZOOM_LCD;
+    return BANK+offset;
+}
+
+static void change(u32 address,u32 bits,u32 value)
+{
+    const u32 old=WORD(address),next=(old&~bits)|value;
+    if (old!=next) WORD(address)=next;
+}
+
+/* Only undo what is still ours. Native code may have set some of these
+ * registers since. With a ratio of its own, the scaler is its own, too. */
+static void release_scaler(u32 bank)
+{
+    const u32 ours=FORCED(bank).ratio,x=WORD(bank+SCALE_X)&RATIO_BITS,y=WORD(bank+SCALE_Y)&RATIO_BITS;
+    if ((x==ours || x==SAME_SIZE) && (y==ours || y==SAME_SIZE)) {
+        if (WORD(bank+SCALER)==1u) WORD(bank+SCALER)=0;
+        if (x==ours) WORD(bank+SCALE_X)=FORCED(bank).x;
+        if (y==ours) WORD(bank+SCALE_Y)=FORCED(bank).y;
+    }
+    if ((WORD(bank+SIZE)&SIZE_BITS)==FORCED(bank).size) change(bank+SIZE,SIZE_BITS,FORCED(bank).native_size);
+    if ((WORD(bank+PLACE)&SIZE_BITS)==FORCED(bank).place) change(bank+PLACE,SIZE_BITS,FORCED(bank).native_place);
+    __asm__ volatile("dsb sy" ::: "memory");
+    FORCED(bank).on=0;
+}
+
+static void read_registers(u32 bank,u32 out[5])
+{
+    out[0]=WORD(bank+SIZE);
+    out[1]=WORD(bank+SCALER);
+    out[2]=WORD(bank+SCALE_X);
+    out[3]=WORD(bank+SCALE_Y);
+    out[4]=WORD(bank+PLACE);
+}
+
+/* Display task, after the native handler. On the camera it always set the
+ * address of the next frame, but its size and place only for some frames, and
+ * never the scaler. So size, place and scale follow the address here. */
+void tele_zoom_after(u32 command,u32 result)
+{
+    (void)result;
+    const u32 step=LOAD(state.step),count=LOAD(submit_count);
+    /* A frame of a scaler step can still arrive after the step has ended. */
+    if (!count || !zoom_picture_command(command)) return;
+    u32 d;
+    const u32 bank=register_bank(&d);
+    if (!bank || !(WORD(bank+0x110u)&1u)) return;
+    const u32 address=WORD(bank+PLANE+4u*((WORD(bank+PLANE_IN_USE)>>16)&3u));
+    u32 slot=8;
+    for (u32 age=1;address && age<=8u && age<=count && slot==8u;++age)
+        if (LOAD(submitted[(count-age)%8u].address)==address && submitted[(count-age)%8u].display==d) slot=(count-age)%8u;
+    if (slot==8u || !submitted[slot].ratio) {
+        if (FORCED(bank).on) release_scaler(bank);
+        return;
+    }
+    const u32 ratio=submitted[slot].ratio,size=submitted[slot].size,place=submitted[slot].place;
+    /* The memory may have been given to a newer frame while this was read. */
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    if (submitted[slot].address!=address) return;
+    struct zoom_trial *t=&state.trials[d][(by_scaler(step) ? step : (u32)ZOOM_2_0_SCALER)-1u];
+    u32 now[5];
+    read_registers(bank,now);
+    if (FORCED(bank).on && (FORCED(bank).ratio!=ratio || FORCED(bank).size!=size)) {
+        release_scaler(bank);
+        read_registers(bank,now);
+    }
+    const u32 x=now[2]&RATIO_BITS,y=now[3]&RATIO_BITS;
+    if (!FORCED(bank).on) {
+        if (now[1] || x!=SAME_SIZE || y!=SAME_SIZE) {
+            ++t->foreign;
+            return;
+        }
+        FORCED(bank).x=now[2];
+        FORCED(bank).y=now[3];
+        FORCED(bank).ratio=ratio;
+        FORCED(bank).size=size;
+        FORCED(bank).place=place;
+        FORCED(bank).native_size=submitted[slot].native_size;
+        FORCED(bank).native_place=submitted[slot].native_place;
+        FORCED(bank).on=1;
+    }
+    if (now[1]==1u && x==ratio && y==ratio && (now[0]&SIZE_BITS)==size && (now[4]&SIZE_BITS)==place) {
+        ++t->kept;
+    } else {
+        for (u32 i=0;i<5u;++i) t->before[i]=now[i];
+        change(bank+SCALE_X,RATIO_BITS,ratio);
+        change(bank+SCALE_Y,RATIO_BITS,ratio);
+        change(bank+SIZE,SIZE_BITS,size);
+        change(bank+PLACE,SIZE_BITS,place);
+        WORD(bank+SCALER)=1;
+        __asm__ volatile("dsb sy" ::: "memory");
+        read_registers(bank,t->after);
+        ++t->written;
+    }
+    if (by_scaler(step) && LOAD(state.views[d].zoomed)==step) STORE(state.views[d].confirmed,step);
+}
+
 static __attribute__((noinline)) int code_known(void)
 {
     if (!state.code_check) {
@@ -464,9 +559,7 @@ static __attribute__((noinline)) int code_known(void)
  * native functions. A busy installer is asked again in the next pass. */
 static int hooks_ready(void)
 {
-    if (state.frame_hook==Z72_INLINE_BUSY) state.frame_hook=z72_live_frame_install();
-    if (state.frame_hook!=Z72_INLINE_READY) return 0;
-    if (!code_known()) return 1;
+    if (!code_known()) return 0;
     int ready=1;
     for (u32 i=0;i<ZOOM_SITES;++i) {
         if (state.hooks[i]==Z72_INLINE_BUSY)
@@ -476,126 +569,60 @@ static int hooks_ready(void)
     return ready;
 }
 
-static int steady_picture(const struct zoom_view *view,struct zoom_picture *out)
+static u32 source_number(u32 source)
 {
-    const u32 before=LOAD(view->sequence);
-    if ((before&1u) || LOAD(view->steady)<STEADY) return 0;
-    *out=view->native;
-    ORDER();
-    return LOAD(view->sequence)==before;
-}
-
-static void retire(u32 display)
-{
-    STORE(active[display],0);
-    STORE(state.views[display].confirmed,0);
-    state.views[display].since=0;
-}
-
-/* Which way changes the frames of this display? */
-static void choose_method(struct zoom_view *view,const struct zoom_trial *t,u32 plain_now)
-{
-    if (!view->method) {
-        for (u32 i=0;i<ZOOM_SITES;++i)
-            if (view->matched[i]>=MATCHES) {
-                STORE(view->method,SUBMIT_CALL);
-                return;
-            }
-        if (view->frames+1u-view->since>=NO_MATCH_FRAMES) STORE(view->method,QUEUE_EDIT);
-        return;
-    }
-    if (view->method==SUBMIT_CALL && t && (plain_now>=MOST_PLAIN || (t->plain>=MOST_PLAIN && t->plain>t->zoomed/2u)))
-        STORE(view->method,SUBMIT_CALL|QUEUE_EDIT);
+    for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
+        if (source==(z72_crop_sources[i].width|((u32)z72_crop_sources[i].height<<16))) return i+1u;
+    return 0;
 }
 
 /* GUI task. */
 void tele_zoom_update(void)
 {
-    const u32 step=LOAD(state.step);
+    u32 step=LOAD(state.step);
     if (step && tele_choice()!=factors[step]) {
-        tele_zoom_stop();
+        STORE(state.step,ZOOM_OFF);
+        step=ZOOM_OFF;
+    }
+    if (!step) {
+        STORE(wanted,0);
         return;
     }
-    const u32 output=z72_settled_output(),d=display_of(output),source=z72_xpan_live_source();
-    const u32 area=factors[step]==TELE_2_0 ? Z72_VIEW_TELE_2_0 : Z72_VIEW_TELE_1_4;
+    const u32 output=z72_settled_output(),number=source_number(z72_xpan_live_source());
+    const int live=z72_xpan_photo_live();
     /* Follow the crop in use, so the screen always shows what a photo keeps. */
-    const u32 missing=!step ? 0 : (output ? 0 : ZOOM_NO_OUTPUT)|(source ? 0 : ZOOM_NO_SOURCE)|
-        (z72_xpan_capture_area()==area ? 0 : ZOOM_NOT_CROPPED)|(z72_xpan_photo_live() ? 0 : ZOOM_NOT_LIVE);
-    const int wanted=step && !missing;
-    for (u32 i=0;i<ZOOM_DISPLAYS;++i)
-        if (!wanted || i!=d) retire(i);
-    if (!step) return;
-    state.why[step]=missing ? missing : !hooks_ready() ? ZOOM_NO_HOOKS : refused[d]&(1u<<step) ? ZOOM_REFUSED : 0;
-    if (state.why[step]&~(u32)ZOOM_REFUSED) return;
-    if (state.why[step]) {
-        retire(d);
-        return;
-    }
-
-    struct zoom_view *view=&state.views[d];
-    struct zoom_trial *t=&state.trials[d][step-1u];
-    const u32 now=clock_ms();
-    const struct zoom_plan *plan=current(d);
-    if (plan && (running[d]!=step || made_for[d]!=source)) {
-        retire(d);
-        plan=0;
-    }
-    if (!view->since) view->since=view->frames+1u;
-    choose_method(view,plan ? t : 0,LOAD(plain_run[d]));
-    if (!view->method) return;
+    const u32 missing=(number ? 0 : ZOOM_NO_SOURCE)|(z72_xpan_capture_area()==area_of(step) ? 0 : ZOOM_NOT_CROPPED);
+    const int ready=!missing && hooks_ready();
+    const u32 d=display_of(output);
+    /* Menus, playback and the change between displays do not end a step. The
+     * submitting task looks at each frame itself. */
+    STORE(wanted,ready ? step|(number<<8)|(LOAD(presses)<<16) : 0);
+    state.why[step]=missing|(output ? 0 : ZOOM_NO_OUTPUT)|(live ? 0 : ZOOM_NOT_LIVE)|
+        (missing || ready ? 0 : ZOOM_NO_HOOKS)|(refuses(d,step) ? ZOOM_REFUSED : 0);
 
     /* No new frame soon after the first change: this step stops the picture.
      * Later pauses are normal, for example during a long exposure. */
-    static u32 watch;
-    u32 changed=t->edits;
-    for (u32 i=0;i<ZOOM_SITES;++i) changed+=t->submits[i];
-    if (!plan || !changed || !z72_photo_capture_idle()) watch=now;
-    if (plan && t->zoomed<PROVEN_FRAMES && now-watch>NO_FRAMES_MS && now-LOAD(view->last)>NO_FRAMES_MS) {
+    /* Only time in which this task really runs: it pauses in playback. */
+    static u32 waited,watched,last_pass;
+    const u32 now=clock_ms(),frames=LOAD(state.views[d].frames),pass=now-last_pass;
+    last_pass=now;
+    waited+=pass<PASS_MS ? pass : PASS_MS;
+    struct zoom_trial *t=&state.trials[d][step-1u];
+    if (frames!=watched || !ready || !output || !live || !t->zoomed || t->zoomed>=PROVEN_FRAMES || !z72_photo_capture_idle()) {
+        watched=frames;
+        waited=0;
+    } else if (waited>NO_FRAMES_MS && !refuses(d,step)) {
         t->ended=ZOOM_NO_FRAMES;
-        refused[d]|=1u<<step;
-        retire(d);
-        return;
+        __atomic_fetch_or(&refused[d],1u<<step,__ATOMIC_ACQ_REL);
+        STORE(state.views[d].zoomed,0);
+        STORE(state.views[d].confirmed,0);
     }
-    struct zoom_picture native;
-    if (!steady_picture(view,&native) || (plan && same(&native,&plan->native))) return;
-    /* Always the other one. Frames made with the plan before may still wait. */
-    static u32 last_plan[ZOOM_DISPLAYS];
-    const u32 index=last_plan[d]^=1u;
-    STORE(active[d],0);
-    ORDER();
-    if (!make_plan(&native,area,source,&plans[d][index])) {
-        t->ended=ZOOM_NO_RATIO;
-        t->plan.native=native;
-        return;
-    }
-    u32 *longest=state.longest[d][step-1u];
-    if (t->zoomed>longest[0]) {
-        longest[0]=t->zoomed;
-        longest[1]=t->plain;
-        longest[2]=t->gap;
-        longest[3]=t->scaled;
-        longest[4]=t->unscaled;
-        longest[5]=t->other;
-        longest[6]=t->first-t->asked;
-        longest[7]=t->boxes ? t->first_box-t->asked : 0;
-    }
-    const u32 tries=t->tries;
-    for (u32 i=0;i<sizeof(*t)/4u;++i) ((volatile u32 *)t)[i]=0;
-    t->tries=tries+1u;
-    t->asked=asked;
-    t->begun=now;
-    t->plan=plans[d][index];
-    made_for[d]=source;
-    STORE(plain_run[d],0);
-    STORE(running[d],step);
-    watch=now;
-    STORE(active[d],index+1u);
 }
 
 int tele_zoom_running(void)
 {
-    const u32 output=z72_settled_output(),d=display_of(output);
-    return LOAD(state.step) && output && current(d) && trial(d)->zoomed;
+    const u32 output=z72_settled_output(),step=LOAD(state.step);
+    return step && output && !WORD(MOVIE) && LOAD(state.views[display_of(output)].zoomed)==step;
 }
 
 const struct zoom_plan *tele_zoom_boxes(u32 output)
@@ -603,8 +630,28 @@ const struct zoom_plan *tele_zoom_boxes(u32 output)
     if (output!=Z72_LCD_OUTPUT && output!=Z72_EVF_OUTPUT) return 0;
     const u32 d=display_of(output),step=LOAD(state.step);
     const struct zoom_plan *plan=current(d);
-    if (!step || !plan || LOAD(state.views[d].confirmed)!=step) return 0;
-    struct zoom_trial *t=trial(d);
+    if (!step || !plan || WORD(MOVIE) || LOAD(state.views[d].confirmed)!=step) return 0;
+    struct zoom_trial *t=&state.trials[d][step-1u];
     if (!t->boxes++) t->first_box=clock_ms();
     return plan;
+}
+
+/* The task that shows frames. The camera could still write into a frame that
+ * it has handed over. Then the enlarged picture is lost, and this counts it.
+ * It takes no lock, so that it never keeps a new frame from being enlarged. */
+void tele_zoom_shown(u32 route,u32 frame)
+{
+    const u32 d=route==2u ? ZOOM_EVF : ZOOM_LCD,step=LOAD(state.views[d].zoomed),index=LOAD(active[d]);
+    if (!step || by_scaler(step) || !index || WORD(MOVIE)) return;
+    const struct zoom_plan *plan=&plans[d][index-1u];
+    const struct enlarge_shape *s=&shapes[d][index-1u];
+    /* The queued frame starts with a word of its own, then the submitted ones. */
+    const u32 *surface=(const u32 *)(frame+4u);
+    if (step_of(made_for[d])!=step || !plan->ratio || surface[0]>>16!=s->pitch ||
+        ((surface[2]>>16)|(surface[3]<<16))!=plan->native.size ||
+        !frame_memory(surface[5],s->pitch*(s->top+s->height))) return;
+    const u32 intact=enlarge_intact(s,surface[5]);
+    struct zoom_trial *t=&state.trials[d][step-1u];
+    if (LOAD(active[d])!=index) return;
+    ++*(intact==3u ? &t->shown : intact==2u ? &t->lost_first : intact==1u ? &t->lost_last : &t->lost);
 }

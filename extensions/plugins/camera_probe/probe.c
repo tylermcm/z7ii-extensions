@@ -7,7 +7,9 @@
  *    and one at -0.7, then compare the p1f0-p228 lines. Do this after
  *    switching on, before the first RAW photo.
  * 3. How is a RAW file laid out in memory before it is written? raw_files.c
- * 4. How does the camera enlarge a picture on its displays? zoom_log.c */
+ * 4. How does the camera enlarge a picture on its displays? zoom_log.c
+ * 5. How much of its shared memory is free? A crash record of an older
+ *    version shows a native request that failed because there was none left. */
 #include "diagnostics.h"
 #include "display_state.h"
 #include "features.h"
@@ -27,6 +29,26 @@ enum { LCD_IDLE, LCD_AF, EVF_IDLE, EVF_AF, PICTURE, SITUATIONS, TURNS=16,
 static struct { u32 passes,poses,turns,tilts,longest_gap; } seen[SITUATIONS];
 static struct { u32 when,what; } turns[TURNS];
 static u32 turn_count,last_pose=~0u,last_tilt,last_pass,ran;
+/* The two memory areas that native code and the extensions share. */
+static struct { u32 id,result,free,largest,least_free,least_largest,when; } memory[2];
+
+static void sample_memory(u32 now)
+{
+    for (u32 i=0;i<2;++i) {
+        u32 info[4]={0,0,0,0};
+        memory[i].id=WORD(0xb1f7cbacu+20u*i);
+        if ((int)memory[i].id<=0) continue;
+        memory[i].result=CALL(0x10104788u,u32,u32,u32 *)(memory[i].id,info);
+        if (memory[i].result) continue;
+        memory[i].free=info[2];
+        memory[i].largest=info[3];
+        if (!memory[i].when || info[2]<memory[i].least_free) {
+            memory[i].least_free=info[2];
+            memory[i].when=now;
+        }
+        if (!memory[i].least_largest || info[3]<memory[i].least_largest) memory[i].least_largest=info[3];
+    }
+}
 
 /* GUI task: the live pass and the idle pass. */
 static void sample(void)
@@ -52,6 +74,11 @@ static void sample(void)
     last_tilt=tilt;
     last_pass=now;
     ran=1;
+    static u32 asked;
+    if (!asked || now-asked>=200u) {
+        asked=now ? now : 1u;
+        sample_memory(now);
+    }
     probe_zoom_live();
 }
 
@@ -81,6 +108,15 @@ static void collect(struct z72_diagnostic_log *log)
         out=hex(out,turns[i%TURNS].what,4);
         *out=0;
         z72_diagnostics_text(log,"turn",line);
+    }
+    z72_diagnostics_text(log,"memory_columns","id result free largest least_free least_largest when_ms (hex)");
+    for (u32 i=0;i<2;++i) {
+        char *out=line;
+        for (u32 j=0;j<7;++j) {
+            out=hex(out,(&memory[i].id)[j],8);
+            *out++=j<6 ? ' ' : 0;
+        }
+        z72_diagnostics_text(log,"memory",line);
     }
     probe_raw_collect(log);
     probe_zoom_collect(log);
@@ -112,6 +148,6 @@ static const struct z72_photo_capture_events photo_events={
 static const struct z72_diagnostics_source diagnostics={"camera_probe",collect};
 __attribute__((visibility("hidden"))) const struct z72_feature z72_camera_probe={
     .update_live=sample,.before_live_idle=sample,.diagnostics=&diagnostics,
-    .observe_display_frame=probe_zoom_frame,.before_display_packet=probe_zoom_before,
+    .observe_display_frame=probe_zoom_frame,
     .after_secondary_packet=probe_zoom_after,.before_card_peer=probe_raw_peer,.photo_events=&photo_events
 };

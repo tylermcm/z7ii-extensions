@@ -1,44 +1,35 @@
 /* SPDX-License-Identifier: MIT */
-/* Test builds only. Notes how the camera shows its own pictures: normal, DX
- * and 16:9 live view, its magnifier, movies and playback, on both displays.
- * It only reads, and it takes one note of each state. */
+/* Test builds only. Notes the frame and the display registers in normal live
+ * view and in each step of the enlarged one, on both displays, and prints what
+ * the enlarger measured. It only reads, and it takes one note of each state. */
 #include "zoom_log.h"
 #include "diagnostics.h"
 #include "display_state.h"
 #include "live_frame.h"
 #include "photo_capture_state.h"
 #include "../digital_teleconverter/live_zoom.h"
+#include "../photo_xpan/xpan.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
 #define WORD(a) (*(const volatile u32 *)(a))
 #define BYTE(a) (*(const volatile unsigned char *)(a))
-#define HALF(a) (*(const volatile u16 *)(a))
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
 enum {
     /* States with room for one note each. */
-    FX, DX, WIDE, OTHER_AREA, MAGNIFIED, MAGNIFIED_MORE, MOVIE, PICTURE, PICTURE_ZOOMED,
-    STEP_1, STEP_2, STEP_3, AFTER_TEST, STATES,
+    FX, DX, WIDE, OTHER_AREA, STEP_1, AFTER_TEST=STEP_1+ZOOM_STEPS-1, STATES,
     STEADY_MS=500, STEP_MS=1500,
-    CELL_WORDS=0x88/4, PACKET_WORDS=12, IMAGE_WORDS=0x34/4, CACHE_WORDS=(0x558-0x510)/4, REGISTERS=24,
-    COMMANDS=32, LOOKS=12, LOOK_WORDS=6, TOUCHES=8, TOUCH_WORDS=15, CALLERS=24, PER_LINE=8
+    CELL_WORDS=0x88/4, REGISTERS=24, TOUCHES=8, TOUCH_WORDS=15, PER_LINE=8
 };
 static const u16 offsets[REGISTERS]={
     0x110,0x200,0x204,0x210,0x214,0x218,0x21c,0x220,0x224,0x228,0x22c,0x240,0x250,0x260,
     0x400,0x404,0x408,0x600,0x1100,0x1328,0x132c,0x2204,0x2208,0x2810
 };
-struct note {
-    u32 taken,key,frame_age,image_age;
-    u32 cell[CELL_WORDS],packet[PACKET_WORDS],image[IMAGE_WORDS],cache[CACHE_WORDS],registers[REGISTERS];
-};
+struct note { u32 taken,frame_age,grid[2],cell[CELL_WORDS],registers[REGISTERS]; };
 static struct note notes[ZOOM_DISPLAYS][STATES];
-/* Latest of each kind, copied into a note when the state has settled. */
-static struct { u32 when,cell[CELL_WORDS],packet[PACKET_WORDS]; } last_frame[ZOOM_DISPLAYS];
-static u32 last_image[ZOOM_DISPLAYS][IMAGE_WORDS],image_when[ZOOM_DISPLAYS];
-/* Each new size, place or scale in playback. It may come with a single message. */
-static u32 looks[LOOKS][LOOK_WORDS+IMAGE_WORDS],look_count,look_key;
-static u32 commands[ZOOM_DISPLAYS][COMMANDS],other_commands;
+/* The latest frame, copied into a note when the state has settled. */
+static struct { u32 when,cell[CELL_WORDS]; } last_frame[ZOOM_DISPLAYS];
 static u32 image_area=~0u,state_key=~0u,state_since,tested,frame_hook;
 static struct { u32 when,words[TOUCH_WORDS]; } touches[TOUCHES];
 static u32 touch_count;
@@ -70,52 +61,17 @@ void probe_zoom_live(void)
 
 void probe_zoom_frame(u32 route,u32 frame)
 {
-    const u32 d=route==2u ? ZOOM_EVF : ZOOM_LCD,packet=(u32)z72_live_frame_packet();
+    const u32 d=route==2u ? ZOOM_EVF : ZOOM_LCD;
     if (!readable(frame,4u*CELL_WORDS)) return;
     last_frame[d].when=clock_ms();
     copy(last_frame[d].cell,frame,CELL_WORDS);
-    if (readable(packet,4u*PACKET_WORDS)) copy(last_frame[d].packet,packet,PACKET_WORDS);
+    tele_zoom_shown(route,frame);
 }
 
-/* The image descriptor of a batch, before native code uses it. */
-void probe_zoom_before(enum z72_display_channel channel,void *message)
+static u32 state_now(void)
 {
-    if (channel!=Z72_DISPLAY_SECONDARY || !readable((u32)message,24)) return;
-    const u32 command=WORD((u32)message+16u),family=command&0xffffff00u,local=command&255u;
-    if ((family!=0x42060000u && family!=0x42062000u) || local>=COMMANDS) {
-        ++other_commands;
-        return;
-    }
-    const u32 d=family==0x42062000u ? ZOOM_EVF : ZOOM_LCD;
-    ++commands[d][local];
-    if (local!=4u && local!=5u) return;
-    const u32 batch=WORD((u32)message+20u);
-    if (!readable(batch,8)) return;
-    const u32 count=WORD(batch),entries=WORD(batch+4u);
-    if (!count || count>5u || !readable(entries,8u*count)) return;
-    for (u32 i=0;i<count;++i) {
-        const u32 descriptor=WORD(entries+8u*i+4u);
-        if (!(WORD(entries+8u*i)&255u) && readable(descriptor,4u*IMAGE_WORDS)) {
-            copy(last_image[d],descriptor,IMAGE_WORDS);
-            image_when[d]=clock_ms();
-        }
-    }
-}
-
-static u32 state_now(u32 bank,u32 *key)
-{
-    const u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),zoom=HALF(0xb202c016u);
     const u32 step=tele_zoom_step();
-    *key=0;
-    if ((menu>=1u && menu<=3u) || z72_photo_powering_off()) return STATES;
-    if ((playback>=1u && playback<=3u) || BYTE(0xb1821b18u)==2u) {
-        /* The magnified picture has another size, place or scale. */
-        *key=WORD(bank+0x204u)^(WORD(bank+0x600u)<<3)^(WORD(bank+0x404u)<<7)^WORD(bank+0x400u);
-        return PICTURE;
-    }
-    if (WORD(0xb25519b8u)) return MOVIE;
-    if (zoom) { *key=zoom; return MAGNIFIED; }
-    if (WORD(0xb181dabcu)) return STATES;
+    if (!z72_xpan_photo_live()) return STATES;
     if (step) {
         tested=1;
         return tele_zoom_running() ? STEP_1+step-1u : STATES;
@@ -125,7 +81,7 @@ static u32 state_now(u32 bank,u32 *key)
     return image_area==0u ? FX : image_area==1u ? DX : image_area==4u ? WIDE : OTHER_AREA;
 }
 
-/* Display task, after native code has set the registers. */
+/* Display task, after native code and the enlarger have set the registers. */
 void probe_zoom_after(u32 command,u32 result)
 {
     (void)result;
@@ -134,39 +90,21 @@ void probe_zoom_after(u32 command,u32 result)
     if (!output || (driver!=0xb1801250u && driver!=0xb180126cu)) return;
     const u32 d=output==Z72_EVF_OUTPUT ? ZOOM_EVF : ZOOM_LCD,offset=WORD(driver+4u);
     if (offset!=(driver==0xb180126cu ? 0x4000u : 0u)) return;
-    const u32 bank=0x20140000u+offset,now=clock_ms();
-    u32 key,state=state_now(bank,&key);
-    if (state==PICTURE && (!look_count || look_key!=key+d)) {
-        u32 *look=looks[look_count++%LOOKS];
-        look_key=key+d;
-        look[0]=now;
-        look[1]=d;
-        look[2]=WORD(bank+0x204u);
-        look[3]=WORD(bank+0x400u);
-        look[4]=WORD(bank+0x404u);
-        look[5]=WORD(bank+0x600u);
-        for (u32 i=0;i<IMAGE_WORDS;++i) look[LOOK_WORDS+i]=last_image[d][i];
-    }
-    const u32 now_in=state|(d<<8)|(key<<9);
+    const u32 bank=0x20140000u+offset,now=clock_ms(),state=state_now(),now_in=state|(d<<8);
     if (now_in!=state_key) {
         state_key=now_in;
         state_since=now;
         return;
     }
     if (state==STATES || now-state_since<(state>=STEP_1 ? STEP_MS : STEADY_MS)) return;
-    /* A second look at another magnification has its own place. */
-    if ((state==MAGNIFIED || state==PICTURE) && notes[d][state].taken && notes[d][state].key!=key) ++state;
     struct note *note=&notes[d][state];
     if (note->taken) return;
-    note->key=key;
     note->frame_age=now-last_frame[d].when;
-    note->image_age=now-image_when[d];
     for (u32 i=0;i<CELL_WORDS;++i) note->cell[i]=last_frame[d].cell[i];
-    for (u32 i=0;i<PACKET_WORDS;++i) note->packet[i]=last_frame[d].packet[i];
-    for (u32 i=0;i<IMAGE_WORDS;++i) note->image[i]=last_image[d][i];
-    const u32 cache=WORD(0xb1808580u);
-    if (readable(cache,0x558u)) copy(note->cache,cache+0x510u,CACHE_WORDS);
     for (u32 i=0;i<REGISTERS;++i) note->registers[i]=WORD(bank+offsets[i]);
+    /* The picture inside the frame, for image areas of another shape. */
+    note->grid[0]=WORD(0xb23cd1d0u);
+    note->grid[1]=WORD(0xb23cd1d4u);
     note->taken=now ? now : 1u;
 }
 
@@ -199,36 +137,15 @@ static void words(struct z72_diagnostic_log *log,const char *key,const u32 *list
     }
 }
 
-/* Every call or jump to the function that queues a frame. */
-static void callers(struct z72_diagnostic_log *log)
-{
-    enum { TARGET=0x102692ca, CODE=0x10000000, CODE_END=0x108ffffc };
-    u32 found[CALLERS],count=0,high=HALF(CODE);
-    for (u32 page=CODE>>20;page<=CODE_END>>20;++page)
-        if ((WORD(0xb2b74000u+4u*page)&3u)!=2u) return;
-    for (u32 at=CODE;at<CODE_END && count<CALLERS;at+=2u) {
-        const u32 low=HALF(at+2u);
-        if ((high&0xf800u)==0xf000u && (low&0x9000u)==0x9000u) {
-            const u32 s=(high>>10)&1u,i1=1u^((low>>13)&1u)^s,i2=1u^((low>>11)&1u)^s;
-            const u32 delta=(s ? 0xff000000u : 0)|(i1<<23)|(i2<<22)|((high&0x3ffu)<<12)|((low&0x7ffu)<<1);
-            if (at+4u+delta==TARGET) found[count++]=at;
-        }
-        high=low;
-    }
-    words(log,"callers",found,count);
-}
-
 void probe_zoom_collect(struct z72_diagnostic_log *log)
 {
-    static const char *const names[STATES]={"fx","dx","16_9","other_area","magnified","magnified_more","movie","picture",
-        "picture_zoomed","step_1","step_2","step_3","after_test"};
+    static const char *const names[STATES]={"fx","dx","16_9","other_area","step_1","step_2","step_3","step_4","after_test"};
     const struct zoom_log *zoom=tele_zoom_log();
-    words(log,"zoom_hooks",&zoom->step,3u+ZOOM_SITES);
+    words(log,"enlarge_hooks",&zoom->step,2u+ZOOM_SITES);
     words(log,"calls",(const u32 *)&zoom->calls,3u*ZOOM_SITES);
     words(log,"pressed",zoom->pressed,2u*ZOOM_STEPS);
     for (u32 d=0;d<ZOOM_DISPLAYS;++d) {
         z72_diagnostics_text(log,"display",d ? "viewfinder" : "screen");
-        words(log,"commands",commands[d],COMMANDS);
         words(log,"view",(const u32 *)&zoom->views[d],sizeof(zoom->views[d])/4u);
         for (u32 i=0;i<STATES;++i) {
             const struct note *note=&notes[d][i];
@@ -236,21 +153,16 @@ void probe_zoom_collect(struct z72_diagnostic_log *log)
             z72_diagnostics_text(log,"state",names[i]);
             words(log,"taken",&note->taken,4);
             words(log,"cell",note->cell,CELL_WORDS);
-            words(log,"packet",note->packet,PACKET_WORDS);
-            words(log,"image",note->image,IMAGE_WORDS);
-            words(log,"cache",note->cache,CACHE_WORDS);
             words(log,"registers",note->registers,REGISTERS);
         }
         for (u32 i=0;i<ZOOM_STEPS-1u;++i) {
-            if (!zoom->trials[d][i].tries && !zoom->trials[d][i].ended) continue;
+            if (!zoom->trials[d][i].tries) continue;
             z72_diagnostics_u32(log,"trial",i+1u);
             words(log,"result",(const u32 *)&zoom->trials[d][i],sizeof(zoom->trials[d][i])/4u);
-            words(log,"longest",zoom->longest[d][i],8);
+            if (zoom->longest[d][i].zoomed)
+                words(log,"longest",(const u32 *)&zoom->longest[d][i],sizeof(zoom->longest[d][i])/4u);
         }
     }
-    for (u32 i=look_count>LOOKS ? look_count-LOOKS : 0;i<look_count;++i)
-        words(log,"look",looks[i%LOOKS],LOOK_WORDS+IMAGE_WORDS);
-    z72_diagnostics_u32(log,"other_commands",other_commands);
     for (u32 i=0;i<touch_count && i<TOUCHES;++i) words(log,"touch",&touches[i].when,1u+TOUCH_WORDS);
-    callers(log);
 }
+_Static_assert(ZOOM_STEPS==5,"Names of the steps");

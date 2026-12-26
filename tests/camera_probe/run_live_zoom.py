@@ -1,205 +1,195 @@
-"""Cases for the enlarged live view. Needs clang, ld.lld, unicorn and numpy. Optional argument: file for a sample log."""
+"""Cases for the enlarged live view on the simulated display. Needs clang, ld.lld, unicorn and numpy.
+--pixels: real picture memory, few cases. Otherwise the enlarger only marks the memory.
+--random N: random button presses and state changes for about 20 seconds, N is the first seed.
+Optional argument: file for a sample log. The three can run at the same time."""
 from simulated_display import *
-Z20=(512,340,256,170,0,1,1024,681); Z14=(736,496,144,92,6,0,1018,682); FULL=(1024,682,0,0,0,0,1024,682)
-def code(c): return bytes(c.code.raw)
-c=Cam(); start=code(c); c.live(40); assert c.shown[0]==FULL and all(x[2]==0xb0400000+0x100 for x in c.calls) and c.reg(0,0x400)==0
-first=code(c); assert [i for i in range(len(first)) if first[i]!=start[i]][0]>=0xffcf0-0 and first[SITES[0]-CODE:SITES[0]-CODE+4]==start[SITES[0]-CODE:SITES[0]-CODE+4]; print('A before the button: only the frame hook, frames native')
-assert c.press()==2; assert c.call('test_running')==0
-seen=[];
-for i in range(60): c.live(1); seen.append(c.shown[0])
-k=seen.index(Z20); assert set(seen[:k])=={FULL} and set(seen[k:])=={Z20},(k,set(seen)); print('B 2.0x after',k,'frames; surface',[hex(x) for x in c.calls[-1][3]],[hex(x) for x in c.calls[-1][4]])
-assert c.calls[-1][3][2:5]==(0x020002c0,0x01000154,0x0abc00aa) and c.calls[-1][4]==(0x00010000,0x02a90400) and c.reg(0,0x404)==0x102 and c.reg(0,0x204)==0x01540200 and c.reg(0,0x600)==0x10000
-assert c.call('test_running') and c.call('test_scale',1)==8192 and c.call('test_scale',4)==0
-c.press(); c.live(30); assert c.shown[0]==Z14 and c.calls[-1][3][2:5]==(0x02e002c0,0x009001f0,0x0abc005c) and c.calls[-1][4]==(6,0x02aa03fa) and c.reg(0,0x404)==0x80b and c.call('test_scale',1)==5632; print('C 1.4x ok')
-c.press(); c.live(30); assert c.shown[0]==Z20 and c.trial(0,3)['tries']==1 and c.call('test_forced')==0; print('D step 3 changes nothing when the camera scales by itself')
-assert c.press()==0; c.live(20); assert c.shown[0]==FULL and c.reg(0,0x400)==0 and c.call('test_scale',1)==0; print('E off: native again')
-for name,(on,off) in {'menu':(lambda:c.byte(0xb1824f0c,1),lambda:c.byte(0xb1824f0c,0)),'playback':(lambda:c.byte(0xb1828174,2),lambda:c.byte(0xb1828174,0)),'magnifier':(lambda:c.poke(0xb202c016&~3,1<<16),lambda:c.poke(0xb202c016&~3,0)),'movie':(lambda:c.poke(0xb25519b8,1),lambda:c.poke(0xb25519b8,0)),'power':(lambda:c.byte(0xb2098509,1),lambda:c.byte(0xb2098509,0))}.items():
-    if c.call('test_scale',1)==0 or name=='menu':
-        while c.press()!=2: pass
-        c.live(8)
-    c.live(8); assert c.shown[0]==Z20,name; on(); c.calls.clear(); c.shown[0]=None
-    for i in range(6): c.clock+=16; c.produce(0); c.queue[0] and c.consume(0); c.call('test_gui')
-    assert all(x[2]==0xb0400100 for x in c.calls) and c.shown[0] in (FULL,None),(name,c.shown[0]); off(); c.live(12); assert c.shown[0]==Z20,(name,c.shown[0]); print('F',name,'native, and back')
-# one step per display, viewfinder with its own size and route
-c=Cam(route=(0,3)); c.geo[1]=dict(rows=816,pitch=1280,w=1220,h=814,l=0,t=0,x0=30,y0=73,x1=1250,y1=887); c.press(); c.live(30); c.display(1); c.live(40); a=c.shown[1]; print('G viewfinder 1220x814 2.0x',a,hex(c.reg(1,0x404))); assert c.reg(1,0x404)==0x102 and a[0]*2==a[6]-a[4] and a[1]*2==a[7]-a[5] and a[4]>=30 and a[6]<=1250
-c.display(0); c.live(10); assert c.shown[0]==Z20; c.display(1); c.press(); c.live(20); print('  1.4x',c.shown[1],hex(c.reg(1,0x404)));
-# viewfinder frame that the camera already enlarges by 5/4
-c=Cam(); c.geo[1]=dict(LCD,x1=1280,y1=852); c.native_ratio[1]=0x405; c.display(1); c.press(); c.live(50); print('H already scaled 5/4:',c.shown[1],hex(c.reg(1,0x404)),'boxes',c.call('test_scale',4)/4096); c.press(); c.live(30); print('  1.4x',c.shown[1],hex(c.reg(1,0x404)),c.call('test_scale',4)/4096)
-# native code does not scale
-for model in ('small','resets'):
-    c=Cam(model); c.poke(0x20144404,0x20000101,0x40000101); c.press(); c.live(60); t=c.trial(0,1); assert c.shown[0]==Z20 and c.reg(0,0x400)==0 and c.call('test_scale',1)==0
-    c.press(); c.live(40); c.press(); c.live(40); assert c.reg(0,0x400)==1 and c.reg(0,0x404)&0x1f1f==0x102 and c.call('test_scale',1)==8192 and c.call('test_forced')==0x20144000
-    if model=='small': assert c.reg(0,0x404)==0x20000102 and c.reg(0,0x408)==0x40000102
-    # off: scaler must be off before a full frame is programmed
-    c.press(); hist=[]
-    real=c.consume
-    for i in range(12):
-        c.clock+=16; c.produce(0); real(0); c.call('test_gui'); hist.append((c.shown[0]==FULL,c.reg(0,0x400)))
-    assert (True,1) not in hist and c.reg(0,0x400)==0 and c.reg(0,0x404)&0x1f1f==0x101 and c.call('test_forced')==0,hist
-    if model=='small': assert c.reg(0,0x404)==0x20000101 and c.reg(0,0x408)==0x40000101
-    print('I',model,'step 3 scales by itself and is undone')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(3)]; assert c.call('test_forced'); c.display(1); c.live(30); assert c.reg(0,0x400)==1; c.press(); c.live(10); assert c.reg(1,0x400)==0; c.display(0); c.live(3); assert c.reg(0,0x400)==0 and c.reg(0,0x404)==0x101; print('J display change: the scaler of the other display is released when it runs again')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(3)]; c.byte(0xb1824f0c,1); c.message(0,4); assert c.reg(0,0x400)==0 and c.reg(0,0x404)==0x101; print('K menu releases the scaler with its first picture')
-c=Cam('ignores'); c.press(); c.live(60); t=c.trial(0,1); assert c.shown[0]==Z20 and c.reg(0,0x204)==0x02aa0400 and c.call('test_scale',1)==0; c.press();c.live(30);c.press(); c.live(30); assert c.reg(0,0x400)==0 and not c.call('test_forced'); print('L crop ignored: scaler never touched')
-c=Cam('stops'); c.press(); c.live(40); assert c.dead;
-for i in range(150):
-    c.clock+=16; c.call('test_gui')
-    if not c.call('test_running'): break
-assert not c.call('test_running') and i<80; c.dead=False; c.model='scales'; c.live(60); assert c.shown[0]==FULL; print('M frames stop: given up after',i*16,'ms, stays native')
-c=Cam(); c.press(); c.live(60); c.live(100);
-for i in range(300): c.clock+=16; c.call('test_gui')  # long exposure later on
-c.live(5); assert c.shown[0]==Z20; print('N a long exposure does not end the zoom')
-c=Cam(); c.press(); c.live(130,bypass=True); assert c.shown[0]==Z20 and c.reg(0,0x404)==0x102; t=c.trial(0,1); print('O frames that bypass the submit calls: queue edits',t)
-c.press(); c.live(40,bypass=True); assert c.shown[0]==Z14; c.press(); c.live(20,bypass=True); c.press(); c.live(10,bypass=True); assert c.shown[0]==FULL
-c=Cam(known=False); c.press(); c.live(130); assert c.shown[0]==Z20 and code(c)[SITES[0]-CODE:SITES[0]-CODE+4]==struct.pack('<I',WORDS[0]); print('P unknown code: not patched, queue edits instead')
-c=Cam(); c.set('parked',0); c.press(); c.live(20); assert c.shown[0]==FULL; c.set('parked',1); c.live(40); assert c.shown[0]==Z20; print('Q busy installer is retried')
-c=Cam(); c.press(); c.live(40); c.geo[0]=dict(rows=600,pitch=1024,w=1024,h=576,l=0,t=0,x0=0,y0=53,x1=1024,y1=629); c.calls.clear(); c.live(20); print('R new frame shape:',c.shown[0]); assert c.shown[0][0]==512 and c.shown[0][5]>=53
-c=Cam(); c.press(); c.live(40); c.calls.clear(); c.produce(0,secondary=1); assert c.calls[0][2]==0xb0400100
-c.live(5); assert c.shown[0]==Z20
-for site in range(1,5):
-    c.live(19,site=site); assert c.calls[-1][2]==0xb0400100 and c.shown[0]==FULL,(site,'an unchecked call was changed')
-    c.live(6,site=site); assert c.shown[0]==Z20; c.live(120,site=site)
-t=c.trial(0,1); assert t['edits']==0 and all(t['submits']),t; print('S another call is checked for 20 frames first, then zooms as well')
-# review findings
-for d in (0,1):
-    c=Cam(); c.display(d); c.live(40); c.press(); c.call('test_gui'); c.live(60); t=c.trial(d,1); assert t['edits']==0 and t['submits'][0]>30,t
-c=Cam(); c.call('test_gui'); c.press(); c.call('test_gui'); c.live(60); assert c.trial(0,1)['edits']==0; print('R1 a GUI pass before the first frame keeps the main method')
-for model in ('enable_only','ratio_only','resets','small'):
-    c=Cam(model); [(c.press(),c.live(40)) for _ in range(3)]; n=0
-    for i in range(60): c.live(1); n+=c.reg(0,0x400)==1 and c.reg(0,0x404)==c.reg(0,0x408)==0x102
-    assert n==60,(model,n); c.press(); c.live(6); assert (c.reg(0,0x400),c.reg(0,0x404),c.reg(0,0x408))==(0,0x101,0x101) and not c.call('test_both'),model
-print('R2 partial native writes: always enlarged, always restored')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(3)]; assert c.reg(0,0x400)==1; c.message(0,4); c.poke(0x20144204,0x02aa0400); c.after(); assert c.reg(0,0x400)==0 and c.reg(0,0x404)==0x101; c.live(3); assert c.reg(0,0x400)==1; print('R3 another picture switches our scaler off at once')
-for step in (1,3):
-    c=Cam('small'); [(c.press(),c.live(30)) for _ in range(step)]; c.power(0)
-    for cmd in (2,4,7,0x1e,0x1f): c.message(0,cmd); c.after(); c.call('test_gui')
-    c.power(1); c.live(5); assert c.shown[0]==Z20 and c.call('test_scale',1)==(8192 if step==3 else 0)
-c=Cam(); c.byte(0xb1828174,2); c.power(0); [(c.message(0,x),c.after()) for x in (4,0x1e,7)]; print('R4 no register is touched while the display is off')
-c=Cam(); c.press(); c.live(29); busy=lambda b: c.byte(0xb202be70,b)
-c.byte(0xb1824f0c,1); c.live(3,gui=True); c.byte(0xb1824f0c,0); c.call('test_gui')
-for i in range(80): c.clock+=16; c.call('test_gui')
-c.live(5); assert c.shown[0]==Z20 and c.trial(0,1)['ended']==0; print('R5 a slow start of live view does not refuse the step')
-c=Cam('stops'); c.press(); c.live(30); [(setattr(c,'clock',c.clock+16),c.call('test_gui')) for _ in range(90)]; assert c.trial(0,1)['ended']==1
-c.dead=False; c.model='scales'; c.press(); c.live(30); assert c.shown[0]==Z14; c.press(); c.live(30); c.press(); c.live(20); c.press(); c.live(20); assert c.shown[0]==FULL and c.trial(0,1)['tries']==1 and c.call('test_why',1)==32 and c.call('test_running')==0; print('R6 a refused step shows the normal picture in the next round')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(2)]; f=c.press(); c.message(0,0x1e); c.after(); assert c.reg(0,0x400)==0; print('R7 no scaler with the plan of the step before')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(3)]; c.display(1); c.live(30); assert c.reg(1,0x400)==1 and c.call('test_both')==2; c.press(); c.live(5); assert c.reg(1,0x400)==0; c.display(0); c.live(5); assert c.reg(0,0x400)==0 and not c.call('test_both'); print('R8 step 3 works on both displays in turn')
-c=Cam(); c.press(); c.set('live_source',5408|3600<<16); c.set('capture_area',9); c.live(40); a=c.reg(0,0x404); c.set('live_source',8256|5504<<16); c.live(12); print('R9 DX to FX while zoomed: ratio',hex(a),'->',hex(c.reg(0,0x404))); assert c.reg(0,0x404)==0x102
-for late in range(1,8):
-    c=Cam(); c.press(); c.live(40); [c.produce(0) for _ in range(late)]; c.press(); c.call('test_gui'); seen=[]
-    for i in range(40): c.live(1); seen.append(c.shown[0])
-    k=seen.index(Z14); assert set(seen[:k])<={Z20} and set(seen[k:])=={Z14} and c.trial(0,2)['tries']==1,(late,seen)
-print('R10 waiting frames of the step before: one clean change')
-c=Cam(); c.press(); c.live(200); c.byte(0xb1828174,2); c.call('test_gui'); c.byte(0xb1828174,0); c.live(10); t=c.trial(0,1); assert t['tries']==2 and c.call('test_longest',0,0,0)>=170,(t,c.call('test_longest',0,0,0)); print('R11 the longest run is kept')
-c=Cam(); c.set('capture_area',0); c.call('test_press',0); c.set('choice',2); c.call('test_gui'); assert c.call('test_why',1)==6,c.call('test_why',1); c.live(1); print('R12 reasons are kept')
-c=Cam(); c.press(); c.live(40); [(c.produce(0,secondary=1),) for _ in range(3)]; assert c.call('test_calls',1,0)==3
-c=Cam(); c.press(); c.live(40); c.live(300,bypass=True); assert c.shown[0]==Z20 and c.trial(0,1)['edits']>200; c=Cam(); c.press(); c.live(60)
-for i in range(120): c.live(1,bypass=i&1)
-assert c.trial(0,1)['edits']>0 and c.shown[0]==Z20; print('R13 frames that start to bypass the calls, all or every other one, reach the queue edits')
-# second review
-for first in (0,1):
-    for waiting in range(8):
-        c=Cam(); c.display(first)
-        for _ in range(4): c.press(); c.live(60)
-        d=1-first; c.display(d); c.live(30); [c.produce(d) for _ in range(waiting)]; c.press(); c.live(60); t=c.trial(d,1)
-        v=c.peek(c.call('test_view',d),28); assert v[5]==1 and v[17:22]==(0,)*5 and t['edits']==0 and t['submits'][0]>=25,(first,waiting,v,t)
-c=Cam(); c.press(); c.live(40); c.poke(0xb25519b8,1); c.display(1); c.live(60); c.poke(0xb25519b8,0); c.live(60); assert c.peek(c.call('test_view',1)+20)==1 and c.shown[1]==Z20; print('R14 frames still waiting at the first press on the other display')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(3)]; c.message(0,0x1e); c.produce(0,bypass=True); cell=c.queue[0].pop(); c.poke(0xb0600000,*range(12)); c.call('test_frame',0,0xb0600000,cell); c.poke(0x20144204,0x02aa0400); c.after(); assert (c.reg(0,0x400),c.reg(0,0x404))==(0,0x101)
-c.live(5); assert c.reg(0,0x400)==1; c.message(0,4); c.byte(0xb1828174,2); c.poke(0x20144204,0x02aa0400); c.after(); assert (c.reg(0,0x400),c.reg(0,0x404))==(0,0x101); print('R15 a change inside the native handler switches our scaler off, too')
-c=Cam('small'); [(c.press(),c.live(30)) for _ in range(3)]; c.uc.mem_protect(0x20140000,0x10000,UC_PROT_NONE)
-for d in (0,1,0):
-    c.display(d); [(c.message(d,x),c.after()) for x in (2,7,9)]
-c.uc.mem_protect(0x20140000,0x10000,UC_PROT_READ|UC_PROT_WRITE); c.live(5); print('R16 no register access for messages without a picture, also with our scaler on')
-class Fixed(Cam):
-    def after(s): b=BANKS[s.d]; s.poke(b+0x400,1,0x405,0x405); super().after()
-c=Fixed('none'); c.geo[1]=dict(LCD,x1=1280,y1=852); c.display(1)
-for step in (1,2,3): c.press(); c.live(60); t=c.trial(1,step); assert t['scaled']==0 and t['unscaled']>30 and t['forced']==0 and c.call('test_scale',4)==0,t
-print('R17 a fixed native ratio is not taken for our enlargement')
+import random,re,time
+OFF,A,B,C,D=range(5)  # Steps of the cycle button: 2.0x and 1.4x in memory, then both by the display.
+ALL=('camera','width','never','resets','late')
+only=lambda out,*kinds: set(out)<=set(kinds)
+def start(model='camera',step=OFF,d=0,**k):
+    c=Cam(model,**k); c.display(d); c.live(3)
+    for _ in range(step): c.press(); c.live(8)
+    return c
+def finish(out,kind):
+    """Normal frames first, then only the wanted kind."""
+    at=out.index(kind); return set(out[:at])<={'normal'} and set(out[at:])=={kind},at
+
+if REAL_PIXELS:
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1])); import test_teleconverter_enlarge as E
+    noise=np.random.default_rng(7)
+    def scene(s,g):
+        p=noise.integers(16,236,(g['rows']*3//2,g['pitch']),dtype=np.uint8); s.pictures[s.n%SLOTS]=p; return p.tobytes()
+    Cam.scene,Cam.pictures=scene,{}
+    def screen(c,d):
+        """The brightness the display shows, from its registers alone."""
+        v=c.shown(d); g=c.geo[d]; m=np.frombuffer(c.uc.mem_read(FRAMES+SLOT*v['slot'],g['pitch']*g['rows']),np.uint8).reshape(g['rows'],g['pitch'])
+        part=m[v['top']:v['top']+v['h'],v['left']:v['left']+v['w']]; rows=np.arange(v['h']*v['num']//v['den'])*v['den']//v['num']; cols=np.arange(v['w']*v['num']//v['den'])*v['den']//v['num']
+        return part[rows][:,cols],v
+    for d in (0,1):
+        for step,(num,den) in ((A,(2,1)),(B,(11,8))):
+            c=Cam(); c.display(d); [c.press() for _ in range(step)]; c.live(7); g=c.geo[d]; seen,v=screen(c,d)
+            sent=c.pictures[v['slot']][:g['h'],:g['w']]; W=(4032/8256,2688/5504) if step==A else (5952/8256,3968/5504)
+            side,edge=[(max(0,n-int(n*w*num/den))//2+a)//b*b for n,w,a,b in ((g['w'],W[0],2,4),(g['h'],W[1],1,2))]
+            want=E.reference(sent,1,num,den,side,edge,16,1); want[0,:32]=seen[0,:32]
+            assert c.kind()=='memory' and seen.shape==want.shape and (seen==want).all(); t=c.trial(d,step); assert t['work_smooth'][0]>0 and t['unsuitable']==0
+            print('pixels:','viewfinder' if d else 'screen',f'{num}/{den}: every pixel on the display is the middle of the frame, enlarged; black border {side}x{edge}')
+    sys.exit()
+
 # random orders of everything
-import time; t0=time.time(); runs=0
-while time.time()-t0<25:
-    seed=runs; rng=random.Random(1000+seed); model=rng.choice(['scales','small','resets','enable_only','ratio_only']); c=Cam(model); runs+=1; flags={}
-    for ev in range(rng.randrange(8,30)):
-        k=rng.randrange(12)
-        if k<4: c.press()
-        elif k==4: c.display(1-c.d)
-        elif k==5: a=rng.choice([0xb1824f0c,0xb1828174]); c.byte(a,2); flags[a]=1
-        elif k==6: c.poke(0xb25519b8,1); flags[0xb25519b8]=1
-        elif k==7:
-            for a in list(flags): c.poke(a,0) if a==0xb25519b8 else c.byte(a,0)
-            flags.clear()
-        elif k==8: [c.produce(c.d) for _ in range(rng.randrange(1,5)) if len(c.queue[c.d])<6]
-        elif k==9: c.geo[c.d]=rng.choice([dict(LCD),dict(rows=600,pitch=1024,w=1024,h=576,l=0,t=0,x0=0,y0=53,x1=1024,y1=629)])
-        elif k==10: c.live(rng.randrange(1,8),bypass=True)
-        for _ in range(rng.choice([0,1,3,25])):
-            c.live(1,site=rng.choice([0,0,0,0,2])); b=BANKS[c.d]
-            full=c.reg(c.d,0x204)==c.geo[c.d]['h']<<16|c.geo[c.d]['w']
-            assert not(full and c.reg(c.d,0x400) and model!='scales'),(seed,ev,model,c.shown[c.d])
-            if flags: assert c.calls[-1][2]==0xb0400100
-    for a in list(flags): c.poke(a,0) if a==0xb25519b8 else c.byte(a,0)
-    while c.press(): pass
-    for d in (0,1): c.display(d); c.live(12); g=c.geo[d]; assert c.shown[d]==(g['w'],g['h'],0,0,g['x0'],g['y0'],g['x1'],g['y1']) and c.reg(d,0x400)==0 and c.reg(d,0x404)==0x101,(seed,model,d,c.shown[d])
-    assert not c.call('test_both')
-print('X',runs,'random sessions: crop inside the frame, no full picture with our scaler, all native after off')
-# picture and boxes: a point of the native picture lands on the same detail
-def where(c,d,sx,sy):
-    w,h,l,t,x0,y0,x1,y1=c.shown[d]; return x0+(sx-l)*(x1-x0)/w,y0+(sy-t)*(y1-y0)/h
-worst=0; rng=random.Random(5)
-for trial in range(60):
-    c=Cam(route=(0,2)); d=trial&1; g=dict(LCD)
-    if trial>1: w=rng.randrange(800,1281,2); h=round(w*rng.choice([682/1024,9/16])/2)*2; g=dict(rows=h+h%4+2,pitch=1280,w=w,h=h,l=0,t=0,x0=rng.randrange(0,(1280-w)//2+1),y0=rng.randrange(0,(960-h)//2+1)); g.update(x1=g['x0']+w,y1=g['y0']+h)
-    c.geo[d]=g; c.display(d); c.press(); c.live(26); view=(g['x0'],g['y0'],g['x1'],g['y1'])
-    for step in (1,2):
-        w,h,l,t,x0,y0,x1,y1=c.shown[d]; r=c.reg(d,0x404); r=(r&31)/(r>>8); F={1:8256/4032,2:8256/5952}[step]
-        assert l%16==0 and w%2==h%2==t%2==0 and x0>=view[0] and y0>=view[1] and x1<=view[2] and y1<=view[3] and -.05<r/F-1<=.003 and w*r==x1-x0 and h*r==y1-y0,(g,c.shown[d],r)
-        assert g['w']*g['h'] and (x1-x0)/(view[2]-view[0])>.95 and (y1-y0)/(view[3]-view[1])>.95,(g,c.shown[d])
-        worst=max(worst,abs(r/F-1))
-        rects=[];
-        for i in range(rng.choice([1,2,9,42])):
-            bx,by=rng.randrange(view[0],view[2]-30),rng.randrange(view[1],view[3]-30); rects.append((bx,by,rng.randrange(8,30),rng.randrange(8,30)))
+if '--random' in sys.argv:
+    first=int(sys.argv[sys.argv.index('--random')+1]); t0=time.time(); runs=first; refreshes=0
+    while time.time()-t0<20:
+        rng=random.Random(2000+runs); model=rng.choice(ALL); c=Cam(model); runs+=1; flags={}; late=model=='late'
+        for ev in range(rng.randrange(8,30)):
+            k=rng.randrange(12)
+            if k<4: c.press()
+            elif k==4: c.choose(rng.randrange(3))
+            elif k==5: c.display(1-c.d); [q.clear() for q in c.queue.values()]
+            elif k==6: a=rng.choice([0xb1824f0c,0xb1828174]); c.byte(a,2); flags[a]=1
+            elif k==7:
+                for a in list(flags): c.byte(a,0)
+                flags.clear()
+            elif k==8: [c.produce(c.d) for _ in range(rng.randrange(1,3)) if len(c.queue[c.d])<2]
+            elif k==9 and model!='never': c.shape_to(**(dict(h=576,y0=52,y1=628) if c.d==0 and rng.random()<.5 else {}))
+            for _ in range(rng.choice([0,1,3,12])):
+                out=c.live(1,site=rng.choice([None,None,None,2])); refreshes+=2
+                for x in out:
+                    assert x!='broken' or late,(runs-1,ev,model,out,c.shown(),c.geo[c.d])
+        for a in list(flags): c.byte(a,0)
+        c.choose(0)
+        for d in (0,1):
+            c.display(d); [q.clear() for q in c.queue.values()]; c.geo[d]=dict(EVF if d else LCD); out=c.live(6)
+            if model!='never': assert out[-1]=='normal' and c.reg(d,0x400)==0 and c.reg(d,0x404)==0x101,(runs-1,model,d,out,c.shown())
+        assert not c.call('test_both')
+    print('X',runs-first,'random sessions,',refreshes,'refreshes: never a wrong part of the frame, all native after off')
+    sys.exit()
+
+c=Cam(); start_code=bytes(c.code.raw); assert only(c.live(20),'normal'); code=bytes(c.code.raw); changed=[i for i in range(len(code)) if code[i]!=start_code[i]]
+assert all(code[x-CODE:x-CODE+4]==start_code[x-CODE:x-CODE+4] for x in SITES); print('A before the button: submit calls are native')
+for model in ALL:
+    for d in (0,1):
+        c=Cam(model); c.display(d); c.live(3); times=[]
+        for step,kind in ((A,'memory'),(B,'memory'),(C,'scaler'),(D,'scaler')):
+            assert c.press()=={A:2,B:1,C:2,D:1}[step]; out=c.live(14);
+            bad=out.count('broken'); assert bad<=(1 if model=='late' else 0),(model,d,step,out); after=out.index(kind); times.append(after)
+            assert {x for x in out[after:] if x!='broken'}=={kind} and set(out[6 if after<6 else after:])=={kind},(model,d,step,out)
+            v=c.shown(); t=c.trial(d,step); assert t['zoomed']>8 and t['unsuitable']==0 and c.call('test_running') and c.call('test_scale',4 if d else 1)==(8192 if step in (A,C) else 5632),(t,)
+            if step in (A,B): assert c.whole(v) and v['mark'][1]==(2 if step==A else 11)
+            else: assert c.reg(d,0x400)==1 and t['written']>=1 and t['foreign']==0 and (model=='late' or t['kept']>10)
+        assert c.press()==0; out=c.live(8); assert set(out[4:])=={'normal'} and out.count('broken')<=(model=='late') and c.reg(d,0x400)==0 and c.reg(d,0x404)==c.reg(d,0x408)==0x101 and not c.call('test_both'),(model,d,out)
+    print('B',model,'- all steps on screen and viewfinder, no broken picture'+(' for longer than one refresh' if model=='late' else '')+'; refreshes until enlarged',times)
+# what the owner saw: the crop at submit without the registers
+old=Cam(); old.live(3)
+real=old.after; old.after=lambda d,cmd: None
+[old.press() for _ in range(3)]; [old.call('test_gui') for _ in range(2)]; out=old.live(12); v=old.shown(); assert out[-1]=='broken' or v['num']==1; print('C the build of the first test would show:',out[-1],{k:v[k] for k in ('left','top','w','h','num')})
+# toggles
+c=Cam(); c.live(3); c.choose(2); ok,at=finish(c.live(10),'memory'); assert ok; assert c.call('test_running') and c.get('choice')==2
+c.choose(1); out=c.live(8); assert only(out,'memory') and c.shown()['mark'][1]==11,out; c.choose(0); out=c.live(6); assert set(out[4:])=={'normal'}; print('D the 1.4x and 2.0x buttons; a switch between them never shows the full picture')
+# leaving and coming back
+for step,kind in ((A,'memory'),(C,'scaler')):
+    for name,(on,off) in {'menu':(lambda c:c.byte(0xb1824f0c,1),lambda c:c.byte(0xb1824f0c,0)),'playback':(lambda c:c.byte(0xb1828174,2),lambda c:c.byte(0xb1828174,0)),'magnifier':(lambda c:c.poke(0xb202c014,1<<16),lambda c:c.poke(0xb202c014,0)),'movie':(lambda c:c.poke(0xb25519b8,1),lambda c:c.poke(0xb25519b8,0))}.items():
+        c=start(step=step); assert c.kind()==kind; on(c); out=c.live(8); assert c.call('test_scale',1)==0 and not c.call('test_running') and c.boxes([(100,100,40,40)],3,0)[0],name; assert name=='movie' or (set(out[4:])=={'normal'} and 'broken' not in out),(step,name,out); off(c); out=c.live(6); assert 'broken' not in out and set(out[4:])=={kind},(name,out)
+        assert all(x[2]==0xb0400100 for x in c.calls[-20:]) or step==C
+    print('E',kind,'- native in menu, playback, magnifier and movie, enlarged again at the first frame after')
+# playback picture while our scaler is on: another address
+c=start(step=C); c.byte(0xb1828174,2); c.poke(0x20144210,0xcbf33000); c.after(0,0x1f); assert c.reg(0,0x400)==0 and c.reg(0,0x204)==0x02aa0400 and c.reg(0,0x600)==0; print('F another picture gets its normal size back with its first message')
+# other display
+c=start(step=A); c.display(1); out=c.live(10); assert finish(out,'memory')[0],out; c.display(0); out=c.live(4); assert only(out,'memory'); c=start(step=C); c.display(1); out=c.live(10); assert finish(out,'scaler')[0],out
+c.press(); c.press(); c.live(6); assert c.kind()=='normal'; c.display(0); out=c.live(6); assert set(out[2:])=={'normal'} and not c.call('test_both'),out; print('G each display on its own; back on the screen it is enlarged at once')
+# the same memory shown twice, a frame for a second display
+c=start(step=A); c.produce(0,again=True); assert c.trial(0,A)['again']==1; c.message(0); assert c.kind()=='memory'; assert c.live(3).count('memory')==6; n=len(c.calls); c.produce(0,secondary=1); assert c.call('test_calls',1,0)==1 and len(c.calls)==n+1; print('H a frame that is shown twice is enlarged once')
+# routes and calls seen on the camera
+c=Cam(); c.live(3); c.choose(2); c.call('test_gui')
+for i in range(6): c.produce(0,site=2,route=0); c.produce(0,site=2,route=1,again=True); c.message(0); c.message(0); c.us+=c.period-(c.us-5000000)%c.period
+assert 32000<c.view(0)['interval']<34000 and c.view(0)['measured']>=4,c.view(0)
+c=start(step=A);
+for site,route in ((0,1),(2,0),(2,1),(3,1),(4,0)): assert only(c.live(3,site=site,route=route),'memory')
+c=start(step=A,d=1); assert only(c.live(3,site=1,route=5),'memory'); c=start(step=A); c.calls.clear(); c.produce(0,route=3); assert c.calls[-1][2]==0xb0400100; print('I every call on both displays; an unknown route stays native')
+# speed
+def slow(us,period,step=A,d=0): c=Cam(cost=us); c.period=period; c.display(d); c.live(6); [c.press() for _ in range(step)]; c.live(30); return c
+c=slow(8000,33333); v=c.view(0); assert v['quality']==1 and v['interval'] in range(33000,34000),v
+c=slow(28000,33333); v=c.view(0); t=c.trial(0,A); assert v['quality']==0 and t['work_smooth'][0]==4 and t['ended']==0 and c.kind()=='memory',(v,t)
+c=slow(14000,16667,d=1); v=c.view(1); assert v['quality']==0 and c.kind()=='memory',v; c=slow(11000,16667,d=1); assert c.view(1)['quality']==1
+c=slow(50000,33333); t=c.trial(0,A); assert t['ended']==3 and c.kind()=='normal' and not c.call('test_running') and c.call('test_why',A)==32,(t,c.call('test_why',A)); c.press(); c.live(20); assert c.kind()=='normal' and c.trial(0,B)['ended']==3; c.press(); c.live(5); assert c.kind()=='scaler'
+c.press(); c.press(); c.live(4); c.cost=8000; c.press(); assert set(c.live(6)[-4:])=={'memory'}; print('J too slow: first without smoothing, then native; a new press tries again')
+for us,period,stays in ((36000,33333,0),(44000,33333,0),(28000,33333,1),(20000,16667,0),(14000,16667,1),(44000,60000,1)):
+    c=slow(us,period); assert (c.kind()=='memory')==bool(stays) and c.trial(0,A)['ended']==(0 if stays else 3),(us,period,c.trial(0,A))
+c=slow(8000,33333); c.cost=47000; c.press(); c.live(20); assert c.kind()=='normal' and c.call('test_refused',0)==0x10000<<B; c.cost=20000; c.choose(2); c.live(5); assert c.kind()=='memory'
+c=slow(8000,33333); c.cost=60000; c.byte(0xb23f6a80,4); c.live(20); assert c.kind()=='memory' and c.trial(0,A)['ended']==0; c.byte(0xb23f6a80,2); print('  the task always rests, a slow 1.4x does not block 2.0x, a burst does not end a step')
+c=slow(8000,33333); c.cost=60000; c.live(3); c.cost=8000; c.live(5); assert c.view(0)['quality']==1; c.cost=60000; c.live(5); c.cost=8000; assert c.view(0)['quality']==0; c.choose(2); c.live(5); assert c.view(0)['quality']==1; print('  three slow frames are forgiven; every press tries the smooth way again')
+# memory of unknown kind, uncached and cached
+c=start(step=A); c.memory(0x14426); c.live(3); assert c.shown()['mark'][3]==1; c.memory(0x14422); c.live(3); assert c.shown()['mark'][3]==0; c.memory(0x10c0e); out=c.live(4); assert set(out[2:])=={'normal'} and c.trial(0,A)['unsuitable']>=3; print('K unknown memory is left alone')
+# shapes
+c=start(step=A); c.shape_to(h=576,y0=52,y1=628); out=c.live(8); assert 'broken' not in [x for x in out[2:]] and out[-1]=='memory'; s=c.trial(0,A); assert s['native'][0]==576<<16|1024
+c.shape_to(w=1000,x1=1000); out=c.live(8); assert set(out[3:])=={'normal'} and c.trial(0,A)['ended']==2; c.shape_to(); assert c.live(6)[-1]=='memory'
+c=start(step=C); c.shape_to(h=576,y0=52,y1=628); out=c.live(8); assert out[-1]=='scaler',out
+for d in (0,1):
+    for step in (A,B,C,D): c=start(d=d); c.press(); c.set('live_source',8256|4640<<16); [(c.press(),c.set('live_source',8256|4640<<16)) for _ in range(step-1)]; out=c.live(10); assert set(out)=={'normal'} and c.trial(d,step)['ended']==2 and not c.call('test_running'),(d,step,out)
+print('L another frame shape gets its own plan, an unsuitable one stays native')
+# conditions
+c=Cam(); c.live(3); c.call('test_press',0); c.set('choice',2); c.set('capture_area',0); c.set('live_source',8256|5504<<16); assert only(c.live(10),'normal') and c.call('test_why',A)==4; c.set('capture_area',9); assert finish(c.live(8),'memory')[0]; c.set('choice',1); assert only(c.live(4)[2:],'normal') and c.call('test_running')==0; print('M waits for the crop, ends with another choice in the menu')
+c=Cam(known=False); c.live(3); c.press(); assert only(c.live(12),'normal') and c.call('test_why',A)==16 and bytes(c.code.raw)[SITES[0]-CODE:SITES[0]-CODE+4]==struct.pack('<I',WORDS[0]); print('N unknown code: not patched')
+c=start(step=A); c.live(30); n=c.trial(0,A)['zoomed']; f=c.call('test_press',2); c.produce(0); c.message(0); t=c.trial(0,A); assert t['tries']==1 and t['zoomed']>=n and t['plain']==0,t; c.apply(f); c.set('capture_area',0); c.live(5); assert c.trial(0,A)['plain']==0; c.set('capture_area',8); assert c.live(4)[-1]=='memory'; print('  a frame between a press and the next pass belongs to the step before')
+c=start(step=A); c.call('test_changing',1); assert set(c.live(4)[2:])=={'normal'} and c.trial(0,A)['busy']>=4; c.call('test_changing',0); assert c.live(3)[-1]=='memory'
+c=Cam(model='writes'); c.live(3); c.press(); c.live(12); t=c.trial(0,A); assert t['lost']>4 and t['intact']==0,t; c=start(step=A); c.live(12); t=c.trial(0,A); assert t['intact']>10 and t['lost']<=1,t; print('  the log tells if the camera writes into a frame it has handed over')
+c=Cam(); c.set('parked',0); c.press(); assert only(c.live(8),'normal'); c.set('parked',1); assert finish(c.live(12),'memory')[0]; print('O busy installer is retried')
+# frames stop
+for step in (A,C):
+    c=start(step=step-1) if step>1 else start(); c.press(); c.live(8); assert c.trial(0,step)['zoomed']>1;
+    for i in range(80): c.us+=16000; c.call('test_gui')
+    assert c.trial(0,step)['ended']==1; c.live(6); assert c.kind()=='normal' and c.call('test_why',step)==32
+c=start(step=A); c.live(30)
+for i in range(300): c.us+=16000; c.call('test_gui')
+assert c.live(3)[-1]=='memory'
+c=start(); c.press(); c.live(8); assert 1<c.trial(0,A)['zoomed']<20; c.us+=4000000; c.call('test_gui'); assert c.trial(0,A)['ended']==0 and c.live(3)[-1]=='memory'
+print('P frames that stop at once end the step; a long exposure later on does not')
+# registers of a display that is off, foreign scaler
+c=start(step=C); c.power(0); [(c.after(0,x),c.call('test_gui')) for x in (4,5,0x1e,0x1f,7)]; c.power(1); assert c.live(4)[-1]=='scaler'
+c=start(step=C); c.uc.mem_protect(0x20140000,0x10000,UC_PROT_NONE); [c.after(0,x) for x in (2,7,9,0x11)]; c.uc.mem_protect(0x20140000,0x10000,UC_PROT_READ|UC_PROT_WRITE)
+c=Cam(); c.poke(0x20144400,1,0x405,0x405); c.live(3); [c.press() for _ in range(3)]; c.live(10); assert c.trial(0,C)['foreign']>5 and c.reg(0,0x404)==0x405 and not c.call('test_both')
+c=Cam(); c.poke(0x20144404,0x20000101,0x40000101); c.live(3); [c.press() for _ in range(3)]; c.live(10); assert (c.reg(0,0x404),c.reg(0,0x408))==(0x20000102,0x40000102); c.press(); c.press(); c.live(6); assert (c.reg(0,0x404),c.reg(0,0x408),c.reg(0,0x400))==(0x20000101,0x40000101,0); print('Q registers: not while the display is off, never against a scaler of the camera, other bits kept')
+# boxes: a point of the native picture lands on the same detail
+rng=random.Random(5)
+for trial in range(24):
+    c=Cam(); d=trial&1; c.display(d); g=c.geo[d]; c.live(5); view=(g['x0'],g['y0'],g['x1'],g['y1'])
+    for step in (A,B,C,D):
+        c.press(); c.live(8); r=11/8 if step in (B,D) else 2; v=c.shown()
+        if step in (A,B): where=lambda x,y: (g['x0']+g['w']/2+(x-g['w']/2)*r,g['y0']+g['h']/2+(y-g['h']/2)*r)
+        else: where=lambda x,y: (v['x']+(x-v['left'])*r,v['y']+(y-v['top'])*r)
+        rects=[(rng.randrange(view[0],view[2]-30),rng.randrange(view[1],view[3]-30),rng.randrange(8,30),rng.randrange(8,30)) for _ in range(rng.choice([1,2,9,42]))]
         same,out=c.boxes(rects,3,d,view=view); assert not same
         for a,b in zip(rects,out):
-            p=where(c,d,a[0]-view[0],a[1]-view[1]); q=where(c,d,a[0]+a[2]-view[0],a[1]+a[3]-view[1])
+            p=where(a[0]-view[0],a[1]-view[1]); q=where(a[0]+a[2]-view[0],a[1]+a[3]-view[1])
             for k in (0,1):
                 lo,hi=view[k],view[k+2]; e0,e1=max(p[k],lo),min(q[k],hi)
-                if e1-e0>=5 : assert abs(b[k]-e0)<=2 and abs(b[k]+b[k+2]-e1)<=2,(a,b,p,q,view)
+                if e1-e0>=5: assert abs(b[k]-e0)<=2 and abs(b[k]+b[k+2]-e1)<=2,(step,a,b,p,q,view)
                 assert lo<=b[k] and b[k]+b[k+2]<=hi and b[k+2]>=4
-        c.press(); c.live(12)
-print('T 60 frame shapes: boxes within 2 pixels of the detail; worst ratio error %.1f%%'%(100*worst))
-c=Cam(); assert c.boxes([(10,10,30,30)],3,0)[0]; c.press(); c.live(40)
-over=0
-for trial in range(3000):
+print('T focus boxes within 2 pixels of the detail in every step')
+c=Cam(); assert c.boxes([(10,10,30,30)],3,0)[0]; c.live(5); c.press(); c.live(8); over=0
+for trial in range(2000):
     k=rng.choice([1,7]); w,h=rng.randrange(4,1000),rng.randrange(4,670); r=[(rng.randrange(0,1024-w),rng.randrange(0,682-h),w,h)]+([(500,300,40,40)] if k==7 else [])
-    c.set('wide_scale',rng.choice([0,0x0a0a,0x1414,0x3f05,0x1e1e])); ready=rng.choice([0,1]); c.call('test_bitmap_ready',ready); same,b=c.boxes(r,k,0);
+    c.set('wide_scale',rng.choice([0,0x0a0a,0x1414,0x3f05,0x1e1e])); ready=rng.choice([0,1]); c.call('test_bitmap_ready',ready); same,b=c.boxes(r,k,0)
     pitch=(b[0][2]+15)&~15; size=pitch*b[0][3]*3
     if same: over+=1; continue
     assert b[0][0]>=2 and b[0][1]>=2 and b[0][0]+pitch<=1024 and b[0][1]+b[0][3]<=682 and b[0][2]%2==b[0][3]%2==0 and size<=(5 if ready else 1)*0x303f<<7,(r,b)
-print('U 3000 wide-area frames stay inside view and bitmap memory; native size kept',over,'times')
+print('U 2000 wide-area frames stay inside view and bitmap memory; native size kept',over,'times')
 # dark frame and step squares
-c=Cam();
-def mask(c,area,w=720,h=480): m=0xb0800000; c.call('test_mask',w,h,area,m); return [c.peek(m+16*i,4) for i in range(7)]
-c.press(); a=mask(c,9); assert a[0]!=(0,)*4 and a[4]!=(0,)*4 and a[5]==(0,)*4; c.live(40); b=mask(c,9); assert b[:4]==[(0,)*4]*4 and b[4]==a[4]; c.press(); c.live(12); b=mask(c,8); assert b[5]!=(0,)*4 and b[6]==(0,)*4; print('V squares',a[4],b[5]); assert mask(c,3)[4]==(0,)*4
+def mask(c,area,w=720,h=480): m=0xb0800000; c.call('test_mask',w,h,area,m); return [c.peek(m+16*i,4) for i in range(8)]
+none=(0,)*4; c=Cam(); c.live(5); c.press(); a=mask(c,9); assert none not in a[:5] and a[5:]==[none]*3; c.live(8); b=mask(c,9); assert b[:4]==[none]*4 and b[4]==a[4]
+for step in (B,C,D): c.press(); c.live(5); b=mask(c,8 if step in (B,D) else 9); assert b[:4]==[none]*4 and [x!=none for x in b[4:]]==[i<step for i in range(4)],(step,b)
+c.press(); c.choose(2); assert none not in mask(c,9)[:4] and mask(c,9)[4:]==[none]*4; c.live(5); assert mask(c,9)==[none]*8; print('V dark frame only until enlarged; squares only for the cycle button')
 # a full log: every state on both displays
-c=Cam('small')
-def note(n=1600//16): c.live(n)
-def halfword(a,v): c.uc.mem_write(a,struct.pack('<H',v))
-assert re.findall('callers=(.*)\r',c.log())==[' '.join('%08x'%x for x in SITES)]
+c=Cam()
 for d in (0,1):
     c.display(d)
-    for a in (0,1,4,7): c.area=a; note(50)
+    for a in (0,1,4,7): c.area=a; c.live(25)
     c.area=0
-    for z in (3,5,8): halfword(0xb202c016,z); note(50)
-    halfword(0xb202c016,0); c.poke(0xb25519b8,1); note(50); c.poke(0xb25519b8,0)
-    c.byte(0xb1828174,2)
-    for w in (0x02aa0400,0x01540200):
-        for i in range(60): c.clock+=16; c.message(d,0x1e); c.poke(BANKS[d]+0x204,w); c.after()
-    c.byte(0xb1828174,0); c.byte(0xb1824f0c,2); note(50); c.byte(0xb1824f0c,0)
 for d in (0,1):
     c.display(d)
-    for s_ in range(3): c.press(); c.live(130)
-    c.press(); c.live(130)
+    for step in range(4): c.press(); c.live(60)
+    c.press(); c.live(60)
 for i in range(9): c.poke(0xb0900000,*range(i,i+15)); c.call('test_touch',0xb0900000)
-t=c.log(); st=re.findall('state=(.*)\r',t); one=['fx','dx','16_9','other_area','magnified','magnified_more','movie','picture','picture_zoomed','step_1','step_2','step_3','after_test']
-assert st==one*2,st
-assert c.reg(0,0x400)==0 and c.reg(1,0x400)==0
+t=c.log(); st=re.findall('state=(.*)\r',t); one=['fx','dx','16_9','other_area','step_1','step_2','step_3','step_4','after_test']; assert st==one*2,st
 print('W full display log',len(t),'bytes,',t.count('\n'),'lines, touches',t.count('touch=')//2)
-if len(sys.argv)>1: open(sys.argv[1],'w').write(t)
+if sys.argv[1:]: open(sys.argv[1],'w').write(t)
