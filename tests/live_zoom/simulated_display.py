@@ -21,10 +21,6 @@ u32 test_scale(u32 o){const struct zoom_plan *p=tele_zoom_boxes(o); return p ? p
 u32 test_trial(u32 d,u32 i){return (u32)&state.trials[d][i];} u32 test_view(u32 d){return (u32)&state.views[d];} u32 test_words(void){return sizeof(struct zoom_trial)/4;} u32 test_view_words(void){return sizeof(struct zoom_view)/4;}
 u32 test_calls(u32 s,u32 i){return state.calls[s][i];} u32 test_why(u32 s){return state.why[s];} u32 test_refused(u32 d){return refused[d];} u32 test_changing(u32 v){const u32 old=changing; changing=v; return old;}
 ''',
-'log':'''#include "../plugins/camera_probe/zoom_log.c"
-void test_collect(void){probe_zoom_collect(0);} void test_sample(void){probe_zoom_live();} void test_touch(u32 e){probe_touch((const u32*)e);}
-void test_pbefore(u32 m){probe_zoom_before(Z72_DISPLAY_SECONDARY,(void*)m);} void test_pafter(u32 c){probe_zoom_after(c,1);}
-''',
 'live':'#include "../sdk/display/live_frame.c"\nu32 test_frame(u32 r,const void *p,u32 f){return frame_ready(r,p,f);}\n',
 'wide':'''#include "../plugins/custom_wide_af/display.c"
 u32 test_draw(u32 r,u32 q,u32 c,u32 d){enum{X=WIDE_DISPLAY_RENDERER}; return wide_display_draw(X,(const struct wide_display_rect *)r,(unsigned char *)q,c,d);}
@@ -41,9 +37,9 @@ void test_mask(u32 w,u32 h,u32 area,struct rect *m){struct viewport v={0,packed(
 #include "extension_settings.h"
 #include "graphics.h"
 #include "../plugins/digital_teleconverter/live_zoom.h"
-char text[262144]; z72_u32 used,choice,capture_area,live_source;
-void z72_diagnostics_text(struct z72_diagnostic_log *l,const char *k,const char *v){(void)l; while(*k) text[used++]=*k++; text[used++]='='; while(*v) text[used++]=*v++; text[used++]='\\r'; text[used++]='\\n';}
-void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v){(void)l; char b[12],*d=b+11; *d=0; do *--d='0'+v%10; while(v/=10); z72_diagnostics_text(l,k,d);}
+z72_u32 choice,capture_area,live_source;
+void z72_diagnostics_text(struct z72_diagnostic_log *l,const char *k,const char *v){(void)l;(void)k;(void)v;}
+void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v){(void)l;(void)k;(void)v;}
 z72_u32 tele_choice(void){return choice;} z72_u32 z72_xpan_capture_area(void){return capture_area;} z72_u32 z72_xpan_live_source(void){return live_source;}
 void z72_xpan_jpeg_update(void){}
 int extension_settings_select(struct extension_settings_file *s){(void)s;return -1;} int extension_settings_save(const struct extension_settings_file *s,z72_u32 v){(void)s;(void)v;return 1;}
@@ -52,12 +48,11 @@ const struct z72_feature_setup z72_xpan_menu={0}; const struct z72_photo_capture
 void z72_xpan_nef_xmp_peer(z72_u32 e,z72_u32 p){(void)e;(void)p;}
 void z72_graphics_defer_completion(z72_u32 e,z72_u32 r){(void)e;(void)r;}
 int z72_graphics_draw_content_after(z72_u32 (*a)(volatile z72_u32*),volatile z72_u32 *m){(void)a;(void)m;return 0;}
-void probe_zoom_frame(z72_u32,z72_u32);
-static const struct z72_feature one={.after_live=tele_zoom_update},two={.observe_display_frame=probe_zoom_frame};
-const struct z72_feature *const z72_feature_registry[]={&one,&two};
+static const struct z72_feature one={.after_live=tele_zoom_update},none={0};
+const struct z72_feature *const z72_feature_registry[]={&one,&none};
 '''}
 UNITS['stubs']='#include "photo_capture_hooks.h"\n#include "diagnostics.h"\n'+UNITS['stubs'].replace('const struct z72_photo_capture_events;','const struct z72_photo_capture_events z72_xpan_photo_events={0};')
-EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('text','used','choice','capture_area','live_source','parked','wide_scale')
+EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('choice','capture_area','live_source','parked','wide_scale')
 T.Program.build(UNITS,EXPORTS,2)
 SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffcf8,)*6
 CODE=0x10000000; CB=0x900000; ALIAS=0xbaa00000; TABLE=0xb2b74000
@@ -233,7 +228,7 @@ class Cam(T.Program):
         """One message of the display task, and the picture that the display shows after it.
         `inside`: the display also starts a picture in the middle of a message that is no refresh. Those come at any time."""
         c=(0x42062000 if d else 0x42060000)|cmd; m=0xb0410000; s.poke(m,0,0,0,0,c,m+64,0); s.poke(m+64,len(entries),m+80); [s.poke(m+80+8*i,k,0xb0420000) for i,k in enumerate(entries)]
-        s.hook('test_before',m); s.hook('test_pbefore',m)
+        s.hook('test_before',m)
         if s.model!='late': s.program(d,cmd)
         if s.inside and cmd not in (0x1e,0x1f): s.refresh(d)
         if cmd==5 and 0 in entries: s.still_due[d]=s.wait
@@ -243,7 +238,7 @@ class Cam(T.Program):
         if s.model=='late': s.program(d,cmd)
         s.refresh(d)
     wait=1
-    def after(s,d,cmd): c=(0x42062000 if d else 0x42060000)|cmd; s.hook('test_after',c,1); s.hook('test_pafter',c)
+    def after(s,d,cmd): c=(0x42062000 if d else 0x42060000)|cmd; s.hook('test_after',c,1)
     def shown(s,d=None):
         """What the display reads: part of which frame memory, scale and place."""
         d=s.d if d is None else d; v=s.use[d]; a,size,place=v[0x210],v[0x204],v[0x600]; slot,off=divmod(a-FRAMES,SLOT); pitch=s.on[d]['pitch']
@@ -282,7 +277,7 @@ class Cam(T.Program):
     both=True
     gap=passed=0  # Milliseconds between GUI passes. In the log about 110 to 170 on average, up to 650.
     def gui(s):
-        if s.us-s.passed>=1000*s.gap: s.passed=s.us; s.call('test_sample'); s.call('test_gui')
+        if s.us-s.passed>=1000*s.gap: s.passed=s.us; s.call('test_gui')
     def switch(s,d,order):
         """The eye sensor: the state words name the other display before, between or after the messages that switch them."""
         old=s.d; [q.clear() for q in s.queue.values()]

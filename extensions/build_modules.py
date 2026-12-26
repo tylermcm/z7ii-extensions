@@ -168,8 +168,6 @@ FEATURES = {
     # Opt-in completion of missing Exif lens brands in photos.
     "z72_lens_exif": ("lens_exif/rewrite.c", "lens_exif/jpeg.c", "lens_exif/service.c", "lens_exif/menu.c"),
     "z72_menu_scroll": ("menu_scroll/scroll.c", "menu_scroll/trace.c"),
-    # Notes the display registers after the teleconverter has set them.
-    "z72_camera_probe": ("camera_probe/probe.c", "camera_probe/raw_files.c", "camera_probe/zoom_log.c"),
 }
 AUXILIARY = {
     "z72_wifi_settings": ("wifi_settings/auxiliary.c", None, ()),
