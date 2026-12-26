@@ -116,6 +116,54 @@ def menu(factor):
     return drawing.pixels()
 
 
+def shape(drawing, points):
+    drawing.draw.polygon([(x * FINE, y * FINE) for x, y in points], fill=255)
+
+
+def ring(drawing, x, y, width, height, stroke, end=360):
+    """An upright 0 with straight sides, or with `end` only its curve from the left side on."""
+    outer, inner = width / 2, width / 2 - stroke
+    middle, top, bottom = x + outer, y + outer * 1.12, y + height - outer * 1.12
+    if end == 360:
+        around = [arc(middle, top, r, r * 1.12 if r == outer else r * 1.05, 180, 360) +
+                  arc(middle, bottom, r, r * 1.12 if r == outer else r * 1.05, 0, 180) for r in (outer, inner)]
+        shape(drawing, around[0])
+        drawing.draw.polygon([(a * FINE, b * FINE) for a, b in around[1]], fill=0)
+    else:
+        shape(drawing, arc(middle, top, outer, outer * 1.12, 180, end) + arc(middle, top, inner, inner * 1.05, end, 180))
+
+
+def value(factor):
+    """72 x 36 mask for the value column, in the size and weight of the camera's OFF and ON."""
+    drawing, stroke, top, height = Drawing(72, 36), 4, 2.2, 32
+    base, widths, gap = top + height, {'1': 9.5, '4': 18, '2': 15, '0': 16, '.': 4.4, 'x': 15}, 3
+    x = 36 - (sum(widths[c] for c in factor) + gap * (len(factor) - 1)) / 2
+    for c in factor:
+        w = widths[c]
+        if c == '.':
+            shape(drawing, [(x, base - w), (x + w, base - w), (x + w, base), (x, base)])
+        elif c == '1':
+            shape(drawing, [(x + w - stroke, top), (x + w, top), (x + w, base), (x + w - stroke, base),
+                            (x + w - stroke, top + 5), (x, top + 8.2), (x, top + 4.2)])
+        elif c == '4':
+            stem, bar = x + w - 3.4, base - 7.2
+            shape(drawing, [(stem - stroke, top), (stem, top), (stem, base), (stem - stroke, base)])
+            shape(drawing, [(x, bar - stroke), (x + w, bar - stroke), (x + w, bar), (x, bar)])
+            shape(drawing, [(stem - stroke, top), (stem - stroke + 1.2, top + 4), (x + 4.2, bar - stroke), (x, bar - stroke)])
+        elif c == '2':
+            ring(drawing, x, top - .3, w, height, stroke, 372)
+            shape(drawing, [(x + w - stroke, top + 8), (x + w, top + 8), (x + w - .9, top + 12.6),
+                            (x + 4.9, base - stroke), (x + w, base - stroke), (x + w, base), (x, base), (x, base - stroke)])
+        elif c == '0':
+            ring(drawing, x, top - .3, w, height + .6, stroke)
+        else:
+            high, cut = base - 21.5, 4.4
+            shape(drawing, [(x, high), (x + cut, high), (x + w, base), (x + w - cut, base)])
+            shape(drawing, [(x + w - cut, high), (x + w, high), (x + cut, base), (x, base)])
+        x += w + gap
+    return drawing.pixels()
+
+
 def live_view(ink):
     """The text in white, with a thin dark edge like that of the camera's own text beside it."""
     # One pixel to every side, softened.
@@ -151,6 +199,8 @@ PICTURES = {
     'menu_1_4': ('Button page: 72 x 36 grayscale masks.', lambda: menu('1.4')),
     'menu_2_0': (None, lambda: menu('2.0')),
     'menu_cycle': (None, lambda: menu('')),
+    'value_1_4': ('Value in the Photo Shooting Menu: 72 x 36 grayscale masks.', lambda: value('1.4x')),
+    'value_2_0': (None, lambda: value('2.0x')),
     'status_1_4': ('Live view on the rear screen: 36 x 36 RGBA.', lambda: status('1.4')),
     'status_2_0': (None, lambda: status('2.0')),
     'viewfinder_1_4': ('Viewfinder: 64 x 36 RGBA.', lambda: viewfinder('1.4')),

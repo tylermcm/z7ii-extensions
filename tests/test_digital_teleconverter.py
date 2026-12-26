@@ -146,7 +146,7 @@ z72_u32 test_role(z72_u32 role,z72_u32 what)
 z72_u32 test_page(void) { return (z72_u32)tele_menu.bind_page(200,(z72_open_setup_choice)opener).header; }
 z72_u32 test_open(void) { return tele_menu.open(0,0,0,0); }
 z72_u32 test_value(void) { return tele_menu.value(); }
-z72_u32 test_text(void) { return tele_menu.value_text_slot(); }
+z72_u32 test_text(void) { return (z72_u32)tele_menu.value_text_slot; }
 z72_u32 test_visible(void) { return tele_menu.visible(); }
 int z72_card_peer_active(void) { return 1; }
 int z72_xpan_jpeg_playback_ready(void) { return 1; }
@@ -866,7 +866,7 @@ class Overlay(unittest.TestCase):
             cam.notice(0, 0x041b0090)
             self.assertEqual(self.press(cam, button), [])
             self.assertEqual((cam.call('tele_choice'), cam.call('z72_xpan_area')), (choice, before))
-            self.assertEqual((cam.call('tele_zoom_running'), cam.call('tele_status_icon', LCD)), (1, 503 + before - AREA_14))
+            self.assertEqual((cam.call('tele_zoom_running'), cam.call('tele_status_icon', LCD)), (1, 505 + before - AREA_14))
             cam.quiet()
             self.settle(cam)
             self.assertEqual((self.redraws, cam.call('z72_xpan_area')), ([], area))
@@ -923,7 +923,7 @@ class Overlay(unittest.TestCase):
 
     def test_indicator(self):
         cam = self.camera()
-        icons = {OFF: (0, 0), X14: (503, 505), X20: (504, 506)}
+        icons = {OFF: (0, 0), X14: (505, 507), X20: (506, 508)}
         for button in (self.FN1, self.FN2, self.FN2, self.OK, self.OK, self.OK):
             self.press(cam, button)
             self.assertEqual(tuple(cam.call('tele_status_icon', output) for output in (LCD, EVF)), icons[cam.call('tele_choice')])
@@ -941,7 +941,7 @@ class Pictures(unittest.TestCase):
     def test_format_is_the_one_the_camera_draws(self):
         cam = Camera()
         seen = set()
-        sizes = [(72, 36, 8, 0, 0)] * 3 + [(36, 36, 8, 6, 0)] * 2 + [(64, 36, 8, 6, 0)] * 2  # buttons, rear screen, viewfinder
+        sizes = [(72, 36, 8, 0, 0)] * 5 + [(36, 36, 8, 6, 0)] * 2 + [(64, 36, 8, 6, 0)] * 2  # buttons, menu, rear screen, viewfinder
         for i, wanted in enumerate(sizes):
             entry = cam.call('test_icons', i)
             flags, length, a, b, data = cam.peek(entry, 5)
@@ -955,10 +955,10 @@ class Pictures(unittest.TestCase):
                 if kind == b'IDAT':
                     pixels = zlib.decompress(png[at + 8:at + 8 + size])
                 at += 12 + size
-            self.assertEqual((flags, a, b, png[:8], kinds), (0x100 if i < 3 else 0, 0, 0, b'\x89PNG\r\n\x1a\n', [b'IHDR', b'IDAT', b'IEND']))
-            button = i < 3
+            self.assertEqual((flags, a, b, png[:8], kinds), (0x100 if i < 5 else 0, 0, 0, b'\x89PNG\r\n\x1a\n', [b'IHDR', b'IDAT', b'IEND']))
+            mask = i < 5
             self.assertEqual((width, height, depth, color, interlace), wanted)
-            self.assertEqual(len(pixels), height * (1 + width * (1 if button else 4)))
+            self.assertEqual(len(pixels), height * (1 + width * (1 if mask else 4)))
             seen.add(pixels)
         self.assertEqual((len(seen), cam.call('test_icons', len(sizes))), (len(sizes), 0))
 
@@ -1369,37 +1369,29 @@ class Standby(unittest.TestCase):
 
 
 class Menu(unittest.TestCase):
-    COPY, TEXT, STOCK, MAP = 0x10360fac, 0x10636a06, 0xb18545fc, 0xb2d00000
-    SLOT = 0xb20287b8 + 12 * 289
+    COPY, STOCK, MAP = 0x10360fac, 0xb18545fc, 0xb2d00000
 
     def setUp(self):
         self.cam = cam = Camera()
-        self.texts = []
 
         def copy(r):
             cam.uc.mem_write(r[0], bytes(cam.uc.mem_read(r[1], r[2])))
             return r[0]
-
-        def text(r):
-            raw = bytes(cam.uc.mem_read(r[0], 8))
-            self.texts.append((raw[:raw.index(0)].decode(), r[1], r[2]))
-            return 0
-        cam.native.update({self.COPY: copy, self.TEXT: text})
+        cam.native.update({self.COPY: copy})
         title, rows, maps, events = (self.MAP + n for n in (0, 0x100, 0x200, 0x300))
         cam.poke(self.STOCK, 1, 2, title, rows, maps, 0x70002)
         cam.poke(maps, events)
         for i, event in enumerate((0x257, 0x25c, 0x27d, 0x252, 0x27f, 0x31a)):
             cam.poke(events + 16 * i, event, 0x1111, 0x2222, 0x3333)
 
-    def test_value_shows_the_factor_as_text(self):
+    def test_value_shows_the_factor_as_a_picture(self):
+        """In the text slot, the point takes the place of a digit: 2. 0x."""
         cam = self.cam
-        self.assertEqual(cam.call('test_text'), 0)  # no slot on this camera: pictures instead
-        self.assertEqual((cam.call('test_value'), self.texts), (0xd1, []))
-        cam.poke(self.SLOT, WORK)
-        for choice, label in ((OFF, 'OFF'), (X14, '1.4x'), (X20, '2.0x')):
+        cam.call('test_bind')
+        self.assertEqual(cam.call('test_text'), 0)
+        for choice, picture in ((OFF, 0xd1), (X14, 503), (X20, 504), (OFF, 0xd1)):
             cam.call('tele_apply', choice)
-            self.assertEqual(cam.call('test_text'), 289)
-            self.assertEqual(self.texts[-1], (label, 289, 2))
+            self.assertEqual(cam.call('test_value'), picture)
 
     def test_choice_page(self):
         cam = self.cam
