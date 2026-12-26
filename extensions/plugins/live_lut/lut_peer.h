@@ -21,9 +21,9 @@ enum {
 
 enum { LUT_PEER_PROTOCOL=0x4c32375au,
 #ifdef Z72_DATE_STAMP
-       LUT_PEER_VERSION=51, /* Date stamp channel, teleconverter crops and their previews. */
+       LUT_PEER_VERSION=52, /* Date stamp channel, teleconverter crops, their previews and photo steps. */
 #else
-       LUT_PEER_VERSION=48,
+       LUT_PEER_VERSION=50,
 #endif
        FULL_ROWS=16, FULL_WIDTH=8256, LUT_STRENGTH_MAX=10, LUT_WEIGHT_FULL=256 };
 

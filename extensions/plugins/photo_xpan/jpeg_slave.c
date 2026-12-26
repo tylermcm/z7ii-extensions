@@ -3,6 +3,7 @@
 #include "jpeg_crop.h"
 #ifdef Z72_DATE_STAMP
 #include "../date_stamp/stamp.h"
+#include "preview_crop.h"
 #endif
 
 enum {
@@ -12,9 +13,8 @@ enum {
     QUANT_LOAD=0x86u, FINISH_BRANCH=0x152u
 };
 
-static __attribute__((used)) z72_u32 encode_image(z72_u32 request,z72_u32 owner)
+static z72_u32 encode_cropped(z72_u32 request,z72_u32 owner,z72_u32 area)
 {
-    const z72_u32 area=z72_xpan_slave_crop_area();
 #ifdef Z72_DATE_STAMP
     struct stamp_jpeg stamp;
     stamp.encoder=JPEG_ENCODER;
@@ -24,6 +24,20 @@ static __attribute__((used)) z72_u32 encode_image(z72_u32 request,z72_u32 owner)
 #endif
     (void)owner;
     return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)JPEG_ENCODER,0xc1000000u,0xc8200000u,area);
+}
+
+static __attribute__((used)) z72_u32 encode_image(z72_u32 request,z72_u32 owner)
+{
+    const z72_u32 area=z72_xpan_slave_crop_area();
+#ifdef Z72_DATE_STAMP
+    /* The previews of the photo need the size of this JPEG. */
+    struct z72_photo_step *step=z72_xpan_jpeg_begin(request,owner,area);
+    const z72_u32 result=encode_cropped(request,owner,area);
+    z72_xpan_jpeg_end(step,request,area);
+    return result;
+#else
+    return encode_cropped(request,owner,area);
+#endif
 }
 
 static __attribute__((naked)) void encode_image_entry(void)

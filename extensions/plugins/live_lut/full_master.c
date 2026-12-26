@@ -553,7 +553,7 @@ int full_xpan_preview_status(struct z72_preview_status *out)
 {
     if (!remote) return 0;
     z72_slave_peer_invalidate(&remote->previews,sizeof(remote->previews));
-    *out=remote->previews;
+    for (u32 i=0;i<sizeof(*out)/4u;++i) ((u32 *)out)[i]=((const volatile u32 *)&remote->previews)[i];
     return 1;
 }
 #endif

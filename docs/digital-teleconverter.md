@@ -1,6 +1,6 @@
 # 数码增距 / Digital teleconverter
 
-> 测试中。已在 Z 7II 实机确认（v0.44.0 之前的测试版）：后背屏和取景器都会放大取景，1.4x、2.0x 和关闭之间切换流畅，没有卡顿，控件不闪烁，对焦框位置正确，无底色的状态图标和 f2 图标正常。待机后保留倍率、回放预览裁切、进入回放时的画面切换和取景器图标的新位置尚未经过实机验证。 In testing. Confirmed on a Z 7II, in a test build from before v0.44.0: the rear screen and the viewfinder enlarge live view, switching between Off, 1.4x, and 2.0x is smooth, without lag or blinking controls, the focus box is in the right place, and the status icon and the f2 pictures appear as intended. Keeping the factor through standby, cropped previews in playback, the change to playback, and the icon's new place in the viewfinder have not been tested on a camera yet.
+> 测试中。已在 Z 7II 实机确认（v0.44.0 之前的测试版）：后背屏和取景器都会放大取景，1.4x、2.0x 和关闭之间切换流畅，没有卡顿，控件不闪烁，对焦框位置正确，无底色的状态图标和 f2 图标正常。待机后保留倍率、保存 JPEG 的照片的回放预览裁切、进入回放时的画面切换和取景器图标的新位置尚未经过实机验证。 In testing. Confirmed on a Z 7II, in a test build from before v0.44.0: the rear screen and the viewfinder enlarge live view, switching between Off, 1.4x, and 2.0x is smooth, without lag or blinking controls, the focus box is in the right place, and the status icon and the f2 pictures appear as intended. Keeping the factor through standby, cropped playback previews for photos with a JPEG, the change to playback, and the icon's new place in the viewfinder have not been tested on a camera yet.
 
 **照片拍摄菜单 → 数码增距**可选**关闭、1.4x、2.0x**，把照片裁切到画面中央，视角接近使用更长焦距的镜头。
 
@@ -38,10 +38,10 @@
 - 对焦点和测光仍使用整个影像区域。放大后，会被记录范围以外的对焦点看不到，请选择画面内的对焦点。触摸对焦和触摸快门尚未跟随放大后的画面，会对焦到别的位置，请改用副选择器或多重选择器选择对焦点。
 - 开启时会暂时取代[取景区域](viewfinder-area.md)的画幅，关闭后恢复。
 - 像素变化拍摄的机内合成始终使用完整画幅，8 张和 32 张系列的 NEF 不带裁切框。
-- **机内回放**（尚未经过实机验证）：全屏和缩略图显示的是照片内嵌的小预览。相机生成预览时，数码增距会把保留的范围放大到预览的原尺寸，因此新拍的照片，包括只拍 RAW 时的 NEF，回放时即为裁切后的画面。2.0x 的预览会稍软。
+- **机内回放**：全屏和缩略图显示的是照片内嵌的小预览。相机生成预览时，数码增距会把保留的范围放大到预览的原尺寸，因此新拍的照片回放时即为裁切后的画面。2.0x 的预览会稍软。实机日志显示，只拍 RAW 时预览已裁切。此前的测试版中，RAW+JPEG 照片的预览没有裁切，现已修改，RAW+JPEG 和只拍 JPEG 均尚未经过实机验证。
   - 放大查看 NEF 时，相机改用内嵌的全尺寸 JPEG，仍显示未裁切的整个画面。JPEG 文件放大后显示裁切后的照片。
   - 回放中的对焦点标记仍按整个画面定位，可能对不上裁切后的画面。
-  - 图像尺寸为 M 或 S 的照片，以及此前拍摄的照片，预览保持不变。8 张和 32 张像素变化系列的预览会裁切，但其 NEF 不带裁切框。
+  - 保存 JPEG 时，预览以 JPEG 的图像尺寸为准：为 M 或 S 时预览显示整个画面，即使同时保存的 NEF 为 L。更改 JPEG 尺寸后的头一两张照片，预览可能仍不对应。此前拍摄的照片，预览保持不变。8 张和 32 张像素变化系列的预览会裁切，但其 NEF 不带裁切框。
 - DX 的 RAW 尺寸没有公开样片可核对。如果尺寸与预期不符，NEF 将不写入裁切框，照片本身不受影响。
 
 菜单中的倍率保存在 `TELECONV.CFG`，按键分配保存在 `TELEKEYS.CFG`，最近用按键选择的倍率保存在 `TELELAST.CFG`。
@@ -84,16 +84,30 @@ About half a second after the last press, the factor is written to `TELELAST.CFG
 - Focus points and metering still cover the whole image area. With live view enlarged, points outside the recorded area cannot be seen, so choose one inside the picture. Touch AF and the touch shutter do not follow the enlarged picture yet and focus somewhere else. Choose the focus point with the sub-selector or the multi selector.
 - While it is on, it replaces the [Viewfinder area](viewfinder-area.md#english) shape, which returns when you turn it off.
 - In-camera pixel shift merges use the full image size, and NEFs from 8- and 32-shot series carry no crop.
-- **Camera playback** (not tested on a camera yet): the full screen and thumbnail views show small previews stored in the photo. While the camera makes them, the teleconverter enlarges the part it keeps to the size of the preview. New photos therefore play back cropped, including a NEF from a RAW-only shot. Previews at 2.0x look slightly soft.
+- **Camera playback:** the full screen and thumbnail views show small previews stored in the photo. While the camera makes them, the teleconverter enlarges the part it keeps to the size of the preview, so new photos play back cropped. Previews at 2.0x look slightly soft. A camera log shows that the previews of RAW-only photos were cropped while the camera encoded them. In the earlier test build, the previews of RAW+JPEG photos were not cropped. That has been changed, but neither RAW+JPEG nor JPEG-only photos have been tested on a camera since.
   - Zooming in on a NEF switches to its full-size embedded JPEG, which still shows the whole, uncropped picture. A JPEG file zooms in to the cropped photo.
   - Focus point marks in playback still refer to the whole picture and may not match the cropped one.
-  - Previews do not change for photos at image size M or S, or for photos taken earlier. Previews from 8- and 32-shot pixel shift series are cropped, although those NEFs carry no crop.
+  - When a JPEG is saved, the previews follow its image size. At M or S they show the whole picture, even if the NEF saved with it is Large. The first one or two photos after a change of the JPEG size may still have previews that do not match. Photos taken earlier keep their previews. Previews from 8- and 32-shot pixel shift series are cropped, although those NEFs carry no crop.
 - No public DX sample was available to confirm the DX RAW dimensions. If they differ from what is expected, the NEF is saved without the crop tag, and the picture itself is unaffected.
 
 The factor from the menu is saved in `TELECONV.CFG`, the button assignments in `TELEKEYS.CFG`, and the last factor chosen with a button in `TELELAST.CFG`.
 
 ## Tests
 
-`tests/live_zoom/run_live_zoom.py` runs the enlarged live view on simulated displays. The main one behaves like the display in a camera log. The others drop or delay pictures in different ways, because the log does not show how the camera does it. By the log, the viewfinder must have used the display registers of the rear screen. `--split` gives each display its own. The camera runs its GUI task only every 100 to 250 ms, so some cases do the same. `--matrix` checks all rules and `--random 1` runs random sessions. `--changes` looks at every refresh while the enlarged view ends or changes: the cropped frame must never show in its own small size. One rule is left out of that, because the log contradicts it. `tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, the factor after standby with a simulated card, the live view frame, and full redraws of the controls. `tests/test_preview_crop.py` runs the crop of the playback previews for both processors, with made-up pictures and a stand-in for the camera's encoder. `tools/make_teleconverter_icons.py --check` compares the icons with their drawings. The tests need clang, lld, and `pip install unicorn numpy`.
+`tests/live_zoom/run_live_zoom.py` runs the enlarged live view on simulated displays. The main one behaves like the display in a camera log. The others drop or delay pictures in different ways, because the log does not show how the camera does it. By the log, the viewfinder must have used the display registers of the rear screen. `--split` gives each display its own. The camera runs its GUI task only every 100 to 250 ms, so some cases do the same. `--matrix` checks all rules and `--random 1` runs random sessions. `--changes` looks at every refresh while the enlarged view ends or changes: the cropped frame must never show in its own small size. One rule is left out of that, because the log contradicts it. `tests/test_digital_teleconverter.py` runs the compiled ARM code in Unicorn: crop windows, the JPEG encoder request, the RAW crop tag, button toggles, the factor after standby with a simulated card, the live view frame, and full redraws of the controls. `tests/test_preview_crop.py` runs the crop of the playback previews for both processors, with made-up pictures and stand-ins for the camera's encoders. It takes photos with the JPEG made before or after the previews, because the order in the camera is not known. `tools/make_teleconverter_icons.py --check` compares the icons with their drawings. The tests need clang, lld, and `pip install unicorn numpy`.
 
-The exported camera log has a `preview_crop` section with the last photo of each processor (`main_`, `companion_`). `result` is 1 if its previews were cropped, 2 to 4 if the photo, its size, or its previews were not as expected, 5 if memory was short, and 6 if another photo was in work. `picture` and `size_` hold the height in the upper and the width in the lower 16 bits. `ms` is the time the crop added.
+The exported camera log has a `preview_crop` section with the photos of each processor (`main_`, `companion_`), counted while the teleconverter was on. The first lines describe the last photo. `result` is 1 if its previews were cropped, 2 to 4 if the photo, its size, or its previews were not as expected, 5 if memory was short, 6 if another photo was in work, 7 if nothing is cropped at its image area, and 8 if its RAW gets no crop and no JPEG is known. `total_1` to `total_8` count the photos with each result. `picture` and `size_` hold the height in the upper and the width in the lower 16 bits. `ms` is the time the crop added.
+
+`step` lists the last eight calls of each processor in the order they began, as eight hexadecimal numbers. A call is either the main JPEG of a photo or its previews.
+
+| Number | Content |
+| --- | --- |
+| 1 | Digits 1 to 4: duration in ms. Digit 5: 1 main JPEG, 2 previews of a photo without a JPEG, 3 previews of a photo with one. Digit 6, previews only: 0 size not known, 1 from the JPEG of the same photo, 2 from the main picture, 3 from the last JPEG with the same settings. Digits 7 and 8: `result`. For a main JPEG, 1 means that the file has the cropped size, 3 that it was saved whole, and 2 that the request was not as expected. |
+| 2 | Start in ms, on the clock of that processor |
+| 3, 4 | Addresses of the photo's context and settings |
+| 5 | Time of the photo: second, minute, and hour in the last six digits |
+| 6 | Word at settings +0x2858, probably the exposure number |
+| 7 | Address of the main picture description, 0 if there is none |
+| 8 | Size of the main picture, 0 if it is not known |
+
+`format` holds the 32 bytes at settings +0x200 and is printed again only when they change. The image area is in the last two digits of the first number. To find the quality and size settings, compare photos taken with different ones.

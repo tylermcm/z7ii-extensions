@@ -8,6 +8,7 @@
 #include "slave_peer.h"
 #ifdef Z72_PHOTO_XPAN
 #include "../photo_xpan/jpeg_crop.h"
+#include "../photo_xpan/preview_crop.h"
 #include "../photo_xpan/xpan.h"
 #endif
 #ifdef Z72_DATE_STAMP
@@ -192,6 +193,21 @@ static void master_grain(const struct luma_surface *s,struct film_grain grain,u3
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
+#ifdef Z72_PHOTO_XPAN
+static u32 encode_cropped(u32 request,u32 owner,u32 area)
+{
+#ifdef Z72_DATE_STAMP
+    struct stamp_jpeg stamp;
+    stamp.encoder=MAIN_JPEG;
+    stamp.owner=owner;
+    if (z72_stamp_master_snapshot(&stamp.style))
+        return z72_xpan_crop_jpeg(request,z72_stamp_encode,&stamp,0xb1800000u,0xb5f00000u,area);
+#endif
+    (void)owner;
+    return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)MAIN_JPEG,0xb1800000u,0xb5f00000u,area);
+}
+#endif
+
 static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
 {
     u32 packed=full_master_grain_settings();
@@ -227,18 +243,15 @@ static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
     }
 #ifdef Z72_PHOTO_XPAN
     const u32 area=z72_xpan_capture_area();
-#ifdef Z72_DATE_STAMP
-    struct stamp_jpeg stamp;
-    stamp.encoder=MAIN_JPEG;
-    stamp.owner=owner;
-    if (z72_stamp_master_snapshot(&stamp.style))
-        return z72_xpan_crop_jpeg(request,z72_stamp_encode,&stamp,0xb1800000u,0xb5f00000u,area);
-#endif
-    if (area)
-        return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)MAIN_JPEG,0xb1800000u,0xb5f00000u,area);
-#endif
+    /* The previews of the photo need the size of this JPEG. */
+    struct z72_photo_step *step=z72_xpan_jpeg_begin(request,owner,area);
+    const u32 result=encode_cropped(request,owner,area);
+    z72_xpan_jpeg_end(step,request,area);
+    return result;
+#else
     (void)owner;
     return CALL(MAIN_JPEG,u32,u32)(request);
+#endif
 }
 
 /* The native full JPEG action retains its per-photo owner in r4. */

@@ -3,7 +3,8 @@
 
 Run with Python + Unicorn + NumPy and clang/lld on PATH. No firmware bytes:
 camera state is synthetic memory at the documented C 1.70 addresses, and the
-native preview encoder is a Python stand-in that looks at the pictures.
+native encoders are Python stand-ins. The one for the previews looks at the
+pictures.
 """
 from pathlib import Path
 import struct
@@ -11,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 import numpy as np
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import (UC_ARM_REG_CP_REG, UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_SP, UC_CPU_ARM_CORTEX_A15)
 
@@ -24,7 +25,10 @@ FX, WIDE, DX = (8256, 5504), (8256, 4640), (5408, 3600)
 IMAGE_AREA = {FX: 0, WIDE: 4, DX: 1}
 CROPS = {(FX, AREA_14): (5952, 3968), (FX, AREA_20): (4032, 2688), (WIDE, AREA_14): (5952, 3344),
          (WIDE, AREA_20): (4032, 2264), (DX, AREA_14): (3872, 2576), (DX, AREA_20): (2720, 1808)}
-CROPPED, CONTEXT, SIZE, PLANES, MEMORY, BUSY = range(1, 7)
+MEDIUM = (6192, 4128)  # a JPEG of size M in FX
+CROPPED, CONTEXT, SIZE, PLANES, MEMORY, BUSY, NO_AREA, NO_TAG = range(1, 9)
+UNKNOWN, OWN_JPEG, PICTURE, LIKE_JPEG = range(4)  # where the size came from
+JPEG_STEP, RAW_PREVIEWS, JPEG_PREVIEWS, STEPS = 1, 2, 3, 8
 # The pictures inside a NEF of size L: a 1620 x 1080 and a 640 x 424 JPEG, and a
 # 160 x 120 thumbnail with 7 black rows above and below the picture.
 SIZES = ((1620, 1080), (640, 424), (160, 120))
@@ -39,6 +43,9 @@ static int stamp(struct stamp_style *out) { *out=style; return style.enabled; }
 struct z72_preview_status status;
 uint32_t z72_xpan_slave_crop_area(void);
 uint32_t z72_xpan_slave_crop_area(void) { return area; }
+void __aeabi_memcpy4(void *to,const void *from,uint32_t bytes);
+void __aeabi_memcpy4(void *to,const void *from,uint32_t bytes)
+{ for (uint32_t i=0;i<bytes/4u;++i) ((volatile uint32_t *)to)[i]=((const uint32_t *)from)[i]; }
 struct z72_preview_status *z72_xpan_slave_preview_status(void) { return &status; }
 int z72_stamp_slave_snapshot(struct stamp_style *out) { return stamp(out); }
 #else
@@ -47,17 +54,28 @@ struct z72_diagnostic_log;
 uint32_t z72_xpan_capture_area(void);
 uint32_t z72_xpan_capture_area(void) { return area; }
 int z72_stamp_master_snapshot(struct stamp_style *out) { return stamp(out); }
-struct z72_preview_status peer_status; uint32_t peer_known,hook,logged,log_text[64][8];
+struct z72_preview_status peer_status; uint32_t peer_known,hook,logged; char log_text[8192];
 int full_xpan_preview_status(struct z72_preview_status *out);
-int full_xpan_preview_status(struct z72_preview_status *out) { *out=peer_status; return (int)peer_known; }
-void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,uint32_t value);
-void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,uint32_t value)
+int full_xpan_preview_status(struct z72_preview_status *out)
 {
-    (void)log;
-    char *to=(char *)log_text[logged];
-    while (*key) *to++=*key++;
-    log_text[logged++][7]=value;
+    for (uint32_t i=0;i<sizeof(*out)/4u;++i) ((volatile uint32_t *)out)[i]=((uint32_t *)&peer_status)[i];
+    return (int)peer_known;
 }
+static void add(const char *text) { while (*text) log_text[logged++]=*text++; }
+void z72_diagnostics_text(struct z72_diagnostic_log *log,const char *key,const char *value);
+void z72_diagnostics_text(struct z72_diagnostic_log *log,const char *key,const char *value)
+{ (void)log; add(key); add("="); add(value); add("\r\n"); }
+void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,uint32_t value);
+__attribute__((target("hwdiv"))) void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,uint32_t value)
+{
+    char text[11],*digit=text+10;
+    *digit=0;
+    do *--digit=(char)('0'+value%10u); while (value/=10u);
+    z72_diagnostics_text(log,key,digit);
+}
+uint32_t full_master_grain_settings(void) { return grain_settings; }
+enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *site,z72_u32 target)
+{ (void)site; (void)target; return Z72_INLINE_READY; }
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *site,z72_u32 target)
 { (void)site; hook=target; return Z72_INLINE_READY; }
 #endif
@@ -67,12 +85,12 @@ enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *si
 class Processor:
     """One processor: its compiled module, addresses and memory."""
 
-    def __init__(self, name, *defines, cpu, start, table, planes, memory, contexts, native, saves_jpeg, copy, pools, alloc, free,
-                 room, clock=None, slots=()):
+    def __init__(self, name, *defines, cpu, jpeg, jpeg_source, encoder, start, table, planes, memory, contexts, native,
+                 saves_jpeg, copy, pools, alloc, free, room, clock=None, slots=()):
         self.name, self.defines, self.cpu, self.start, self.table = name, defines, cpu, start, table
         self.planes, self.memory, self.contexts, self.native, self.saves_jpeg = planes, memory, contexts, native, saves_jpeg
         self.copy, self.pools, self.alloc, self.free, self.room, self.clock = copy, pools, alloc, free, room, clock
-        self.slots = slots
+        self.jpeg, self.jpeg_source, self.encoder, self.slots = jpeg, jpeg_source, encoder, slots
 
     def build(self):
         flags = ['--target=arm-none-eabi', '-mcpu=' + self.cpu, '-mthumb', '-mfloat-abi=soft', '-Os', '-ffreestanding',
@@ -85,7 +103,7 @@ class Processor:
             Path(folder, 'feature_registry.h').write_text('enum { Z72_FEATURE_COUNT=1 };\n')
             objects = []
             for source in (stubs, plugins / 'photo_xpan/preview_crop.c', plugins / 'date_stamp/preview.c',
-                           plugins / 'date_stamp/render.c'):
+                           plugins / 'date_stamp/render.c', plugins / self.jpeg_source):
                 objects.append(str(Path(folder, source.stem + '.o')))
                 subprocess.run(['clang', *flags, '-I' + folder, '-iquote', str(ROOT / 'extensions/tools'), '-c', str(source),
                                 '-o', objects[-1]], check=True)
@@ -103,15 +121,19 @@ class Processor:
             if s[1] == 2:
                 names = data[sections[s[6]][4]:]
                 for at in range(s[4], s[4] + s[5], 16):
-                    name, value = struct.unpack_from('<II', data, at)
-                    self.symbols[names[name:names.index(b'\0', name)].decode()] = value
+                    name, value, _, info = struct.unpack_from('<IIIB', data, at)
+                    name = names[name:names.index(b'\0', name)].decode()
+                    if info >> 4 or name not in self.symbols:  # private names can repeat: preview_crop.c comes first
+                        self.symbols[name] = value
 
 
-MAIN = Processor('main', cpu='cortex-a9', start='z72_stamp_master_preview_install', table=0xb2b74000, planes=0xb6000000,
+MAIN = Processor('main', cpu='cortex-a9', jpeg='master_jpeg', jpeg_source='live_lut/master_grain.c', encoder=0x102b3362,
+                 start='z72_stamp_master_preview_install', table=0xb2b74000, planes=0xb6000000,
                  memory=(0xb1000000, 0x6000000),
                  contexts=0xb2a00000, native=0x102c807a, saves_jpeg=0x103ad5c0, copy=0x10360fac, pools=0xb1f7cbac,
                  alloc=0x1034fe30, free=0x1034fe7e, room=0x10104788, clock=0x1062e59c)
-COMPANION = Processor('companion', 'Z72_STAMP_SLAVE', cpu='cortex-a7', start='z72_stamp_slave_preview_install',
+COMPANION = Processor('companion', 'Z72_STAMP_SLAVE', 'Z72_SUBJECT_AF_SLAVE', cpu='cortex-a7', jpeg='encode_image',
+                      jpeg_source='photo_xpan/jpeg_slave.c', encoder=0x1011600e, start='z72_stamp_slave_preview_install',
                       table=0xc18e4000, planes=0xc8000000, memory=(0xc1000000, 0x8000000), contexts=0xc2000000, native=0x1012e28e, saves_jpeg=0x10135ac0,
                       copy=0x101675b8, pools=0xc167b6b8, room=0x100361ec, alloc=0x10069db8, free=0x10069e06,
                       slots=((0xc1931dc4, 0x1012ec85), (0xc1933fc0, 0x1012e2c9)))
@@ -196,7 +218,9 @@ class Photo:
         self.heap = HEAP + 4  # it promises only word alignment
         self.free_memory = [(0, 0x1000000, 0x1000000)] * 2  # tasks waiting, all bytes, largest block
         self.asked, self.blocks, self.freed, self.clock, self.result, self.encoded = [], [], [], 100, 0x1234, []
-        self.natives = {processor.native: self.encode, processor.saves_jpeg: self.saves, processor.copy: self.copy,
+        self.jpegs, self.jpeg_done = [], 1
+        self.natives = {processor.native: self.encode, processor.encoder: self.encode_jpeg,
+                        processor.saves_jpeg: self.saves, processor.copy: self.copy,
                         processor.alloc: self.alloc, processor.free: self.free, processor.room: self.room}
         if processor.clock:
             self.natives[processor.clock] = self.tick
@@ -247,6 +271,14 @@ class Photo:
         self.clock += 700
         return self.result
 
+    def encode_jpeg(self, request, *_):
+        """The size to encode, and what the hook has already noted for the previews."""
+        size = struct.unpack('<HH', self.uc.mem_read(self.peek(request)[0] + 10, 4))
+        self.jpegs.append((size, self.steps()[-1] if 'z72_xpan_jpeg_begin' in self.p.symbols and self.steps() else None))
+        self.poke(self.peek(request + 44)[0], self.jpeg_done)
+        self.clock += 300
+        return self.jpeg_done
+
     def saves(self, settings, *_):
         assert settings == self.settings + 0x200
         return self.jpeg
@@ -292,9 +324,61 @@ class Photo:
         self.returned = self.call(self.entry, self.request)
         return self
 
+    # The main JPEG and the previews of photos that follow each other
+    def expose(self, time=0, jpeg=True, quality=1, place=0):
+        """The settings of the next photo. The camera uses a few addresses again and again."""
+        self.jpeg = jpeg
+        self.request, self.owner, self.settings = (self.p.contexts + place * 0x10000 + n for n in (0, 0x1000, 0x2000))
+        self.poke(self.request + 12, self.owner)
+        self.poke(self.owner + 0x418, self.set_)
+        self.poke(self.owner + 0x4f4, self.settings)
+        self.poke(self.owner + 0x408, 0)  # as in the camera log: no main picture when a JPEG is saved
+        self.uc.mem_write(self.settings + 0x210, bytes([quality]))
+        self.uc.mem_write(self.settings + 0x2864, struct.pack('<H5B', 2026, 12, 26, 13, 14 + time // 60, time % 60))
+        return self
+
+    def main_jpeg(self, size, special=0):
+        """One call of the main JPEG hook. Returns the size in the file."""
+        at = self.p.contexts + 0x40000
+        self.descriptor(at + 0x100, *size, size[0] + 63 & ~63, self.p.planes, self.p.planes + 0x3000000)
+        self.uc.mem_write(at + 0x200, struct.pack('<HHHHII', 0, *size, 0, 0, 0x1000))
+        self.poke(at + 0x300, 0)
+        request = (at + 0x100, at + 0x200, 0, 0, 0, 0, 0, 0, 0, 0, special, at + 0x300)
+        self.poke(at, *request)
+        assert self.call(self.p.jpeg, at, self.owner) == self.jpeg_done
+        assert self.peek(at, 12) == request  # the camera gets its request back as it was
+        return struct.unpack('<HH', self.uc.mem_read(at + 0x202, 4))
+
+    def shoot(self, order, size=FX, **exposure):
+        """One photo in either order. Returns whether the previews were cropped."""
+        self.expose(**exposure)
+        for step in order:
+            if step == 'jpeg':
+                self.main_jpeg(size)
+            else:
+                self.take()
+        return self.status()['result'] == CROPPED
+
     def status(self):
         names = ('photos', 'cropped', 'result', 'area', 'settings', 'picture', 'size0', 'size1', 'size2', 'ms')
         return dict(zip(names, self.peek(self.p.symbols['local' if self.p is MAIN else 'status'], 10)))
+
+    def totals(self):
+        """How many photos had each result."""
+        counts = self.peek(self.p.symbols['local' if self.p is MAIN else 'status'] + 40, 9)
+        return {result: count for result, count in enumerate(counts) if count}
+
+    def steps(self):
+        """The last calls of both hooks, oldest first."""
+        at = self.p.symbols['local' if self.p is MAIN else 'status'] + 76
+        count = self.peek(at)[0]
+        names = ('time', 'context', 'settings', 'taken', 'shot', 'picture', 'size')
+        found = []
+        for i in range(max(0, count - STEPS), count):
+            what, *words = self.peek(at + 4 + 64 * (i % STEPS), 16)
+            found.append(dict(zip(names, words), result=what & 255, source=what >> 8 & 15, kind=what >> 12 & 15,
+                              ms=what >> 16, format=tuple(words[7:])))
+        return found
 
 
 class Previews:
@@ -411,20 +495,156 @@ class Previews:
     def test_files_that_are_not_cropped_keep_their_previews(self):
         def area_1_1(photo): photo.uc.mem_write(photo.settings + 0x200, b'\x08')
         def no_tag(photo): photo.uc.mem_write(photo.settings + 0x222, b'\x01')
-        def no_picture(photo): photo.poke(photo.owner + 0x408, 0)
-        for options, change in (({'main_size': (6192, 4128)}, None), ({'main_size': (6192, 4128), 'jpeg': True}, None),
-                                ({}, area_1_1), ({}, no_tag), ({'jpeg': True}, no_picture)):
+        for options, change, result in (({'main_size': MEDIUM}, None, SIZE), ({'main_size': MEDIUM, 'jpeg': True}, None, SIZE),
+                                        ({}, area_1_1, NO_AREA), ({}, no_tag, NO_TAG)):
             photo = self.photo(sizes=((160, 120),), **options)
             if change:
                 change(photo)
             self.assertUntouched(photo.take())
-            self.assertEqual((photo.asked, photo.status()['result']), ([], SIZE))
+            self.assertEqual((photo.asked, photo.status()['result'], photo.totals()), ([], result, {result: 1}))
 
     def test_raw_only_photo_without_its_main_picture(self):
         photo = self.photo(sizes=((640, 424), (160, 120)))
         photo.poke(photo.owner + 0x408, 0)
         self.assertCropped(photo.take(), FX, AREA_14)
         self.assertEqual(photo.status()['picture'], 0)
+
+    def test_raw_and_jpeg_in_both_orders(self):
+        """The camera log has no main picture description for such a photo."""
+        for order in (('jpeg', 'previews'), ('previews', 'jpeg')):
+            for source, area in ((FX, AREA_14), (FX, AREA_20), (WIDE, AREA_20), (DX, AREA_14)):
+                with self.subTest(order=order, source=source, area=area):
+                    photo = self.photo(source=source, area=area).expose()
+                    for step in order:
+                        if step == 'jpeg':
+                            self.assertEqual(photo.main_jpeg(source), CROPS[source, area])
+                        else:
+                            photo.take()
+                    self.assertEqual([size for size, _ in photo.jpegs], [CROPS[source, area]])
+                    self.assertCropped(photo, source, area)
+                    self.assertEqual(photo.status()['picture'], 0)
+
+    def test_previews_follow_the_jpeg_of_the_photo(self):
+        """Its size changes from photo to photo. The settings that are compared show that, or not."""
+        for quality in ((1, 1, 1, 1), (1, 2, 1, 3)):
+            photo = self.photo(sizes=((160, 120),))
+            for time, size in enumerate((FX, MEDIUM, FX, (4128, 2752))):
+                photo.encoded.clear()
+                self.assertEqual(photo.shoot(('jpeg', 'previews'), size, time=time, quality=quality[time]), size == FX)
+                self.assertEqual(photo.steps()[-1]['source'], OWN_JPEG)
+                if size == FX:
+                    self.assertCropped(photo, FX, AREA_14)
+                else:
+                    self.assertUntouched(photo)
+
+    def test_previews_first_and_another_size(self):
+        """The last JPEG with the same settings tells it. Before there is one, do what fits a RAW."""
+        order = ('previews', 'jpeg')
+        photo = self.photo(sizes=((160, 120),))
+        self.assertEqual([photo.shoot(order, MEDIUM, time=t) for t in range(3)], [True, False, False])
+        self.assertEqual([s['source'] for s in photo.steps() if s['kind'] == JPEG_PREVIEWS], [UNKNOWN, LIKE_JPEG, LIKE_JPEG])
+        # A setting that differs says nothing about this photo.
+        self.assertTrue(photo.shoot(order, FX, time=4, quality=9))
+        # If the size is kept elsewhere, only the first photo after a change can be wrong.
+        self.assertEqual([photo.shoot(order, FX, time=t) for t in (5, 6, 7)], [False, True, True])
+
+    def test_a_jpeg_of_an_older_photo_at_the_same_address(self):
+        """In the camera log, several photos have the same settings address."""
+        photo = self.photo(sizes=((160, 120),))
+        photo.shoot(('jpeg', 'previews'), MEDIUM, time=1)
+        self.assertTrue(photo.shoot(('previews',), time=2, quality=2))  # larger again, previews first
+        photo.shoot(('jpeg',), MEDIUM, time=3)
+        self.assertTrue(photo.shoot(('previews',), time=4, jpeg=False))  # RAW only
+        self.assertTrue(photo.shoot(('previews',), time=3, jpeg=False))  # also within one second
+        self.assertEqual([s['source'] for s in photo.steps() if s['kind'] == RAW_PREVIEWS], [UNKNOWN] * 2)
+
+    def test_photos_in_the_buffer_keep_their_own_size(self):
+        """The size setting changed while older photos wait for their previews."""
+        photo = self.photo(sizes=((160, 120),))
+        photos = [(FX, 0), (MEDIUM, 1), (FX, 2)]
+        for size, place in photos:
+            photo.shoot(('jpeg',), size, place=place, time=place // 2)
+        self.assertEqual([photo.shoot(('previews',), place=p, time=p // 2) for _, p in photos], [True, False, True])
+        self.assertEqual([s['source'] for s in photo.steps()[-3:]], [OWN_JPEG] * 3)
+
+    def test_the_raw_tag_does_not_matter_for_a_known_jpeg(self):
+        photo = self.photo(sizes=((160, 120),)).expose()
+        photo.uc.mem_write(photo.settings + 0x222, b'\x01')
+        self.assertUntouched(photo.take())
+        self.assertEqual(photo.status()['result'], NO_TAG)
+        photo.encoded.clear()
+        self.assertEqual(photo.main_jpeg(FX), CROPS[FX, AREA_14])
+        self.assertCropped(photo.take(), FX, AREA_14)
+
+    def test_a_main_picture_that_is_still_described(self):
+        for size in (FX, MEDIUM):
+            photo = self.photo(sizes=((160, 120),), main_size=size, jpeg=True).take()
+            self.assertEqual((photo.status()['result'] == CROPPED, photo.steps()[-1]['source']), (size == FX, PICTURE))
+
+    def test_unusual_jpeg_requests_say_nothing(self):
+        """They are encoded as they are, and the previews do what fits a RAW."""
+        photo = self.photo(sizes=((160, 120),)).expose()
+        self.assertEqual(photo.main_jpeg(MEDIUM, special=1), MEDIUM)
+        photo.take()
+        self.assertCropped(photo, FX, AREA_14)
+        jpeg, previews = photo.steps()
+        self.assertEqual((jpeg['size'], jpeg['result'], previews['source']), (0, CONTEXT, UNKNOWN))
+        photo = self.photo(sizes=((160, 120),)).expose()
+        photo.owner = 0x1000  # no context that can be read
+        self.assertEqual(photo.main_jpeg(FX), CROPS[FX, AREA_14])
+        self.assertEqual([(s['context'], s['settings'], s['result']) for s in photo.steps()], [(0x1000, 0, CROPPED)])
+
+    def test_jpeg_without_the_teleconverter_is_not_noted(self):
+        for area, size in ((0, FX), (AREA_WIDE, (8256, 4640))):
+            photo = self.photo(area=area, sizes=((160, 120),)).expose()
+            self.assertEqual((photo.main_jpeg(FX), photo.steps()), (size, []))
+
+    def test_steps(self):
+        photo = self.photo(sizes=((160, 120),)).expose(time=3)
+        photo.poke(photo.owner + 0x408, photo.main)
+        photo.poke(photo.settings + 0x2858, 4711)
+        photo.main_jpeg(FX)
+        during = photo.jpegs[0][1]  # another core may ask for the size while the JPEG is encoded
+        self.assertEqual((during['kind'], during['size'], during['result']), (JPEG_STEP, 8256 | 5504 << 16, 0))
+        photo.poke(photo.owner + 0x408, 0)
+        photo.take()
+        jpeg, previews = photo.steps()
+        for step in (jpeg, previews):
+            self.assertEqual((step['context'], step['settings'], step['taken'] & 0xffffff, step['shot'], step['result']),
+                             (photo.owner, photo.settings, 13 | 14 << 8 | 3 << 16, 4711, CROPPED))
+            self.assertEqual((step['format'][0], step['format'][4]), (IMAGE_AREA[FX], 1))
+        self.assertEqual((jpeg['kind'], jpeg['picture'], jpeg['size']), (JPEG_STEP, photo.main, 8256 | 5504 << 16))
+        self.assertEqual((previews['kind'], previews['source'], previews['picture'], previews['size']),
+                         (JPEG_PREVIEWS, OWN_JPEG, 0, 0))
+        self.assertGreaterEqual(previews['time'], jpeg['time'] + jpeg['ms'])
+        if self.processor is MAIN:
+            self.assertTrue(300 <= jpeg['ms'] < 320 and 700 <= previews['ms'] < 800)
+        # A JPEG that failed is not called cropped, and the last calls are kept.
+        photo.jpeg_done = 0
+        self.assertEqual(photo.main_jpeg(FX), FX)
+        self.assertEqual(photo.steps()[-1]['result'], SIZE)
+        photo.jpeg_done = 1
+        for time in range(10, 20):
+            photo.shoot(('jpeg', 'previews'), MEDIUM, time=time)
+        self.assertEqual([s['taken'] >> 16 & 255 for s in photo.steps()], [16, 16, 17, 17, 18, 18, 19, 19])
+        self.assertEqual([s['kind'] for s in photo.steps()], [JPEG_STEP, JPEG_PREVIEWS] * 4)
+        self.assertEqual((photo.totals(), photo.status()['photos']), ({CROPPED: 1, SIZE: 10}, 11))
+
+    def test_other_photos_while_the_previews_wait(self):
+        """Their calls take over the step of this one. It must still crop its own previews."""
+        photo = self.photo(sizes=((160, 120),)).expose(place=1, quality=2)
+        photo.main_jpeg(MEDIUM)
+        photo.expose(place=0)
+        steps = self.processor.symbols['local' if self.processor is MAIN else 'status'] + 80
+
+        def others(uc, access, address, size, value, user):  # it has its step, and now takes the lock
+            if value:
+                own = bytes(uc.mem_read(steps, 64))
+                uc.mem_write(steps, own * STEPS)
+        photo.uc.hook_add(UC_HOOK_MEM_WRITE, others, begin=self.processor.symbols['busy'], end=self.processor.symbols['busy'] + 3)
+        photo.take()
+        self.assertEqual(photo.steps()[-1]['context'], photo.p.contexts + 0x11000)
+        self.assertCropped(photo, FX, AREA_14)
 
     def test_only_previews_that_are_ready(self):
         photo = self.photo(ready=(0, 1, 2))
@@ -534,18 +754,36 @@ class MainProcessor(Previews, unittest.TestCase):
 
         def text():
             photo.poke(MAIN.symbols['logged'], 0)
-            photo.uc.mem_write(MAIN.symbols['log_text'], bytes(64 * 32))
             photo.call(collect & ~1, 0)
-            lines = [bytes(photo.uc.mem_read(MAIN.symbols['log_text'] + 32 * i, 32)) for i in range(photo.word('logged'))]
-            return {line[:28].rstrip(b'\0').decode(): struct.unpack('<I', line[28:])[0] for line in lines}
-        log = text()
-        self.assertEqual((len(log), log['main_photos'], log['main_cropped'], log['main_size_0']), (10, 1, 1, 160 | 120 << 16))
+            data = bytes(photo.uc.mem_read(MAIN.symbols['log_text'], photo.word('logged'))).decode()
+            return data, [line.split('=') for line in data.split('\r\n')[:-1]]
+        _, lines = text()
+        log = {key: int(value) for key, value in lines[:-2]}
+        self.assertEqual((len(log), log['main_photos'], log['main_cropped'], log['main_size_0']), (11, 1, 1, 160 | 120 << 16))
+        self.assertEqual(log['main_total_1'], 1)
         self.assertGreater(log['main_ms'], 0)
         self.assertLess(log['main_ms'], 700)  # without the encoder
+        (first, form), (second, step) = lines[-2:]
+        self.assertEqual((first, form.split()), ('main_format', ['00000000'] * 8))
+        self.assertEqual((second, step.split()[0][4:], step.split()[2:4]),
+                         ('main_step', '2201', [f'{photo.owner:08x}', f'{photo.settings:08x}']))
+        # The settings are printed again only when they change.
+        for time in range(12):
+            photo.shoot(('jpeg', 'previews'), time=time, quality=1 + time // 10)
+        _, lines = text()
+        self.assertEqual([key for key, _ in lines if key[5:] in ('step', 'format')],
+                         ['main_format'] + ['main_step'] * 4 + ['main_format'] + ['main_step'] * 4)
+        # The companion, and the longest section there can be: the log is lost if it gets too long.
         photo.poke(MAIN.symbols['peer_known'], 1)
-        photo.poke(MAIN.symbols['peer_status'], *range(50, 60))
-        log = text()
-        self.assertEqual((len(log), log['companion_photos'], log['companion_ms']), (20, 50, 59))
+        words = [0xffffffff] * 10 + [0xffffffff] * 9 + [0xffffffff]
+        for n in range(8):
+            words += [0xffffffff] * 8 + [n] * 8
+        photo.poke(MAIN.symbols['peer_status'], *words)
+        photo.poke(MAIN.symbols['local'], *words)
+        data, lines = text()
+        self.assertEqual(sum(key == 'companion_step' for key, _ in lines), 8)
+        self.assertEqual(lines[-1], ['companion_step', ' '.join(['ffffffff'] * 8)])
+        self.assertLess(len(data), 4096)
 
 
 class Companion(Previews, unittest.TestCase):
@@ -564,10 +802,15 @@ class Companion(Previews, unittest.TestCase):
         photo.uc.hook_add(UC_HOOK_CODE, watch, begin=BASE, end=BASE + 0x200000)
         photo.take()
         self.assertEqual(photo.status()['result'], CROPPED)
-        for address in range(status, status + 40, 4):
-            line = address & ~31
-            self.assertIn(line, cleaned)
-            self.assertEqual(cleaned[line][address - line:address - line + 4], photo.uc.mem_read(address, 4))
+        def assertPublished():
+            for address in range(status, status + 80 + 64 * STEPS, 4):
+                line = address & ~31
+                self.assertIn(line, cleaned)
+                self.assertEqual(cleaned[line][address - line:address - line + 4], photo.uc.mem_read(address, 4))
+        assertPublished()
+        cleaned.clear()
+        photo.expose().main_jpeg(FX)
+        assertPublished()
 
 
 if __name__ == '__main__':
