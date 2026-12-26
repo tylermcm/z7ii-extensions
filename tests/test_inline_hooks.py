@@ -37,18 +37,19 @@ class InlineHookTests(unittest.TestCase):
         with self.assertRaisesRegex(inline_hooks.HookConflict, 'overlap'):
             self.check(*units)
 
-    def test_hooks_of_one_array_may_share_an_island(self):
-        self.check(array('a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000), (0x10200200, 0x100ff008)))
+    def test_hooks_of_one_array_with_one_target_may_share_an_island(self):
+        self.check(array('same_target_a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000), (0x10200200, 0x100ff008)))
 
     def test_all_other_overlaps_are_refused(self):
-        a = array('a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000))
-        self.refused(a, array('b', (0x10200200, 0x100ff000), (0x10200300, 0x100ff000)))
-        self.refused(a + array('b', (0x10200200, 0x100ff000), (0x10200300, 0x100ff000)))
+        self.refused(array('a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000)))   # maybe two functions
+        a = array('same_target_a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000))
+        self.refused(a, array('same_target_b', (0x10200200, 0x100ff000), (0x10200300, 0x100ff000)))
+        self.refused(a + array('same_target_b', (0x10200200, 0x100ff000), (0x10200300, 0x100ff000)))
         self.refused(a, single('b', 0x10200200, 0x100ff000))
         self.refused(single('b', 0x10200200, 0x100ff000), a)
         self.refused(single('b', 0x10200200, 0x100ff000) + single('c', 0x10200300, 0x100ff000))
-        self.refused(array('a', (0x10200000, 0x100ff000), (0x10200004, 0x100ff000)))   # sites
-        self.refused(array('a', (0x100ff000, 0x100ff100), (0x10200004, 0x100ff000)))   # island on a site
+        self.refused(array('same_target_a', (0x10200000, 0x100ff000), (0x10200004, 0x100ff000)))   # sites
+        self.refused(array('same_target_a', (0x100ff000, 0x100ff100), (0x10200004, 0x100ff000)))   # island on a site
 
 
 if __name__ == '__main__':

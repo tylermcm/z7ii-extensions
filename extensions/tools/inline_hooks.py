@@ -12,9 +12,11 @@ class HookConflict(ValueError):
 # LLVM folds address expressions and preserves nested descriptors in arrays.
 SITE = re.compile(r"%struct\.z72_inline_site \{ i32 (-?\d+), i32 -?\d+, i32 -?\d+, i32 (-?\d+) \}")
 LOAD = re.compile(r"\bload (?:atomic )?(?:volatile )?(i\d+|ptr), \S+ inttoptr \(i32 (-?\d+) to ")
-# Hooks in one plain array may share an island if they all call one function. The
+# Hooks in one plain array may share an island if they all call one function. This
+# check cannot see the function, so the array's name has to promise it. The
 # installer refuses the island for any other target.
 ARRAY = re.compile(r"\[\d+ x %struct\.z72_inline_site\] \[")
+SAME_TARGET = "same_target_"
 CODE_START, CODE_END = 0x10000000, 0x10900000
 
 
@@ -27,7 +29,7 @@ def inspect_unit(compiler, source):
             descriptors = SITE.findall(line)
             if not descriptors or len(descriptors) != line.count("%struct.z72_inline_site {"):
                 raise HookConflict(f"{source} ({name}): expected constant z72_inline_site descriptors")
-            shared = bool(ARRAY.search(line))
+            shared = name.startswith(SAME_TARGET) and bool(ARRAY.search(line))
             for site, island in descriptors:
                 hooks.append((int(site), int(island), source, name, shared))
         elif line.startswith("define "):

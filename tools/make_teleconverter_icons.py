@@ -18,11 +18,11 @@ import struct
 import sys
 import zlib
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 HEADER = Path(__file__).resolve().parents[1] / 'extensions/plugins/digital_teleconverter/icons.h'
 FINE = 16  # Drawn this much larger, then averaged.
-WHITE, SHADE = 250, 165  # Ink and backdrop of the other live view icons.
+WHITE, EDGE = 250, 200  # Ink, and the thin dark edge that keeps it readable on a bright picture.
 
 
 class Drawing:
@@ -97,8 +97,8 @@ def cycle(drawing, x, y, radius, stroke, ink):
 
 
 MENU = dict(zip('142 0.TC', (6.5, 12.5, 11.5, 0, 11.5, 3.6, 11.5, 11.5)))
-SMALL = dict(T=9.5, C=9.5)
-LARGE = dict(zip('1420.', (5.5, 11.5, 10.5, 10.5, 3.4)))
+SMALL = dict(T=10.5, C=10.5)
+LARGE = dict(zip('1420.', (5.5, 12, 11, 11, 3.4)))
 
 
 def menu(factor):
@@ -114,17 +114,18 @@ def menu(factor):
 
 
 def status(factor):
-    """36 x 36 picture for live view, on the backdrop of the other status icons."""
-    backdrop, ink = Drawing(36, 36), Drawing(36, 36)
-    backdrop.box(1, 1, 35, 35, 4)
-    text(ink, 'TC', 18, 4, 11, 2.2, SMALL, 2.2)
-    text(ink, factor, 18, 17, 15.5, 2.8, LARGE, 1.7)
-    shade, white = backdrop.pixels(), ink.pixels()
+    """36 x 36 picture for live view: only the text, with an edge like that of the camera's own text beside it."""
+    ink = Drawing(36, 36)
+    text(ink, 'TC', 18, 2.5, 12.5, 2.4, SMALL, 2.6)
+    text(ink, factor, 18, 17.5, 16, 2.9, LARGE, 1.8)
+    # One pixel to every side, softened.
+    edge = ink.image.filter(ImageFilter.MaxFilter(2 * FINE + 1)).filter(ImageFilter.GaussianBlur(FINE * .35))
+    white, dark = ink.pixels(), edge.resize(ink.size, Image.BOX)
     picture = Image.new('RGBA', (36, 36))
     for y in range(36):
         for x in range(36):
-            # Ink over the black backdrop, without a second blend on the camera.
-            cover, alpha = white.getpixel((x, y)) / 255, shade.getpixel((x, y)) / 255 * SHADE / 255
+            # Ink over its black edge, without a second blend on the camera.
+            cover, alpha = white.getpixel((x, y)) / 255, dark.getpixel((x, y)) / 255 * EDGE / 255
             total = cover + alpha * (1 - cover)
             level = round(WHITE * cover / total) if total else 0
             picture.putpixel((x, y), (level, level, level, round(255 * total)))
