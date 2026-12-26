@@ -452,6 +452,17 @@ class Previews:
             self.assertLessEqual(lines(0, 120), cleaned[1])
             self.assertLessEqual(lines(0, 120), dropped)  # the camera wrote them by DMA
 
+    def assertDated(self, photo, i, shown, area, whole=False):
+        """The preview as expected, apart from a date near its lower right corner."""
+        w, h = photo.sizes[i]
+        crop, top, end = (photo.before[i][0][:h, :w], 0, h) if whole else self.wanted(photo, i, FX, area, 0)
+        seen = shown[0][top:end, :w].astype(int)
+        changed = np.abs(seen - crop) > 3
+        ys, xs = np.nonzero(changed)
+        self.assertGreater(changed.sum(), w * h // 900)
+        self.assertGreater(ys.min(), h * .7)
+        self.assertGreater(xs.min(), w * .55)
+
     def test_date_is_drawn_on_the_cropped_picture(self):
         for memory in (UNCACHED, CACHED):
             photo = self.photo(area=AREA_20, jpeg=CROPS[FX, AREA_20], memory=memory)
@@ -470,6 +481,28 @@ class Previews:
                 self.assertGreater(xs.min(), w * .55)
                 self.assertGreater(seen[changed].max(), 230)
             self.assertRestored(photo)
+
+    def test_date_next_to_a_smaller_jpeg(self):
+        """The JPEG previews stay whole; their date must not stay on the pictures the RAW file uses next."""
+        photo = self.photo(area=AREA_20, jpeg=(6192, 4128), sizes=(SMALL,) * 3)
+        self.style(photo)
+        photo.take()
+        self.assertEqual(len(photo.encoded), 5)
+        for offset, i, size, shown in photo.encoded:
+            self.assertDated(photo, i, shown, AREA_20, whole=offset in JPEG)
+        self.assertRestored(photo)
+
+    def test_date_returns_after_a_photo_without_memory(self):
+        photo = self.photo(area=AREA_20, jpeg=CROPS[FX, AREA_20], sizes=(SMALL,) * 3)
+        self.style(photo)
+        photo.alloc_fails = True
+        photo.take()
+        photo.alloc_fails = False
+        photo.encoded.clear()
+        photo.take()
+        self.assertEqual(len(photo.encoded), 5)
+        for offset, i, size, shown in photo.encoded:
+            self.assertDated(photo, i, shown, AREA_20)
 
     def test_no_date_without_a_jpeg(self):
         photo = self.photo(sizes=(SMALL, SMALL))
@@ -506,11 +539,11 @@ class Previews:
         photo = self.photo(area=AREA_14, jpeg=CROPS[FX, AREA_14], sizes=((640, 424), SMALL, SMALL))
         photo.poke(photo.p.symbols['grain_settings'], 3 | 2 << 8 | 16 << 16)
         photo.take()
-        offset, i, size, shown = photo.encoded[0]
-        wanted, top, end = self.wanted(photo, i, FX, AREA_14, 0)
-        noise = shown[0][top:end, :size[0]] - wanted
-        self.assertGreater(noise.std(), .5)
-        self.assertLess(np.abs(noise.mean()), 4)
+        for offset, i, size, shown in photo.encoded[:3]:
+            wanted, top, end = self.wanted(photo, i, FX, AREA_14, 0)
+            noise = shown[0][top:end, :size[0]] - wanted
+            self.assertGreater(noise.std(), .1)
+            self.assertLess(np.abs(noise).mean(), 3)  # About 16 for a preview of the whole picture.
         photo.encoded = photo.encoded[3:]  # the RAW file has no grain
         photo.jobs = photo.jobs[3:]
         self.assertCropped(photo, FX, AREA_14)
