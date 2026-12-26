@@ -9,6 +9,8 @@
 
 画幅与开关分别保存为 `XPANVIEW.CFG` 和 `XPANCROP.CFG`，位于加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/`（exFAT）或 `Z72EXT/`（FAT32）。同一卡上已保存的画幅设置可继续使用。
 
+[数码增距](digital-teleconverter.md)裁切时，会用自己的遮幅暂时取代所选画幅。
+
 ## 实机截图
 
 ### 菜单 / Menus
@@ -45,5 +47,7 @@
 Each submenu opens on the saved selection. Press OK to save and refresh the value. Back and Cancel keep the previous selection. Image crop supports JPEG Large and NEF Large with Nikon FX or 16:9 image area. It requires host firmware `1.70-r5` and matching main and companion modules on the same card.
 
 The framing selection and switch are saved in `XPANVIEW.CFG` and `XPANCROP.CFG` on the card that loaded `Z72APP.BIN`, under `EXTENSIONS/` on exFAT or `Z72EXT/` on FAT32. Existing framing settings on that card carry over.
+
+While the [Digital teleconverter](digital-teleconverter.md#english) is cropping, its frame replaces the selected framing.
 
 See the [camera screenshots](#实机截图).

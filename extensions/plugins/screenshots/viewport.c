@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "screenshots.h"
 #include "display_state.h"
+#include "../digital_teleconverter/live_zoom.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -18,6 +19,21 @@ static int view_span(u32 address,u32 bytes)
         if (entry!=0x14422u && entry!=0x14426u) return 0;
     }
     return 1;
+}
+
+/* The frame is copied before the display enlarges it for the digital
+ * teleconverter. Keep only the part that fills the display then. */
+static __attribute__((target("hwdiv"))) void follow_teleconverter(u32 route,struct shot_frame *info)
+{
+    const struct zoom_plan *zoom=tele_zoom_boxes(route==0 ? (u32)Z72_LCD_OUTPUT : (u32)Z72_EVF_OUTPUT);
+    if (!zoom || zoom->scale<=ZOOM_UNIT || zoom->x>0 || zoom->y>0) return;
+    u32 width=info->width*ZOOM_UNIT/zoom->scale,height=info->height*ZOOM_UNIT/zoom->scale;
+    u32 left=info->width*(u32)-zoom->x/zoom->scale,top=info->height*(u32)-zoom->y/zoom->scale;
+    if (!width || !height || left+width>info->width || top+height>info->height) return;
+    info->left+=left;
+    info->top+=top;
+    info->width=width;
+    info->height=height;
 }
 
 int screenshots_frame_info(u32 route,u32 frame,struct shot_frame *info)
@@ -45,6 +61,7 @@ int screenshots_frame_info(u32 route,u32 frame,struct shot_frame *info)
     if (ybytes+uvbytes>SHOT_LIVE_CAPACITY) return 0;
     if (info->uv<=info->y || info->uv-info->y<ybytes ||
         !view_span(info->y,ybytes) || !view_span(info->uv,uvbytes)) return 0;
+    follow_teleconverter(route,info);
     return 1;
 }
 

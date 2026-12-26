@@ -40,11 +40,10 @@ static u8 *xpan_jpeg_size(const u8 *file)
     u8 *size=*(u8 *const *)(file+0xc);
     if (!ram(size,PREVIEW_SIZE+4)) return 0;
     const u16 *image=(const u16 *)(size+IMAGE_SIZE);
-    static const u16 stock_heights[]={Z72_XPAN_FX_HEIGHT,Z72_XPAN_WIDE_HEIGHT};
-    for (u32 i=0;i<sizeof(stock_heights)/sizeof(*stock_heights);++i) {
-        for (u32 area=1;area<Z72_VIEW_COUNT;++area) {
+    for (u32 i=0;i<Z72_SOURCE_COUNT;++i) {
+        for (u32 area=1;area<Z72_CROP_COUNT;++area) {
             struct z72_aspect_crop window;
-            if (z72_aspect_crop(area,Z72_XPAN_SOURCE_WIDTH,stock_heights[i],&window) &&
+            if (z72_aspect_crop(area,z72_crop_sources[i].width,z72_crop_sources[i].height,&window) &&
                 (window.top || window.left) && image[0]==window.width && image[1]==window.height)
                 return size;
         }

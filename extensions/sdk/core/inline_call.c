@@ -129,21 +129,22 @@ static void write_site(u32 address,u32 value)
     publish(writable,4);
 }
 
-enum inline_kind { CALL, ENTRY, REPLACE };
+enum inline_kind { CALL, VERIFIED_CALL, ENTRY, REPLACE };
 
 static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 target,int install,enum inline_kind kind)
 {
     const u32 site=patch->site,island=patch->island;
     const u32 branch_kind=patch->original&0xd000f800u;
+    const int call=kind==CALL || kind==VERIFIED_CALL;
     const int narrow_prologue=(patch->original&0xff00ff00u)==0x4600b500u;
     if (!(target&1u) || (site&1u) || (island&7u) || !code_table() ||
         !mapped(site) || !mapped(site+7u) || !mapped(island) || !mapped(island+7u) ||
-        (kind==CALL && branch_kind!=0xd000f000u) ||
+        (call && branch_kind!=0xd000f000u) ||
         (kind==ENTRY && (patch->original&0xffffu)!=0xe92du && branch_kind!=0x9000f000u && !narrow_prologue))
         return Z72_INLINE_MISMATCH;
 
     /* The entire checked code cache fits within the signed branch range. */
-    const u32 redirect=branch(site,island,kind==CALL);
+    const u32 redirect=branch(site,island,call);
     const u32 previous=install ? patch->original : redirect;
     const u32 next=install ? redirect : patch->original;
     if (__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) return Z72_INLINE_BUSY;
@@ -153,7 +154,7 @@ static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 tar
     if (park(token)) {
         result=Z72_INLINE_MISMATCH;
         int bridge=same(island,LOAD_PC) && same(island+4u,target);
-        if (same(site,previous) && same(site+4u,patch->continuation) &&
+        if (same(site,previous) && (kind==VERIFIED_CALL || same(site+4u,patch->continuation)) &&
             (bridge || (install && same(island,0) && same(island+4u,0)))) {
             if (!bridge) {
                 WORD(alias(island+4u))=target;
@@ -185,6 +186,11 @@ enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *sit
 enum z72_inline_result z72_inline_call_restore(const struct z72_inline_site *site,u32 target)
 {
     return modify(site,target,0,CALL);
+}
+
+enum z72_inline_result z72_inline_call_install_verified(const struct z72_inline_site *site,u32 target)
+{
+    return modify(site,target,1,VERIFIED_CALL);
 }
 
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *site,u32 target)

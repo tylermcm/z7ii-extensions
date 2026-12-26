@@ -7,6 +7,9 @@
 #ifdef Z72_DATE_STAMP
 #include "../date_stamp/stamp.h"
 #endif
+#ifdef Z72_PHOTO_XPAN
+#include "../photo_xpan/preview_crop.h"
+#endif
 enum {
     FULL_EDGE=256, COLUMN_WORDS=16, DIRECTORY_WORDS=65536*COLUMN_WORDS,
     Y_PATTERNS=4096, C_PATTERNS=16384,
@@ -18,9 +21,9 @@ enum {
 
 enum { LUT_PEER_PROTOCOL=0x4c32375au,
 #ifdef Z72_DATE_STAMP
-       LUT_PEER_VERSION=49, /* Production date stamp channel without trial counters. */
+       LUT_PEER_VERSION=51, /* Date stamp channel, teleconverter crops and their previews. */
 #else
-       LUT_PEER_VERSION=47,
+       LUT_PEER_VERSION=48,
 #endif
        FULL_ROWS=16, FULL_WIDTH=8256, LUT_STRENGTH_MAX=10, LUT_WEIGHT_FULL=256 };
 
@@ -79,6 +82,7 @@ struct lut_peer {
 #ifdef Z72_PHOTO_XPAN
     _Alignas(64) uint32_t xpan_area;
     _Alignas(64) uint32_t xpan_ready;
+    _Alignas(64) struct z72_preview_status previews;
 #endif
 #ifdef Z72_DATE_STAMP
     struct stamp_channel stamp;

@@ -4,7 +4,7 @@
 
 | 菜单 | 随 U 档保存的设置 |
 | --- | --- |
-| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、构图辅助、静音拍摄快门声音、星光视图 |
+| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、构图辅助、静音拍摄快门声音、星光视图、[数码增距](digital-teleconverter.md) |
 | 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate |
 | 设定 | 双击 ISO 快捷切换 |
 
@@ -13,6 +13,8 @@
 原厂「设定菜单 → 重设用户设定」会清除所选档目录下的模块 CFG 和对应的临时文件与备份。其他 U 档和普通档的设置保留。
 
 预拍摄和像素变化拍摄会在当前拍摄结束后恢复设置。RAW 内录、视频慢门和 Open Gate 会等待录制管线可切换。参考图、快门音 WAV 和像素变化拍摄的校准文件仍由各档共享。构图辅助的 f2 按键分配属于全局自定义控制。
+
+用按键选择的[数码增距](digital-teleconverter.md)倍率不会改写任何 U 档的 CFG。它单独保存在顶层设置目录的 `TELELAST.CFG` 中，在待机唤醒或重新开机后恢复。将模式拨盘转到 U 档或从 U 档转出后，恢复该档位保存的倍率。
 
 **实机验证。** 在 Z 7II 上确认预拍摄和 RAW 内录可以随 U 档切换，重设 U1 只清理 U1 的模块 CFG。
 
@@ -28,7 +30,7 @@ Starting with v0.35.0, **Setup Menu → Save user settings** also saves extensio
 
 | Menu | Settings that follow U modes |
 | --- | --- |
-| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), photo highlight display, reacquire after occlusion, enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, composition reference, silent shutter sound, and Starlight view |
+| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), photo highlight display, reacquire after occlusion, enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, composition reference, silent shutter sound, Starlight view, and [Digital teleconverter](digital-teleconverter.md#english) |
 | Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, and Open Gate under frame size |
 | Setup | Double-press ISO shortcut |
 
@@ -37,6 +39,8 @@ Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `
 **Setup Menu → Reset user settings** clears the selected slot’s module CFGs and their temporary and backup files. The other U slots and regular-mode settings are preserved.
 
 Pre-capture and pixel shift wait for the current capture to finish. RAW video, movie slow shutter, and Open Gate wait until the recording pipeline can switch. Reference images, shutter WAVs, and pixel-shift calibration files are shared across modes. The composition-reference f2 button assignment is a global custom control.
+
+A [digital teleconverter](digital-teleconverter.md#english) factor chosen with a button never changes the CFG of a U slot. It is kept in `TELELAST.CFG` in the top-level settings folder and returns after standby or a restart. Turning the dial to or from a U mode restores the factor saved for that position.
 
 **Hardware verified.** A Z 7II test confirmed that pre-capture and RAW video follow U modes, and resetting U1 clears only the U1 module settings.
 

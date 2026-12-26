@@ -19,6 +19,8 @@ Fn1、Fn2、AF-ON、辅助选择器中央、录像键、四个方向按钮和 OK
 
 从 v0.44.0 起，照片 f2 中可单独分配按下动作的 13 个机身按键都支持此动作。原厂按键包括 Fn1、Fn2、AF-ON、副选择器中央和录像键。扩展按键包括删除键、播放键、释放模式键、多重选择器的四个方向键和 OK 键。
 
+「按下」中还可分配「数码增距 1.4x」「数码增距 2.0x」和「数码增距 切换」，按一次即可切换，无需按住。所选倍率在待机唤醒或重新开机后保留。 [数码增距](digital-teleconverter.md)
+
 v0.43.0 在「按下」中新增「方向键（上／下／左／右）」。例如可把 Fn1 分配为「方向键（左）」。在宽区域 AF（L）和自定义 C1／C2 中，这些分配跟随「宽区域主体切换」开关，可移动对焦区域或切换主体。 [多主体识别框与宽区域主体切换](subject-af-multiple-boxes.md)
 
 按键分配保存在实际加载主模块的卡上。方向按钮和 OK 的原厂功能分配使用 `NAVKEYS.CFG`，播放键、释放模式键和删除键的原厂功能分配使用 `FNKEYS.CFG`，播放和释放模式快捷分配使用 `F2KEYS.CFG`。已有分配可以继续使用。
@@ -56,6 +58,8 @@ Starting with v0.43.0, these controls can also be assigned **Toggle focus direct
 Starting with v0.44.0, all 13 body buttons with individual press assignments in photo f2 support this action. The five stock assignments are Fn1, Fn2, AF-ON, sub-selector center, and Movie record. The eight extension assignments are Delete, Playback, Release mode, the four multi-selector directions, and OK.
 
 v0.43.0 adds **Direction key (up/down/left/right)** under **Press**. For example, assign **Direction key (left)** to Fn1. In Wide-area AF (L), C1, and C2, these assignments move the focus area or select a subject according to **Wide-area subject switching**. [Multiple subject detection boxes](subject-af-multiple-boxes.md#english)
+
+**Teleconverter 1.4x**, **Teleconverter 2.0x**, and **Teleconverter cycle** are also available under **Press**. Each acts once per press, without holding. The factor stays on after standby or a restart. [Digital teleconverter](digital-teleconverter.md#english)
 
 Assignments are saved on the card that loaded the module. Native assignments for the multi-selector and OK use `NAVKEYS.CFG`. Native assignments for the playback, release mode, and delete buttons use `FNKEYS.CFG`. Playback and release mode shortcuts use `F2KEYS.CFG`. Existing assignments carry over. [On-camera screenshots](#实机照片)
 

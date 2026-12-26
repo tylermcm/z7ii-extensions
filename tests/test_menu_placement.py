@@ -36,7 +36,8 @@ LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
          'z72_lcd_playback', 'z72_lcd_menus', 'z72_focus_distance',
          'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
          'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
-         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll')  # up to v0.44.0
+         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll',  # up to v0.44.0
+         'z72_digital_teleconverter')
 HELP_FEATURE = 22  # declares root-row help (label offset 1)
 EMPTY_HELP = 23    # the same, with an empty help text: no ? on that row
 HIDDEN_FEATURE = 19  # its row can be hidden for a whole boot

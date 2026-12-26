@@ -4,6 +4,7 @@
 #include "inline_call.h"
 #include "settings.h"
 #include "subject_af.h"
+#include "../digital_teleconverter/live_zoom.h"
 
 typedef z72_u32 u32;
 typedef unsigned char byte;
@@ -378,7 +379,7 @@ static __attribute__((used,noinline)) u32 clip_subject(struct rectangle *rects,u
     return CALL(0x106dccbdu,u32,struct rectangle *,u32)(rects,count);
 }
 
-static u32 wide_boxes(const byte *draw)
+static u32 wide_boxes(const byte *draw,u32 output)
 {
     neighbors.mask=0;
     const byte *request=(const byte *)LIVE_REQUEST;
@@ -393,7 +394,8 @@ static u32 wide_boxes(const byte *draw)
     struct rectangle stock={HALF(draw,0x44),HALF(draw,0x46),HALF(draw,0x48),HALF(draw,0x4a),
         request[0xc]==2 ? (byte)active : (byte)(LOAD(palette_live)>>8),0,0};
     u32 count=build_boxes(wide_rects,stock,packet,&origin,&clip,&roi,0);
-    if (count<2) return 0;
+    /* Their places are for the whole picture. Switching still works. */
+    if (count<2 || tele_zoom_boxes(output)) return 0;
     u32 stroke=(uint16_t)HALF(draw,0x40);
     for (u32 i=0;i<count;++i) {
         const struct rectangle *r=&wide_rects[i];
@@ -466,7 +468,7 @@ static u32 submit_wide(u32 output,const byte *draw)
     if ((u32)draw!=LIVE_DRAW || (output!=1u && output!=4u) ||
         __atomic_exchange_n(&display_lock,1u,__ATOMIC_ACQUIRE))
         return CALL(0x106b8bcdu,u32,u32,const byte *)(output,draw);
-    u32 extended=wide_boxes(draw);
+    u32 extended=wide_boxes(draw,output);
     u32 changed=extended || (wide_outputs&output);
     if (changed) {
         CALL(0x106dda49u,void,u32)(output);

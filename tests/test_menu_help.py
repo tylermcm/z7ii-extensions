@@ -215,7 +215,7 @@ class MenuHelpTextTests(unittest.TestCase):
     def test_features_declare_help(self):
         names = [p.parent.name for p in help_sources()]
         for name in ('auto_capture', 'trap_focus', 'pre_capture', 'pixel_shift',
-                     'composition_reference', 'starlight_view'):
+                     'composition_reference', 'starlight_view', 'digital_teleconverter'):
             self.assertIn(name, names)
         for path in help_sources():
             self.assertRegex(path.read_text(encoding='utf-8'), r'\.help=\w+', path.parent.name)
