@@ -235,6 +235,10 @@ typedef struct ps_job {
     void *state;                             /* core-private (ps_state), set by ps_align */
     uint32_t align_mask;                     /* zero: align all non-reference frames */
     unsigned band_first, band_step;          /* zero step: emit every complete band */
+    /* Optional, local to this processor. Neither is part of the peer protocol. */
+    unsigned reuse_rows;                     /* immutable source, reuse band overlap in spare arena */
+    unsigned general;                        /* tests: general kernel for every frame, no translation path */
+    struct ps_assist *assist;                /* one helper for disjoint rows, or NULL */
 } ps_job;
 
 /* Bytes of arena the job needs (upper bound) for the given params and frame info. */

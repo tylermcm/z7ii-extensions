@@ -302,6 +302,15 @@ for trial in range(24):
                 lo,hi=view[k],view[k+2]; e0,e1=max(p[k],lo),min(q[k],hi)
                 if e1-e0>=5: assert abs(b[k]-e0)<=2 and abs(b[k]+b[k+2]-e1)<=2,(f,a,b,p,q,view)
                 assert lo<=b[k] and b[k]+b[k+2]<=hi and b[k+2]>=4
+        # Wide-area AF (S) and Dynamic-area AF (M) of the extensions: their size on the whole picture, then the zoom
+        x,y=[round((view[k]+view[k+2])/2) for k in (0,1)]; big=(x-45,y-30,90,60)
+        c.call('test_bitmap_ready',1); c.set('wide_scale',1); _,small=c.boxes([big],1,d,view=view,canvas=view); c.set('small_known',0); _,stock=c.boxes([big],1,d,view=view,canvas=view); c.set('small_known',1); c.set('wide_scale',0)
+        for b,w,h in ((small[0],60,40),(stock[0],90,60)):
+            p=where(x-w/2-view[0],y-h/2-view[1]); assert abs(b[0]-p[0])<=3 and abs(b[1]-p[1])<=3 and abs(b[2]-w*r)<=3 and abs(b[3]-h*r)<=3,(f,b,p)
+        dots=[(x-10,y-10,20,20),(x-34,y-4,8,8),(x+26,y-4,8,8),(x-4,y+26,8,8)]
+        c.set('medium_on',1); c.fewer=1; _,out=c.boxes(dots,6,d,view=view); c.set('medium_on',0); c.fewer=0
+        for a,b in zip([dots[0],(x-46,y-1,8,8),(x+44,y-1,8,8)],out):
+            p=where(a[0]-view[0],a[1]-view[1]); assert abs(b[0]-p[0])<=3 and abs(b[1]-p[1])<=3 and abs(b[2]-a[2]*r)<=3,(f,a,b,p)
 print('T focus boxes within 2 pixels of the detail')
 c=Cam(); assert c.boxes([(10,10,30,30)],3,0)[0]; c.live(5); c.choose(2); c.live(8); over=0
 for trial in range(2000):

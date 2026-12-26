@@ -6,21 +6,104 @@
 
 ## 兼容性要求 / Host firmware requirements
 
-建议更新到 `1.70-r5`宿主, `1.70-r5`增加了对另外一颗 e6 的控制. [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
-
-当前 v0.44.0 主模块支持 `1.70-r4` 和 `1.70-r5` 宿主。要使用照片 3D LUT、胶片模拟、增强动物识别，或让像素变化合成、鸟类、飞机、车辆 AF 和增强人脸识别使用副 E6，需使用 `1.70-r5`，并在同一卡根目录放置配对的 `Z72APP.BIN` 和 `Z72SLV.BIN`。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+`1.70-r5` 是标准卡载组合所需的宿主。从 v0.45.0 起，已安装 r5 的机身只需将同一发布包的 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 一起更新到同一张卡的根目录，无需重刷宿主。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
-We recommend updating to host firmware `1.70-r5`, which adds support for controlling the second EXPEED 6 processor. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
-
-The v0.44.0 main module supports host firmware `1.70-r4` and `1.70-r5`. To use photo 3D LUTs, Film simulation, or Enhanced animal detection, or to enable the second EXPEED 6 for pixel shift merging, Bird, Aircraft, Vehicle AF, or Enhanced face detection, use `1.70-r5` and place matching `Z72APP.BIN` and `Z72SLV.BIN` files in the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+The standard card package requires host firmware `1.70-r5`. Starting with v0.45.0, cameras already on r5 only need a card update. Copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN`, and `Z72SMAIN.BIN` from the same release to the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
 For USB external recognition, install ZBridge. [Download and setup](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md#english)
 
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.45.0
+
+### 卡载模块 / Card modules
+
+- 标准卡载包改用主副核独立内存。主侧独立区为 16 MiB，副侧独立区扩展到 15 MiB，原厂内存池容量保持原样。已安装 `1.70-r5` 的机身更新同一张卡上的四个 BIN 即可。 [安装说明](docs/card-installation.md)
+- The standard card package uses dedicated memory for both processors, with a 16 MiB main window and a 15 MiB secondary window. Factory memory pool capacities stay the same. Cameras already on `1.70-r5` only need the four BIN files updated together on the same card. [Installation guide](docs/card-installation.md#english)
+
+### 照片功能 / Photo features
+
+- 新增「照片拍摄菜单 → **皮肤柔和**」，可选关闭、低、标准、高。主、副 E6 均可在 JPEG 编码前按本次曝光的脸框进行局部柔化，支持连拍。 [皮肤柔和](docs/skin-softening.md)
+- Added **Skin softening** to the Photo Shooting Menu with Off, Low, Standard and High settings. Both EXPEED 6 processors can soften skin before JPEG encoding using face boxes from the current exposure, including during continuous shooting. [Skin softening](docs/skin-softening.md#english)
+
+- **释放模式记忆**。AUTO、P、S、A、M 共用一份设置，开机时恢复单张、连拍档位或自拍及延迟。修复了在 M 档从高速连拍（延长）切到自拍后，重启又回到连拍的问题。 [释放模式](docs/user-settings.md#释放模式) · [PR #51](https://github.com/JKWTCN/z7ii-extensions/pull/51)
+- **Release mode memory** restores the last single-frame, continuous or self-timer setting and timer delay across AUTO, P, S, A and M. In M, switching from Continuous H (extended) to Self-timer now survives a restart. [Release mode](docs/user-settings.md#release-mode) · [PR #51](https://github.com/JKWTCN/z7ii-extensions/pull/51)
+
+- 新增「照片拍摄菜单 → **自拍指示灯**」，默认启用。选择「禁用」后，前绿灯在自拍倒计时和多张自拍间隔内保持熄灭。AF 辅助照明、防红眼和自拍提示音仍可单独使用。 [自拍指示灯](docs/self-timer-lamp.md) · [PR #50](https://github.com/JKWTCN/z7ii-extensions/pull/50)
+- **Photo Shooting Menu → Self-timer lamp** defaults to Enable. Choose Disable to keep the front lamp dark during the countdown and between shots. AF assist, red-eye reduction and the self-timer beep remain available. [Self-timer lamp](docs/self-timer-lamp.md#english) · [PR #50](https://github.com/JKWTCN/z7ii-extensions/pull/50)
+
+- **胶片颗粒**同步到 JPG 的缩略图、小预览和大预览，包括 NEF+JPEG 中的 JPG。预览中的颗粒粗细和强度随尺寸缩放，减少放大回放时的观感落差。 [胶片模拟](docs/film-simulation.md)
+- **Film grain** now appears in JPEG thumbnails and both embedded previews, including the JPEG in NEF+JPEG capture. Grain size and strength scale with preview dimensions for a smoother transition when zooming in during playback. [Film simulation](docs/film-simulation.md#english)
+
+- **柔光**同步到 JPG 的缩略图、小预览和大预览，包括 NEF+JPEG 中的 JPG。黑柔和白柔的光晕半径随预览尺寸缩放。 [柔光](docs/soft-glow.md)
+- **Soft glow** now applies Black mist and White mist to JPEG thumbnails and both embedded previews, including the JPEG in NEF+JPEG capture. The glow radius scales with preview size. [Soft glow](docs/soft-glow.md#english)
+
+- **取景区域**开启「图片裁切」后，JPG 和 NEF 的内嵌缩略图及大小预览也按所选画幅裁切，机内回放使用相同构图。NEF 保留原始 RAW 像素和可撤销的 XMP 裁切。 [取景区域](docs/viewfinder-area.md)
+- With **Image crop** enabled, JPG and NEF thumbnails and both embedded previews follow the selected viewfinder framing in camera playback. NEF retains the original RAW pixels and a reversible XMP crop. [Viewfinder area](docs/viewfinder-area.md#english)
+
+- **机内合成**利用双 EXPEED 6 的更多核心加快处理，减少重复读卡。修复可能导致 JPEG 和 NEFX 局部损坏的缓存问题，并修正自适应 DNG 的配准数据同步。 [机内合成](docs/pixel-shift.md#机内合成) · [PR #57](https://github.com/JKWTCN/z7ii-extensions/pull/57)
+- **In-camera merge** uses additional cores on both EXPEED 6 processors and reduces repeated card reads. Fixed cache handling that could corrupt parts of JPEG and NEFX files, and corrected alignment data synchronization for adaptive DNG. [In-camera merge](docs/pixel-shift.md#in-camera-merge) · [PR #57](https://github.com/JKWTCN/z7ii-extensions/pull/57)
+
+- 照片组列表可完整显示文件名中的下划线。六种输出格式均可按 `?` 查看帮助，合成时显示百分比，可按 OK 或点按「取消」。合成结束后仅在手动选择「导出日志」时写入诊断文件。 [操作与实测](docs/pixel-shift.md#v0450) · [PR #66](https://github.com/JKWTCN/z7ii-extensions/pull/66)
+- Series names now display underscores correctly. Press `?` for help on any of the six formats. The progress screen shows a percentage and supports cancellation by pressing OK or tapping **Cancel**. Use **Export log** to save diagnostics manually. [Controls and camera test](docs/pixel-shift.md#v0450) · [PR #66](https://github.com/JKWTCN/z7ii-extensions/pull/66)
+
+### 拍摄显示 / Shooting display
+
+- **照片 f2 自定义控制**总览中的长按钮名称和功能说明会在左栏自动换行。切换到短文字时会清除上一个选项的两行文字，避免右侧图标留下残字。已通过 Z 7 II 实机验证。 [照片 f2 按钮自定义](docs/f2-custom-controls.md) · [PR #53](https://github.com/JKWTCN/z7ii-extensions/pull/53)
+- In the **photo f2 Custom controls** overview, long button names and assignments wrap within the left column. Switching to a shorter label clears both lines and keeps the icons on the right legible. Verified on a Z 7 II. [Photo f2 Custom controls](docs/f2-custom-controls.md#english) · [PR #53](https://github.com/JKWTCN/z7ii-extensions/pull/53)
+
+- **照片和视频 i 菜单**在后屏和电子取景器中都能随相机转动。启用「自动旋转信息显示」后，可在菜单打开时切换横竖拍，选中项保持高亮，方向键和后屏触控位置随布局调整。已通过 Z 7 II 实机验证。 [竖拍界面](docs/portrait-ui.md) · [PR #60](https://github.com/JKWTCN/z7ii-extensions/pull/60)
+- With **Auto rotate info** enabled, the **photo and movie i menus** rotate while open on the monitor and in the viewfinder. The selected item stays highlighted, and directional controls and monitor touch targets follow the layout. Verified on a Z 7 II. [Portrait display](docs/portrait-ui.md) · [PR #60](https://github.com/JKWTCN/z7ii-extensions/pull/60)
+
+- 新增「**简易曝光补偿显示**」。照片和视频拍摄菜单可分别开启，默认均关闭。开启后，后屏和取景器在 ± 图标旁显示补偿值，归零松键后仍显示 `0.0Ev`。 [显示设置](docs/custom-disp.md#simple-exposure-comp-display) · [PR #52](https://github.com/JKWTCN/z7ii-extensions/pull/52)
+- **Simple exposure comp display** has separate switches in the Photo and Movie Shooting Menus, both off by default. When enabled, the monitor and viewfinder show the value beside the ± icon. At zero, `0.0Ev` stays visible after you release the button. [Display settings](docs/custom-disp.md#simple-exposure-comp-display) · [PR #52](https://github.com/JKWTCN/z7ii-extensions/pull/52)
+
+### 播放与传输 / Playback and transfer
+
+- 新增**安卓互传**。回放 i 菜单可发送单张 JPEG，设定菜单可批量选择最多 16 张。兼容的安卓手机可通过系统互传确认并接收原图。接收端仅测试了小米 14 Pro（HyperOS 4.0.2.0），功能文档含同图实测对比。 [安卓互传](docs/android-transfer.md)
+- Added **Android transfer**. Send one JPEG from the playback i menu or select up to 16 in the Setup Menu. Compatible Android phones can accept original JPEGs through system sharing. Receiver testing covered the Xiaomi 14 Pro running HyperOS 4.0.2.0. The feature guide includes timings for the same image across development builds. [Android transfer](docs/android-transfer.md#english)
+
+### 自动对焦 / Autofocus
+
+- **鸟类 AF** 锁定鸟头后，下一帧优先检查预测位置附近的鸟头和眼睛。置信度不足时，同一帧恢复完整搜索。鸟眼局部图像改用双线性插值。已在 Z 7 II 上验证，保留原有采集和轮询间隔。 [鸟类 AF](docs/bird-af.md#v0450) · [PR #58](https://github.com/JKWTCN/z7ii-extensions/pull/58)
+- After a head lock, **Bird AF** checks the predicted head and eye region first on the next frame. If confidence is low, it runs a full search on that frame. The eye crop now uses bilinear interpolation. Verified on a Z 7 II with the existing capture and polling intervals. [Bird AF](docs/bird-af.md#v0450) · [PR #58](https://github.com/JKWTCN/z7ii-extensions/pull/58)
+
+- 照片 i 菜单的 [AF 区域模式](docs/photo-af-area.md) 改为上排选区域、下排选主体，支持横竖拍、触摸和双拨盘。宽区域 S 新增主体识别，C1／C2 可直接更换主体并保留各自的尺寸。
+- The [photo AF-area picker](docs/photo-af-area.md#english) now has separate rows for areas and subjects, with touch and dual-dial controls in landscape and portrait. Wide-area S gains subject detection. Changing the subject for C1 or C2 preserves its dimensions.
+
+- 照片 AF-C 新增**动态区域 AF（M）**，辅助测距候选范围从 S 的 5 × 5 扩大到 7 × 7。后屏和电子取景器的八个辅助点同步外移，主对焦点保持不变。两档均可分配给 [f2 快捷键](docs/af-area-shortcut.md)。
+- Photo AF-C adds **Dynamic-area AF (M)**. It expands the assist range from 5 × 5 in S to 7 × 7. The eight assist dots move outward on the rear screen and EVF while the primary point stays in place. Both sizes are available as [f2 shortcuts](docs/af-area-shortcut.md).
+
+- **增强动物识别**改用 Gen4 V8 两阶段模型。打开一个开关即可为猫和狗补检头部和双眼，无需切换物种。原厂候选优先。旧版「猫」「狗」均按「开」读取，「关」保持关闭。已通过 Z 7 II 实机验证。 [增强动物识别](docs/enhanced-animal-detection.md) · [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
+- **Enhanced animal detection** uses the two-stage Gen4 V8 model. One switch enables supplementary head and eye detection for both cats and dogs. Nikon candidates take priority. Existing Cat and Dog settings both load as On. Off stays off. Verified on a Z 7 II. [Enhanced animal detection](docs/enhanced-animal-detection.md#english) · [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
+
+- [飞机 AF](docs/aircraft-af.md#v0450) 和 [车辆 AF](docs/vehicle-af.md#v0450) 升级为全幅 S4 双尺度模型。每个模型在同一帧上用 P3 和 P4 两种尺度查找不同大小的目标，宽区域 AF 仍只选取中心位于区域内的目标。两项均已在 Z 7 II 上验证。 [PR #63](https://github.com/JKWTCN/z7ii-extensions/pull/63) · [PR #64](https://github.com/JKWTCN/z7ii-extensions/pull/64)
+- [Aircraft AF](docs/aircraft-af.md#v0450) and [Vehicle AF](docs/vehicle-af.md#v0450) now use full-frame S4 models. Each model searches the same frame at two scales (P3 and P4) for subjects of different sizes. Wide-area AF still requires the subject center to fall inside the selected area. Both modes were verified on a Z 7 II. [PR #63](https://github.com/JKWTCN/z7ii-extensions/pull/63) · [PR #64](https://github.com/JKWTCN/z7ii-extensions/pull/64)
+
+- **增强人脸识别**改为按帧唤醒主 E6 的识别任务，空闲时等待事件。已通过 Z 7 II 实机验证。 [增强人脸识别](docs/enhanced-face-detection.md#按帧唤醒--wake-on-frame-arrival)
+- **Enhanced Face Detection** wakes its main EXPEED 6 worker when a frame is ready and waits for an event while idle. Verified on a Z 7 II. [Enhanced Face Detection](docs/enhanced-face-detection.md#按帧唤醒--wake-on-frame-arrival)
+
+### 开发工具 / Developer tools
+
+- 开源鸟类与人物两阶段 AF 训练工具，支持数据准备、分阶段训练、量化微调和定点权重导出。 [鸟类 AF](tools/bird_twostage/README.md) · [人物 AF](tools/people_twostage/README.md) · [PR #65](https://github.com/JKWTCN/z7ii-extensions/pull/65)
+- Published tools for preparing datasets, training both AF stages, fine-tuning with quantization and exporting fixed-point weights. [Bird AF](tools/bird_twostage/README.md) · [People AF](tools/people_twostage/README.md) · [PR #65](https://github.com/JKWTCN/z7ii-extensions/pull/65)
+
+- 同步公开飞机和车辆 AF 的数据准备、训练、量化微调、门限校准和 Q9 权重导出工具。 [飞机](tools/aircraft_af/README.md) · [车辆](tools/vehicle_detector/README.md)
+- Published the [Aircraft AF](tools/aircraft_af/README.md) and [Vehicle AF](tools/vehicle_detector/README.md) tools for data preparation, training, quantization-aware fine-tuning, threshold calibration and Q9 weight export.
+
+### 感谢贡献 / Contributors
+
+感谢以下 PR 作者。 Thanks to the authors of these pull requests.
+
+- `jackControls` · 自拍指示灯、释放模式记忆、简易曝光补偿显示、f2 文字换行、卡载模块编译检查和 i 菜单旋转 / Self-timer lamp, release mode memory, exposure compensation display, f2 label wrapping, card module build checks and i-menu rotation. [PR #50](https://github.com/JKWTCN/z7ii-extensions/pull/50) · [PR #51](https://github.com/JKWTCN/z7ii-extensions/pull/51) · [PR #52](https://github.com/JKWTCN/z7ii-extensions/pull/52) · [PR #53](https://github.com/JKWTCN/z7ii-extensions/pull/53) · [PR #59](https://github.com/JKWTCN/z7ii-extensions/pull/59) · [PR #60](https://github.com/JKWTCN/z7ii-extensions/pull/60)
+- Wilfredo Rafael Rodríguez Hernández (`wilfredor`) · 机内合成加速与文件损坏修复、格式帮助、进度显示和取消按钮 / Faster in-camera merging, fixes for file corruption, format help, progress display and a Cancel button. [PR #57](https://github.com/JKWTCN/z7ii-extensions/pull/57) · [PR #66](https://github.com/JKWTCN/z7ii-extensions/pull/66)
+- `chenmale` · 鸟类 AF 锁定后的局部搜索和鸟眼裁切的双线性插值 / Local search after Bird AF locks on and bilinear interpolation for eye crops. [PR #58](https://github.com/JKWTCN/z7ii-extensions/pull/58)
+- `ADTouGou` · 猫狗共用的 Gen4 V8 两阶段识别模型 / Unified Gen4 V8 two-stage detection model for cats and dogs. [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
+- `nie-yuki` · 飞机和车辆 AF 的 S4 双尺度模型，以及飞机、车辆、鸟类和人物 AF 的训练与导出工具 / Dual-scale S4 models for aircraft and vehicles, plus training and export tools for aircraft, vehicles, birds and people. [PR #63](https://github.com/JKWTCN/z7ii-extensions/pull/63) · [PR #64](https://github.com/JKWTCN/z7ii-extensions/pull/64) · [PR #65](https://github.com/JKWTCN/z7ii-extensions/pull/65)
 
 ## v0.44.0
 

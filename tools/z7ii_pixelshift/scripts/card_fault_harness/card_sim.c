@@ -19,6 +19,11 @@
  *   FAULT_FREE=bytes card free space; a write beyond it moves what fits and fails
  *                    (FAULT_FULL=short: reports success with a short count instead)
  *   FAULT_CANCEL=n   the n-th stop poll and every later one request a cancel
+ *   FAULT_CANCEL_PERCENT=n   cancel at the next stop poll after progress reaches n
+ *   HARNESS_POOL_FREE / HARNESS_POOL1_FREE=bytes  reported space in pool 0 / 1
+ *   HARNESS_POOL1_FAIL=1      refuse allocations there even if the query succeeded
+ *   HARNESS_HELPER=1          run a second CPU thread (0: offer work but never claim it)
+ *   HARNESS_POLL_US=n         helper sleep between offers in microseconds (default 100)
  *   FAULT_TRACE=path write one line per card operation: index, kind, target, bytes, percent
  *   FAULT_TIMEOUT=s  watchdog (default 600 s): exit 76 with "HANG" when exceeded
  * Output: one line "status=... ops=... polls=... violations=... open_handles=..." on stdout.
@@ -26,6 +31,7 @@
  * write) to a path under \DCIM\: it must stay 0. Exit status 0 unless the watchdog fires,
  * power is cut (75) or a violation or leaked handle is found (3). */
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +39,15 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+/* Some SDK calls and the output writer declare the same firmware entry
+ * with different pointer qualifiers. Give each a matching host prototype. */
+static void *output_call(unsigned long address);
+#define harness_call(address) output_call(address)
 #include "pm/output.c"
+#undef harness_call
+#ifdef HARNESS_DUAL
+void dual_finish(void);
+#endif
 
 typedef unsigned u32;
 struct request { u32 kind; void *buffer; u32 capacity; };
@@ -44,7 +58,7 @@ static unsigned long long ops,fault_at,polls,cancel_at,violations,free_bytes=~0u
 static int fault_kind,full_short,removed;
 static unsigned long long seed=0x9e3779b97f4a7c15ull;
 static FILE *trace;
-static unsigned last_percent;
+static unsigned last_percent,cancel_percent;
 static struct { FILE *f; char path[512]; int writable; unsigned long long written; } handles[HANDLES];
 enum { K_NONE, K_ERROR, K_SHORT, K_REMOVE, K_POWER };
 
@@ -160,8 +174,9 @@ static int st_seek(u32 *file,u32 off,u32 whence,u32 *pos)
     *pos=off;
     return 1;
 }
-static u32 st_read(u32 *file,const struct request *r,u32 bytes,u32 *actual)
+static u32 st_read(u32 *file,const void *request,u32 bytes,u32 *actual)
 {
+    const struct request *r=request;
     int f=card_op("read",handle_target(file[0]),bytes);
     *actual=0;
     if (f==K_ERROR || f==K_REMOVE) return OP_ERROR;
@@ -170,8 +185,9 @@ static u32 st_read(u32 *file,const struct request *r,u32 bytes,u32 *actual)
     *actual=(u32)fread(r->buffer,1,want,handles[file[0]].f);
     return FS_OK;
 }
-static u32 st_fwrite(u32 *file,const struct request *r,u32 bytes,u32 *actual)
+static u32 st_fwrite(u32 *file,const void *request,u32 bytes,u32 *actual)
 {
+    const struct request *r=request;
     const char *target=handle_target(file[0]);
     int f=card_op("write_at",target,bytes);
     if (in_dcim(target)) ++violations;
@@ -193,8 +209,9 @@ static int st_create(const char *path,u32 mode)
     /* Assumed: create truncates an existing file (the glue never creates over one). */
     return open_handle(path,"w+b",1);
 }
-static u32 st_write(int file,const struct request *r,u32 chunk,u32 *actual)
+static u32 st_write(int file,const void *request,u32 chunk,u32 *actual)
 {
+    const struct request *r=request;
     const char *target=handle_target((u32)file);
     int f=card_op("write",target,chunk);
     if (in_dcim(target)) ++violations;
@@ -238,7 +255,7 @@ static int st_lookup(const char *dir)
     host_path(dir,a,sizeof a);
     return stat(a,&st)==0 && S_ISDIR(st.st_mode) ? 0 : 1;
 }
-static u32 st_mkdir(const char *dir,u32 mode)
+static int st_mkdir(const char *dir,u32 mode)
 {
     (void)mode;
     if (card_op("mkdir",dir,0)) return 1;
@@ -250,15 +267,40 @@ static u32 st_mkdir(const char *dir,u32 mode)
 /* --- memory, cache, time, image catalogue --- */
 static void st_zero(void *p,u32 n){ memset(p,0,n); }
 static void st_noop2(void *p,u32 n){ (void)p;(void)n; }
-static void *st_alloc(u32 n,u32 pool){ (void)pool; return malloc(n); }
+static void st_clean(const void *p,u32 n){ (void)p;(void)n; }
+static void *st_alloc(u32 n,u32 pool)
+{
+    if (pool==1u && getenv("HARNESS_POOL1_FAIL")) return 0;
+    return malloc(n);
+}
 static void st_free(void *p){ free(p); }
 static void st_sleep(u32 n){ (void)n; }
-static u32 st_tick(void){ return (u32)(clock()/(CLOCKS_PER_SEC/1000)); }
-static int st_pool(u32 id,u32 *info){ (void)id; (void)info; return 1; }
+/* The camera compares elapsed time. Process CPU time counts the work
+ * of concurrent helpers twice and would bias both scheduling trials. */
+static u32 st_tick(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (u32)t.tv_sec*1000u+(u32)(t.tv_nsec/1000000);
+}
+static int st_pool(u32 id,u32 *info)
+{
+    const char *space=getenv(id==2u ? "HARNESS_POOL1_FREE" : "HARNESS_POOL_FREE");
+    if (!space) return 1;
+    info[0]=info[1]=0;
+    info[2]=info[3]=(u32)strtoul(space,0,0);
+    return 0;
+}
 static void *st_image(u32 id){ return (void *)(uintptr_t)(id+1); }
 static const char *st_path(void *image){
     static char p[64]; snprintf(p,sizeof p,"B:\\DCIM\\100NZ7_2\\DSC_%04u.NEF",(unsigned)(uintptr_t)image); return p; }
 static void st_release(void *image){ (void)image; }
+
+static void *output_call(unsigned long a)
+{
+    if (a==0x1034f9edu) return (void *)st_clean;
+    return harness_call(a);
+}
 
 void *harness_call(unsigned long a)
 {
@@ -289,9 +331,17 @@ void *harness_call(unsigned long a)
     }
     fprintf(stderr,"unstubbed firmware call %#lx\n",a); abort();
 }
-unsigned harness_word(unsigned long a) { (void)a; return 0; }
+unsigned harness_word(unsigned long a)
+{
+    if (a==0xb1f7cbacul+20ul && getenv("HARNESS_POOL1_FREE")) return 2u;
+    return a==0xb1f7cbacul && getenv("HARNESS_POOL_FREE") ? 1u : 0u;
+}
 
-static int stop(void) { ++polls; return cancel_at && polls>=cancel_at; }
+static int stop(void)
+{
+    ++polls;
+    return (cancel_at && polls>=cancel_at) || (cancel_percent && last_percent>=cancel_percent);
+}
 static void progress(unsigned p) { last_percent=p; }
 static void watchdog(int sig) { (void)sig; static const char m[]="\nHANG: watchdog\nstatus=hang\n"; write(1,m,sizeof m-1); _exit(76); }
 
@@ -299,6 +349,20 @@ static unsigned long long env_u64(const char *name,unsigned long long fallback)
 {
     const char *e=getenv(name);
     return e && *e ? strtoull(e,0,0) : fallback;
+}
+
+static _Alignas(64) ps_assist queue;
+static unsigned finished,assisted;
+
+static void *assist_worker(void *unused)
+{
+    (void)unused;
+    unsigned delay=(unsigned)env_u64("HARNESS_POLL_US",100);
+    while (!__atomic_load_n(&finished,__ATOMIC_ACQUIRE)) {
+        assisted+=ps_assist_try(&queue);
+        if (delay) usleep(delay);
+    }
+    return 0;
 }
 
 int main(int argc,char **argv)
@@ -317,6 +381,7 @@ int main(int argc,char **argv)
     free_bytes=env_u64("FAULT_FREE",~0ull);
     full_short=getenv("FAULT_FULL") && !strcmp(getenv("FAULT_FULL"),"short");
     cancel_at=env_u64("FAULT_CANCEL",0);
+    cancel_percent=(unsigned)env_u64("FAULT_CANCEL_PERCENT",0);
     seed^=env_u64("FAULT_SEED",1)*0x2545f4914f6cdd1dull;
     if (getenv("FAULT_TRACE")) trace=fopen(getenv("FAULT_TRACE"),"w");
     signal(SIGALRM,watchdog);
@@ -325,11 +390,23 @@ int main(int argc,char **argv)
     z72_u32 ids[PIXEL_MAX_SHOTS];
     for (unsigned i=0;i<frames;++i) ids[i]=i+1;
     unsigned ca=99,used=99;
-    unsigned st=merge_write_image(ids,frames,stop,&ca,&used,format,progress);
+    pthread_t worker;
+    int helper=env_u64("HARNESS_HELPER",0)!=0;
+    if (helper && pthread_create(&worker,0,assist_worker,0)) return 2;
+    unsigned st=merge_write_image(ids,frames,stop,&ca,&used,format,progress,
+                                  getenv("HARNESS_HELPER") ? &queue : 0);
+    if (ps_assist_state(&queue)>=PS_READY) abort();
+#ifdef HARNESS_DUAL
+    dual_finish();
+#endif
+    if (helper) {
+        __atomic_store_n(&finished,1,__ATOMIC_RELEASE);
+        pthread_join(worker,0);
+    }
     unsigned leaked=0;
     for (int i=0;i<HANDLES;++i) if (handles[i].f) { ++leaked; fprintf(stderr,"leaked handle %s\n",handles[i].path); }
-    printf("status=%#x ca=%u used=%u/%u ops=%llu polls=%llu violations=%llu open_handles=%u\n",
-           st,ca,used,frames,ops,polls,violations,leaked);
+    printf("status=%#x ca=%u used=%u/%u ops=%llu polls=%llu violations=%llu open_handles=%u assisted=%u\n",
+           st,ca,used,frames,ops,polls,violations,leaked,assisted);
     if (trace) fclose(trace);
     return violations || leaked ? 3 : 0;
 }

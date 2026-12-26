@@ -35,6 +35,26 @@ The global battery percentage setting also applies to movie LCD standby and reco
 
 全局电量百分比开关也适用于视频 LCD 的待机和录制。自定义 DISP 预设仅适用于照片模式。
 
+## Simple exposure comp display
+
+Choose **Simple exposure comp display → On** in the **Photo Shooting Menu**, the **Movie Shooting Menu**, or both. The two switches default to **Off**. Each applies to both the monitor and viewfinder.
+
+在「照片拍摄菜单」或「视频拍摄菜单」中选择「简易曝光补偿显示 → 开启」。两个开关相互独立，默认均关闭，各自同时适用于后屏和取景器。
+
+Turning the photo switch **Off** restores Nikon’s original right-hand multi-bar scale at nonzero compensation. Turning the movie switch **Off** restores Nikon’s movie display, which shows only the ± icon at nonzero compensation after you release the button.
+
+关闭照片开关后，曝光补偿不为零时恢复右侧的原厂多格标尺。关闭视频开关后恢复原厂视频显示，补偿不为零时松开按钮仅保留 ± 图标。
+
+The value beside the ± icon updates as you turn the dial, for example `+0.3Ev` or `-0.7Ev`. At zero, the icon and `0.0Ev` stay visible after you release the button. Look to the left of the **i** button on the landscape LCD, below the status icons in portrait, or above the ISO row in the viewfinder.
+
+± 图标旁的数值随拨盘实时更新，例如 `+0.3Ev`、`-0.7Ev`。归零并松开按钮后，仍显示图标和 `0.0Ev`。横拍时两者位于后屏 **i** 按钮左侧，竖拍时位于状态图标下方，在取景器中位于 ISO 所在行的上方。
+
+- **Photo** — On the native detailed page, the number replaces the compensation scale. Manual metering and bracketing keep their scale. On custom pages, **Basic shooting info** controls the icon and value together.
+- **Movie** — The value appears in standby and during recording. Audio meters keep their usual display. In M with fixed ISO, compensation shifts the meter reference only. With Auto ISO, the camera can adjust ISO to apply compensation. [Nikon Z 7II reference manual](https://onlinemanual.nikonimglib.com/z7II_z6II/en/06_shooting_controls_03.html)
+
+- **照片** — 原厂详细显示页用数值代替右侧曝光补偿标尺。手动测光和包围曝光仍使用标尺。自定义页面的「基本拍摄信息」同时控制图标和数值。
+- **视频** — 待机和录制时均可显示补偿值，音频电平显示保持不变。M 模式下固定 ISO 时，曝光补偿仅改变测光基准。开启自动 ISO 后，相机会根据补偿值调整 ISO。
+
 ## Shooting information / 拍摄信息
 
 Each page has two independent switches. To keep the bottom row with metering and the remaining shot count, enable **Basic shooting info** and disable **Detailed shooting info**. Display 2 uses this combination by default. If you customized the old Minimal preset, choose **Display 2 → Reset preset** to restore these defaults for the selected display. This also resets that page’s overlays.
@@ -66,9 +86,9 @@ The AF frame layer, unidentified controls, and native warnings retain their orig
 
 对焦框层、未识别控件和原厂警告沿用原有规则。
 
-Rear LCD presets follow Auto rotate info. Switching displays restores the previous output's native masks and page, then applies the new output's enabled preset once the eye sensor transition has settled. The two visibility banks used in normal and AF operation follow the selected information groups. Histogram placement temporarily extends the active output's masks. Movie mode, menus, playback and magnified live view keep their existing display policies.
+Rear LCD presets follow Auto rotate info. Switching displays restores the previous output's native masks and page, then applies the new output's enabled preset once the eye sensor transition has settled. The two visibility banks used in normal and AF operation follow the selected information groups. Histogram placement temporarily extends the active output's masks. Photo presets do not apply in movie mode, menus, playback or magnified live view.
 
-后屏取景预设遵循「自动旋转信息显示」。切换时先恢复原显示设备的掩码及页号，待眼感应器切换完成后再应用新设备上启用的预设。普通取景和对焦操作所用的两组显示掩码遵循信息组选项。直方图布局临时扩展当前设备的掩码。视频、菜单、回放及放大取景沿用原有显示规则。
+后屏取景预设遵循「自动旋转信息显示」。切换时先恢复原显示设备的掩码及页号，待眼感应器切换完成后再应用新设备上启用的预设。普通取景和对焦操作所用的两组显示掩码遵循信息组选项。直方图布局临时扩展当前设备的掩码。照片预设不应用于视频、菜单、回放及放大取景。
 
 The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
 
@@ -83,6 +103,10 @@ Each display remembers its own photo DISP page. When you switch displays, the se
 The module reads the settings directory on the card that loaded `Z72APP.BIN` (`EXTENSIONS`, or `Z72EXT` for short filenames). The monitor keeps `DISPDEV.CFG` and `DISPPAGE.CFG`. The EVF uses `EVFDISP.CFG` and `EVFPAGE.CFG`. In each pair the first file holds the layout and switches. The second stores the last selection after at least 0.4 seconds of idle time.
 
 模块在加载 `Z72APP.BIN` 的卡上读取 `EXTENSIONS` 目录（短文件名时为 `Z72EXT`）。后屏沿用 `DISPDEV.CFG` 和 `DISPPAGE.CFG`，取景器使用 `EVFDISP.CFG` 和 `EVFPAGE.CFG`。前者保存组件和开关，后者在停止切页至少 0.4 秒后于空闲时保存页号。
+
+The two exposure compensation display switches share `EVDISP.CFG`. Changing them leaves the DISP presets intact.
+
+照片和视频的「简易曝光补偿显示」开关保存在 `EVDISP.CFG` 中，修改时不影响 DISP 预设。
 
 ## Verification / 验证
 
@@ -133,6 +157,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 本地检查执行原厂可见性及按键指令，覆盖 153 个原有显示组合、240 个细分信息组合、两组 LCD 掩码、参数页往返及退出恢复；菜单和配置检查覆盖 48 次选择、旧记录、v8 保存、恢复预设和最后一页保护。原厂列表检查覆盖末项选择、滚动条范围、显示及两页间移动。语言检查覆盖 36 个语言表、864 条标签及 165 个字形轮廓。
 
 ## 版本更新 / Version history
+
+### v0.45.0
+
+- 新增[简易曝光补偿显示](#simple-exposure-comp-display)，照片和视频可分别开启。开关已通过 Z 7 II 实机验证。 [PR #52](https://github.com/JKWTCN/z7ii-extensions/pull/52)
+- Added separate photo and movie switches for [Simple exposure comp display](#simple-exposure-comp-display). Verified on a Z 7 II.
 
 ### v0.33.2
 

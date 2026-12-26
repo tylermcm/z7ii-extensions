@@ -6,6 +6,8 @@
 # Usage: emu/run.sh [WORKDIR]     (WORKDIR default: a mktemp dir, removed at exit)
 # Env:   LLVM_BIN (upstream clang + llvm tools), LLD (ld.lld), QEMU (qemu-system-arm),
 #        VEXPRESS=0 to skip the vexpress-a9 / cortex-a9 machine run.
+#        SMP=1 also exercise a second CPU on virt (multi-threaded TCG).
+#        PACKED_ONLY=1 compare staged and fused RAW14 rows on the virtual timer.
 # Writes only into WORKDIR (a few MB). Exit status 0 = every image matched the host.
 set -eu
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,6 +34,32 @@ command -v "$QEMU" >/dev/null || { echo "run.sh: $QEMU not found" >&2; exit 2; }
 
 if [ $# -ge 1 ]; then W="$1"; mkdir -p "$W"; else W="$(mktemp -d "${TMPDIR:-/tmp}/z7emu.XXXXXX")"; trap 'rm -rf "$W"' EXIT; fi
 
+MODFLAGS=(--target=arm-none-eabi -mthumb -mfloat-abi=soft -Os -fPIC -fvisibility=hidden
+          -ffreestanding -fno-builtin -fno-unwind-tables -fno-asynchronous-unwind-tables
+          -fno-stack-protector -std=c11 -Wall -Wextra -Werror)
+QARGS=(-nographic -monitor none -serial none -semihosting-config enable=on,target=native -m 256M)
+if [ "${PACKED_ONLY:-0}" = 1 ]; then
+  SDK="$T/../../extensions/sdk"
+  for cpu in cortex-a9 cortex-a7; do
+    out="$W/packed-$cpu"
+    mkdir -p "$out"
+    for src in packed_rows target; do
+      "$CC" "${MODFLAGS[@]}" -mcpu="$cpu" -Wno-unused-function -ffunction-sections -fdata-sections \
+         -I"$CORE/.." -I"$SDK/core" -I"$SDK/abi" -I"$SDK" -I"$SDK/storage" \
+         -c "$HERE/$src.c" -o "$out/$src.o"
+    done
+    "$CC" --target=arm-none-eabi -mcpu="$cpu" -c "$HERE/start.S" -o "$out/start.o"
+    "$LLD" -T "$HERE/emu.ld" --defsym=RAM_BASE=0x40000000 --defsym=RAM_END=0x50000000 \
+        --no-undefined --gc-sections -o "$out/row.elf" "$out"/{start,target,packed_rows}.o
+    # Both code generators run on virt/A7 for its generic timer.
+    "$QEMU" -M virt -cpu cortex-a7 "${QARGS[@]}" -icount shift=0,sleep=off \
+        -kernel "$out/row.elf" > "$out/result.txt" 2>&1 || { cat "$out/result.txt"; exit 1; }
+    sed "s/^/$cpu /" "$out/result.txt"
+    grep -q '^RESULT ok' "$out/result.txt" || exit 1
+  done
+  exit 0
+fi
+
 # 1. Host: the desktop build of ps_core (CMake target, -O3, host CPU) + the same job file.
 if [ ! -f "$T/build/build.ninja" ] && [ ! -f "$T/build/Makefile" ]; then
   cmake -S "$T" -B "$T/build" -G Ninja >/dev/null
@@ -44,11 +72,8 @@ cc -O2 -std=c11 -Wall -Wextra -I"$CORE" -I"$HERE" "$HERE/host_main.c" "$HERE/bur
 # 2. Guest images. Core: the module flags of extensions/tools/module.py build() (cortex-a9 for
 #    the main module, cortex-a7 is what module.py uses for slave modules). Harness files: the
 #    same flags without -fPIC.
-MODFLAGS=(--target=arm-none-eabi -mthumb -mfloat-abi=soft -Os -fPIC -fvisibility=hidden
-          -ffreestanding -fno-builtin -fno-unwind-tables -fno-asynchronous-unwind-tables
-          -fno-stack-protector -std=c11 -Wall -Wextra -Werror)
-build_image() {  # cpu ram_base ram_end out
-  local cpu="$1" base="$2" end="$3" out="$4" o="$W/obj-$1"
+build_image() {  # cpu ram_base ram_end out [smp]
+  local cpu="$1" base="$2" end="$3" out="$4" o="$W/obj-$1${5:-}"
   mkdir -p "$o"
   local objs=()
   for src in "$CORE"/*.c; do
@@ -57,11 +82,13 @@ build_image() {  # cpu ram_base ram_end out
   done
   local hflags=()
   for f in "${MODFLAGS[@]}"; do [ "$f" = -fPIC ] || hflags+=("$f"); done
+  local aflags=(--target=arm-none-eabi -mcpu="$cpu")
+  if [ "${5:-}" = smp ]; then hflags+=(-DEMU_SMP); aflags+=(-DEMU_SMP); fi
   for src in "$HERE/burst_job.c" "$HERE/target.c"; do
     "$CC" "${hflags[@]}" -mcpu="$cpu" -I"$CORE" -I"$HERE" -c "$src" -o "$o/$(basename "$src" .c).o"
     objs+=("$o/$(basename "$src" .c).o")
   done
-  "$CC" --target=arm-none-eabi -mcpu="$cpu" -c "$HERE/start.S" -o "$o/start.o"
+  "$CC" "${aflags[@]}" -c "$HERE/start.S" -o "$o/start.o"
   "$LLD" -T "$HERE/emu.ld" --defsym=RAM_BASE="$base" --defsym=RAM_END="$end" --no-undefined \
          -o "$out" "$o/start.o" "${objs[@]}"
 }
@@ -70,7 +97,6 @@ build_image cortex-a7 0x40000000 0x50000000 "$W/a7-virt.elf"
 
 # -icount shift=0: the virtual clock advances 1 ns per guest instruction, so the generic
 # timer (CNTPCT at CNTFRQ) counts executed instructions, not host time.
-QARGS=(-nographic -monitor none -serial none -semihosting-config enable=on,target=native -m 256M)
 run() {  # label machine cpu elf
   local t0 t1 rc=0
   t0=$(date +%s)
@@ -110,5 +136,23 @@ for f in "$W"/a*-on-*.txt; do
              "", "", v["yield_gap_ticks"] * 1e9 / v["freq"] / 1e6, v["yields"],
              v["cancel_gap_ticks"] * 1e9 / v["freq"] / 1e6 }'
 done
+if [ "${SMP:-0}" = 1 ]; then
+  # Same module objects. CPU 1 claims the camera's row assignments. Do
+  # not time multi-threaded TCG with -icount. Only the arena peak may
+  # differ: the private row scratch must fit the unchanged arena_need.
+  build_image cortex-a9 0x40000000 0x50000000 "$W/smp.elf" smp
+  python3 - "$QEMU" -M virt -cpu cortex-a7 -smp 2 -accel tcg,thread=multi \
+      "${QARGS[@]}" -kernel "$W/smp.elf" > "$W/smp.txt" 2>&1 <<'PY' || fail=1
+import subprocess, sys
+sys.exit(subprocess.run(sys.argv[1:], timeout=90).returncode)
+PY
+  grep '^HELPER' "$W/smp.txt" || fail=1
+  if ! grep -q '^RESULT ok' "$W/smp.txt" ||
+     ! diff -u <(sed -E 's/ arena_peak=[0-9]+//' "$W/host.hash") \
+               <(grep '^HASH' "$W/smp.txt" | sed -E 's/ arena_peak=[0-9]+//'); then
+    tail -n 5 "$W/smp.txt"
+    fail=1
+  fi
+fi
 [ "$fail" = 0 ] && echo "emu: OK" || echo "emu: FAILED"
 exit "$fail"

@@ -61,6 +61,8 @@ static void af_dial_update(void)
     if (!extras) return;
     const volatile z72_u32 (*rows)[4]=(const volatile z72_u32 (*)[4])AF_DIAL_ROWS;
     z72_u32 area=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x56c);
+    z72_u32 selected=z72_photo_af_selected_target();
+    if (selected==Z72_AF_WIDE_S) area=3;
     z72_u32 wide=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x58a);
     z72_u32 automatic=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x58b);
     z72_u32 count=AF_DIAL_STOCK+extras, choices=extras;
@@ -74,7 +76,6 @@ static void af_dial_update(void)
         if (rows[row][0]==area && (rows[row][1]==AF_DIAL_UNUSED || rows[row][1]==wide) &&
             (rows[row][2]==AF_DIAL_UNUSED || rows[row][2]==automatic)) current=row;
     }
-    z72_u32 selected=z72_photo_af_selected_target();
     for (z72_u32 i=0;i<extras;++i)
         if (selected==ids[i]) current=AF_DIAL_STOCK+i;
     if (current==count) return;

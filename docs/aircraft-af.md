@@ -14,11 +14,25 @@ The yellow box shows the aircraft detected in live view. Half-press the shutter-
 
 To run detection on the second processor, see [dual EXPEED 6 setup and build instructions](bird-af.md#v0320-双-expeed-6--dual-expeed-6).
 
+## v0.45.0
+
+飞机 AF 使用全幅 S4 双尺度模型。每帧输入为 384×256 灰度图。模型在 P3（48×32）和 P4（24×16）两张网格上查找目标，将 P4 分数加上偏移量后，在所选 AF 区域内选出最高分候选。随附权重的 Q9 偏移量为 +179，检出门限为 −98。 [PR #63](https://github.com/JKWTCN/z7ii-extensions/pull/63)
+
+Aircraft AF uses a full-frame S4 model with two detection grids, P3 (48×32) and P4 (24×16). For each 384×256 grayscale frame, the model adjusts the P4 score before selecting the highest-scoring candidate in the AF area. The bundled weights use a Q9 offset of +179 and a detection threshold of −98.
+
+Z 7 II 实机验证通过（`1.70-r5`，副核独立区 15 MiB）。下表取自同一次开机的最后一份 `[aircraft_af_perf]` 累计记录。所有完成的请求均有副核计时，另有 1 次取消，未出现超时或主核回退。
+
+Verified on a Z 7 II running `1.70-r5` with a 15 MiB secondary memory window. The final cumulative `[aircraft_af_perf]` snapshot includes timing for every completed request. One additional request was cancelled. There were no timeouts or local fallbacks.
+
+| 完成请求 / Completed | 副核推理均值 / Mean inference | 副核推理峰值 / Peak inference | 往返均值 / Mean round trip | 往返峰值 / Peak round trip |
+| ---: | ---: | ---: | ---: | ---: |
+| 899 | 42.25 ms | 42.40 ms | 50.57 ms | 100.40 ms |
+
 ## 训练 / Training
 
 从公开数据集训练和评估候选模型。 Train and evaluate candidates using public datasets. [训练指南 / Training guide](af-model-training.md)
 
-## 离线评估 / Offline evaluation
+## v0.30.0 离线评估 / Offline evaluation
 
 v0.30.0 使用 384×256 灰度输入、8 像素输出步长和 Q9 定点分数门槛 −495。验证集用于校准门槛，测试集用于留出评估。每帧评估最高分候选。框召回和中心命中率均以正例帧为分母，要求分数达门槛，并分别满足 IoU ≥ 0.50 或候选中心落在标注框内。误报率以无飞机帧为分母。AP50 根据候选分数排序计算。以下数字衡量单帧模型识别，实机追焦与合焦另行验收。
 

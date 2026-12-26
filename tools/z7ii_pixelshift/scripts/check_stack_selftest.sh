@@ -63,7 +63,12 @@ cat > "$W/realign.c" <<'EOF'
 __attribute__((noinline)) static void fill(volatile unsigned char *p) { p[0] = 1; }
 void entry_realign(void *arg) { _Alignas(64) volatile unsigned char b[64]; b[1] = (unsigned char)(int)arg; fill(b); }
 EOF
-for n in chain recursion vla indirect big realign; do build $n || { echo "check_stack_selftest: compile $n failed"; exit 2; }; done
+cat > "$W/alias.c" <<'EOF'
+__attribute__((noinline)) void touch(volatile unsigned char *p) { p[2] = 1; }
+void body(void *arg) { volatile unsigned char b[200]; b[0] = (unsigned char)(int)arg; touch(b); }
+void entry_alias(void *arg) __attribute__((alias("body")));
+EOF
+for n in chain recursion vla indirect big realign alias; do build $n || { echo "check_stack_selftest: compile $n failed"; exit 2; }; done
 
 fail=0
 expect() {  # label expected_rc grep_pattern -- stack_graph args
@@ -77,6 +82,9 @@ expect() {  # label expected_rc grep_pattern -- stack_graph args
 # made from entry_ok's frame, so the chain at the firmware call is entry_ok's frame alone.
 sz() { awk -F'\t' -v f="$2" '{ n = $1; sub(/.*:/, "", n) } n == f { print $2 }' "$W/$1.su"; }
 chain=$(( $(sz chain entry_ok) + $(sz chain mid) + $(sz chain leaf) ))
+alias_size=$(( $(sz alias body) + $(sz alias touch) ))
+expect "function alias = $alias_size B" 0 "deepest module chain: $alias_size B" -- \
+  --entry entry_alias "$W/alias"
 expect "chain through an indirect call = $chain B" 0 "deepest module chain: $chain B" -- \
   --entry entry_ok --type-override 'i32(ptr)=leaf' "$W/chain"
 expect "firmware call charged" 0 "deepest chain at a firmware call: $(sz chain entry_ok) B \+ 2048 B" -- \

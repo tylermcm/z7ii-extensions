@@ -20,7 +20,9 @@
 ```text
 /
 ├── Z72APP.BIN
+├── Z72MAIN.BIN
 ├── Z72SLV.BIN
+├── Z72SMAIN.BIN
 └── LUT/
     ├── WARM.LUT
     ├── WARM.Y3D

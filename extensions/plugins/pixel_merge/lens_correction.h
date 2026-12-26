@@ -90,6 +90,7 @@ static unsigned merge_ca_init(struct merge_ca *state,const struct merge_ca_profi
         state->factors[i].red=(short)merge_ca_factor(profile->coefficients[0],i);
         state->factors[i].blue=(short)merge_ca_factor(profile->coefficients[1],i);
     }
+    merge_ca_prepare(state);
     for (unsigned x=0;x<state->width;++x)
         state->radius_x[x]=(unsigned short)merge_ca_radius((int)(16*x)-state->center_x,scale);
     return MERGE_CA_APPLIED;

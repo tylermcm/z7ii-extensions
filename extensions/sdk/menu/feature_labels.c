@@ -33,10 +33,19 @@ static struct z72_menu_dynamic_text *dynamic_block(u32 i)
     return resources ? resources->dynamic : 0;
 }
 
-static u32 style_source(const struct z72_feature_setup *setup,u32 label,u32 style)
+static int resource_help(const struct z72_feature *feature,u32 label)
 {
-    return style==Z72_LABEL_STYLE_HELP || (setup && setup->help && label==setup->help) ?
-        Z72_HELP_STYLE_TEMPLATE : STYLE_TEMPLATE;
+    const struct z72_feature_setup *setup=feature->setup;
+    const struct z72_menu_resources *resources=feature->resources;
+    u32 titles=setup ? (setup->label_count ? setup->label_count : 1u) : 0u;
+    return resources && resources->help && label>=titles+resources->help;
+}
+
+static u32 style_source(const struct z72_feature *feature,u32 label,u32 style)
+{
+    const struct z72_feature_setup *setup=feature->setup;
+    return style==Z72_LABEL_STYLE_HELP || (setup && setup->help && label==setup->help) ||
+        resource_help(feature,label) ? Z72_HELP_STYLE_TEMPLATE : STYLE_TEMPLATE;
 }
 
 static u32 label_bytes(const unsigned short *text)
@@ -108,7 +117,7 @@ int z72_feature_labels_install(void)
         const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
         for (u32 n=0;n<z72_feature_label_count(i);++n) {
             u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-            u32 template=style_source(setup,n,selected);
+            u32 template=style_source(z72_feature_registry[i],n,selected);
             style[style_id++]=template==Z72_HELP_STYLE_TEMPLATE || !selected ? styles[template] : selected;
         }
     }
@@ -129,7 +138,7 @@ int z72_feature_labels_install(void)
                 copy(text,label,length);
                 text+=length;
                 u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-                attr[id]=attrs[lang][style_source(setup,n,selected)];
+                attr[id]=attrs[lang][style_source(z72_feature_registry[i],n,selected)];
             }
         }
         const u32 end=(u32)text-(u32)texts[lang];
@@ -196,7 +205,8 @@ u32 z72_menu_text_put(struct z72_menu_text_edit *edit,const unsigned short *labe
         block->storage[edit->used++]=label[length++];
     }
     unsigned char *styles=(unsigned char *)(*(volatile u32 *)0xb1d60b6cu);
-    styles[block->first+row]=latin ? LATIN_STYLE : ((const unsigned char *)0x1107cb04u)[STYLE_TEMPLATE];
+    unsigned char latin_style=block->latin_style ? block->latin_style : LATIN_STYLE;
+    styles[block->first+row]=latin ? latin_style : ((const unsigned char *)0x1107cb04u)[STYLE_TEMPLATE];
     ++edit->row;
     return block->first+row;
 }

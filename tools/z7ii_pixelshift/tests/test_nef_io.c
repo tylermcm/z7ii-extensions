@@ -43,7 +43,7 @@
 /* ---- legacy nominal plan, included verbatim (pixels.h defines these before alignment.h) */
 enum {
     MERGE_RAW_WIDTH = 8288, MERGE_RAW_HEIGHT = 5520, MERGE_WIDTH = 8256, MERGE_HEIGHT = 5504,
-    MERGE_LEFT = 16, MERGE_TOP = 8, MERGE_ROW_BYTES = (8288 * 14 / 8 + 15) & ~15, MERGE_ROWS = 8,
+    MERGE_LEFT = 16, MERGE_TOP = 8, MERGE_ROW_BYTES = (8288 * 14 / 8 + 15) & ~15,
     MERGE_HALO = 2
 };
 #if defined(__clang__)

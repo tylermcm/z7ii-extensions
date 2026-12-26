@@ -307,9 +307,8 @@ static void transfer(const struct stamp_surface *image,const struct stamp_plan *
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-uint32_t z72_stamp_encode(u32 request,void *context)
+static u32 stamp_encode(u32 request,const struct stamp_jpeg *job,u32 *used,int preview)
 {
-    struct stamp_jpeg *job=context;
     u32 (*encode)(u32)=(void *)job->encoder;
     if (!job->style.enabled || !z72_xpan_jpeg_ram(request,0x30,CONTEXT_START,CONTEXT_END) ||
         !z72_xpan_jpeg_ram(job->owner,0x4f8,CONTEXT_START,CONTEXT_END) ||
@@ -319,22 +318,34 @@ uint32_t z72_stamp_encode(u32 request,void *context)
         !z72_xpan_jpeg_ram(meta,0x286b,CONTEXT_START,CONTEXT_END) || !table_ready()) return encode(request);
     struct stamp_surface image;
     if (!surface(&image,(const void *)source)) return encode(request);
+    /* Like the whole previews: only photos with a JPEG show the date. */
+    if (preview && !((int (*)(u32))JPEG_MODE)(meta+0x200)) return encode(request);
     struct stamp_plan p;
     const byte *data=(const void *)meta;
-    if (!plan_stamp(&p,&image.shape,&job->style,data+0x2864,data[0x2855],0) ||
-        __atomic_exchange_n(&occupied,1,__ATOMIC_ACQUIRE)) return encode(request);
+    if (!plan_stamp(&p,&image.shape,&job->style,data+0x2864,data[0x2855],preview) ||
+        __atomic_exchange_n(used,1,__ATOMIC_ACQUIRE)) return encode(request);
     u32 bytes=backup_plane_bytes(&p);
     byte *backup=backup_alloc(bytes);
     if (!backup) {
-        __atomic_store_n(&occupied,0,__ATOMIC_RELEASE);
+        __atomic_store_n(used,0,__ATOMIC_RELEASE);
         return encode(request);
     }
     transfer(&image,&p,&job->style,backup,backup+bytes,0);
     u32 result=encode(request);
     transfer(&image,&p,&job->style,backup,backup+bytes,1);
     backup_free(backup);
-    __atomic_store_n(&occupied,0,__ATOMIC_RELEASE);
+    __atomic_store_n(used,0,__ATOMIC_RELEASE);
     return result;
+}
+
+uint32_t z72_stamp_encode(u32 request,void *context)
+{
+    return stamp_encode(request,context,&occupied,0);
+}
+
+uint32_t z72_stamp_encode_preview(u32 request,void *context)
+{
+    return stamp_encode(request,context,&preview_busy,1);
 }
 
 static int intersects(const struct stamp_surface *a,const struct stamp_surface *b)

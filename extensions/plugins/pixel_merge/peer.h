@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-enum { Z72_PIXEL_MERGE_PEER_PROTOCOL=0x504d4733u };
+enum { Z72_PIXEL_MERGE_PEER_PROTOCOL=0x504d4734u };
 /* Published immediately after the existing 64-byte R5 peer directory. */
 struct z72_pixel_merge_peer_extension {
     uint32_t protocol, check;

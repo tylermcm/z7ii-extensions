@@ -8,6 +8,7 @@ void full_finish(int saved);
 void full_enable(uint32_t slot);
 int full_pause_base(uint32_t slot);
 void full_load_release(void);
+int full_burst_suspended(void);
 uint32_t full_grain_enabled(void);
 void full_set_grain(uint32_t enabled);
 uint32_t full_glow_mode(void);
@@ -26,8 +27,6 @@ uint32_t full_master_grain_settings(void);
 int full_master_grain_install(void);
 #ifdef Z72_PHOTO_XPAN
 int full_xpan_jpeg_set(uint32_t area);
-struct z72_preview_status;
-int full_xpan_preview_status(struct z72_preview_status *out);
 #endif
 int full_master_grain_worker(unsigned index);
 int full_master_grain_busy(void);

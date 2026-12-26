@@ -268,7 +268,7 @@ camera or firmware:
   (zero or a relocated pointer into the module). Eleven corrupted copies (magic, ABI, target,
   alignment, entry, BSS, reserved words, CRC, truncation, size, relocation order) and a planted
   absolute pointer must be refused, so a lax check cannot pass. The layout is compared,
-  structure only, with `releases/latest/Z72APP.BIN`. `check_image.py --image FILE` checks an
+  structure only, with `releases/latest/Z72MAIN.BIN`. `check_image.py --image FILE` checks an
   existing file.
 - `boot_labels.c`: loads the image on emulated cores (`qemu-system-arm`, `virt` Cortex-A7 and
   `vexpress-a9` Cortex-A9) exactly as the host loader does, then runs the module's own
@@ -813,6 +813,23 @@ an M1 with `JOBS=4`) is the default; `FULL=1` runs 216 merges (about 25 min with
 272 MB output in WORKDIR, deleted after the case, so keep about 2 GB free. Exit 77 = skipped
 (no NEF). As a ctest: `cmake -DZ7PS_CARD_FAULTS=ON`, then `ctest -R card_faults`. Results:
 CAMERA_INTEGRATION.md, "Card and power faults".
+
+### Both processors on the host
+
+With `HARNESS_DUAL=1`, `build.sh` also builds `dual_sim`: the code of both processors, with the
+helper task of each one as a thread and separate memory for the slave. `dual/compare.py` merges
+the same NEFs with `card_sim` and `dual_sim` and compares the complete output files:
+
+```sh
+cd tools/z7ii_pixelshift/scripts/card_fault_harness
+HARNESS_CARD_ONLY=1 HARNESS_DUAL=1 ./build.sh BUILD
+python3 dual/compare.py BUILD NEF... [--faults] [--formats dng tif nefx jpeg fast adaptive]
+```
+
+Give 4, 8, 16 or 32 NEFs in burst order. `--reference` takes the `card_sim` of an earlier
+checkout, and `--faults` adds a cancel, a missing helper, little memory, and a slave that
+fails or answers late. For NEFX and JPEG the model also writes back dirty lines of the slave's
+cache late. It does not model the master's cache, the speed of the camera or its scheduler.
 
 ## Test data
 
