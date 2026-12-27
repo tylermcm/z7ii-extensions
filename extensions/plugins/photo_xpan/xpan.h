@@ -22,6 +22,7 @@ extern __attribute__((visibility("hidden"))) const struct z72_photo_capture_even
 z72_u32 z72_xpan_capture_area(void);
 z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */
 int z72_xpan_jpeg_playback_ready(void);
+extern __attribute__((visibility("hidden"))) const struct z72_diagnostics_source z72_xpan_playback_diagnostics;
 int z72_xpan_nef_xmp_ready(void);
 void z72_xpan_nef_xmp_peer(z72_u32 event,z72_u32 packet);
 
