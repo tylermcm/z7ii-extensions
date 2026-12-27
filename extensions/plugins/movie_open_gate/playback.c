@@ -2,6 +2,7 @@
 #include "features.h"
 #include "inline_call.h"
 #include "open_gate_playback_preview.h"
+#include "playback.h"
 #include "../photo_xpan/xpan.h"
 
 typedef z72_u32 u32;
@@ -44,13 +45,22 @@ static int retry_cached_file(u32 file)
     return retry;
 }
 
+/* While our copy of the playback code runs, its calls come from other addresses.
+ * They only get into the log: opening a photo, then zooming in. */
+static int copied_caller(u32 caller)
+{
+    return caller==z72_playback_translate(0x1066dcf1u) || caller==z72_playback_translate(0x1066e2fbu) ||
+        caller==z72_playback_translate(0x10672b05u);
+}
+
 __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32 caller)
 {
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
     if (cached!=1u || !playback_ready() || (caller!=0x1066e2fbu && caller!=0x1066dcf1u &&
         caller!=0x1055f1a3u)) {
-        z72_xpan_log_metadata(caller,file,cached,0);
+        const int look=cached==1u && playback_ready() && copied_caller(caller);
+        z72_xpan_log_metadata(caller,file,cached,look ? WORD(CALL(0x105294b1u,u32,u32)(entry)+0xcu) : 0);
         return cached;
     }
     const u32 info=CALL(0x105294b1u,u32,u32)(entry),size=WORD(info+0xcu);

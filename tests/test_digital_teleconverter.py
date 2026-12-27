@@ -51,6 +51,7 @@ u32 test_raw(u32 w,u32 h) { const struct z72_crop_source *s=raw_source(w,h); ret
 '''
 XPAN = r'''#include "../plugins/photo_xpan/xpan.c"
 void test_update(void) { update(); }
+void test_hooks(void) { if (z72_photo_xpan.install_hooks) z72_photo_xpan.install_hooks(); }
 void test_shape(u32 area,u32 crop) { selected=area; crop_enabled=crop; }
 void test_bands(u32 w,u32 h,u32 area,struct rect *mask)
 { struct viewport v={0,packed(w,h),packed(w,h)}; bands(&v,packed(w,h),area,mask); }
@@ -149,7 +150,8 @@ z72_u32 test_value(void) { return tele_menu.value(); }
 z72_u32 test_text(void) { return (z72_u32)tele_menu.value_text_slot; }
 z72_u32 test_visible(void) { return tele_menu.visible(); }
 int z72_card_peer_active(void) { return 1; }
-int z72_xpan_jpeg_playback_ready(void) { return 1; }
+z72_u32 playback_asked;
+int z72_xpan_jpeg_playback_ready(void) { ++playback_asked; return 1; }
 int full_master_grain_install(void) { return 1; }
 z72_u32 preview_hooks,preview_works=7;
 int z72_film_master_preview_install(void) { ++preview_hooks; return (int)(preview_works&1u); }
@@ -201,7 +203,7 @@ class Camera:
                               'cards', 'grading', 'z72_user_settings_load', 'z72_user_settings_update', 'test_save_user',
                               'z72_xpan_photo_events', 'test_bind', 'test_role', 'test_page', 'test_open', 'test_value', 'test_text', 'test_visible',
                               'tele_zoom_running', 'tele_status_icon', 'test_icons', 'test_start', 'test_after',
-                              'extension_settings_init')),
+                              'extension_settings_init', 'test_hooks')),
                             *objects, '-o', str(elf)], check=True)
             data = elf.read_bytes()
         offset, sections = struct.unpack_from('<I', data, 0x20)[0], []
@@ -288,6 +290,13 @@ class Camera:
         assert self.call('notice', event, WORK) == 0
 
     def bind(self, role, button): return self.call('tele_save_button', role, button, 1)
+
+
+class StartTests(unittest.TestCase):
+    def test_playback_does_not_wait_for_live_view(self):
+        camera = Camera()
+        camera.call('test_hooks')
+        self.assertEqual(camera.get('playback_asked'), 1)
 
 
 class Card:

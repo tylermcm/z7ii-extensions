@@ -10,8 +10,8 @@
  *   file   the first 0x28 bytes of the file structure
  *   sizes  photo and preview before native code, after it, and when we leave
  *   whole  places in the size structure that still describe a whole photo:
- *          1 for a word or 2 for two words, 1<<n times smaller, offset
- *   query  streams asked and failed as bits, then streams 1, 4 and 5
+ *          1 for a word or 2 for two words, then the offset
+ *   query  asked and failed as bits, then the full JPEG and streams 4 and 5
  *   record0-5  a decode record as native code left it, then its real size */
 #include "diagnostics.h"
 
@@ -20,11 +20,10 @@ enum zoom_log_hook { ZOOM_LOG_SIZE, ZOOM_LOG_DECODE };
 enum zoom_log_reason {
     ZOOM_LOG_CHECKED, ZOOM_LOG_NOT_READY, ZOOM_LOG_FILE_POINTER, ZOOM_LOG_FLAG, ZOOM_LOG_FILE_TYPE,
     ZOOM_LOG_SIZE_POINTER, ZOOM_LOG_WHOLE_JPEG, ZOOM_LOG_REQUEST, ZOOM_LOG_RECORD_POINTER,
-    ZOOM_LOG_QUERY_FAILED, ZOOM_LOG_WHOLE_PHOTO, ZOOM_LOG_OTHER_STREAM,
-    ZOOM_LOG_OTHER_CROP, ZOOM_LOG_SIZE_LEFT, ZOOM_LOG_REASONS
+    ZOOM_LOG_QUERY_FAILED, ZOOM_LOG_WHOLE_PHOTO, ZOOM_LOG_OTHER_STREAM, ZOOM_LOG_REASONS
 };
 /* What was corrected. Bit 8 is the first of the six decode records. */
-enum { ZOOM_LOG_BEFORE_NATIVE=1, ZOOM_LOG_PHOTO=2, ZOOM_LOG_PREVIEW=4, ZOOM_LOG_RECORD=0x100 };
+enum { ZOOM_LOG_PHOTO=2, ZOOM_LOG_PREVIEW=4, ZOOM_LOG_RECORD=0x100 };
 enum {
     ZOOM_LOG_CALLS=24, ZOOM_LOG_FIRST_CALLS=8, ZOOM_LOG_FILE_WORDS=10, ZOOM_LOG_RECORDS=6, ZOOM_LOG_RECORD_WORDS=6,
     ZOOM_LOG_STREAMS=3, ZOOM_LOG_WHOLE=8, ZOOM_LOG_METADATA=8
@@ -34,7 +33,7 @@ enum {
 struct zoom_log_call {
     u32 hook,reason,corrected,caller,file,result;
     u32 sizes[3][2];              /* Photo and preview: before native code, after it, when we leave. */
-    u32 asked,failed,answers[ZOOM_LOG_STREAMS]; /* Size query for streams 1, 4 and 5. An error keeps its code. */
+    u32 asked,failed,answers[ZOOM_LOG_STREAMS]; /* Size query for the full JPEG and streams 4 and 5. An error keeps its code. */
     u32 real[ZOOM_LOG_RECORDS];   /* Corrected size of a record, or zero. */
 };
 struct zoom_log_seen { u32 last,first_ms,last_ms,count; };
@@ -153,7 +152,7 @@ static void zoom_log_collect(struct z72_diagnostic_log *log)
 {
     static const char *const reasons[ZOOM_LOG_REASONS]={
         "checked","not_ready","file_pointer","flag","file_type","size_pointer","whole_jpeg","request",
-        "record_pointer","query_failed","whole_photo","other_stream","other_crop","size_left"
+        "record_pointer","query_failed","whole_photo","other_stream"
     };
     static struct zoom_log_entry entry;
     static struct zoom_log_metadata metadata[ZOOM_LOG_METADATA];

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / 'live_zoom'))
 import arm_build
 
 FILE, VIEW, RECORD, ELSEWHERE, PAGE_TABLE = 0xb2001000, 0xb2002000, 0xb2003000, 0xb7001000, 0xb2b74000
-SIZE_QUERY, CLOCK, FULL, SMALL, LARGE = 0x1055dd58, 0x1062e59c, 1, 4, 5
+SIZE_QUERY, CLOCK, MAIN, SMALL, LARGE, FULL = 0x1055dd58, 0x1062e59c, 1, 4, 5, 6
 NATIVE_SIZE, NATIVE_DECODE = 0x1055f0ba, 0x1056587a
 # The entry stubs continue in native code, which later pops these registers and the return address.
 CONTINUED = {NATIVE_SIZE: 10, NATIVE_DECODE: 6}
@@ -22,6 +22,7 @@ SIZES = {(8256, 5504): ((5952, 3968), (4032, 2688)), (8256, 4640): ((5952, 3344)
 FX, TELE = (8256, 5504), (4032, 2688)
 PREVIEWS = {SMALL: (640, 424), LARGE: (1620, 1080)}
 GUESS = (1600, 1064)  # What native code infers for a preview.
+RAW, THUMB = (8288, 5520), (160, 106)  # The RAW picture with its border. Both from a log of the camera.
 JPEG, NEF = 0, 1
 CALLS, FIRST_CALLS = 24, 8
 MORE = (0x1111, 0x2222, 0x3333)  # Arguments that our hooks know nothing about.
@@ -63,8 +64,9 @@ class Camera(arm_build.Program):
     """Native code that takes every NEF for a whole photo of the stock size."""
     def __init__(self, embedded, stock=FX, kind=1, ready=True):
         self.uc, self.embedded, self.stock, self.kind = Uc(UC_ARCH_ARM, UC_MODE_THUMB), embedded, stock, kind
-        self.now, self.queries, self.failing, self.decoded = 5000, [], (), None
+        self.now, self.queries, self.failing = 5000, [], ()
         self.keeps_size = False  # Native code leaves the size of the photo as it is.
+        self.answers = {}        # Other answers to the size query.
         self.extra = []          # More decode records.
         self.uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
         for address, size in ((arm_build.BASE, 0x100000), (arm_build.STACK - 0x100000, 0x200000),
@@ -96,7 +98,8 @@ class Camera(arm_build.Program):
             self.queries.append(kind)
             assert (file_type, photo) == (uc.mem_read(FILE + 4, 1)[0], self.peek(FILE)[0])
             if kind not in self.failing:
-                uc.mem_write(out, struct.pack('<2H', *{FULL: self.embedded}.get(kind) or PREVIEWS[kind]))
+                sizes = {**PREVIEWS, MAIN: RAW, FULL: self.embedded} if file_type == NEF else {**PREVIEWS, MAIN: self.embedded}
+                uc.mem_write(out, struct.pack('<2H', *{**sizes, **self.answers}[kind]))
             uc.reg_write(UC_ARM_REG_R0, 5 if kind in self.failing else 0)
         elif address == CLOCK:
             uc.reg_write(UC_ARM_REG_R0, self.now)
@@ -116,11 +119,16 @@ class Camera(arm_build.Program):
             if not self.keeps_size:
                 self.uc.mem_write(VIEW + 0x398, struct.pack('<4H', *self.stock, *GUESS))
         else:
-            # Everything in a record comes from the size of the photo or of the preview.
-            self.decoded = self.photo
+            # A log of the camera shows this order. The size of the photo is that of a whole one again.
+            nef = self.uc.mem_read(FILE + 4, 1)[0] == NEF
+            if self.peek(FILE + 0xc)[0] == 0:
+                self.poke(FILE + 0xc, VIEW)
+            if not self.keeps_size:
+                self.uc.mem_write(self.peek(FILE + 0xc)[0] + 0x398, struct.pack('<4H', *self.stock, 0, 0))
             self.poke(FILE + 0x1c, RECORD)
-            records = [(FULL, self.kind, *self.photo, *self.photo), (SMALL, 1, *GUESS, 0, 0), (LARGE, 1, *GUESS, 0, 0),
-                       *self.extra]
+            records = [(2, 1, *THUMB, 0, 0), (MAIN, self.kind, *(RAW if nef else self.stock), 0, 0),
+                       (SMALL, 1, *GUESS, 0, 0), (LARGE, 1, *GUESS, 0, 0),
+                       *([(FULL, self.kind, *self.stock, 0, 0)] if nef else []), *self.extra]
             self.poke(RECORD, *[word for r in range(6) for word in (records[r] if r < len(records) else (0,) * 6)])
 
     def open(self, file_type=NEF, request=0, number=1, flag=0, nibble=None):
@@ -138,7 +146,7 @@ class Camera(arm_build.Program):
         """The first view after opening the photo."""
         self.size()
         self.decode()
-        return self.photo, self.record(0)[2:4]
+        return self.photo, self.record(4)[2:4]
 
     def export(self):
         """The section of the log: its head, and a list of calls."""
@@ -162,193 +170,88 @@ class PlaybackSizeTests(unittest.TestCase):
     def test_teleconverter_crops_are_recognized(self):
         for stock, crops in SIZES.items():
             for crop in crops:
-                with self.subTest(stock=stock, crop=crop):
-                    self.assertEqual(Camera(crop, stock).zoom_in(), (crop, crop))
+                for kind in (0, 1, 2):
+                    with self.subTest(stock=stock, crop=crop, kind=kind):
+                        self.assertEqual(Camera(crop, stock, kind).zoom_in(), (crop, crop))
+
+    def test_the_calls_of_the_camera_log(self):
+        """Exported after zooming in: the size query was never used, and nothing came before the decode."""
+        camera = Camera(TELE)
+        camera.open(request=0)
+        camera.poke(FILE + 0xc, VIEW)
+        camera.decode()
+        self.assertEqual(camera.queries, [FULL, SMALL, LARGE])
+        self.assertEqual((camera.photo, camera.preview), (TELE, (0, 0)))
+        self.assertEqual([camera.record(i) for i in range(6)],
+                         [(2, 1, *THUMB, 0, 0), (MAIN, 1, *RAW, 0, 0), (SMALL, 1, *PREVIEWS[SMALL], 0, 0),
+                          (LARGE, 1, *PREVIEWS[LARGE], 0, 0), (FULL, 1, *TELE, 0, 0), (0,) * 6])
+        camera.decode()  # Native code describes the whole photo again.
+        self.assertEqual((camera.photo, camera.record(4)[2:4]), (TELE, TELE))
 
     def test_other_sizes_are_left_alone(self):
         for stock in SIZES:
-            for embedded in (stock, (6192, 4128), (4128, 2752)):
+            for embedded in (stock, (6192, 4128), (4128, 2752), RAW, (0, 0)):
                 with self.subTest(stock=stock, embedded=embedded):
-                    self.assertEqual(Camera(embedded, stock).zoom_in(), (stock, stock))
+                    camera = Camera(embedded, stock)
+                    self.assertEqual(camera.zoom_in(), (stock, stock))
+                    self.assertEqual([camera.record(i)[2:4] for i in (0, 1, 2, 3)],
+                                     [THUMB, RAW, PREVIEWS[SMALL], PREVIEWS[LARGE]])
 
-    def test_every_request_gives_the_real_size_of_a_nef(self):
-        for request in range(4):
+    def test_a_crop_of_another_image_area_is_left_alone(self):
+        camera = Camera((3872, 2576), FX)
+        camera.open()
+        camera.poke(FILE + 0xc, VIEW)
+        camera.decode()
+        self.assertEqual((camera.photo, camera.record(4)[2:4]), (FX, FX))
+
+    def test_every_request_gives_the_real_size(self):
+        for request, photo, preview in ((0, TELE, GUESS), (1, FX, PREVIEWS[SMALL]), (2, FX, PREVIEWS[LARGE]), (3, FX, GUESS)):
             with self.subTest(request=request):
                 camera = Camera(TELE)
                 camera.size(request=request)
-                self.assertEqual(camera.photo, TELE)
-                self.assertEqual(camera.preview, PREVIEWS[request + 3] if request in (1, 2) else GUESS)
-
-    def test_a_size_kept_from_before_is_corrected(self):
-        """Zooming in may use what the preview or the time before our hooks left in memory."""
-        for before in ('preview', 'no request'):
-            for kind in (0, 1, 2, 0x101):
-                with self.subTest(before=before, kind=kind):
-                    camera = Camera(TELE, kind=kind)
-                    if before == 'preview':
-                        camera.size(request=2)
-                    camera.keeps_size = True
-                    camera.open()
-                    camera.poke(FILE + 0xc, VIEW)
-                    camera.uc.mem_write(VIEW + 0x398, struct.pack('<4H', *FX, *GUESS))
-                    camera.decode()
-                    # Native code already works with the real size, also for words that nobody corrects.
-                    # Without an earlier answer for this photo, that begins with the next decode.
-                    known = TELE if before == 'preview' else FX
-                    self.assertEqual((camera.decoded, camera.photo), (known, TELE))
-                    self.assertEqual(camera.record(0), (FULL, kind, *TELE, *known))
-                    self.assertEqual(camera.export()[1][-1]['reason'], 'checked' if known == TELE else 'size_left')
-                    camera.decode()
-                    self.assertEqual(camera.record(0), (FULL, kind, *TELE, *TELE))
-                    camera.size()
-                    self.assertEqual(camera.photo, TELE)
-
-    def test_a_record_of_another_kind_needs_a_size_of_the_whole_photo(self):
-        class Fixed(Camera):  # Native code that takes the sizes for a decode from somewhere else.
-            def native(self, address):
-                super().native(address)
-                if address == NATIVE_DECODE:
-                    self.uc.mem_write(VIEW + 0x398, struct.pack('<2H', *FX))
-                    self.poke(RECORD, *self.first)
-        for kind in (0, 2, 0x10001):
-            for size, real in ((FX, TELE), ((8256, 4640), (8256, 4640)), ((8288, 5520), (8288, 5520)),
-                               ((4128, 2752), (2016, 1344)), ((4120, 2752), (4120, 2752)), ((8256, 0x15580), (8256, 0x15580))):
-                with self.subTest(kind=kind, size=size):
-                    camera = Fixed(TELE)
-                    camera.first = (0x700 | FULL, kind, *size, *FX)
-                    camera.size()
-                    camera.decode()
-                    self.assertEqual(camera.record(0), (0x700 | FULL, kind, *real, *FX))
-                    self.assertEqual(camera.photo, TELE)
-
-    def test_a_reduced_record_gets_the_same_part_of_the_real_size(self):
-        class Reduced(Camera):  # Native code that decodes the full JPEG smaller, whatever size the photo has.
-            def native(self, address):
-                super().native(address)
-                if address == NATIVE_DECODE:
-                    self.poke(RECORD, *self.first)
-        for stock, crops in SIZES.items():
-            for crop in (*crops, stock):
-                for shift in (1, 2, 3):
-                    for kind in (0, 1, 2):
-                        with self.subTest(stock=stock, crop=crop, shift=shift, kind=kind):
-                            camera = Reduced(crop, stock)
-                            small = [side >> shift for side in stock]
-                            camera.first = (FULL, kind, *small, *small)
-                            camera.size(request=2)
-                            camera.decode()
-                            real = [side >> shift for side in crop]
-                            if kind == 1:  # As before: always the size of the file, if that is a crop.
-                                real = crop if crop != stock or crop == (8256, 4640) else small
-                            self.assertEqual(camera.record(0), (FULL, kind, *real, *small))
-                            self.assertEqual(camera.photo, crop)
-                            reason = 'whole_photo' if crop == stock else 'size_left'  # Words 4 and 5.
-                            self.assertEqual(camera.export()[1][-1]['reason'], reason)
-        # The same width and height, but nothing says that this photo is one of our crops.
-        camera = Reduced(TELE, (4128, 2752))
-        camera.first = (FULL, 2, 4128, 2752, 0, 0)
-        camera.size(request=2)
-        camera.decode()
-        self.assertEqual(camera.record(0), camera.first)
-
-    def test_a_photo_cropped_to_16_9_is_not_taken_for_a_whole_16_9_photo(self):
-        for kind in (0, 1, 2):
-            camera = Camera((8256, 4640), kind=kind)
-            for request in (2, 2, 1, 0, 2):
-                with self.subTest(kind=kind, request=request):
-                    camera.now += 50
-                    camera.size(request=request)
-                    self.assertEqual(camera.photo, (8256, 4640))
-                    camera.now += 50
-                    camera.decode()
-                    self.assertEqual((camera.photo, camera.decoded), ((8256, 4640),) * 2)
-                    self.assertEqual(camera.record(0), (FULL, kind, 8256, 4640, 8256, 4640))
-
-    def test_an_answer_from_before_the_file_was_loaded_is_not_kept(self):
-        class Late(Camera):  # The file tells its real size only after native code has decoded something.
-            def native(self, address):
-                if address == NATIVE_DECODE:
-                    self.embedded = TELE
-                super().native(address)
-        for kind in (0, 1, 2):
-            for pause in (0, 1500):
-                with self.subTest(kind=kind, pause=pause):
-                    camera = Late(FX, kind=kind)
-                    camera.size(request=2)
-                    self.assertEqual(camera.photo, FX)
-                    camera.now += pause
-                    camera.decode()
-                    self.assertEqual((camera.photo, camera.record(0)[2:4]), (TELE, TELE))
-                    camera.now += 20
-                    camera.size(request=2)
-                    self.assertEqual(camera.photo, TELE)
-        camera = Camera(FX)
-        camera.size(request=2)
-        camera.embedded = TELE
-        for request in (0, 2):  # Request 0 always asks, and what it hears counts for the others.
-            camera.size(request=request)
-            self.assertEqual(camera.photo, TELE)
-
-    def test_before_a_decode_only_our_own_correction_is_put_back(self):
-        for size, elsewhere, seen in ((FX, False, TELE), (FX, True, FX), ((1620, 1080), False, (1620, 1080))):
-            with self.subTest(size=size, elsewhere=elsewhere):
-                camera = Camera(TELE)
-                camera.size(request=2)
-                view, before = ELSEWHERE if elsewhere else VIEW, []
-                camera.poke(FILE + 0xc, view)
-                camera.uc.mem_write(view + 0x398, struct.pack('<2H', *size))
-                camera.native = lambda address: before.append(camera.pair(view + 0x398))
-                camera.poke(FILE + 0x1c, RECORD)
+                self.assertEqual((camera.photo, camera.preview), (photo, preview))
                 camera.decode()
-                self.assertEqual(before, [seen])
+                self.assertEqual((camera.photo, camera.record(4)[2:4]), (TELE, TELE))
 
-    def test_the_size_of_another_photo_is_left_alone(self):
-        """When a decode starts, the file can still point to the size of the photo before it."""
-        class Moving(Camera):
-            def native(self, address):
-                if address == NATIVE_DECODE:
-                    self.asked_before = list(self.queries)
-                    self.poke(FILE + 0xc, ELSEWHERE)
-                    self.uc.mem_write(ELSEWHERE + 0x398, struct.pack('<4H', *FX, *GUESS))
-                    return self.poke(FILE + 0x1c, RECORD)
-                super().native(address)
-        for seen_before in (False, True):
-            with self.subTest(seen_before=seen_before):
-                camera = Moving(TELE)
-                if seen_before:  # The cropped photo used the same structure earlier.
-                    camera.size(request=2, number=2)
-                camera.embedded = FX
-                camera.size(request=2, number=1)
-                camera.embedded, camera.queries = TELE, []
-                camera.open(number=2, request=2)
-                camera.poke(FILE + 0xc, VIEW)
-                camera.decode()
-                self.assertEqual((camera.photo, camera.pair(ELSEWHERE + 0x398)), (FX, TELE))
-                self.assertEqual(camera.asked_before, [])
-
-    def test_a_record_of_another_stream_that_native_code_takes_from_our_size(self):
-        """A choice: the size of the photo is the real one after every request, not only after request 0 as
-        before. If native code derives the RAW picture from it, the log says so."""
-        class Derived(Camera):
-            def native(self, address):
-                if address == NATIVE_DECODE:
-                    self.extra = [(0, 1, *self.photo, 0, 0)]
-                super().native(address)
-        for request in range(4):
-            for embedded, reason in ((TELE, 'other_crop'), (FX, 'whole_photo')):
-                with self.subTest(request=request, embedded=embedded):
-                    camera = Derived(embedded)
-                    camera.size(request=request)
-                    camera.decode()
-                    self.assertEqual(camera.record(3)[2:4], embedded)
-                    self.assertEqual(camera.export()[1][-1]['reason'], reason)
-
-    def test_records_of_other_streams_are_left_alone(self):
+    def test_a_size_that_native_code_kept_does_not_hide_the_record(self):
         camera = Camera(TELE)
-        camera.extra = [(stream, kind, *FX, 0, 0) for stream, kind in ((0, 1), (2, 1), (3, 0))]
         camera.zoom_in()
-        self.assertEqual([camera.record(i) for i in (3, 4, 5)], camera.extra)
-        self.assertEqual(set(camera.queries), {FULL, SMALL, LARGE})
+        camera.keeps_size = True
+        self.assertEqual(camera.photo, TELE)
+        camera.decode()
+        self.assertEqual((camera.photo, camera.record(4)[2:4]), (TELE, TELE))
+        # A 16:9 crop has the size of a whole 16:9 photo. Native code may keep the size, the record, or neither.
+        for kept in ('size', 'record', 'nothing'):
+            with self.subTest(kept=kept):
+                wide = Camera((8256, 4640))
+                wide.zoom_in()
+                wide.keeps_size = kept == 'size'
+                if kept == 'record':
+                    wide.native = lambda address: (Camera.native(wide, address),
+                                                   wide.poke(RECORD + 24 * 4 + 8, 8256, 4640))
+                wide.decode()
+                self.assertEqual((wide.photo, wide.record(4)[2:4]), ((8256, 4640),) * 2)
+        # A size that is neither is not ours to change.
+        camera.uc.mem_write(VIEW + 0x398, struct.pack('<2H', 1620, 1080))
+        camera.decode()
+        self.assertEqual((camera.photo, camera.record(4)[2:4]), ((1620, 1080), TELE))
+
+    def test_a_preview_described_as_the_whole_photo_gets_its_own_size(self):
+        class Whole(Camera):
+            def native(self, address):
+                super().native(address)
+                if address == NATIVE_DECODE:
+                    for i in (2, 3):
+                        self.poke(RECORD + 24 * i + 8, *FX)
+        camera = Whole(TELE)
+        camera.zoom_in()
+        self.assertEqual([camera.record(i)[2:4] for i in (2, 3, 4)], [PREVIEWS[SMALL], PREVIEWS[LARGE], TELE])
+
+    def test_records_of_other_pictures_are_left_alone(self):
+        camera = Camera(TELE)
+        camera.extra = [(3, 1, *FX, 0, 0)]
+        camera.zoom_in()
+        self.assertEqual((camera.record(5), camera.record(1)[2:4]), (camera.extra[0], RAW))
         self.assertEqual(camera.export()[1][-1]['reason'], 'other_stream')
 
     def test_jpeg_files_keep_their_behavior(self):
@@ -366,45 +269,28 @@ class PlaybackSizeTests(unittest.TestCase):
                         camera.queries = []
                         camera.decode()
                         self.assertEqual(camera.queries, [SMALL, LARGE] if cropped else [])
-                        self.assertEqual((camera.photo, camera.decoded), (stock, stock))
+                        self.assertEqual(camera.photo, stock)
                         previews = [PREVIEWS[s] if cropped else GUESS for s in (SMALL, LARGE)]
-                        self.assertEqual([camera.record(i) for i in range(3)],
-                                         [(FULL, kind, *stock, *stock), (SMALL, 1, *previews[0], 0, 0),
+                        self.assertEqual([camera.record(i) for i in range(1, 4)],
+                                         [(MAIN, kind, *stock, 0, 0), (SMALL, 1, *previews[0], 0, 0),
                                           (LARGE, 1, *previews[1], 0, 0)])
+
+    def test_the_third_file_type_keeps_its_behavior(self):
+        for kind, size in ((1, TELE), (0, FX)):
+            camera = Camera(TELE, kind=kind)
+            camera.size(2, nibble=1)
+            self.assertEqual((camera.queries, camera.photo), ([MAIN], TELE))
+            camera.decode()
+            self.assertEqual((camera.photo, camera.record(1)[2:4]), (FX, size))
 
     def test_a_jpeg_of_the_whole_photo_next_to_a_cropped_nef(self):
         """Both files of a pair have the same number. Only the NEF is corrected."""
         camera = Camera(TELE)
-        for file_type, size in ((JPEG, FX), (NEF, TELE), (JPEG, FX), (NEF, TELE)):
+        for file_type, size, record in ((JPEG, FX, 1), (NEF, TELE, 4), (JPEG, FX, 1), (NEF, TELE, 4)):
             for request in (1, 0):
                 camera.size(file_type, request, number=7)
                 camera.decode()
-                self.assertEqual((camera.photo, camera.record(0)[2:4]), (size, size))
-
-    def test_a_whole_photo_is_asked_for_once(self):
-        camera = Camera(FX)
-        for request in (1, 2):
-            camera.size(request=request)
-            camera.decode()
-            self.assertEqual((camera.photo, camera.preview), (FX, PREVIEWS[request + 3]))
-        # A decode always asks, as it did before for the record of the full JPEG.
-        self.assertEqual(camera.queries.count(FULL), 1 + 2)
-        # Another photo, and later another one with the same number.
-        camera.embedded = TELE
-        camera.size(request=2, number=2)
-        self.assertEqual(camera.photo, TELE)
-        camera.now += 1001
-        camera.size(request=2, number=1)
-        self.assertEqual(camera.photo, TELE)
-
-    def test_only_the_size_of_a_whole_photo_needs_another_question(self):
-        for stock in ((6192, 4128), (4128, 2752), (5504, 5504), TELE):
-            with self.subTest(stock=stock):
-                camera = Camera(TELE, stock, kind=0)
-                camera.size(request=2)
-                camera.decode()
-                self.assertNotIn(FULL, camera.queries)
-                self.assertEqual((camera.photo, camera.record(0)[2:4]), (stock, stock))
+                self.assertEqual((camera.photo, camera.record(record)[2:4]), (size, size))
 
     def test_a_failed_question_changes_nothing(self):
         camera = Camera(TELE)
@@ -412,12 +298,9 @@ class PlaybackSizeTests(unittest.TestCase):
         self.assertEqual(camera.zoom_in(), (FX, FX))
         call = camera.export()[1][-1]
         self.assertEqual((call['reason'], call['query'][:3]), ('query_failed', [7, 1, 5]))
+        self.assertEqual([camera.record(i)[2:4] for i in (2, 3)], [PREVIEWS[SMALL], PREVIEWS[LARGE]])
         camera.failing = ()
         self.assertEqual(camera.zoom_in(), (TELE, TELE))
-        camera = Camera(TELE)
-        for camera.failing, size in ((FULL,), FX), ((), TELE):  # No answer is not kept as one.
-            camera.size(request=2)
-            self.assertEqual(camera.photo, size)
 
     def test_other_files_are_left_alone(self):
         for reason, ready, options in (('flag', True, dict(flag=1)), ('file_type', True, dict(nibble=4)),
@@ -425,19 +308,18 @@ class PlaybackSizeTests(unittest.TestCase):
             with self.subTest(reason=reason, options=options):
                 camera = Camera(TELE, ready=ready)
                 camera.size(**options)
+                self.assertEqual((camera.photo, camera.preview), (FX, GUESS))
                 camera.decode()
-                self.assertEqual((camera.photo, camera.preview, camera.queries), (FX, GUESS, []))
-                self.assertEqual([camera.record(i)[2:4] for i in range(3)], [FX, GUESS, GUESS])
+                self.assertEqual((camera.photo, camera.queries), (FX, []))
+                self.assertEqual([camera.record(i)[2:4] for i in (2, 3)], [GUESS, GUESS])
                 self.assertEqual([call['reason'] for call in camera.export()[1]], [reason] * 2)
 
 
 class PlaybackLogTests(unittest.TestCase):
     def test_one_export_shows_every_size_before_and_after(self):
-        camera = Camera(TELE, kind=2)
+        camera = Camera(TELE)
         camera.size(request=2, number=0x123)
         camera.now += 40
-        camera.keeps_size = True
-        camera.uc.mem_write(VIEW + 0x398, struct.pack('<2H', *FX))
         camera.decode()
         head, (size, decode) = camera.export()
         self.assertEqual([head[key] for key in ('exported_ms', 'size_calls', 'decode_calls', 'missed')],
@@ -445,27 +327,26 @@ class PlaybackLogTests(unittest.TestCase):
         self.assertEqual((size['call'], decode['call']), ('size', 'decode'))
         self.assertEqual((size['reason'], decode['reason']), ('checked', 'checked'))
         self.assertEqual((size['seen'], decode['seen']), ([1, 5000, 5000, 1], [2, 5040, 5040, 1]))
-        self.assertEqual(size['from'], [2 | 4, arm_build.STOP | 1, FILE, 7])
+        self.assertEqual(size['from'], [4, arm_build.STOP | 1, FILE, 7])
         self.assertEqual(size['file'], [0x1231, 1 | 2 << 16, 0, VIEW, 0, 0, 0, 0, 0, 0])
-        self.assertEqual(size['sizes'], [0, 0, word(FX), word(GUESS), word(TELE), word(PREVIEWS[LARGE])])
-        self.assertEqual(size['query'], [1 | 4, 0, word(TELE), 0, word(PREVIEWS[LARGE])])
-        # The size was right before native code ran, so only the previews needed a correction.
-        self.assertEqual(decode['from'], [1 | 0x200 | 0x400, arm_build.STOP | 1, FILE, 7])
-        self.assertEqual(decode['sizes'][::2], [word(FX), word(TELE), word(TELE)])
-        self.assertEqual(decode['record0'], [FULL, 2, *TELE, *TELE])
-        self.assertEqual(decode['record1'], [SMALL, 1, *GUESS, 0, 0, word(PREVIEWS[SMALL])])
-        self.assertEqual(decode['record2'], [LARGE, 1, *GUESS, 0, 0, word(PREVIEWS[LARGE])])
-        self.assertNotIn('record3', decode)
-        self.assertNotIn('whole', size)
+        self.assertEqual(size['sizes'], [0, 0, word(FX), word(GUESS), word(FX), word(PREVIEWS[LARGE])])
+        self.assertEqual(size['query'], [4, 0, 0, 0, word(PREVIEWS[LARGE])])
+        self.assertEqual(decode['from'], [2 | 0x400 | 0x800 | 0x1000, arm_build.STOP | 1, FILE, 7])
+        self.assertEqual(decode['sizes'], [word(FX), word(PREVIEWS[LARGE]), word(FX), 0, word(TELE), 0])
+        self.assertEqual(decode['query'], [7, 0, word(TELE), word(PREVIEWS[SMALL]), word(PREVIEWS[LARGE])])
+        self.assertEqual(decode['record1'], [MAIN, 1, *RAW, 0, 0])
+        self.assertEqual(decode['record2'], [SMALL, 1, *GUESS, 0, 0, word(PREVIEWS[SMALL])])
+        self.assertEqual(decode['record4'], [FULL, 1, *FX, 0, 0, word(TELE)])
+        self.assertNotIn('record5', decode)
+        self.assertNotIn('whole', decode)
 
     def test_the_log_shows_where_a_whole_photo_is_left(self):
         camera = Camera(TELE)
-        camera.poke(VIEW + 0x10, word((4128, 2752)))
+        camera.poke(VIEW + 0x10, word((8256, 4640)))
         camera.poke(VIEW + 0x20, *FX)
-        camera.poke(VIEW + 0x100, *(side >> 3 for side in FX))
         camera.uc.mem_write(VIEW + 0x32, struct.pack('<2H', *FX))  # Not at the start of a word.
         camera.size()
-        self.assertEqual(camera.export()[1][-1]['whole'], [0x1010010, 0x2000020, 0x2030100])
+        self.assertEqual(camera.export()[1][-1]['whole'], [0x1000010, 0x2000020])
         camera.embedded = FX
         camera.poke(VIEW, *[word(FX)] * 20)
         camera.size(number=2)
@@ -529,8 +410,7 @@ class PlaybackLogTests(unittest.TestCase):
         camera.uc.mem_write(ELSEWHERE + 0x398, struct.pack('<4H', *FX, *GUESS))
         camera.decode()
         self.assertEqual(camera.pair(ELSEWHERE + 0x398), TELE)
-        self.assertEqual(camera.export()[1][0]['sizes'],
-                         [*[word(FX), word(GUESS)] * 2, word(TELE), word(GUESS)])
+        self.assertEqual(camera.export()[1][0]['sizes'], [word(FX), word(GUESS), word(FX), 0, word(TELE), 0])
 
     def test_a_full_log_fits_into_the_export(self):
         """An export that does not fit is not saved at all. The other sections had 16 KB before."""
@@ -576,6 +456,7 @@ class MetadataCacheTests(unittest.TestCase):
             peek, poke, stand_in = Camera.peek, Camera.poke, arm_build.Program._native
         Cache.build({'cache': source + """
 u32 noted[4];
+u32 z72_playback_translate(u32 address) { return address>=0x1063dc00 && address<0x10674000 ? address+0x9cb83540 : address; }
 void z72_xpan_log_metadata(u32 a,u32 b,u32 c,u32 d) { noted[0]=a; noted[1]=b; noted[2]=c; noted[3]=d; }
 u32 test_cached(u32 entry,u32 file,u32 caller) { return metadata_cached(entry,file,caller); }
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
@@ -585,7 +466,8 @@ enum z72_inline_result z72_inline_call_restore(const struct z72_inline_site *s,u
 """}, ('test_cached',), 1)
         for ready in (0, 1):
             for cached in (0, 1, 2):
-                for caller in (0x1066e2fb, 0x1066dcf1, 0x1055f1a3, 0x10123457):
+                # The last three are the copied code, as in a log of the camera.
+                for caller in (0x1066e2fb, 0x1066dcf1, 0x1055f1a3, 0x10123457, 0xad1f183b, 0xad1f1231, 0xad1f6045):
                     for state, size, kind in ((0x80, 0, 4), (0x80, 0, 1), (0x80, word(FX), 4), (0, 0, 4)):
                         with self.subTest(ready=ready, cached=cached, caller=hex(caller), state=state, size=size, kind=kind):
                             cache, asked = Cache(), []
@@ -603,7 +485,7 @@ enum z72_inline_result z72_inline_call_restore(const struct z72_inline_site *s,u
                             cache.poke(self.INFO + 0xc, size)
                             cache.byte(self.INFO + 0x16, state)
                             looked = ready and cached == 1 and caller != 0x10123457
-                            again = looked and (state, size, kind) == (0x80, 0, 4)
+                            again = looked and caller < 0x20000000 and (state, size, kind) == (0x80, 0, 4)
                             answer = [cache.call('test_cached', self.ENTRY, self.HANDLE, caller) for _ in range(2)]
                             self.assertEqual(answer, [0 if again else cached, cached])
                             self.assertEqual(asked, [self.ENTRY] * 2 if looked else [])

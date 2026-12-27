@@ -10,19 +10,16 @@ typedef unsigned char u8;
 
 enum {
     JPEG_DCF_TYPE=0, NEF_DCF_TYPE=1, DCF_TYPE_MASK=15,
-    FULL_PREVIEW=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5,
+    /* Stream 1 is the photo itself: the JPEG, or in a NEF the RAW picture with its
+     * border, 8288 x 5520. A camera log shows the full JPEG of a NEF as stream 6. */
+    MAIN_PICTURE=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5, NEF_FULL_JPEG=6,
     IMAGE_SIZE=0x398, PREVIEW_SIZE=0x39c,
-    DECODE_RECORDS=6, DECODE_WORDS=6, WHOLE_PHOTO_MS=1000,
-    REDUCED=3 /* The smallest decode is an eighth, 1<<3. */
+    DECODE_RECORDS=6, DECODE_WORDS=6
 };
 _Static_assert(ZOOM_LOG_RECORDS==DECODE_RECORDS && ZOOM_LOG_RECORD_WORDS==DECODE_WORDS,"The log keeps all records");
 
 static u32 installing,ready;
 static enum z72_inline_result size_hook,decode_hook;
-/* The last cropped photo: where native code keeps its size, that size as native
- * code wrote it, and the real one. */
-static struct { u32 photo,view,whole,crop; } last_crop;
-
 /* Only the first argument is known. The others must arrive as they came. */
 #define UNUSED __attribute__((unused))
 __attribute__((naked)) static u32 native_size(u8 *file UNUSED,u32 b UNUSED,u32 c UNUSED,u32 d UNUSED)
@@ -55,6 +52,14 @@ static int readable(const void *p,u32 bytes)
     return 1;
 }
 
+static const struct z72_crop_source *whole_photo(u32 width,u32 height)
+{
+    for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
+        if (width==z72_crop_sources[i].width && height==z72_crop_sources[i].height) return &z72_crop_sources[i];
+    return 0;
+}
+
+/* Is this the size of one of our crops of the photo? */
 static int crop_of(const struct z72_crop_source *source,const u16 image[2])
 {
     for (u32 area=1;area<Z72_CROP_COUNT;++area) {
@@ -64,6 +69,13 @@ static int crop_of(const struct z72_crop_source *source,const u16 image[2])
             return 1;
     }
     return 0;
+}
+
+/* Does this size describe the whole photo of which "full" is one of our crops? */
+static int whole_of(u32 width,u32 height,const u16 full[2])
+{
+    const struct z72_crop_source *source=whole_photo(width,height);
+    return source && crop_of(source,full);
 }
 
 static int cropped_full_size(const u16 image[2])
@@ -98,109 +110,28 @@ static u8 *playback_photo_size(const u8 *file,struct zoom_log_call *call)
     return 0;
 }
 
+static u32 full_stream(const u8 *file) { return file[4]==NEF_DCF_TYPE ? NEF_FULL_JPEG : MAIN_PICTURE; }
+
 static int query_size(const u8 *file,u32 stream,struct zoom_log_call *call,u16 size[2])
 {
     u32 (*query)(u32,u32,u32,u16 *)=(void *)0x1055dd59u;
-    const u32 index=stream==FULL_PREVIEW ? 0 : stream-SMALL_PREVIEW+1u,bit=1u<<index;
-    if (index || !(call->asked&~call->failed&bit)) {
-        const u32 error=query(stream,file[4],*(const u32 *)file,size);
-        call->asked|=bit;
-        call->failed=error ? call->failed|bit : call->failed&~bit;
-        call->answers[index]=error ? error : size[0]|((u32)size[1]<<16);
-        if (error) zoom_log_why(call,ZOOM_LOG_QUERY_FAILED);
-        return !error;
-    }
-    /* The full JPEG has given its size during this call already. */
-    size[0]=(u16)call->answers[0];
-    size[1]=(u16)(call->answers[0]>>16);
-    return 1;
+    const u32 index=stream==SMALL_PREVIEW ? 1u : stream==LARGE_PREVIEW ? 2u : 0;
+    const u32 error=query(stream,file[4],*(const u32 *)file,size);
+    call->asked|=1u<<index;
+    call->answers[index]=error ? error : size[0]|((u32)size[1]<<16);
+    if (!error) return 1;
+    call->failed|=1u<<index;
+    zoom_log_why(call,ZOOM_LOG_QUERY_FAILED);
+    return 0;
 }
 
 static int preview_size(const u8 *file,u32 stream,struct zoom_log_call *call,u16 size[2])
 {
     if (!query_size(file,stream,call,size)) return 0;
-    if (stream==FULL_PREVIEW) return cropped_full_size(size);
+    if (stream==full_stream(file)) return cropped_full_size(size);
     return size[0] && size[1] &&
         size[0]<=(stream==SMALL_PREVIEW ? 640u : 1920u) &&
         size[1]<=(stream==SMALL_PREVIEW ? 480u : 1080u);
-}
-
-/* The whole photo that a size describes, in full or reduced by up to 1<<smallest. */
-static const struct z72_crop_source *whole_size(u32 width,u32 height,u32 smallest,u32 *shift)
-{
-    for (*shift=0;*shift<=smallest;++*shift)
-        for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
-            if (width==(u32)z72_crop_sources[i].width>>*shift && height==(u32)z72_crop_sources[i].height>>*shift)
-                return &z72_crop_sources[i];
-    return 0;
-}
-
-/* A NEF describes the whole photo, but the full JPEG in it can hold just our
- * crop. Zooming in must not take that JPEG for the whole photo, or old memory
- * shows around the crop. Which request and which decode record it uses, and which
- * sizes stay in memory from an earlier one, is not known. So wherever a size is
- * exactly that of a whole photo, or of a decode at a half, a quarter or an eighth
- * of it, ask the file. JPEG files zoom correctly without this and are left alone. */
-static int real_size(const u8 *file,u32 width,u32 height,u32 smallest,struct zoom_log_call *call,u16 actual[2])
-{
-    u32 shift;
-    const struct z72_crop_source *source=file[4]==JPEG_DCF_TYPE ? 0 : whole_size(width,height,smallest,&shift);
-    if (!source || !query_size(file,FULL_PREVIEW,call,actual)) return 0;
-    if (!crop_of(source,actual)) {
-        zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
-        return 0;
-    }
-    actual[0]>>=shift; /* All crops can be divided by eight. */
-    actual[1]>>=shift;
-    return 1;
-}
-
-/* After native code. Unless the caller wants to ask, a photo without a crop is not
- * asked for again and again. An answer from before a decode can be outdated. */
-static void correct_photo(const u8 *file,u8 *size,int ask,struct zoom_log_call *call)
-{
-    static u32 whole_photo,whole_since;
-    u16 actual[2]={0},*image=(u16 *)(size+IMAGE_SIZE);
-    u32 shift;
-    const struct z72_crop_source *source=file[4]==JPEG_DCF_TYPE ? 0 : whole_size(image[0],image[1],0,&shift);
-    if (!source) return;
-    /* A 16:9 photo has the size of a cropped FX photo, so remember which one was
-     * asked for. These bits of the number are zero, see refused(). */
-    const u32 photo=*(const u32 *)file,now=zoom_log_clock(),whole=image[0]|((u32)image[1]<<16);
-    const u32 key=photo|((u32)(source-z72_crop_sources)<<1);
-    if (!ask && key==__atomic_load_n(&whole_photo,__ATOMIC_ACQUIRE) &&
-        now-__atomic_load_n(&whole_since,__ATOMIC_RELAXED)<=WHOLE_PHOTO_MS) {
-        zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
-        return;
-    }
-    __atomic_store_n(&whole_photo,0,__ATOMIC_RELAXED);
-    if (real_size(file,image[0],image[1],0,call,actual)) {
-        image[0]=actual[0];
-        image[1]=actual[1];
-        call->corrected|=ZOOM_LOG_PHOTO;
-        __atomic_store_n(&last_crop.photo,0,__ATOMIC_RELEASE);
-        last_crop.view=(u32)size;
-        last_crop.whole=whole;
-        last_crop.crop=actual[0]|((u32)actual[1]<<16);
-        __atomic_store_n(&last_crop.photo,photo,__ATOMIC_RELEASE);
-    } else if (!(call->failed&1u)) {
-        __atomic_store_n(&whole_since,now,__ATOMIC_RELAXED);
-        __atomic_store_n(&whole_photo,key,__ATOMIC_RELEASE);
-    }
-}
-
-/* Native code can derive more than the records from the size of the photo. Before
- * it runs, the structure can still belong to another photo and the file may not be
- * loaded, so do not ask. Only put back what we wrote there for this photo. */
-static void restore_photo(const u8 *file,struct zoom_log_call *call)
-{
-    if (refused(file) || file[4]==JPEG_DCF_TYPE) return;
-    const u32 size=*(const u32 *)(file+0xc);
-    if (*(const u32 *)file!=__atomic_load_n(&last_crop.photo,__ATOMIC_ACQUIRE) || size!=last_crop.view) return;
-    u32 *image=(u32 *)(size+IMAGE_SIZE);
-    if (*image!=last_crop.whole) return;
-    *image=last_crop.crop;
-    call->corrected|=ZOOM_LOG_BEFORE_NATIVE;
 }
 
 static const u8 *log_sizes(const u8 *file,u32 sizes[2])
@@ -227,11 +158,8 @@ static void find_whole(const u32 *size,u32 whole[ZOOM_LOG_WHOLE])
 {
     enum { WORDS=(PREVIEW_SIZE+4)/4 };
     for (u32 i=0,used=0;i<WORDS && used<ZOOM_LOG_WHOLE;++i) {
-        u32 shift,form=0;
-        if (!size[i]) continue;
-        if (whole_size(size[i]&0xffffu,size[i]>>16,REDUCED,&shift)) form=1;
-        else if (i+1<WORDS && whole_size(size[i],size[i+1],REDUCED,&shift)) form=2;
-        if (form) whole[used++]=(form<<24)|(shift<<16)|(4*i);
+        if (whole_photo(size[i]&0xffffu,size[i]>>16)) whole[used++]=(1u<<24)|(4*i);
+        else if (i+1<WORDS && whole_photo(size[i],size[i+1])) whole[used++]=(2u<<24)|(4*i);
     }
 }
 
@@ -240,13 +168,7 @@ static void log_end(const u8 *file,const u32 *records,struct zoom_log_call *call
     u32 whole[ZOOM_LOG_WHOLE];
     zoom_log_copy(whole,0,ZOOM_LOG_WHOLE);
     const u8 *size=log_sizes(file,call->sizes[2]);
-    if (size) {
-        /* Another photo uses this structure now, or this one has another size. */
-        if ((u32)size==last_crop.view &&
-            (*(const u32 *)file!=last_crop.photo || call->sizes[2][0]!=last_crop.crop))
-            __atomic_store_n(&last_crop.photo,0,__ATOMIC_RELEASE);
-        find_whole((const u32 *)size,whole);
-    }
+    if (size) find_whole((const u32 *)size,whole);
     zoom_log_add(call,whole,ram(file,0x28) ? (const u32 *)file : 0,records);
 }
 
@@ -255,14 +177,13 @@ __attribute__((noinline)) static void correct_size(u8 *file,struct zoom_log_call
     u8 *size=playback_photo_size(file,call);
     if (!size) return;
     const u32 request=*(const u16 *)(file+6);
-    correct_photo(file,size,!request,call);
     if (request>2 || (!request && file[4]==JPEG_DCF_TYPE)) {
         zoom_log_why(call,ZOOM_LOG_REQUEST);
         return;
     }
     /* Playback ordinarily infers previews from a fixed aspect table. */
     u16 actual[2]={0};
-    if (preview_size(file,request ? request+3u : FULL_PREVIEW,call,actual)) {
+    if (preview_size(file,request ? request+3u : full_stream(file),call,actual)) {
         u16 *expected=(u16 *)(size+(request ? PREVIEW_SIZE : IMAGE_SIZE));
         if (expected[0]!=actual[0] || expected[1]!=actual[1])
             call->corrected|=request ? ZOOM_LOG_PREVIEW : ZOOM_LOG_PHOTO;
@@ -282,44 +203,42 @@ static u32 playback_size(u8 *file,u32 b,u32 c,u32 d)
     return result;
 }
 
-/* Does this size still describe the whole photo of which the file holds a crop? */
-static int whole_left(const u16 photo[2],u32 width,u32 height)
-{
-    u32 shift;
-    const struct z72_crop_source *source=whole_size(width,height,REDUCED,&shift);
-    return source && crop_of(source,photo);
-}
-
-/* Notes the real sizes of the records. The log needs the records as they are.
+/* A NEF describes the whole photo, but the full JPEG in it holds just our crop.
+ * Zooming in shows that JPEG. With the size of the whole photo, old memory shows
+ * around the crop, on the whole screen or in the overview map. JPEG files have
+ * the right size already.
+ * The records get their real sizes later: the log needs them as they are.
  * Not inlined, to leave more of the stack to native code. */
-__attribute__((noinline)) static void check_records(const u8 *file,const u16 photo[2],u32 (*records)[DECODE_WORDS],
-                                                     struct zoom_log_call *call)
+__attribute__((noinline)) static void correct_decode(const u8 *file,u16 *image,u32 (*records)[DECODE_WORDS],
+                                                      struct zoom_log_call *call)
 {
-    /* Only a photo that we know as cropped can have a reduced record of its crop. */
-    const int cropped=cropped_full_size(photo);
+    const int nef=file[4]==NEF_DCF_TYPE;
+    int whole=nef && whole_photo(image[0],image[1]);
+    for (u32 i=0;nef && i<DECODE_RECORDS;++i)
+        whole|=(u8)records[i][0]==NEF_FULL_JPEG && whole_photo(records[i][2],records[i][3]);
+    u16 full[2]={0};
+    if (whole && query_size(file,NEF_FULL_JPEG,call,full)) {
+        if (!cropped_full_size(full)) zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
+        else if (whole_of(image[0],image[1],full)) {
+            image[0]=full[0];
+            image[1]=full[1];
+            call->corrected|=ZOOM_LOG_PHOTO;
+        }
+    }
     for (u32 i=0;i<DECODE_RECORDS;++i) {
         const u32 stream=(u8)records[i][0];
-        u32 width=records[i][2],height=records[i][3];
-        u16 actual[2]={0};
+        u16 actual[2]={full[0],full[1]};
         int real=0;
         if (records[i][1]==1 && (stream==SMALL_PREVIEW || stream==LARGE_PREVIEW ||
-            (stream==FULL_PREVIEW && file[4]!=JPEG_DCF_TYPE)))
+            (stream==MAIN_PICTURE && !nef && file[4]!=JPEG_DCF_TYPE))) {
             real=preview_size(file,stream,call,actual);
-        else if (stream==FULL_PREVIEW)
-            real=real_size(file,width,height,cropped ? REDUCED : 0,call,actual);
-        if (real) {
-            if (width!=actual[0] || height!=actual[1]) call->corrected|=ZOOM_LOG_RECORD<<i;
-            width=actual[0];
-            height=actual[1];
-            call->real[i]=width|(height<<16);
+        } else if (whole_of(records[i][2],records[i][3],full)) {
+            real=stream==NEF_FULL_JPEG;
+            if (!real) zoom_log_why(call,ZOOM_LOG_OTHER_STREAM);
         }
-        if (file[4]==JPEG_DCF_TYPE) continue;
-        /* Another stream can be the RAW picture, which is not cropped. Leave it
-         * alone, but note both sizes: native code may have taken it from ours. */
-        if (whole_left(photo,width,height) || whole_left(photo,records[i][4],records[i][5]))
-            zoom_log_why(call,stream==FULL_PREVIEW ? ZOOM_LOG_SIZE_LEFT : ZOOM_LOG_OTHER_STREAM);
-        else if (stream!=FULL_PREVIEW && cropped && width==photo[0] && height==photo[1])
-            zoom_log_why(call,ZOOM_LOG_OTHER_CROP);
+        if (!real) continue;
+        call->real[i]=actual[0]|((u32)actual[1]<<16);
+        if (records[i][2]!=actual[0] || records[i][3]!=actual[1]) call->corrected|=ZOOM_LOG_RECORD<<i;
     }
 }
 
@@ -327,7 +246,6 @@ static u32 playback_decode(u8 *file,u32 b,u32 c,u32 d)
 {
     struct zoom_log_call call;
     log_start(&call,ZOOM_LOG_DECODE,file,(u32)__builtin_return_address(0));
-    restore_photo(file,&call);
     const u32 result=call.result=native_decode(file,b,c,d);
     log_sizes(file,call.sizes[1]);
     u8 *size=playback_photo_size(file,&call);
@@ -336,10 +254,7 @@ static u32 playback_decode(u8 *file,u32 b,u32 c,u32 d)
         zoom_log_why(&call,ZOOM_LOG_RECORD_POINTER);
         size=0;
     }
-    if (size) {
-        correct_photo(file,size,1,&call);
-        check_records(file,(const u16 *)(size+IMAGE_SIZE),records,&call);
-    }
+    if (size) correct_decode(file,(u16 *)(size+IMAGE_SIZE),records,&call);
     log_end(file,readable(records,DECODE_RECORDS*sizeof(*records)) ? &records[0][0] : 0,&call);
     for (u32 i=0;i<DECODE_RECORDS;++i) {
         if (!call.real[i]) continue;
