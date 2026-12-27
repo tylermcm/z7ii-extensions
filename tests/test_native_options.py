@@ -104,55 +104,60 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
 '''
 
 
-class NativeOptionsTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        d = Path(cls.temp.name)
-        (d/'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 4u\n')
-        (d/'fixture.c').write_text(FIXTURE)
-        original = subprocess.run
-        zig = os.environ.get('Z72_ZIG')
-        def run(args, *a, **kw):
-            if zig and str(args[0]) in ('clang', 'ld.lld.exe', 'ld.lld'):
-                args = [zig, 'clang' if args[0] == 'clang' else 'ld.lld', *args[1:]]
-                if args[1] == 'clang': args += ['-isystem', str(Path(zig).parent/'lib/include')]
-            return original(args, *a, **kw)
-        try:
-            subprocess.run = run
-            plugins = ROOT/'extensions/plugins'
-            cls.image, cls.report = module.build(plugins/'custom_reset/reset.c', plugins/'custom_disp/settings.c',
-                ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
-                include_dirs=(*build_modules.SDK_INCLUDE_DIRS, plugins/'custom_disp', d))
-        finally:
-            subprocess.run = original
+# One on/off row whose saves work like user_settings.c: a changed record is applied by the save itself.
+REACQUIRE = '''
+#include "reacquire.h"
+extern __attribute__((visibility("hidden"))) const struct extension_settings_profile reacquire_profiles[];
+extern __attribute__((visibility("hidden"))) const struct z72_feature_setup reacquire_menu;
+static z72_u32 stored,deny;
+int extension_settings_save(const struct extension_settings_file *s,z72_u32 v)
+{
+    if (deny) return 0;
+    if (v!=stored) { stored=v; if (s==reacquire_profiles[0].file) reacquire_profiles[0].apply(&stored,1); }
+    return 1;
+}
+void z72_photo_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
+z72_u32 test_set(z72_u32 on) { return extension_settings_save(reacquire_profiles[0].file,on); }
+z72_u32 test_state(void) { return stored|(reacquire_menu.value()==0xd2u)<<1; }
+z72_u32 test_reset(z72_u32 phase,z72_u32 *state,z72_u32 refuse)
+{ deny=refuse; const z72_u32 done=reacquire_reset_custom((enum z72_reset_phase)phase,state); deny=0; return done; }
+z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
+'''
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.temp.cleanup()
 
-    def setUp(self):
+def build(directory, features, fixture, *sources, include=()):
+    """Module image and symbols of the sources with a fixture."""
+    d = Path(directory)
+    (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {features}u\n')
+    (d/'fixture.c').write_text(fixture)
+    original = subprocess.run
+    zig = os.environ.get('Z72_ZIG')
+    def run(args, *a, **kw):
+        if zig and str(args[0]) in ('clang', 'ld.lld.exe', 'ld.lld'):
+            args = [zig, 'clang' if args[0] == 'clang' else 'ld.lld', *args[1:]]
+            if args[1] == 'clang': args += ['-isystem', str(Path(zig).parent/'lib/include')]
+        return original(args, *a, **kw)
+    try:
+        subprocess.run = run
+        return module.build(*sources, ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
+                            include_dirs=(*build_modules.SDK_INCLUDE_DIRS, *include, d))
+    finally:
+        subprocess.run = original
+
+
+class Module(unittest.TestCase):
+    """A module image in the simulator."""
+    def load(self, image, report):
+        self.report = report
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
-        self.native_calls = 0
-        def count_native(uc, address, size, data): self.native_calls += 1
-        self.uc.hook_add(UC_HOOK_CODE, count_native, begin=YES, end=YES)
-        for address, size in ((BASE, 0x100000), (STACK, 0x10000), (STOP, 0x1000), (0x11600000, 0x200000),
-                              (0x106c6000, 0x1000), (0xb1800000, 0x100000)):
-            self.uc.mem_map(address, size)
-        header = struct.unpack_from('<4s15I', self.image)
-        code = bytearray(self.image[64:64+header[4]])
-        for pos in range(64+header[4], len(self.image), 4):
-            off, = struct.unpack_from('<I', self.image, pos)
+        for address, size in ((BASE, 0x100000), (STACK, 0x10000), (STOP, 0x1000)): self.uc.mem_map(address, size)
+        header = struct.unpack_from('<4s15I', image)
+        code = bytearray(image[64:64+header[4]])
+        for pos in range(64+header[4], len(image), 4):
+            off, = struct.unpack_from('<I', image, pos)
             v, = struct.unpack_from('<I', code, off)
             struct.pack_into('<I', code, off, v+BASE)
         self.uc.mem_write(BASE, bytes(code))
-        self.write(HEADER, 0x1028, 0x1187c500, 0x116dd898, ROWS, MAPS, 0x20002)
-        self.write(MAPS, YES_MAP, NO_MAP)
-        for i, event in enumerate(STOCK_EVENTS): self.write(YES_MAP+16*i, *event)
-        # Stand-in for Nikon's Yes handler: adds r0,r0,r3; bx lr (returns a+d).
-        self.uc.mem_write(YES, struct.pack('<HH', 0x18c0, 0x4770))
-        self.op(2)
-        self.op(EVF | 2)
 
     def write(self, address, *words):
         self.uc.mem_write(address, struct.pack('<'+'I'*len(words), *words))
@@ -169,6 +174,69 @@ class NativeOptionsTests(unittest.TestCase):
         self.uc.reg_write(UC_ARM_REG_LR, STOP | 1)
         self.uc.emu_start(address | 1, STOP, count=1000000)
         return self.uc.reg_read(UC_ARM_REG_R0)
+
+
+class ReacquireResetTests(Module):
+    SNAPSHOT, APPLY, RESTORE, COMMIT = range(4)
+    STATE = STACK+0x100
+
+    @classmethod
+    def setUpClass(cls):
+        plugin = ROOT/'extensions/plugins/tracking_reacquire'
+        with tempfile.TemporaryDirectory() as directory:
+            cls.built = build(directory, 1, REACQUIRE, plugin/'menu.c', include=(plugin,))
+
+    def setUp(self): self.load(*self.built)
+
+    def state(self):
+        """(saved, shown as on)"""
+        value = self.call(self.symbol('test_state'))
+        return value & 1, value >> 1
+
+    def set(self, on): self.assertEqual(self.call(self.symbol('test_set'), on), 1)
+
+    def reset(self, phase, refuse=0): return self.call(self.symbol('test_reset'), phase, self.STATE, refuse)
+
+    def test_reset_switches_off_and_a_failed_reset_puts_it_back(self):
+        for on in (0, 1):
+            with self.subTest(on=on):
+                self.set(on)
+                self.assertEqual((self.state(), self.reset(self.SNAPSHOT)), ((on, on), 1))
+                self.assertEqual((self.reset(self.APPLY), self.state()), (1, (0, 0)))
+                self.assertEqual((self.reset(self.RESTORE), self.state()), (1, (on, on)))
+                self.assertEqual((self.reset(self.APPLY), self.reset(self.COMMIT), self.state()), (1, 1, (0, 0)))
+                self.set(1)
+                self.assertEqual((self.reset(self.APPLY, refuse=1), self.state()), (0, (1, 1)))
+                self.set(0)
+                self.assertEqual(self.state(), (0, 0))
+
+
+class NativeOptionsTests(Module):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        plugins = ROOT/'extensions/plugins'
+        cls.built = build(cls.temp.name, 4, FIXTURE, plugins/'custom_reset/reset.c', plugins/'custom_disp/settings.c',
+                          include=(plugins/'custom_disp',))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.load(*self.built)
+        self.native_calls = 0
+        def count_native(uc, address, size, data): self.native_calls += 1
+        self.uc.hook_add(UC_HOOK_CODE, count_native, begin=YES, end=YES)
+        for address, size in ((0x11600000, 0x200000), (0x106c6000, 0x1000), (0xb1800000, 0x100000)):
+            self.uc.mem_map(address, size)
+        self.write(HEADER, 0x1028, 0x1187c500, 0x116dd898, ROWS, MAPS, 0x20002)
+        self.write(MAPS, YES_MAP, NO_MAP)
+        for i, event in enumerate(STOCK_EVENTS): self.write(YES_MAP+16*i, *event)
+        # Stand-in for Nikon's Yes handler: adds r0,r0,r3; bx lr (returns a+d).
+        self.uc.mem_write(YES, struct.pack('<HH', 0x18c0, 0x4770))
+        self.op(2)
+        self.op(EVF | 2)
 
     def op(self, *args): return self.call(self.symbol('test_call'), *args)
 

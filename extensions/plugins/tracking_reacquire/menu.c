@@ -58,7 +58,8 @@ int reacquire_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS]
     const u32 next=phase==Z72_RESET_RESTORE ? state[0] : 0;
     if (phase==Z72_RESET_APPLY && next==current) return 1;
     if (!extension_settings_save(&config,next)) return 0;
-    if (next!=current) __atomic_add_fetch(&epoch,1u,__ATOMIC_RELEASE);
+    /* The save already applies a changed record. */
+    apply(&next,1);
     return 1;
 }
 
