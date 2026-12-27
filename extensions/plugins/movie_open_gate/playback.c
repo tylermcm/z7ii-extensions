@@ -2,6 +2,7 @@
 #include "features.h"
 #include "inline_call.h"
 #include "open_gate_playback_preview.h"
+#include "../photo_xpan/xpan.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -48,9 +49,13 @@ __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
     if (cached!=1u || !playback_ready() || (caller!=0x1066e2fbu && caller!=0x1066dcf1u &&
-        caller!=0x1055f1a3u)) return cached;
-    const u32 info=CALL(0x105294b1u,u32,u32)(entry);
-    if (BYTE(info+0x16u)!=0x80u || WORD(info+0xcu)) return cached;
+        caller!=0x1055f1a3u)) {
+        z72_xpan_log_metadata(caller,file,cached,0);
+        return cached;
+    }
+    const u32 info=CALL(0x105294b1u,u32,u32)(entry),size=WORD(info+0xcu);
+    z72_xpan_log_metadata(caller,file,cached,size);
+    if (BYTE(info+0x16u)!=0x80u || size) return cached;
     const u32 type=CALL(0x1055df29u,u32,u32)(file);
     if ((type!=4u && type!=5u) || !retry_cached_file(file)) return cached;
     /* The caller reloads the metadata through its original file-task path. */

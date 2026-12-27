@@ -23,14 +23,15 @@ FX, TELE = (8256, 5504), (4032, 2688)
 PREVIEWS = {SMALL: (640, 424), LARGE: (1620, 1080)}
 GUESS = (1600, 1064)  # What native code infers for a preview.
 JPEG, NEF = 0, 1
-CALLS = 24
+CALLS, FIRST_CALLS = 24, 8
+MORE = (0x1111, 0x2222, 0x3333)  # Arguments that our hooks know nothing about.
 
 
 def setUpModule():
     arm_build.Program.build({
         'playback': '''#include "../plugins/photo_xpan/jpeg_playback.c"
-u32 test_size(u32 file) { return playback_size((u8 *)file); }
-u32 test_decode(u32 file) { return playback_decode((u8 *)file); }
+u32 test_size(u32 file,u32 b,u32 c,u32 d) { return playback_size((u8 *)file,b,c,d); }
+u32 test_decode(u32 file,u32 b,u32 c,u32 d) { return playback_decode((u8 *)file,b,c,d); }
 void test_ready(void) { ready=1; }
 ''',
         'stubs': '''#include "features.h"
@@ -54,7 +55,8 @@ void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 
     z72_diagnostics_text(log,key,digit);
 }
 void test_export(void) { text_size=0; z72_xpan_playback_diagnostics.collect(0); }
-'''}, ('test_size', 'test_decode', 'test_ready', 'test_export', 'z72_xpan_jpeg_playback_ready'), 1)
+'''}, ('test_size', 'test_decode', 'test_ready', 'test_export', 'z72_xpan_jpeg_playback_ready',
+          'z72_xpan_log_metadata'), 1)
 
 
 class Camera(arm_build.Program):
@@ -88,7 +90,7 @@ class Camera(arm_build.Program):
     def preview(self): return self.pair(VIEW + 0x39c)
 
     def stand_in(self, uc, address, size, user):
-        kind, file_type, photo, out = [uc.reg_read(UC_ARM_REG_R0 + i) for i in range(4)]
+        arguments = kind, file_type, photo, out = [uc.reg_read(UC_ARM_REG_R0 + i) for i in range(4)]
         back = uc.reg_read(UC_ARM_REG_LR)
         if address == SIZE_QUERY:
             self.queries.append(kind)
@@ -99,6 +101,7 @@ class Camera(arm_build.Program):
         elif address == CLOCK:
             uc.reg_write(UC_ARM_REG_R0, self.now)
         else:
+            assert arguments == [FILE, *MORE]
             self.native(address)
             sp, count = uc.reg_read(UC_ARM_REG_SP), CONTINUED[address]
             back, = struct.unpack('<I', uc.mem_read(sp + 4 * (count - 1), 4))
@@ -127,9 +130,9 @@ class Camera(arm_build.Program):
 
     def size(self, *args, **kwargs):
         self.open(*args, **kwargs)
-        assert self.call('test_size', FILE) == 7
+        assert self.call('test_size', FILE, *MORE) == 7
 
-    def decode(self): assert self.call('test_decode', FILE) == 7
+    def decode(self): assert self.call('test_decode', FILE, *MORE) == 7
 
     def zoom_in(self):
         """The first view after opening the photo."""
@@ -190,13 +193,17 @@ class PlaybackSizeTests(unittest.TestCase):
                     camera.uc.mem_write(VIEW + 0x398, struct.pack('<4H', *FX, *GUESS))
                     camera.decode()
                     # Native code already works with the real size, also for words that nobody corrects.
-                    self.assertEqual(camera.decoded, TELE)
-                    self.assertEqual(camera.photo, TELE)
+                    # Without an earlier answer for this photo, that begins with the next decode.
+                    known = TELE if before == 'preview' else FX
+                    self.assertEqual((camera.decoded, camera.photo), (known, TELE))
+                    self.assertEqual(camera.record(0), (FULL, kind, *TELE, *known))
+                    self.assertEqual(camera.export()[1][-1]['reason'], 'checked' if known == TELE else 'size_left')
+                    camera.decode()
                     self.assertEqual(camera.record(0), (FULL, kind, *TELE, *TELE))
                     camera.size()
                     self.assertEqual(camera.photo, TELE)
 
-    def test_a_record_of_another_kind_needs_exactly_the_size_of_the_whole_photo(self):
+    def test_a_record_of_another_kind_needs_a_size_of_the_whole_photo(self):
         class Fixed(Camera):  # Native code that takes the sizes for a decode from somewhere else.
             def native(self, address):
                 super().native(address)
@@ -205,7 +212,7 @@ class PlaybackSizeTests(unittest.TestCase):
                     self.poke(RECORD, *self.first)
         for kind in (0, 2, 0x10001):
             for size, real in ((FX, TELE), ((8256, 4640), (8256, 4640)), ((8288, 5520), (8288, 5520)),
-                               ((4128, 2752), (4128, 2752)), ((8256, 0x15580), (8256, 0x15580))):
+                               ((4128, 2752), (2016, 1344)), ((4120, 2752), (4120, 2752)), ((8256, 0x15580), (8256, 0x15580))):
                 with self.subTest(kind=kind, size=size):
                     camera = Fixed(TELE)
                     camera.first = (0x700 | FULL, kind, *size, *FX)
@@ -213,6 +220,128 @@ class PlaybackSizeTests(unittest.TestCase):
                     camera.decode()
                     self.assertEqual(camera.record(0), (0x700 | FULL, kind, *real, *FX))
                     self.assertEqual(camera.photo, TELE)
+
+    def test_a_reduced_record_gets_the_same_part_of_the_real_size(self):
+        class Reduced(Camera):  # Native code that decodes the full JPEG smaller, whatever size the photo has.
+            def native(self, address):
+                super().native(address)
+                if address == NATIVE_DECODE:
+                    self.poke(RECORD, *self.first)
+        for stock, crops in SIZES.items():
+            for crop in (*crops, stock):
+                for shift in (1, 2, 3):
+                    for kind in (0, 1, 2):
+                        with self.subTest(stock=stock, crop=crop, shift=shift, kind=kind):
+                            camera = Reduced(crop, stock)
+                            small = [side >> shift for side in stock]
+                            camera.first = (FULL, kind, *small, *small)
+                            camera.size(request=2)
+                            camera.decode()
+                            real = [side >> shift for side in crop]
+                            if kind == 1:  # As before: always the size of the file, if that is a crop.
+                                real = crop if crop != stock or crop == (8256, 4640) else small
+                            self.assertEqual(camera.record(0), (FULL, kind, *real, *small))
+                            self.assertEqual(camera.photo, crop)
+                            reason = 'whole_photo' if crop == stock else 'size_left'  # Words 4 and 5.
+                            self.assertEqual(camera.export()[1][-1]['reason'], reason)
+        # The same width and height, but nothing says that this photo is one of our crops.
+        camera = Reduced(TELE, (4128, 2752))
+        camera.first = (FULL, 2, 4128, 2752, 0, 0)
+        camera.size(request=2)
+        camera.decode()
+        self.assertEqual(camera.record(0), camera.first)
+
+    def test_a_photo_cropped_to_16_9_is_not_taken_for_a_whole_16_9_photo(self):
+        for kind in (0, 1, 2):
+            camera = Camera((8256, 4640), kind=kind)
+            for request in (2, 2, 1, 0, 2):
+                with self.subTest(kind=kind, request=request):
+                    camera.now += 50
+                    camera.size(request=request)
+                    self.assertEqual(camera.photo, (8256, 4640))
+                    camera.now += 50
+                    camera.decode()
+                    self.assertEqual((camera.photo, camera.decoded), ((8256, 4640),) * 2)
+                    self.assertEqual(camera.record(0), (FULL, kind, 8256, 4640, 8256, 4640))
+
+    def test_an_answer_from_before_the_file_was_loaded_is_not_kept(self):
+        class Late(Camera):  # The file tells its real size only after native code has decoded something.
+            def native(self, address):
+                if address == NATIVE_DECODE:
+                    self.embedded = TELE
+                super().native(address)
+        for kind in (0, 1, 2):
+            for pause in (0, 1500):
+                with self.subTest(kind=kind, pause=pause):
+                    camera = Late(FX, kind=kind)
+                    camera.size(request=2)
+                    self.assertEqual(camera.photo, FX)
+                    camera.now += pause
+                    camera.decode()
+                    self.assertEqual((camera.photo, camera.record(0)[2:4]), (TELE, TELE))
+                    camera.now += 20
+                    camera.size(request=2)
+                    self.assertEqual(camera.photo, TELE)
+        camera = Camera(FX)
+        camera.size(request=2)
+        camera.embedded = TELE
+        for request in (0, 2):  # Request 0 always asks, and what it hears counts for the others.
+            camera.size(request=request)
+            self.assertEqual(camera.photo, TELE)
+
+    def test_before_a_decode_only_our_own_correction_is_put_back(self):
+        for size, elsewhere, seen in ((FX, False, TELE), (FX, True, FX), ((1620, 1080), False, (1620, 1080))):
+            with self.subTest(size=size, elsewhere=elsewhere):
+                camera = Camera(TELE)
+                camera.size(request=2)
+                view, before = ELSEWHERE if elsewhere else VIEW, []
+                camera.poke(FILE + 0xc, view)
+                camera.uc.mem_write(view + 0x398, struct.pack('<2H', *size))
+                camera.native = lambda address: before.append(camera.pair(view + 0x398))
+                camera.poke(FILE + 0x1c, RECORD)
+                camera.decode()
+                self.assertEqual(before, [seen])
+
+    def test_the_size_of_another_photo_is_left_alone(self):
+        """When a decode starts, the file can still point to the size of the photo before it."""
+        class Moving(Camera):
+            def native(self, address):
+                if address == NATIVE_DECODE:
+                    self.asked_before = list(self.queries)
+                    self.poke(FILE + 0xc, ELSEWHERE)
+                    self.uc.mem_write(ELSEWHERE + 0x398, struct.pack('<4H', *FX, *GUESS))
+                    return self.poke(FILE + 0x1c, RECORD)
+                super().native(address)
+        for seen_before in (False, True):
+            with self.subTest(seen_before=seen_before):
+                camera = Moving(TELE)
+                if seen_before:  # The cropped photo used the same structure earlier.
+                    camera.size(request=2, number=2)
+                camera.embedded = FX
+                camera.size(request=2, number=1)
+                camera.embedded, camera.queries = TELE, []
+                camera.open(number=2, request=2)
+                camera.poke(FILE + 0xc, VIEW)
+                camera.decode()
+                self.assertEqual((camera.photo, camera.pair(ELSEWHERE + 0x398)), (FX, TELE))
+                self.assertEqual(camera.asked_before, [])
+
+    def test_a_record_of_another_stream_that_native_code_takes_from_our_size(self):
+        """A choice: the size of the photo is the real one after every request, not only after request 0 as
+        before. If native code derives the RAW picture from it, the log says so."""
+        class Derived(Camera):
+            def native(self, address):
+                if address == NATIVE_DECODE:
+                    self.extra = [(0, 1, *self.photo, 0, 0)]
+                super().native(address)
+        for request in range(4):
+            for embedded, reason in ((TELE, 'other_crop'), (FX, 'whole_photo')):
+                with self.subTest(request=request, embedded=embedded):
+                    camera = Derived(embedded)
+                    camera.size(request=request)
+                    camera.decode()
+                    self.assertEqual(camera.record(3)[2:4], embedded)
+                    self.assertEqual(camera.export()[1][-1]['reason'], reason)
 
     def test_records_of_other_streams_are_left_alone(self):
         camera = Camera(TELE)
@@ -258,7 +387,7 @@ class PlaybackSizeTests(unittest.TestCase):
             camera.size(request=request)
             camera.decode()
             self.assertEqual((camera.photo, camera.preview), (FX, PREVIEWS[request + 3]))
-        # The decode record of the full JPEG asks as before.
+        # A decode always asks, as it did before for the record of the full JPEG.
         self.assertEqual(camera.queries.count(FULL), 1 + 2)
         # Another photo, and later another one with the same number.
         camera.embedded = TELE
@@ -285,6 +414,10 @@ class PlaybackSizeTests(unittest.TestCase):
         self.assertEqual((call['reason'], call['query'][:3]), ('query_failed', [7, 1, 5]))
         camera.failing = ()
         self.assertEqual(camera.zoom_in(), (TELE, TELE))
+        camera = Camera(TELE)
+        for camera.failing, size in ((FULL,), FX), ((), TELE):  # No answer is not kept as one.
+            camera.size(request=2)
+            self.assertEqual(camera.photo, size)
 
     def test_other_files_are_left_alone(self):
         for reason, ready, options in (('flag', True, dict(flag=1)), ('file_type', True, dict(nibble=4)),
@@ -307,7 +440,8 @@ class PlaybackLogTests(unittest.TestCase):
         camera.uc.mem_write(VIEW + 0x398, struct.pack('<2H', *FX))
         camera.decode()
         head, (size, decode) = camera.export()
-        self.assertEqual([head[key] for key in ('size_calls', 'decode_calls', 'missed')], ['1', '1', '0'])
+        self.assertEqual([head[key] for key in ('exported_ms', 'size_calls', 'decode_calls', 'missed')],
+                         ['5040', '1', '1', '0'])
         self.assertEqual((size['call'], decode['call']), ('size', 'decode'))
         self.assertEqual((size['reason'], decode['reason']), ('checked', 'checked'))
         self.assertEqual((size['seen'], decode['seen']), ([1, 5000, 5000, 1], [2, 5040, 5040, 1]))
@@ -322,8 +456,35 @@ class PlaybackLogTests(unittest.TestCase):
         self.assertEqual(decode['record1'], [SMALL, 1, *GUESS, 0, 0, word(PREVIEWS[SMALL])])
         self.assertEqual(decode['record2'], [LARGE, 1, *GUESS, 0, 0, word(PREVIEWS[LARGE])])
         self.assertNotIn('record3', decode)
+        self.assertNotIn('whole', size)
 
-    def test_repeated_calls_are_counted_and_the_latest_stay(self):
+    def test_the_log_shows_where_a_whole_photo_is_left(self):
+        camera = Camera(TELE)
+        camera.poke(VIEW + 0x10, word((4128, 2752)))
+        camera.poke(VIEW + 0x20, *FX)
+        camera.poke(VIEW + 0x100, *(side >> 3 for side in FX))
+        camera.uc.mem_write(VIEW + 0x32, struct.pack('<2H', *FX))  # Not at the start of a word.
+        camera.size()
+        self.assertEqual(camera.export()[1][-1]['whole'], [0x1010010, 0x2000020, 0x2030100])
+        camera.embedded = FX
+        camera.poke(VIEW, *[word(FX)] * 20)
+        camera.size(number=2)
+        self.assertEqual(camera.export()[1][-1]['whole'], [0x1000000 + 4 * i for i in range(8)])
+
+    def test_metadata_requests_are_listed_in_the_same_order(self):
+        camera = Camera(TELE, ready=False)
+        camera.call('z72_xpan_log_metadata', 0x1066e2fb, 0x11, 0, 0)
+        for i in range(3):
+            camera.now += 10
+            camera.call('z72_xpan_log_metadata', 0x1055f1a3, 0x11, 1, word(FX))
+        camera.size()
+        head, calls = camera.export()
+        self.assertEqual(head['metadata'], [4, 5010, 5030, 3, 0x1055f1a3, 0x11, 1, word(FX)])  # The last line.
+        self.assertEqual((calls[0]['seen'], head['ready_ms']), ([5, 5030, 5030, 1], '0'))
+        text = bytes(camera.uc.mem_read(camera.symbols['text'], camera.get('text_size')[0]))
+        self.assertIn(b'metadata=00000001 00001388 00001388 00000001 1066e2fb 00000011 00000000 00000000\r\n', text)
+
+    def test_repeated_calls_are_counted_and_the_first_and_latest_stay(self):
         camera = Camera(TELE)
         for turn in range(5):
             camera.now += 10
@@ -335,7 +496,10 @@ class PlaybackLogTests(unittest.TestCase):
             camera.now += 10
             camera.size(number=number)
         head, calls = camera.export()
-        self.assertEqual([call['file'][0] >> 4 for call in calls], list(range(100 + CALLS, 100 + 2 * CALLS)))
+        # Three calls from above and the next ones, then the latest.
+        first, end = FIRST_CALLS - 3, 100 + 2 * CALLS
+        self.assertEqual([call['file'][0] >> 4 for call in calls],
+                         [1] * 3 + [*range(100, 100 + first)] + [*range(end - CALLS + FIRST_CALLS, end)])
         self.assertEqual(head['size_calls'], str(5 + 2 * CALLS))
 
     def test_playback_and_export_never_wait_for_each_other(self):
@@ -357,7 +521,7 @@ class PlaybackLogTests(unittest.TestCase):
                     camera.open(file_type)
                     camera.poke(FILE + 0xc, pointer)
                     camera.poke(FILE + 0x1c, pointer)
-                    camera.call('test_size', FILE)
+                    camera.call('test_size', FILE, *MORE)
                     self.assertEqual(camera.export()[1][0]['sizes'][:2], [0, 0])
         camera = Camera(TELE)
         camera.open()
@@ -365,7 +529,8 @@ class PlaybackLogTests(unittest.TestCase):
         camera.uc.mem_write(ELSEWHERE + 0x398, struct.pack('<4H', *FX, *GUESS))
         camera.decode()
         self.assertEqual(camera.pair(ELSEWHERE + 0x398), TELE)
-        self.assertEqual(camera.export()[1][0]['sizes'][:4], [word(FX), word(GUESS), word(TELE), word(GUESS)])
+        self.assertEqual(camera.export()[1][0]['sizes'],
+                         [*[word(FX), word(GUESS)] * 2, word(TELE), word(GUESS)])
 
     def test_a_full_log_fits_into_the_export(self):
         """An export that does not fit is not saved at all. The other sections had 16 KB before."""
@@ -375,7 +540,9 @@ class PlaybackLogTests(unittest.TestCase):
                 if address == NATIVE_DECODE:
                     self.poke(RECORD, *[word for _ in range(6) for word in (SMALL, 1, *GUESS, ~0 & 0xffffffff, 1)])
         camera = Busy(TELE)
+        camera.poke(VIEW, *[word(FX)] * 20)
         for number in range(1, 1 + CALLS):
+            camera.call('z72_xpan_log_metadata', number, 1, 1, 1)
             camera.open(number=number)
             camera.poke(FILE + 0xc, VIEW)
             camera.uc.mem_write(VIEW + 0x398, struct.pack('<2H', *FX))
@@ -383,7 +550,7 @@ class PlaybackLogTests(unittest.TestCase):
         self.assertEqual(len(camera.export()[1]), CALLS)
         export = (arm_build.ROOT / 'extensions/plugins/diagnostics/export.c').read_text(encoding='utf-8')
         room = int(re.search(r'LOG_BYTES=(\d+)\*1024', export)[1]) * 1024 - 16 * 1024
-        self.assertGreater(camera.get('text_size')[0], 17 * 1024)
+        self.assertGreater(camera.get('text_size')[0], 20 * 1024)
         self.assertLess(camera.get('text_size')[0], room)
 
     def test_the_time_of_the_installation_is_noted(self):
@@ -392,6 +559,56 @@ class PlaybackLogTests(unittest.TestCase):
         self.assertEqual(camera.call('z72_xpan_jpeg_playback_ready'), 1)
         self.assertEqual(camera.export()[0]['ready_ms'], '5000')
         self.assertEqual(camera.zoom_in(), (TELE, TELE))
+
+
+class MetadataCacheTests(unittest.TestCase):
+    """The hook of Open Gate that also feeds the log. It must answer as it did before."""
+    ENTRY, INFO, HANDLE, LOADED, GET_INFO, GET_TYPE = 0xb2000100, 0xb2000200, 0x77, 0x10567fb8, 0x105294b0, 0x1055df28
+
+    def test_only_a_movie_without_a_size_is_loaded_again(self):
+        source = (arm_build.ROOT / 'extensions/plugins/movie_open_gate/playback.c').read_text(encoding='utf-8')
+        for line, instead in (('#include "open_gate_playback_preview.h"', 'static const unsigned char preview_data[300]={0};'),
+                              ('#include "../photo_xpan/xpan.h"', '#include "../plugins/photo_xpan/xpan.h"')):
+            self.assertEqual(source.count(line), 1)
+            source = source.replace(line, instead)
+
+        class Cache(arm_build.Program):
+            peek, poke, stand_in = Camera.peek, Camera.poke, arm_build.Program._native
+        Cache.build({'cache': source + """
+u32 noted[4];
+void z72_xpan_log_metadata(u32 a,u32 b,u32 c,u32 d) { noted[0]=a; noted[1]=b; noted[2]=c; noted[3]=d; }
+u32 test_cached(u32 entry,u32 file,u32 caller) { return metadata_cached(entry,file,caller); }
+enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
+enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
+enum z72_inline_result z72_inline_entry_restore(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
+enum z72_inline_result z72_inline_call_restore(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
+"""}, ('test_cached',), 1)
+        for ready in (0, 1):
+            for cached in (0, 1, 2):
+                for caller in (0x1066e2fb, 0x1066dcf1, 0x1055f1a3, 0x10123457):
+                    for state, size, kind in ((0x80, 0, 4), (0x80, 0, 1), (0x80, word(FX), 4), (0, 0, 4)):
+                        with self.subTest(ready=ready, cached=cached, caller=hex(caller), state=state, size=size, kind=kind):
+                            cache, asked = Cache(), []
+                            cache.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+                            cache.uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
+                            for address, length in ((arm_build.BASE, 0x100000), (arm_build.STACK - 0x100000, 0x200000),
+                                                    (arm_build.STOP, 0x1000), (0x10000000, 0x1000000), (0xb2000000, 0x1000)):
+                                cache.uc.mem_map(address, length)
+                            for address, data in cache.image:
+                                cache.uc.mem_write(address, data)
+                            cache.native = {self.LOADED: lambda r: cached, self.GET_TYPE: lambda r: kind,
+                                            self.GET_INFO: lambda r: asked.append(r[0]) or self.INFO}
+                            cache.uc.hook_add(UC_HOOK_CODE, cache.stand_in, begin=0x10000000, end=0x10ffffff)
+                            cache.poke(cache.symbols['playback_installed'], ready)
+                            cache.poke(self.INFO + 0xc, size)
+                            cache.byte(self.INFO + 0x16, state)
+                            looked = ready and cached == 1 and caller != 0x10123457
+                            again = looked and (state, size, kind) == (0x80, 0, 4)
+                            answer = [cache.call('test_cached', self.ENTRY, self.HANDLE, caller) for _ in range(2)]
+                            self.assertEqual(answer, [0 if again else cached, cached])
+                            self.assertEqual(asked, [self.ENTRY] * 2 if looked else [])
+                            self.assertEqual(cache.peek(cache.symbols['noted'], 4),
+                                             (caller, self.HANDLE, cached, size if looked else 0))
 
 
 if __name__ == '__main__':
