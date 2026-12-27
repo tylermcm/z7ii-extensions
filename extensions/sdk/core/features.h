@@ -8,6 +8,12 @@
 #include "movie_timing.h"
 #include "display_packets.h"
 
+/* Reset custom settings runs in the menu task, one phase after the other.
+ * SNAPSHOT must not write settings. RESTORE is best effort and must report a
+ * failed save. COMMIT cannot fail or write settings; it finishes deferred
+ * runtime effects. Five words cover the DISP pages. */
+enum z72_reset_phase { Z72_RESET_SNAPSHOT, Z72_RESET_APPLY, Z72_RESET_RESTORE, Z72_RESET_COMMIT };
+enum { Z72_RESET_WORDS=5 };
 struct z72_playback_client;
 struct z72_f2_action;
 struct z72_photo_af_area;
@@ -44,6 +50,7 @@ struct z72_feature_setup {
                                                 z72_open_setup_choice open);
     /* Publish right-column text and return its native slot, or zero to use value(). */
     z72_u32 (*value_text_slot)(void);
+    z72_u32 (*changed)(void); /* Optional: nonzero shows Nikon's asterisk on the item code in Custom Settings. */
     z72_u32 help; /* Optional nonzero help label offset within the feature's label block. */
     int (*visible)(void); /* Optional row visibility, fixed for this boot. */
 };
@@ -115,6 +122,7 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
+    int (*reset_custom)(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]); /* Reset custom settings. */
     z72_u32 (*movie_status_icon)(void);
     const struct extension_settings_profile *settings_profiles; /* File-terminated list for native U modes. */
 };
@@ -140,11 +148,9 @@ void z72_features_load_settings(void);
 void z72_features_observe_input(z72_u32 packet);
 void z72_features_update_live(void);
 void z72_features_after_live(void);
+int z72_custom_reset_run(void);
 z72_u32 z72_feature_label_count(z72_u32 index);
 const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72_u32 offset);
-z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows);
-struct z72_menu_page z72_features_menu_bind(enum z72_menu_group group,z72_u32 rows[][7],const z72_u32 *maps,
-                                           z72_u32 events,z72_u32 first,z72_u32 text,z72_open_setup_choice open);
 __attribute__((visibility("hidden"))) z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup);
 z72_u32 z72_setup_menu_show_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);

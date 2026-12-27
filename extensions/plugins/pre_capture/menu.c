@@ -67,6 +67,26 @@ static int save_options(u32 next)
     return 1;
 }
 
+/* Reset custom settings: switch off and restore the default options. While a
+ * buffer is configured only the switch changes, as the menu allows then. */
+int pre_capture_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) {
+        if (state[0]&PRE_SWITCH_ON) pre_capture_request_switch(0);
+        return 1;
+    }
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=options; return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] :
+        pre_capture_config_busy() ? options&~(u32)PRE_SWITCH_ON : PRE_DEFAULT_OPTIONS;
+    if (phase==Z72_RESET_RESTORE) {
+        if (!extension_settings_save(&settings,next)) return 0;
+        __atomic_store_n(&options,next,__ATOMIC_RELEASE);
+        pre_capture_apply_options(next);
+        return 1;
+    }
+    return save_options(next);
+}
+
 static u32 status(void) { return pre_capture_switch_on() ? 0xd2u : 0xd1u; }
 
 static void text_status(u32 row,u32 slot,u32 image,const char *text)
@@ -91,10 +111,10 @@ static void refresh_root(void)
     static const char *const starts[]={"SW1","AFON","ANY"};
     static const unsigned char start_pictures[]={Z72_PICTURE_SW1,Z72_PICTURE_AFON,Z72_PICTURE_ANY};
     static const u32 type_images[]={Z72_VALUE_RAW_JPEG,Z72_VALUE_JPEG,0};
-    const u32 time_images[]={z72_value_picture_id(Z72_PICTURE_0_3S),Z72_VALUE_HALF_SECOND,
-                             z72_value_picture_id(Z72_PICTURE_0_7S),Z72_VALUE_1S};
     u32 value=__atomic_load_n(&options,__ATOMIC_ACQUIRE);
     u32 time=value&3u,start=(value>>2)&3u,type=pre_capture_option_type(value);
+    const u32 time_images[]={time==0u ? z72_value_picture_id(Z72_PICTURE_0_3S) : 0,Z72_VALUE_HALF_SECOND,
+                             time==2u ? z72_value_picture_id(Z72_PICTURE_0_7S) : 0,Z72_VALUE_1S};
     views[ROOT].rows[0][5]=status();
     text_status(1,TIME_SLOT,time_images[time],times[time]);
     text_status(2,START_SLOT,z72_value_picture_id(start_pictures[start]),starts[start]); /* valid(): start<3 */

@@ -19,6 +19,7 @@ static inline z72_u32 pre_capture_option_type(z72_u32 options)
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup z72_pre_capture_menu;
 
 extern const struct extension_settings_profile pre_capture_profiles[];
+int pre_capture_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 int pre_capture_saved_on(void);
 void pre_capture_refresh_menu(void);
 z72_u32 pre_capture_switch_on(void);

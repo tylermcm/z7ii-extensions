@@ -43,6 +43,18 @@ static u32 save(u32 value)
     return 0;
 }
 
+static int reset(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=focal_enabled(); return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : 1;
+    if (phase==Z72_RESET_APPLY && (u32)focal_enabled()==next) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    __atomic_store_n(&enabled,next,__ATOMIC_RELEASE);
+    if (parent_status) setup_switch_set_status(parent_status,parent_row,next);
+    return 1;
+}
+
 static u32 on(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
@@ -73,6 +85,6 @@ static const struct z72_feature_setup setup={
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_focal_length={
-    .setup=&setup,.prepare_hooks=focal_ready,.load_settings=restore,
+    .setup=&setup,.prepare_hooks=focal_ready,.load_settings=restore,.reset_custom=reset,
     .update_live=focal_before_live,.after_live=focal_after_live
 };

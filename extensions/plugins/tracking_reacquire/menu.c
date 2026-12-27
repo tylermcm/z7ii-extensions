@@ -50,6 +50,18 @@ static u32 save(u32 value)
     return 0;
 }
 
+int reacquire_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    const u32 current=!!reacquire_enabled_epoch();
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=current; return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : 0;
+    if (phase==Z72_RESET_APPLY && next==current) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    if (next!=current) __atomic_add_fetch(&epoch,1u,__ATOMIC_RELEASE);
+    return 1;
+}
+
 static u32 on(u32 a,u32 b,u32 c,u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;

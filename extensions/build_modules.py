@@ -49,6 +49,9 @@ CORE = (
     "menu/movie_menu.c",
     "menu/my_menu.c",
     "menu/photo_menu.c",
+    "menu/menu_placement.c",
+    "menu/custom_menu.c",
+    "menu/native_code_images.c",
     "menu/photo_af.c",
     "menu/photo_af_dial.c",
     "display/photo_af_hud.c",
@@ -161,6 +164,8 @@ FEATURES = {
     "z72_battery_percent": ("battery_percent/menu.c", "battery_percent/display.c"),
     "z72_control_panel_battery": ("control_panel_battery/menu.c", "control_panel_battery/panel.c"),
     "z72_photo_orientation": ("photo_orientation/photo_file.c", "photo_orientation/peer_write.c"),
+    # Runs every reset_custom hook when Nikon's Reset custom settings is confirmed.
+    "z72_custom_reset": ("custom_reset/reset.c",),
     "z72_self_timer_lamp": ("self_timer_lamp/lamp.c",),
     # Fires through the trap focus release engine; watches subject AF recognition jobs.
     "z72_auto_capture": ("auto_capture/capture.c", "auto_capture/settings.c", "auto_capture/menu.c"),
@@ -258,7 +263,8 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
         keys = ", ".join(f"{key:#010x}u" for key in favorite_keys)
         (directory / "feature_registry.h").write_text(
             f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n"
-            f"#define Z72_FEATURE_MENU_KEYS {{{keys}}}\n", encoding="ascii")
+            f"#define Z72_FEATURE_MENU_KEYS {{{keys}}}\n" +
+            "".join(f"#define Z72_ID_{name} {i}u\n" for i, name in enumerate(FEATURES)), encoding="ascii")
         declarations = "".join(f'extern __attribute__((visibility("hidden"))) '
                                f'const struct z72_feature {name};\n' for name in FEATURES)
         entries = ", ".join(f"&{name}" for name in FEATURES)

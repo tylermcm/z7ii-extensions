@@ -10,6 +10,7 @@ enum { TRAP_ENABLED=1, TRAP_START_SHIFT=1, TRAP_START_MASK=3, TRAP_SHOTS_SHIFT=3
 z72_u32 trap_options(void);
 int trap_save(z72_u32 options);
 int trap_available(void);
+int trap_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 /* Shared burst engine (Auto capture). Request and cancel are posted to the
  * native input task; busy stays set until the last shot is released. */
 int trap_request_burst(z72_u32 shots,z72_u32 manual_epoch);

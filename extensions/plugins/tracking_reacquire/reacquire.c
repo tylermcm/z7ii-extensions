@@ -119,5 +119,6 @@ static void install(void)
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_tracking_reacquire={
-    .prepare_hooks=ready,.install_hooks=install,.settings_profiles=reacquire_profiles,.setup=&reacquire_menu
+    .prepare_hooks=ready,.install_hooks=install,.settings_profiles=reacquire_profiles,.setup=&reacquire_menu,
+    .reset_custom=reacquire_reset_custom
 };

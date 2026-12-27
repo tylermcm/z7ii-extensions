@@ -7,7 +7,11 @@ typedef z72_u32 u32;
 enum { WORDS=1+DISP_LIVE_PAGES, FOLLOW=Z72_LCD_GRID_FOLLOW<<Z72_LCD_GRID_SHIFT };
 static const u32 defaults[DISP_LIVE_PAGES]={DISP_INFO_MASK|FOLLOW,DISP_BASIC,FOLLOW|DISP_HORIZON,
                                              DISP_INFO_MASK|DISP_HISTOGRAM|DISP_HIGHLIGHTS};
+_Static_assert(WORDS<=Z72_RESET_WORDS,"reset snapshot must hold every page");
 static u32 settings[DISP_TARGETS][WORDS];
+/* Keep the native viewfinder cycle until explicitly enabled. */
+static u32 default_flags(enum disp_target target) { return 15u | (target==DISP_LCD ? DISP_MASTER : 0u); }
+static u32 default_word(enum disp_target target,u32 index) { return index ? defaults[index-1] : default_flags(target); }
 
 static int lcd_page(u32 page) { return page<DISP_CHOICES; }
 static int evf_page(u32 page) { return page<DISP_LIVE_PAGES; }
@@ -38,9 +42,8 @@ static struct {
 
 int disp_load(enum disp_target target)
 {
-    /* Keep the native viewfinder cycle until explicitly enabled. */
-    u32 words[WORDS]={15u | (target==DISP_LCD ? DISP_MASTER : 0u)};
-    for (u32 i=0;i<DISP_LIVE_PAGES;++i) words[i+1]=defaults[i];
+    u32 words[WORDS];
+    for (u32 i=0;i<WORDS;++i) words[i]=default_word(target,i);
     extension_settings_load_record(&files[target].layout,words,WORDS,files[target].validate);
     for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[target][i],words[i],__ATOMIC_RELEASE);
     return extension_settings_select(&files[target].page);
@@ -83,4 +86,32 @@ int disp_save_components(enum disp_target target,u32 page,u32 value)
 int disp_reset_components(enum disp_target target,u32 page)
 {
     return page<DISP_LIVE_PAGES && save(target,1+page,defaults[page]);
+}
+
+/* Nikon's Reset custom settings returns every page and switch of one output to its default. */
+static int reset(enum disp_target target,enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    u32 *current=settings[target];
+    if (phase==Z72_RESET_SNAPSHOT) {
+        for (u32 i=0;i<WORDS;++i) state[i]=__atomic_load_n(&current[i],__ATOMIC_ACQUIRE);
+        return 1;
+    }
+    if (phase==Z72_RESET_APPLY && !disp_customized(target)) return 1;
+    u32 next[WORDS];
+    for (u32 i=0;i<WORDS;++i) next[i]=phase==Z72_RESET_RESTORE ? state[i] : default_word(target,i);
+    if (!extension_settings_save_record(&files[target].layout,next,WORDS,files[target].validate)) return 0;
+    for (u32 i=0;i<WORDS;++i) __atomic_store_n(&current[i],next[i],__ATOMIC_RELEASE);
+    disp_settings_changed();
+    return 1;
+}
+
+int disp_reset_monitor(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS]) { return reset(DISP_LCD,phase,state); }
+int disp_reset_viewfinder(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS]) { return reset(DISP_EVF,phase,state); }
+
+u32 disp_customized(enum disp_target target)
+{
+    for (u32 i=0;i<WORDS;++i)
+        if (__atomic_load_n(&settings[target][i],__ATOMIC_ACQUIRE)!=default_word(target,i)) return 1;
+    return 0;
 }

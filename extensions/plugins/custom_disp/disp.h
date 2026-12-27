@@ -20,6 +20,9 @@ z72_u32 disp_components(enum disp_target target,z72_u32 page);
 int disp_save_flags(enum disp_target target,z72_u32 value);
 int disp_save_components(enum disp_target target,z72_u32 page,z72_u32 value);
 int disp_reset_components(enum disp_target target,z72_u32 page);
+int disp_reset_monitor(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
+int disp_reset_viewfinder(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
+z72_u32 disp_customized(enum disp_target target); /* Nonzero while any page or switch differs from its default. */
 void disp_settings_changed(void);
 int disp_exposure_page(enum disp_mode mode);
 int disp_exposure_enabled(enum disp_mode mode);

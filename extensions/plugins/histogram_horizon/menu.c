@@ -32,6 +32,17 @@ void histogram_load_settings(void)
 
 static u32 status(void) { return 0xd7u; }
 
+int histogram_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=histogram_mode(); return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : EXPOSURE_HISTOGRAM;
+    if (phase==Z72_RESET_APPLY && histogram_mode()==next) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    __atomic_store_n(&mode,next,__ATOMIC_RELEASE);
+    return 1;
+}
+
 static void init(const u32 *page)
 {
     setup_switch_page_init(page,first_label,FIRST_ROW+histogram_mode());

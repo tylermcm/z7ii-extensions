@@ -62,24 +62,25 @@ static void refresh_page(u32 page)
 {
     if (page==ROOT) {
         static const char *const counts[]={"4","8","16","32"};
+        u32 count=pixel_setting(PIXEL_COUNT),delay=pixel_setting(PIXEL_DELAY),gap=pixel_setting(PIXEL_GAP);
         const u32 count_images[]={z72_value_digit(4),z72_value_digit(8),
-                                  Z72_VALUE_16,z72_value_picture_id(Z72_PICTURE_32)};
+                                  Z72_VALUE_16,count==3u ? z72_value_picture_id(Z72_PICTURE_32) : 0};
         static const char *const times[]={"0 s","1 s","2 s","3 s","5 s","10 s","OFF"};
         const u32 time_images[]={
-            z72_value_picture_id(Z72_PICTURE_0S),Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
+            !gap ? z72_value_picture_id(Z72_PICTURE_0S) : 0,Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
         };
-        u32 count=pixel_setting(PIXEL_COUNT),delay=pixel_setting(PIXEL_DELAY),gap=pixel_setting(PIXEL_GAP);
         views[ROOT].rows[0][5]=status();
         text_status(views[ROOT].rows[1],COUNT_SLOT,count_images[count],counts[count]);
         text_status(views[ROOT].rows[2],DELAY_SLOT,delay ? time_images[delay] : Z72_VALUE_OFF,times[delay]);
         text_status(views[ROOT].rows[3],GAP_SLOT,time_images[gap],times[gap]);
     } else if (page==CALIBRATION) {
         static const char *const steps[]={"6","7","8","9","10","11","12","13","14"};
-        const u32 step_images[]={z72_value_digit(6),z72_value_digit(7),z72_value_digit(8),z72_value_digit(9),Z72_VALUE_10,
-            z72_value_picture_id(Z72_PICTURE_11),z72_value_picture_id(Z72_PICTURE_12),Z72_VALUE_13,
-            z72_value_picture_id(Z72_PICTURE_14)};
-        unsigned result=pixel_calibration_status();
         u32 x=PIXEL_X_MIN-6u+pixel_setting(PIXEL_X),y=PIXEL_Y_MIN-6u+pixel_setting(PIXEL_Y);
+        const u32 step_images[]={z72_value_digit(6),z72_value_digit(7),z72_value_digit(8),z72_value_digit(9),Z72_VALUE_10,
+            x==5u || y==5u ? z72_value_picture_id(Z72_PICTURE_11) : 0,
+            x==6u || y==6u ? z72_value_picture_id(Z72_PICTURE_12) : 0,Z72_VALUE_13,
+            x==8u || y==8u ? z72_value_picture_id(Z72_PICTURE_14) : 0};
+        unsigned result=pixel_calibration_status();
         views[CALIBRATION].title[0]=pixel_text_id(result ? PIXEL_CAL_ARMED_TEXT+result-1u : PIXEL_CAL_TITLE);
         text_status(views[CALIBRATION].rows[0],X_SLOT,step_images[x],steps[x]);
         text_status(views[CALIBRATION].rows[1],Y_SLOT,step_images[y],steps[y]);

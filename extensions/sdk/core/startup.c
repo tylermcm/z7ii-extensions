@@ -19,6 +19,9 @@
 #include "graphics.h"
 #include "photo_status.h"
 #include "wireless.h"
+#include "menu_placement.h"
+#include "custom_menu.h"
+#include "native_code_images.h"
 #include "host_version.h"
 #include "native_task.h"
 #include "slave_peer.h"
@@ -27,29 +30,7 @@ static struct z72_menu_storage menu;
 
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup)
 {
-    z72_u32 row=0;
-    if (setup->group==Z72_SETUP_BOTTOM_GROUP) {
-        row=Z72_MENU_ROWS;
-        for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-            const struct z72_feature_setup *entry=z72_feature_visible_menu(i);
-            if (entry && entry->group==Z72_SETUP_GROUP) ++row;
-        }
-    }
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *entry=z72_feature_visible_menu(i);
-        if (!entry || entry->group!=setup->group) continue;
-        if (entry==setup) {
-            z72_u32 *item=menu.rows[row];
-            z72_u32 value;
-            if ((item[4]&8u) && setup->value_text_slot) {
-                value=setup->value_text_slot();
-                if (!value) return;
-            } else value=setup->value();
-            setup_set_row_status(SETUP_PAGE,&item[5],row,value);
-            return;
-        }
-        ++row;
-    }
+    z72_placement_refresh(setup);
 }
 
 static int has_live_keys,has_live_idle;
@@ -131,26 +112,38 @@ z72_u32 z72_main(const struct z72_api *api)
     extension_settings_init();
     if (!z72_user_settings_load()) return 1;
     z72_features_load_settings();
-    struct z72_menu_row rows[Z72_FEATURE_COUNT];
-    const z72_u32 leading=z72_features_menu_rows(Z72_SETUP_GROUP,rows);
-    const z72_u32 count=leading+z72_features_menu_rows(Z72_SETUP_BOTTOM_GROUP,rows+leading);
+    z72_custom_menu_probe();
+    z72_placement_init();
+    z72_code_images_plan(); /* Before anything asks for a code image. */
+    const z72_u32 count=z72_placement_count(Z72_HOST_SETUP);
+    const z72_u32 *setup=(const z72_u32 *)Z72_SETUP_MENU;
+    if (count && (setup[3]!=0x117d2e48u || setup[4]!=0x11810d08u || setup[5]!=0x8002au ||
+        Z72_SWITCH_WORD(0x1180b848u+(Z72_MENU_EVENTS-1)*16)!=0x31au)) return 1;
+    z72_placement_copy_stock(Z72_HOST_SETUP,menu.rows,menu.maps,
+        (const z72_u32 (*)[7])0x117d2e48u,(const z72_u32 *)0x11810d08u,Z72_MENU_ROWS);
+    for (z72_u32 i=0;i<count;++i) {
+        struct z72_placed_row p=z72_placement_row(Z72_HOST_SETUP,i);
+        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        z72_menu_prepare_row(&menu,p.row,i,s->open,s->value());
+        menu.rows[p.row][6]=p.id;
+    }
     struct z72_menu_page initial={0};
-    if (setup_switch_slot_busy() || (count && z72_menu_prepare_groups(&menu,rows,leading,count)) ||
+    if (setup_switch_slot_busy() ||
         !z72_movie_menu_prepare(&initial) || !z72_playback_menu_prepare(z72_setup_menu_open,&initial) ||
-        !z72_photo_menu_prepare(z72_setup_menu_open,&initial) || !z72_playback_i_prepare() ||
+        !z72_photo_menu_prepare(z72_setup_menu_open,&initial) ||
+        !z72_custom_menu_prepare(z72_setup_menu_open,&initial) || !z72_playback_i_prepare() ||
         !z72_photo_af_prepare() || !z72_i_menu_prepare() || !z72_f2_prepare(&initial) || !z72_feature_labels_install()) return 1;
-    if (count>leading)
-        initial=z72_features_menu_bind(Z72_SETUP_BOTTOM_GROUP,menu.rows,menu.maps,Z72_MENU_EVENTS,
-                                      Z72_MENU_ROWS+leading,Z72_FIRST_FEATURE_LABEL,z72_setup_menu_open);
-    if (leading)
-        initial=z72_features_menu_bind(Z72_SETUP_GROUP,menu.rows,menu.maps,Z72_MENU_EVENTS,
-                                      0,Z72_FIRST_FEATURE_LABEL,z72_setup_menu_open);
+    if (count) {
+        struct z72_menu_page p=z72_placement_bind(Z72_HOST_SETUP,menu.rows,menu.maps,Z72_MENU_EVENTS,z72_setup_menu_open);
+        if (p.header) initial=p;
+    }
     if (initial.header) z72_setup_menu_publish_choice(initial.header,initial.callbacks);
     if (count) z72_menu_publish_rows(&menu,count);
     z72_playback_menu_publish();
     z72_playback_i_publish();
     z72_movie_menu_publish();
     z72_photo_menu_publish();
+    z72_custom_menu_publish();
     z72_my_menu_install();
     z72_movie_ui_install();
     z72_photo_capture_hooks_install();

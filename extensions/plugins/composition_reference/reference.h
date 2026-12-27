@@ -52,6 +52,7 @@ u32 composition_options(void);
 extern const struct extension_settings_profile composition_profiles[];
 void composition_load_binding(void);
 int composition_save_binding(u32 options);
+int composition_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 int composition_save(u32 options);
 void composition_apply_options(u32 options);
 int composition_restore_view(u32 options);

@@ -33,6 +33,21 @@ static u32 selected_row(void)
     return style==HORIZON_TYPE_B ? 1u : 2u;
 }
 
+static u32 changed(void) { return horizon_style()!=HORIZON_TYPE_C; }
+
+/* Reset custom settings: the camera's own horizon. The Custom Settings list
+ * reads the value and the code again when it is shown. */
+static int reset(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
+{
+    if (phase==Z72_RESET_COMMIT) return 1;
+    if (phase==Z72_RESET_SNAPSHOT) { state[0]=horizon_style(); return 1; }
+    const u32 next=phase==Z72_RESET_RESTORE ? state[0] : HORIZON_TYPE_C;
+    if (phase==Z72_RESET_APPLY && horizon_style()==next) return 1;
+    if (!extension_settings_save(&config,next)) return 0;
+    horizon_set_style(next);
+    return 1;
+}
+
 static u32 status(void) { return 0xd7u; }
 
 static u32 status_text_slot(void)
@@ -134,9 +149,9 @@ static const struct z72_menu_font font={title_glyphs,sizeof(title_glyphs)/sizeof
 
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,.menu_font=&font,
-    .open=open,.value=status,.bind_page=bind_page,.value_text_slot=status_text_slot,
+    .open=open,.value=status,.bind_page=bind_page,.value_text_slot=status_text_slot,.changed=changed,
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_new_horizon={
-    .setup=&setup,.load_settings=restore,
+    .setup=&setup,.load_settings=restore,.reset_custom=reset,
 };
