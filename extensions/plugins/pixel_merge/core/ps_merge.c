@@ -68,6 +68,7 @@
  * Freestanding rules: integer only, no runtime '/' or '%', no libc, memory from the arena.
  */
 #include "ps_internal.h"
+#include "ps_assist.h"
 
 enum {
     MG_LUT_N = 65,                 /* offsets -2..2 raw px at 1/16 px                       */
@@ -84,6 +85,7 @@ enum {
     MG_REF_FLOOR = 32,             /* reference weight floor, Q15 (= 1 in the Q10 sums)     */
     MG_INVALID = -32768,
     MG_NONE = 255,                 /* no same-site partner                                  */
+    MG_DEN = 16,                   /* words for the denominators of a planar row            */
     MG_GS = 8,                     /* int16 per guide quad: R2 G2 B2 sG sR sB g1-g2 g1-g2' */
     /* Noise term (mg_ref_stats) of a reference channel with a clipped sample in its 3x3
      * quads. It exceeds every squared difference of means (at most 30750^2 < 2^30), so
@@ -270,6 +272,13 @@ size_t ps_merge_memory(const ps_params *p, unsigned frames, const ps_frame_info 
 
 /* --------------------------------------------------------------- context */
 
+typedef struct mg_overlap {
+    /* Keep the same directory stride (and cache capacity) on ARM and host. */
+    _Alignas(8) uint16_t *data;
+    int32_t first;
+    uint32_t rows;
+} mg_overlap;
+
 typedef struct mg_ctx {
     ps_job *job;
     const ps_params *p;
@@ -280,6 +289,7 @@ typedef struct mg_ctx {
     uint16_t *slut;
     uint16_t *lut;
     uint16_t *refbuf, *frmbuf;
+    mg_overlap *overlap;
     int16_t *guide;             /* MG_GS int16 per quad (halo 2), see MG_GS               */
     int16_t *warp;              /* R2, G2, B2 per quad (halo 2), MG_INVALID = outside    */
     int16_t *mu;                /* reference 3x3 mean, Q1, per stats quad                 */
@@ -311,12 +321,20 @@ typedef struct mg_ctx {
     const ps_state *st;         /* frame gains (ps_state.gain_q16), 0 = none              */
     uint32_t alpha_q16, beta_q8;
     int32_t dmin[PS_MAX_FRAMES], dmax[PS_MAX_FRAMES];
+    uint32_t translations;      /* fast, constant field, all guide windows in bounds */
+    int planar;                 /* every frame is a translation: see mg_translation_rows  */
     uint32_t s1_q12, s2_q12, t_q12;
     int64_t mt2;                /* (rob_mt_q8)^2, Q16                                    */
     uint32_t thr, mask_mul;
 
     /* band state */
     uint32_t oy0, bh;
+    struct mg_ctx *helper;        /* optional private row interpolation scratch */
+#if defined(Z72_PIXEL_MERGE_PEER) && defined(Z72_SUBJECT_AF_SLAVE)
+    ps_trial cpu;
+#endif
+    uint32_t next, tx, ty;
+    int background;
     int32_t ry0, ry1, qy0, nqrb, refy0, m0, ngr_b;
     /* current frame buffer */
     int32_t fy0, lo, hi;
@@ -1366,7 +1384,7 @@ PS_INLINE void mg_accum(mg_ctx *c, const ps_frame_info *info, uint32_t first, ui
     const uint32_t clip = info->white;   /* clip level, see MG_CLIPPED */
 
     for (uint32_t i = first; i < end; ++i, acc += (size_t)out_w * 6u) {
-        if (mg_poll(c, out_w * (win3 ? (uint32_t)MG_W_ACC3 : (uint32_t)MG_W_ACC2))) return;
+        if (!c->background && mg_poll(c, out_w * (win3 ? (uint32_t)MG_W_ACC3 : (uint32_t)MG_W_ACC2))) return;
         uint32_t oi = c->oy0 + i;
         int32_t y_q8 = (int32_t)(pl->T << 8) + (int32_t)(oi << (8u - sh));
         if (!is_ref) mg_field_row(c, y_q8);
@@ -1468,7 +1486,7 @@ PS_INLINE void mg_accum(mg_ctx *c, const ps_frame_info *info, uint32_t first, ui
                 nD += offs[s00 ^ 3u] * dD;
                 /* num in Q10 weight units, den kept in Q15 (32x finer): flooring a small
                  * den on its own would bias low-weight groups bright. mg_emit undoes the 32. */
-                if (is_ref) {
+                if (is_ref || rw == 256u) {
                     nA >>= 5; nB >>= 5; nC >>= 5; nD >>= 5;
                 } else {
                     nA = (uint32_t)(((uint64_t)nA * rw) >> 13);
@@ -1541,13 +1559,48 @@ PS_INLINE void mg_emit_row(const mg_ctx *c, const uint32_t *a, uint16_t *o, uint
 #include "ps_merge_peer.h"
 #endif
 
-static int mg_accum_any(mg_ctx *c, unsigned n, int is_ref)
+/* mg_emit_row for a planar row: one reciprocal per phase and channel instead of per value. */
+static void mg_emit_planar(const mg_ctx *c, const uint32_t *a, uint16_t *o)
 {
-#if defined(Z72_PIXEL_MERGE_PEER) && !defined(Z72_SUBJECT_AF_SLAVE)
-    if (c->peer) return mg_peer_accum(c, &c->job->info[n], is_ref);
-#endif
-    mg_accum_rows(c, &c->job->info[n], 0, c->bh, c->acc, is_ref);
-    return c->stop ? PS_ERR_CANCELLED : PS_OK;
+    const mg_plan *pl = &c->pl;
+    const uint32_t half = pl->Wa >> 1, phases = 2u * pl->scale;
+    const uint32_t *den = a + pl->out_w * 3u;
+    const uint8_t *flags = c->band_clip ? (const uint8_t *)(den + MG_DEN) : 0;
+    uint32_t reciprocal[MG_DEN], shift[MG_DEN], scale[3], clip[3];
+    for (unsigned j = 0; j < phases; ++j)
+        for (unsigned ch = 0; ch < 3u; ++ch) {
+            unsigned n = 0;
+            const uint32_t d = den[j * 3u + ch];
+            reciprocal[j * 3u + ch] = d ? mg_recip(c->rcp, d, &n) : 0u;
+            shift[j * 3u + ch] = 49u - n;
+        }
+    for (unsigned ch = 0; ch < 3u; ++ch) {
+        scale[ch] = c->scale_q16[ch];
+        clip[ch] = c->clip_q8[ch] > 0 ? (uint32_t)c->clip_q8[ch] : 1u;
+    }
+    /* Walk each plane at unit stride. Bound the RGB destination span so
+     * all phases of a tile can update the same few cache lines. */
+    for (uint32_t start = 0; start < half; start += 128u) {
+        const uint32_t end = start + 128u < half ? start + 128u : half;
+        for (unsigned k = 0; k < 3u * phases; ++k) {
+            const unsigned j = k / 3u, ch = k % 3u;
+            const uint32_t recip = reciprocal[k], sh = shift[k], gain = scale[ch], white = clip[ch];
+            const uint32_t *src = a + k * half;
+            const uint8_t *bits = flags ? flags + j * half : 0;
+            uint16_t *dst = o + (size_t)start * 3u * phases + k;
+            for (uint32_t x = start; x < end; ++x, dst += 3u * phases) {
+                uint64_t v = ((uint64_t)src[x] * recip) >> sh;
+                uint32_t value = 0;
+                if (v > (MG_OFFSET << 8)) {
+                    v -= MG_OFFSET << 8;
+                    const uint64_t s = (v * gain) >> 24;
+                    value = s > 65535u ? 65535u : (uint32_t)s;
+                    if (bits && ((bits[x] >> ch) & 1u) && v >= white) value = 65535u;
+                }
+                *dst = (uint16_t)value;
+            }
+        }
+    }
 }
 
 static int mg_emit(mg_ctx *c)
@@ -1567,7 +1620,8 @@ static int mg_emit(mg_ctx *c)
                 mg_peer_emit_row(c, r0 + i, o);
             else
 #endif
-            if (c->band_clip) mg_emit_row(c, a, o, out_w, 1);
+            if (c->planar) mg_emit_planar(c, a, o);
+            else if (c->band_clip) mg_emit_row(c, a, o, out_w, 1);
             else mg_emit_row(c, a, o, out_w, 0);
             if (job->sink.emit_mask) {
                 uint32_t oi = c->oy0 + r0 + i;
@@ -1642,6 +1696,254 @@ static void mg_gain(mg_ctx *c, unsigned n, uint16_t *buf, int32_t y0, uint32_t r
     }
 }
 
+/* Preserve original samples before mg_gain. Each processor may see only
+ * every second band. Reuse exactly matching prefixes, including parity
+ * padding. A retry at the same y, or an arena without space, is safe. */
+static int mg_read(mg_ctx *c, unsigned n, int32_t y0, uint32_t rows, uint16_t *dst)
+{
+    ps_job *job = c->job;
+    if (!c->overlap || job->band_step > 2u) return ps_read(job, n, y0, rows, dst);
+    const uint32_t step = job->band_step ? job->band_step : 1u;
+    const uint32_t advance = step * c->pl.band_rows;
+    const uint32_t shift = advance >> c->pl.sh;
+    const size_t width = c->pl.W;
+    mg_overlap *o = c->overlap + n;
+    const int more = advance < c->pl.out_h - c->oy0;
+    uint32_t skip = 0;
+    if (o->data && o->first == y0) skip = rows < o->rows ? rows : o->rows;
+    if (more && !o->rows && rows > shift) {
+        o->rows = rows - shift;
+        o->data = ps_arena_alloc(job->arena, width * o->rows * sizeof(*dst));
+    }
+    if (!o->data) return ps_read(job, n, y0, rows, dst);
+    if (skip) ps_copy(dst, o->data, width * skip * sizeof(*dst));
+    int rc = skip == rows ? PS_OK : ps_read(job, n, y0 + (int32_t)skip, rows - skip, dst + width * skip);
+    if (!rc && more && rows == shift + o->rows) {
+        ps_copy(o->data, dst + width * shift, width * o->rows * sizeof(*dst));
+        o->first = y0 + (int32_t)shift;
+    }
+    return rc;
+}
+
+/* With motion off, mg_warp + mg_robust + mg_rmin yield 255 everywhere
+ * provided all the 4x4 guide windows of the active quads and their one-quad
+ * border are inside the RAW. For a translation the first sample of a guide
+ * window is 2 * (quad + floor(displacement / 512)). Check the two extremes
+ * once. This also leaves room for every 2x2 accumulation window. */
+static int mg_full_coverage(const ps_frame_info *ri, int32_t dx, int32_t dy)
+{
+    int32_t x = (int32_t)ri->left + 2 * (dx >> 9);
+    int32_t y = (int32_t)ri->top + 2 * (dy >> 9);
+    return x >= 2 && y >= 2 && (uint32_t)x + ri->width <= ri->raw_width - 4u &&
+           (uint32_t)y + ri->height <= ri->raw_height - 4u;
+}
+
+/* One horizontal phase of a translated row. Each step advances two RAW
+ * columns, so the four CFA sites, offsets and weights repeat exactly.
+ * At R=255 the multiplier in mg_accum is 256. Shift each numerator by 5
+ * BEFORE summing the greens, just like the general kernel. */
+PS_INLINE void mg_phase(uint32_t *restrict dst, uint32_t step, uint32_t width,
+                        const uint16_t *src, uint32_t stride, const uint32_t *wt,
+                        unsigned site, const uint16_t *black, uint32_t clip, int chk)
+{
+    const uint32_t pos[4] = {0, 1, stride, stride + 1u};
+    const uint16_t *r = src + pos[site], *g1 = src + pos[site ^ 1u];
+    const uint16_t *g2 = src + pos[site ^ 2u], *b = src + pos[site ^ 3u];
+    uint32_t wr = wt[site], wg1 = wt[site ^ 1u], wg2 = wt[site ^ 2u], wb = wt[site ^ 3u];
+    uint32_t br = wr * (MG_OFFSET - (uint32_t)black[0]), bg1 = wg1 * (MG_OFFSET - (uint32_t)black[1]);
+    uint32_t bg2 = wg2 * (MG_OFFSET - (uint32_t)black[2]), bb = wb * (MG_OFFSET - (uint32_t)black[3]);
+    for (uint32_t x = 0; x < width; x += 2u) {
+        uint32_t *a = dst + (size_t)x * step;
+        a[0] += (r[x] * wr + br) >> 5;
+        a[1] += ((g1[x] * wg1 + bg1) >> 5) + ((g2[x] * wg2 + bg2) >> 5);
+        a[2] += (b[x] * wb + bb) >> 5;
+        a[3] += wr;
+        a[4] += wg1 + wg2;
+        a[5] += wb;
+        if (chk) {
+            if (r[x] >= clip) a[3] |= MG_CLIPPED;
+            if (g1[x] >= clip || g2[x] >= clip) a[4] |= MG_CLIPPED;
+            if (b[x] >= clip) a[5] |= MG_CLIPPED;
+        }
+    }
+}
+
+/* mg_phase for the planar accumulator: numerators only, `count` output pixels in three
+ * contiguous planes. The denominators are the same for all of them (mg_translation_rows);
+ * clipped samples set bits 0..2 (R, G, B) of the pixel's flag byte. */
+PS_INLINE void mg_phase_planar(uint32_t *restrict r_, uint32_t *restrict g_, uint32_t *restrict b_,
+                               uint8_t *restrict flags, uint32_t count, const uint16_t *src,
+                               uint32_t stride, const uint32_t *wt, unsigned site,
+                               const uint16_t *black, uint32_t clip, int chk)
+{
+    const uint32_t pos[4] = {0, 1, stride, stride + 1u};
+    const uint16_t *r = src + pos[site], *g1 = src + pos[site ^ 1u];
+    const uint16_t *g2 = src + pos[site ^ 2u], *b = src + pos[site ^ 3u];
+    uint32_t wr = wt[site], wg1 = wt[site ^ 1u], wg2 = wt[site ^ 2u], wb = wt[site ^ 3u];
+    uint32_t br = wr * (MG_OFFSET - (uint32_t)black[0]), bg1 = wg1 * (MG_OFFSET - (uint32_t)black[1]);
+    uint32_t bg2 = wg2 * (MG_OFFSET - (uint32_t)black[2]), bb = wb * (MG_OFFSET - (uint32_t)black[3]);
+    for (uint32_t k = 0; k < count; ++k) {
+        uint32_t x = 2u * k;
+        r_[k] += (r[x] * wr + br) >> 5;
+        g_[k] += ((g1[x] * wg1 + bg1) >> 5) + ((g2[x] * wg2 + bg2) >> 5);
+        b_[k] += (b[x] * wb + bb) >> 5;
+        if (chk)
+            flags[k] = (uint8_t)(flags[k] | (r[x] >= clip) | (g1[x] >= clip || g2[x] >= clip) << 1 |
+                                 (b[x] >= clip) << 2);
+    }
+}
+
+/* With c->planar a row of the accumulator (out_w * 6 words) holds, per output column phase,
+ * planes of R, G and B numerators (out_w * 3 words in all), then the denominators (3 words per
+ * phase, MG_DEN words) and one flag byte per output pixel, one run per phase. */
+static void mg_translation_rows(mg_ctx *c, unsigned n, uint32_t begin, uint32_t end)
+{
+    const mg_plan *pl = &c->pl;
+    const ps_frame_info *fi = &c->job->info[n];
+    int is_ref = n == c->ref;
+    uint32_t shift = 8u - pl->sh, first = c->ty >> 8;
+    for (uint32_t i = begin; i < end; ++i) {
+        if (!c->background && mg_poll(c, pl->out_w * MG_W_ACC2)) return;
+        uint32_t y = c->ty + (i << shift);
+        const uint16_t *row = c->frmbuf + (size_t)((y >> 8) - first) * pl->W;
+        uint32_t *out = c->acc + (size_t)i * pl->out_w * 6u;
+        if (!is_ref && c->job->sink.emit_mask && !(i & (2u * pl->scale - 1u))) {
+            uint16_t *mask = c->accr + (size_t)(i >> (1u + pl->sh)) * pl->nqc;
+            for (uint32_t k = 0; k < pl->nqc; ++k) mask[k] += 255u;
+        }
+        uint32_t iy = (520u - (y & 255u)) >> 4;
+        for (uint32_t j = 0; j < 2u * pl->scale; ++j) {
+            uint32_t x = c->tx + (j << shift);
+            const uint16_t *src = row + (x >> 8);
+            uint32_t ix = (520u - (x & 255u)) >> 4;
+            const uint16_t *w = c->lut + iy * MG_LUT_N + ix;
+            uint32_t wt[4] = {w[0], w[16], w[16 * MG_LUT_N], w[16 * MG_LUT_N + 16]};
+            if (is_ref)
+                for (unsigned k = 0; k < 4; ++k) if (wt[k] < MG_REF_FLOOR) wt[k] = MG_REF_FLOOR;
+            unsigned site = ((y >> 7) & 2u) | ((x >> 8) & 1u);
+            if (c->planar) {
+                const uint32_t half = pl->Wa >> 1;
+                uint32_t *num = out + j * 3u * half, *den = out + pl->out_w * 3u + j * 3u;
+                uint8_t *flags = (uint8_t *)(out + pl->out_w * 3u + MG_DEN) + j * half;
+                den[0] += wt[site];
+                den[1] += wt[site ^ 1u] + wt[site ^ 2u];
+                den[2] += wt[site ^ 3u];
+                if (c->frm_clip) mg_phase_planar(num, num + half, num + 2u * half, flags, half, src,
+                                                 pl->W, wt, site, fi->black, fi->white, 1);
+                else mg_phase_planar(num, num + half, num + 2u * half, flags, half, src, pl->W, wt,
+                                     site, fi->black, fi->white, 0);
+                continue;
+            }
+            if (c->frm_clip) mg_phase(out + j * 6u, 6u * pl->scale, pl->Wa, src, pl->W, wt, site,
+                                      fi->black, fi->white, 1);
+            else mg_phase(out + j * 6u, 6u * pl->scale, pl->Wa, src, pl->W, wt, site,
+                          fi->black, fi->white, 0);
+        }
+    }
+}
+
+static void mg_rows(mg_ctx *c, unsigned n, unsigned first, unsigned end)
+{
+    if ((c->translations >> n) & 1u) mg_translation_rows(c, n, first, end);
+    else mg_accum_rows(c, &c->job->info[n], first, end,
+                       c->acc + (size_t)first * c->pl.out_w * 6u, n == c->ref);
+}
+
+/* Allocate rows dynamically within a single frame. The producer also
+ * computes rows and can finish the band before the other core wakes.
+ * Each row keeps the same summation order, clipping and rounding. */
+static void mg_slice(void *ctx, unsigned n, unsigned lane)
+{
+    mg_ctx *owner = ctx, *c = lane ? owner->helper : owner;
+    const unsigned chunk = (c->translations >> n) & 1u ? 2u : 1u;
+    for (;;) {
+        unsigned first = __atomic_fetch_add(&owner->next, chunk, __ATOMIC_RELAXED);
+        if (first >= c->bh) return;
+        mg_rows(c, n, first, first + chunk < c->bh ? first + chunk : c->bh);
+        if (c->stop) {
+            __atomic_store_n(&owner->next, c->bh, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+}
+
+static unsigned mg_trial_tick(const ps_job *job)
+{
+#if defined(Z72_PIXEL_MERGE_PEER) && defined(Z72_SUBJECT_AF_SLAVE)
+    (void)job;
+    return mg_peer_counter();
+#else
+    return job->hal.ticks_us(job->hal.ctx);
+#endif
+}
+
+static int mg_accumulate(mg_ctx *c, unsigned n)
+{
+#if defined(Z72_PIXEL_MERGE_PEER) && !defined(Z72_SUBJECT_AF_SLAVE)
+    if (c->peer) return mg_peer_accum(c, &c->job->info[n], n == c->ref);
+#endif
+    mg_ctx *helper = c->helper;
+    if (!helper || c->bh < 8u) {
+        mg_rows(c, n, 0, c->bh);
+        return c->stop ? PS_ERR_CANCELLED : PS_OK;
+    }
+#if defined(Z72_PIXEL_MERGE_PEER) && defined(Z72_SUBJECT_AF_SLAVE)
+    ps_trial *trial = &c->cpu;
+#else
+    ps_trial *trial = c->job->hal.ticks_us ? c->job->assist->trial : 0;
+#endif
+    int measure = trial && trial->samples < PS_TRIAL_END;
+    unsigned start = measure ? mg_trial_tick(c->job) : 0;
+    if (!ps_trial_pair(trial)) {
+        mg_rows(c, n, 0, c->bh);
+        if (measure && ps_trial_add(trial, mg_trial_tick(c->job) - start) &&
+            !ps_trial_pair(trial) && c->job->assist)
+            __atomic_store_n(&c->job->assist->state, PS_ASLEEP, __ATOMIC_RELEASE);
+        return c->stop ? PS_ERR_CANCELLED : PS_OK;
+    }
+    /* Only the interpolated field row (cdx/cdy) needs private arrays. */
+    ps_copy(helper, c, sizeof(*c));
+    helper->background = 1;
+    helper->cdx = (int32_t *)(helper + 1);
+    helper->cdy = helper->cdx + c->pl.ncorner;
+    c->next = 0;
+#if defined(Z72_PIXEL_MERGE_PEER) && defined(Z72_SUBJECT_AF_SLAVE)
+    merge_post_parallel_rows(mg_slice, c, n);
+#else
+    ps_assist *q = c->job->assist;
+    ps_assist_offer(q, mg_slice, c, n, 1);
+    mg_slice(c, n, 0);
+    /* Join a claimed slice even on cancellation, before changing the
+     * frame or releasing its arena. Unclaimed work never blocks. */
+    if (!ps_assist_withdraw(q))
+        while (ps_assist_state(q) == PS_RUNNING) c->job->hal.yield(c->job->hal.ctx);
+#endif
+    if (measure) ps_trial_add(trial, mg_trial_tick(c->job) - start);
+    return c->stop ? PS_ERR_CANCELLED : PS_OK;
+}
+
+static int mg_translation(mg_ctx *c, unsigned n)
+{
+    const mg_plan *pl = &c->pl;
+    int32_t dx = 0, dy = 0;
+    if (n != c->ref) ps_field_eval(&c->job->field[n], (int32_t)pl->L, c->ry0, &dx, &dy);
+    c->tx = (uint32_t)((int32_t)(pl->L << 8) + dx);
+    c->ty = (uint32_t)(c->ry0 * 256 + dy);
+    uint32_t shift = 8u - pl->sh, first = c->ty >> 8;
+    /* Only the sample rows, including the last lower neighbour. */
+    uint32_t rows = ((c->ty + ((c->bh - 1u) << shift)) >> 8) - first + 2u;
+    int rc = mg_read(c, n, (int32_t)first, rows, c->frmbuf);
+    if (rc) return rc;
+    if (n != c->ref) mg_gain(c, n, c->frmbuf, (int32_t)first, rows);
+    c->frm_clip = mg_any_clip(c, c->frmbuf, (size_t)rows * pl->W, c->job->info[n].white);
+    c->band_clip |= c->frm_clip;
+    if (c->stop) return PS_ERR_CANCELLED;
+    uint32_t t0 = ps_prof_begin(c->job);
+    rc = mg_accumulate(c, n);
+    ps_prof_end(c->job, PS_STAGE_ACCUMULATE, t0);
+    return rc;
+}
+
 int ps_merge(ps_job *job)
 {
     if (!job || !job->params || !job->info || !job->arena || !job->sink.emit_rows) return PS_ERR_ARGS;
@@ -1664,6 +1966,10 @@ int ps_merge(ps_job *job)
         c->valid++;
         int32_t mnx, mxx, mny, mxy;
         ps_field_bounds(&job->field[n], &mnx, &mxx, &mny, &mxy);
+        if (p->algorithm == PS_ALG_FAST && p->motion != PS_MOTION_ON &&
+            mnx == mxx && mny == mxy && job->field[n].step && !job->general &&
+            mg_full_coverage(ri, mnx, mny))
+            c->translations |= 1u << n;
         int32_t dmin = mny >> 8, dmax = (mxy + 255) >> 8;
         if (dmax < dmin) dmax = dmin;
         if ((uint32_t)(dmax - dmin) > bound) {
@@ -1677,6 +1983,15 @@ int ps_merge(ps_job *job)
     }
     int rc = mg_plan_make(p, ri, range, &c->pl);
     if (rc) return rc;
+    /* The reference is an exact zero shift. With no tensor or motion
+     * statistics it is first needed at accumulation, with its weight floor. */
+    if (!c->pl.tensor && !c->pl.robust && !job->general && mg_full_coverage(ri, 0, 0))
+        c->translations |= 1u << c->ref;
+    if (!c->pl.tensor && !c->pl.robust && c->pl.out_w >= 16u) {
+        c->planar = 1;
+        for (unsigned n = 0; n < job->frames; ++n)
+            if ((n == c->ref || job->field[n].valid) && !((c->translations >> n) & 1u)) c->planar = 0;
+    }
     /* same-site partners (robust modes): the reference when the frame lands green on green on
      * it, else the next unpaired frame that does. Merge order: the frames tested against the
      * reference first (their hits are counted: two of them finding motion at the same place
@@ -1790,7 +2105,6 @@ int ps_merge(ps_job *job)
     MG_ALLOC(c->acc, uint32_t, (size_t)pl->band_rows * pl->out_w * 6u * 4u);
     MG_ALLOC(c->out, uint16_t, (size_t)MG_CHUNK * pl->out_w * 6u);
     MG_ALLOC(c->mask, uint8_t, (size_t)MG_CHUNK * pl->out_w);
-
     mg_build_rcp(c->rcp);
     if (c->slut)
         for (uint32_t x = 0; x < 16384u; ++x) c->slut[x] = (uint16_t)ps_isqrt32(x << 8);
@@ -1799,7 +2113,26 @@ int ps_merge(ps_job *job)
     if (c->stop) { rc = PS_ERR_CANCELLED; goto done; }
 #if defined(Z72_PIXEL_MERGE_PEER) && !defined(Z72_SUBJECT_AF_SLAVE)
     if (!job->band_step) mg_peer_open(c);
+    /* An older peer splits each accumulator across chips. It requires the
+     * general row layout, even if a failed band must be retried locally. */
+    if (c->peer) c->translations = c->planar = 0;
 #endif
+#if defined(Z72_PIXEL_MERGE_PEER) && defined(Z72_SUBJECT_AF_SLAVE)
+    int parallel = job->band_step && merge_post_has_helper();
+#else
+    int parallel = job->assist && job->hal.yield;
+#endif
+    if (parallel && pl->band_rows >= 8u)
+        c->helper = ps_arena_alloc(job->arena, sizeof(*c) + (size_t)pl->ncorner * 2u * sizeof(int32_t));
+    if (c->helper && job->assist && ps_assist_state(job->assist) == PS_ASLEEP)
+        __atomic_store_n(&job->assist->state, PS_IDLE, __ATOMIC_RELEASE);
+    /* All required buffers have been allocated. The first band can use any
+     * remaining scratch for overlaps without raising the arena requirement. */
+    if (job->reuse_rows && job->band_step <= 2u && pl->band_rows < pl->out_h) {
+        size_t bytes = job->frames * sizeof(*c->overlap);
+        c->overlap = ps_arena_alloc(job->arena, bytes);
+        if (c->overlap) ps_zero(c->overlap, bytes);
+    }
 
     {
         uint32_t nbands = 0;
@@ -1858,14 +2191,19 @@ static int mg_band(mg_ctx *c)
     if (c->ngr_b > (int32_t)pl->ngr) c->ngr_b = (int32_t)pl->ngr;
 
     /* reference rows, guide, statistics, classes */
-    rc = ps_read(job, c->ref, c->refy0, (unsigned)(2 * (c->nqrb + 4)), c->refbuf);
-    if (rc) return rc;
-    uint32_t t0 = ps_prof_begin(job);
-    c->ref_clip = mg_any_clip(c, c->refbuf, (size_t)(2 * (c->nqrb + 4)) * pl->W, job->info[c->ref].white);
-    c->band_clip = c->ref_clip;
-    mg_ref_guide(c);
-    if (pl->robust) mg_ref_stats(c);
-    ps_prof_end(job, PS_STAGE_NORMALIZE, t0);
+    uint32_t t0;
+    int translated_ref = (c->translations >> c->ref) & 1u;
+    c->band_clip = 0;
+    if (!translated_ref) {
+        rc = mg_read(c, c->ref, c->refy0, (unsigned)(2 * (c->nqrb + 4)), c->refbuf);
+        if (rc) return rc;
+        t0 = ps_prof_begin(job);
+        c->ref_clip = mg_any_clip(c, c->refbuf, (size_t)(2 * (c->nqrb + 4)) * pl->W, job->info[c->ref].white);
+        c->band_clip = c->ref_clip;
+        if (pl->tensor || pl->robust) mg_ref_guide(c);
+        if (pl->robust) mg_ref_stats(c);
+        ps_prof_end(job, PS_STAGE_NORMALIZE, t0);
+    }
     t0 = ps_prof_begin(job);
     mg_classes(c);
     ps_prof_end(job, PS_STAGE_KERNEL, t0);
@@ -1874,7 +2212,9 @@ static int mg_band(mg_ctx *c)
     t0 = ps_prof_begin(job);
     for (uint32_t i = 0; i < c->bh; ++i) {
         if (mg_poll(c, pl->out_w * MG_W_ZERO)) break;
-        ps_zero(c->acc + (size_t)i * pl->out_w * 6u, (size_t)pl->out_w * 6u * 4u);
+        ps_zero(c->acc + (size_t)i * pl->out_w * 6u,
+                c->planar ? ((size_t)pl->out_w * 3u + MG_DEN) * 4u + pl->out_w
+                          : (size_t)pl->out_w * 6u * 4u);
     }
     ps_zero(c->accr, (size_t)c->nqrb * pl->nqc * 2u);
     if (c->vcnt) ps_zero(c->vcnt, (size_t)pl->sw * pl->shh);
@@ -1884,6 +2224,11 @@ static int mg_band(mg_ctx *c)
     for (unsigned oi = 0; oi + 1u < c->valid; ++oi) {
         unsigned n = c->order[oi];
         if (mg_cancelled(job)) return PS_ERR_CANCELLED;
+        if ((c->translations >> n) & 1u) {
+            rc = mg_translation(c, n);
+            if (rc) return rc;
+            continue;
+        }
         unsigned m = c->partner[n];
         int pair = m != MG_NONE && m != c->ref;     /* both frames of the pair in memory */
         mg_view vw[2];
@@ -1894,7 +2239,7 @@ static int mg_band(mg_ctx *c)
             int32_t need_end = c->ry1 + 10 + c->dmax[fn];
             uint32_t rows = (uint32_t)(need_end - fy0 + 1);
             if (rows > pl->frm_rows) rows = pl->frm_rows;
-            rc = ps_read(job, fn, fy0, rows, bufs[k]);
+            rc = mg_read(c, fn, fy0, rows, bufs[k]);
             if (rc) return rc;
             mg_gain(c, fn, bufs[k], fy0, rows);
             vw[k].buf = bufs[k];
@@ -1956,7 +2301,7 @@ static int mg_band(mg_ctx *c)
             ps_prof_end(job, PS_STAGE_ROBUST, t0);
 
             t0 = ps_prof_begin(job);
-            rc = mg_accum_any(c, fn, 0);
+            rc = mg_accumulate(c, fn);
             ps_prof_end(job, PS_STAGE_ACCUMULATE, t0);
             if (rc) {
                 c->frmbuf = bufs[0];
@@ -1968,8 +2313,12 @@ static int mg_band(mg_ctx *c)
     }
 
     if (mg_cancelled(job)) return PS_ERR_CANCELLED;
+    if (translated_ref) {
+        rc = mg_translation(c, c->ref);
+        return rc ? rc : mg_emit(c);
+    }
     t0 = ps_prof_begin(job);
-    rc = mg_accum_any(c, c->ref, 1);
+    rc = mg_accumulate(c, c->ref);
     ps_prof_end(job, PS_STAGE_ACCUMULATE, t0);
     if (rc) return rc;
 

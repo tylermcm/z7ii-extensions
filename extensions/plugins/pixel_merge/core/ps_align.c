@@ -299,18 +299,20 @@ int ps_field_alloc(ps_field *f, ps_arena *a, uint32_t nodes_x, uint32_t nodes_y,
 static void psa_axis(int32_t t, uint32_t step, uint32_t nodes, uint32_t *idx, uint32_t *w16)
 {
     if (t <= 0 || nodes < 2u) { *idx = 0; *w16 = 0; return; }
-    uint32_t i, rem;
+    uint32_t i;
     if (!(step & (step - 1u))) {
         uint32_t sh = 31u - (uint32_t)__builtin_clz(step);
         i = (uint32_t)t >> sh;
-        rem = (uint32_t)t & (step - 1u);
+        /* The standard grids use 128 or 512. Avoid a software divide at
+         * every field lookup on Cortex-A9, including the pair motion test. */
+        *w16 = (uint32_t)(((uint64_t)((uint32_t)t & (step - 1u)) << 16) >> sh);
     } else {
         i = ps_udiv32((uint32_t)t, step);
-        rem = (uint32_t)t - i * step;
+        uint32_t rem = (uint32_t)t - i * step;
+        *w16 = (uint32_t)ps_udiv64((uint64_t)rem << 16, step);
     }
     if (i >= nodes - 1u) { *idx = nodes - 2u; *w16 = 65536u; return; }
     *idx = i;
-    *w16 = (uint32_t)ps_udiv64((uint64_t)rem << 16, step);
 }
 
 void ps_field_eval(const ps_field *f, int32_t x, int32_t y, int32_t *dx_q8, int32_t *dy_q8)

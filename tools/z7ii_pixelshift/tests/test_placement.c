@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MERGE_RAW_WIDTH = 8288, MERGE_LEFT = 16, MERGE_TOP = 8, MERGE_ROWS = 8 };
+enum { MERGE_RAW_WIDTH = 8288, MERGE_LEFT = 16, MERGE_TOP = 8 };
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wsign-conversion"

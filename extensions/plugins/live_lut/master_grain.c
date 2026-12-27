@@ -6,6 +6,9 @@
 #include "film_grain.h"
 #include "film_glow.h"
 #include "slave_peer.h"
+#ifdef Z72_SKIN_SOFTENING
+#include "../skin_softening/skin.h"
+#endif
 #ifdef Z72_PHOTO_XPAN
 #include "../photo_xpan/jpeg_crop.h"
 #include "../photo_xpan/xpan.h"
@@ -25,7 +28,14 @@ enum { MAIN_JPEG=0x102b3363u, PAGE_TABLE=0xb2b74000u,
 enum { IDLE, QUEUED, WORKING, DONE };
 enum { JPEG_IDLE, JPEG_PREPARING, JPEG_GRAINING, JPEG_GLOWING, NOTICE_SLEEP_MS=8, NOTICE_POLLS=6 };
 
-struct luma_surface { u32 address,width,height,pitch; int cached; };
+struct luma_surface {
+    u32 address,width,height,pitch;
+    int cached;
+#ifdef Z72_SKIN_SOFTENING
+    u32 uv,uv_pitch;
+    int cached_uv;
+#endif
+};
 struct master_grain_tile {
     _Alignas(64) u32 state,width;
     struct film_grain grain;
@@ -81,9 +91,15 @@ static int main_luma(u32 request,struct luma_surface *surface)
     u32 y=WORD(desc+0x14u),uv=WORD(desc+0x18u);
     u32 bytes=height*pitch,uv_bytes=height*uv_pitch;
     int cached=identity_plane(y,bytes);
-    if(cached<0 || identity_plane(uv,uv_bytes)<0 || (y<uv+uv_bytes && uv<y+bytes) ||
+    int cached_uv=identity_plane(uv,uv_bytes);
+    if(cached<0 || cached_uv<0 || (y<uv+uv_bytes && uv<y+bytes) ||
        (cached && (pitch&31u))) return 0;
-    *surface=(struct luma_surface){y,width,height,pitch,cached};
+    *surface=(struct luma_surface){.address=y,.width=width,.height=height,.pitch=pitch,.cached=cached};
+#ifdef Z72_SKIN_SOFTENING
+    surface->uv=uv;
+    surface->uv_pitch=uv_pitch;
+    surface->cached_uv=cached_uv;
+#endif
     return 1;
 }
 
@@ -194,6 +210,16 @@ static void master_grain(const struct luma_surface *s,struct film_grain grain,u3
 
 static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
 {
+#ifdef Z72_SKIN_SOFTENING
+    if(z72_skin_level()) {
+        struct luma_surface surface;
+        if(main_luma(request,&surface)) {
+            const struct z72_skin_surface image={(void *)surface.address,(const void *)surface.uv,
+                surface.width,surface.height,surface.pitch,surface.uv_pitch,surface.cached,surface.cached_uv};
+            z72_skin_jpeg(owner,&image);
+        } else z72_skin_jpeg(owner,0);
+    }
+#endif
     u32 packed=full_master_grain_settings();
     u32 idle=JPEG_IDLE;
     if(packed && __atomic_compare_exchange_n(&busy,&idle,JPEG_PREPARING,0,

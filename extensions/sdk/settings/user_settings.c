@@ -22,6 +22,7 @@ struct profile_state {
     const struct z72_feature_setup *setup;
     struct record saved[SLOT_COUNT+1],current;
     int pending;
+    u32 retry_after;
 };
 
 static struct profile_state profiles[PROFILE_COUNT];
@@ -87,18 +88,19 @@ static void apply_slot(u32 slot,int refresh)
 {
     for (u32 i=0;i<profile_count;++i) {
         struct profile_state *state=&profiles[i];
-        /* A regular-mode boot must leave the native setting alone. */
-        if (!refresh && !slot && state->profile->snapshot) continue;
         const struct record *record=&state->saved[slot];
+        const struct extension_settings_profile *profile=state->profile;
+        if (!refresh && !slot && profile->snapshot &&
+            (!profile->resume_on_boot || !profile->resume_on_boot(record->words[0]))) continue;
         int inherited=!record->count;
         if (inherited) record=&state->saved[0];
         const u32 *words=record->words;
-        u32 mask=state->profile->user_slot_selection_mask,value;
+        u32 mask=profile->user_slot_selection_mask,value;
         if (inherited && mask) {
             value=words[0]&~mask;
             words=&value;
         }
-        if (same_record(&state->current,words,record->count) && !state->profile->restore) continue;
+        if (same_record(&state->current,words,record->count) && !profile->restore) continue;
         select_record(state,words,record->count);
         if (refresh && !state->pending) refresh_status(state->setup);
     }
@@ -112,24 +114,39 @@ static u32 read_slot(void)
     return mode>9 ? current_slot : mode>=7 ? mode-6 : 0;
 }
 
+static void snapshot_regular(int entering_user)
+{
+    /* Both live display passes and menu events can request an update. */
+    enum { SAMPLE_MS=50, RETRY_MS=1000 };
+    static u32 last_sample;
+    u32 now=CALL(0x1062e59du,u32,void)();
+    if (!entering_user && last_sample && now-last_sample<SAMPLE_MS) return;
+    last_sample=now;
+    for (u32 i=0;i<profile_count;++i) {
+        struct profile_state *state=&profiles[i];
+        const struct extension_settings_profile *profile=state->profile;
+        if (!profile->regular_snapshot || state->pending) continue;
+        if (!entering_user && state->retry_after && (int)(now-state->retry_after)<0) continue;
+        u32 previous=state->saved[0].words[0],value=previous;
+        if (!profile->regular_snapshot(&value,entering_user) ||
+            (value==previous && !state->retry_after) || !record_valid(profile,&value,1)) continue;
+        /* Keep the return value in RAM even if the card fails. Retry only
+         * from a safe regular-mode sample, never from inside a U slot. */
+        state->saved[0].words[0]=value;
+        copy_record(&state->current,&value,1);
+        state->retry_after=0;
+        if (!extension_settings_write_slot(profile->file,&value,1,profile->valid,0)) {
+            state->retry_after=now+RETRY_MS;
+            if (!state->retry_after) state->retry_after=1; /* Zero means clean, including at clock wrap. */
+        }
+    }
+}
+
 static void update_slot(void)
 {
     u32 slot=read_slot();
     if (slot==current_slot) return;
-    /* All regular dial positions share slot zero. Capture the return value
-     * before the first U restore, never during U-to-U changes. */
-    if (!current_slot && !z72_photo_capture_owned(0)) {
-        for (u32 i=0;i<profile_count;++i) {
-            struct profile_state *state=&profiles[i];
-            const struct extension_settings_profile *profile=state->profile;
-            if (!profile->snapshot || state->pending) continue;
-            struct record *normal=&state->saved[0];
-            u32 words[Z72_SETTINGS_RECORD_WORDS];
-            if (!profile->snapshot(words,profile->count) || same_record(normal,words,profile->count)) continue;
-            copy_record(normal,words,profile->count);
-            extension_settings_write_slot(profile->file,words,profile->count,profile->valid,0);
-        }
-    }
+    if (!current_slot) snapshot_regular(1);
     apply_slot(slot,1);
 }
 
@@ -247,6 +264,8 @@ int z72_user_settings_load(void)
         for (;profile && profile->file;++profile) {
             if (profile_count==PROFILE_COUNT || (profile->apply && profile->restore) ||
                 (profile->user_slot_selection_mask && profile->count!=1) ||
+                ((profile->regular_snapshot || profile->resume_on_boot) &&
+                 (!profile->snapshot || !profile->restore || profile->count!=1)) ||
                 (!profile->apply && !profile->restore) || !profile->defaults ||
                 profile->count>Z72_SETTINGS_RECORD_WORDS || !record_valid(profile,profile->defaults,profile->count)) return 0;
             for (u32 j=0;j<profile_count;++j)
@@ -370,7 +389,10 @@ void z72_user_settings_update(void)
         pending_hooks&=~bit;
     }
     finish_resets();
-    if (extension_settings_module_drive()) update_slot();
+    if (extension_settings_module_drive()) {
+        update_slot();
+        if (!current_slot) snapshot_regular(0);
+    }
     restore_pending();
     unlock();
 }

@@ -4,6 +4,8 @@ v0.38.0 在照片模式的「自定义设定菜单 → f2 自定义控制」中�
 
 ## 使用方法
 
+总览左侧的按钮名称和功能说明过长时会自动换成两行。切换按钮时，原来的两行文字会一起清除，右侧图标保持完整。
+
 1. 在照片 f2 总览选中一颗按键，按 OK 打开分配页。
 2. 在「按下」中可以选择 AF-ON、曝光锁定或播放等功能。在「按住转拨盘」中可以选择白平衡、对焦模式／AF 区域模式等功能。每颗按键单独保存一项分配。
 3. 按 OK 保存并返回 f2 总览，焦点停在刚设置的按键。缩放、评级和同步释放会先打开参数页，确认参数后返回总览。取消保留原分配。
@@ -43,6 +45,8 @@ v0.38.0 的 Z 7 II 实机截图。两张图分别选中 OK 和上方向按钮，
 
 v0.38.0 adds the four multi-selector directions and the OK button to **Custom Settings Menu → f2 Custom controls** in photo mode. The tiles show each button's current assignment, and the camera diagram highlights the selected control in yellow. The playback, release mode, and delete buttons have been assignable since v0.33.0.
 
+Long button names and assignments wrap onto two lines in the left column. Selecting another button clears both lines and leaves the icons on the right intact.
+
 1. Select a button and press **OK** to open its assignment page. The **Press** and **Hold + turn command dials** sections contain the original Fn1/Fn2 options. Each button stores one assignment.
 2. Press **OK** to save and return to the f2 overview with the same button selected. Zoom, rating, and synchronized release open an options page first. Confirm the parameter to save or go back to keep the current assignment.
 3. Use **Default function** to restore the button's original behavior. Multi-selector and OK assignments apply in photo live view. These controls continue to navigate menus and playback.
@@ -62,6 +66,11 @@ Assignments are saved on the card that loaded the module. Native assignments for
 Starting with v0.33.1, you can keep your photo f2 assignments and turn on [Extended shutter speeds (mode M)](movie-slow-shutter.md#v0331) after entering live view.
 
 ## 版本更新 / Version history
+
+### v0.45.0
+
+- 照片 f2 总览的长文字可在左栏分两行显示。已在 Z 7 II 上验证切换长短文字时的重绘，ARM 回放覆盖 36 种语言。 [PR #53](https://github.com/JKWTCN/z7ii-extensions/pull/53)
+- Long labels in the photo f2 overview can now use two lines. Redrawing long and short labels was verified on a Z 7 II. ARM replay covered 36 languages.
 
 ### v0.44.0
 

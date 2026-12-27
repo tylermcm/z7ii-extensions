@@ -30,9 +30,13 @@ sub(W+'/nef_file.c','#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))','#define C
 PY
 C="$E/plugins/pixel_merge/core"
 cp "$HERE/card_sim.c" "$W/"
-cc -O2 -w -include "$W/harness.h" -I"$W" -I"$W/inc" -I"$E/sdk/core" -I"$E/sdk/abi" -I"$E/sdk" -I"$C" \
+${HARNESS_CC:-cc} ${HARNESS_CFLAGS:--O2} -pthread -w -include "$W/harness.h" -I"$W" -I"$W/inc" -I"$E/sdk/core" -I"$E/sdk/abi" -I"$E/sdk" -I"$C" \
    "$W/card_sim.c" "$W/nef_file.c" "$C/ps_common.c" "$C/ps_align.c" "$C/ps_merge.c" "$C/ps_dng.c" \
    "$C/ps_lens.c" -o "$W/card_sim"
+if [ "${HARNESS_DUAL:-0}" = 1 ]; then
+    bash "$HERE/dual/build.sh" "$W" "$E"
+fi
+if [ "${HARNESS_CARD_ONLY:-0}" = 1 ]; then exit 0; fi
 . "$HERE/../sanitizer_cc.sh"
 "$CC" -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all \
    -include "$W/harness.h" -I"$W" -I"$W/inc" -I"$E/sdk/core" -I"$E/sdk/abi" -I"$E/plugins/lens_exif" \

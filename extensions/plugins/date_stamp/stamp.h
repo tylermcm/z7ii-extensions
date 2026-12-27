@@ -41,7 +41,6 @@ uint32_t z72_stamp_encode(uint32_t request,void *context);
 uint32_t z72_stamp_encode_previews(uint32_t request,uint32_t (*native)(uint32_t),
                                    const struct stamp_style *style);
 int z72_stamp_master_preview_install(void);
-void z72_stamp_slave_preview_install(void);
 int z72_stamp_master_snapshot(struct stamp_style *style);
 int z72_stamp_remote_ready(void);
 void z72_stamp_remote_publish(const struct stamp_style *style);

@@ -26,6 +26,9 @@ STATUS = {0: "saved", 0x10C: "Memory card read error", 0x10D: "Merge failed (lay
           0x111: "Merge failed (decode)", 0x112: "Frames not aligned", 0x113: "Shooting settings differ"}
 EXT = {"fast": "DNG", "adaptive": "DNG", "dng": "DNG", "tif": "TIF", "jpeg": "JPG", "nefx": "NEFX"}
 
+# Reported free space in pool 1 (same value as camera_glue_harness): room for the read-ahead.
+BATCH = (("HARNESS_POOL1_FREE", 22233024),)
+
 
 def sha(path):
     h = hashlib.sha256()
@@ -85,14 +88,16 @@ class Matrix:
         self.results = []
         self.counter = 0
 
-    def base(self, fmt, frames, nef):
-        key = (fmt, frames, nef)
+    def base(self, fmt, frames, nef, setup=()):
+        """Fault-free run. setup: extra (name, value) environment pairs, e.g. BATCH below."""
+        key = (fmt, frames, nef, setup)
         if key in self.baseline:
             return self.baseline[key]
         card = os.path.join(self.work, "base_%s_%u_%s" % (fmt, frames, os.path.basename(nef)))
+        card += "".join("_" + str(v) for _, v in setup)
         make_card(card, nef, frames)
         trace = card + ".trace"
-        rc, out, err = run(self.sim, fmt, frames, card, {"FAULT_TRACE": trace})
+        rc, out, err = run(self.sim, fmt, frames, card, {**dict(setup), "FAULT_TRACE": trace})
         d = parse(out)
         files = listing(card)
         name = [n for n in files if not n.endswith(".TMP")]
@@ -106,21 +111,21 @@ class Matrix:
         writes = [o for o in ops if o[1] in ("write", "write_at")]
         total = sum(o[3] for o in writes)
         info = {"name": name[0], "size": files[name[0]], "sha": digest, "ops": ops, "total": total,
-                "polls": int(d["polls"]), "header": writes[0][3] if writes else 0}
+                "polls": int(d["polls"]), "assisted": int(d["assisted"]), "header": writes[0][3] if writes else 0}
         shutil.rmtree(card)
         os.remove(trace)
         self.baseline[key] = info
         return info
 
-    def scenario(self, label, fmt, frames, nef, env, expect=None, prefill=()):
-        b = self.base(fmt, frames, nef)
+    def scenario(self, label, fmt, frames, nef, env, expect=None, prefill=(), setup=()):
+        b = self.base(fmt, frames, nef, setup)
         self.counter += 1
         card = os.path.join(self.work, "case%04u" % self.counter)
         make_card(card, nef, frames, prefill)
         before = listing(card)
         kept = {n: sha(os.path.join(card, "B", "Synthesis", n)) for n in before if not n.endswith(".TMP")}
         try:
-            rc, out, err = run(self.sim, fmt, frames, card, env)
+            rc, out, err = run(self.sim, fmt, frames, card, {**dict(setup), **env})
         except subprocess.TimeoutExpired:
             rc, out, err = 76, "status=hang", "timeout"
         d = parse(out)
@@ -164,7 +169,7 @@ class Matrix:
         # Next power-on or card reinserted: a fault-free merge must still work.
         retry = ""
         if new_tmps or power or env.get("FAULT_KIND") == "remove":
-            rc2, out2, _ = run(self.sim, fmt, frames, card, {})
+            rc2, out2, _ = run(self.sim, fmt, frames, card, dict(setup))
             d2 = parse(out2)
             after2 = listing(card)
             new2 = [n for n in after2 if n not in after and not n.endswith(".TMP")]
@@ -183,15 +188,17 @@ class Matrix:
             text = STATUS.get(int(status, 16) if status not in ("?", "hang") else -1, status)
             outcome = "status %s (%s), card: %s" % (status, text,
                                                    ", ".join("%s %u B" % (n, s) for n, s in after.items()) or "no output")
-        line = "%s %-58s %s%s" % ("FAIL" if problems else "ok  ", label_fmt(label, fmt, frames, nef),
+        line = "%s %-58s %s%s" % ("FAIL" if problems else "ok  ", label_fmt(label, fmt, frames, nef, setup),
                                     outcome, retry)
         if problems:
             line += "  <-- " + "; ".join(problems)
         return line, not problems
 
 
-def label_fmt(label, fmt, frames, nef):
+def label_fmt(label, fmt, frames, nef, setup=()):
     kind = "lossless" if "0027" in os.path.basename(nef) else "packed"
+    if setup:
+        kind += " batch, helper " + ("on" if dict(setup)["HARNESS_HELPER"] else "absent")
     return "%s x%u %s: %s" % (fmt, frames, kind, label)
 
 
@@ -206,8 +213,8 @@ def pick(ops, kind, where):
     return [sel[len(sel) // 2]]
 
 
-def plan(m, fmt, frames, nef, quick):
-    b = m.base(fmt, frames, nef)
+def plan(m, fmt, frames, nef, quick, setup=()):
+    b = m.base(fmt, frames, nef, setup)
     ops = b["ops"]
     cases = []
     first_create = next(o[0] for o in ops if o[1] == "create")
@@ -269,10 +276,18 @@ def plan(m, fmt, frames, nef, quick):
     polls = sorted({1, 2, 3} | {int(1.6 ** k) for k in range(2, 40) if int(1.6 ** k) < n} | {n - 1, n, n + 1})
     if quick:
         polls = [1, n // 3, n // 2, n]
+    # The number of polls in parallel mode depends on how many offers the
+    # helper claims. Anchor late cancellation to actual progress, including
+    # the check after close but before rename, instead of a previous run's n.
+    if str(dict(setup).get("HARNESS_HELPER", os.getenv("HARNESS_HELPER"))) == "1":
+        polls = [p for p in polls if p <= n // 2]
+        for pct in (25, 65, 98, 100):
+            cases.append(("cancel at %u%%" % pct, {"FAULT_CANCEL_PERCENT": pct},
+                          "0x110" if pct < 100 else "0"))
     for p in polls:
         want = "0" if p > n else "0x110"
         cases.append(("cancel at stop poll %u of %u" % (p, n), {"FAULT_CANCEL": p}, want))
-    return [(fmt, frames, nef, c) for c in cases]
+    return [(fmt, frames, nef, c, (), setup) for c in cases]
 
 
 def main():
@@ -291,7 +306,21 @@ def main():
     hashes = {p: sha(p) for p in inputs}
     m = Matrix(sim, work, inputs)
     todo = plan(m, "fast", 4, packed, quick)
-    todo += [(f, fr, n, c) for f, fr, n, c in plan(m, "adaptive", 4, packed, True)]
+    todo += plan(m, "adaptive", 4, packed, True)
+    # The read-ahead of the standard formats needs reported space in pool 1. Without these
+    # runs neither it nor the second core is ever executed here.
+    plain = m.base("tif", 4, packed)
+    for helper in (0, 1):
+        setup = BATCH + (("HARNESS_HELPER", helper),)
+        b = m.base("tif", 4, packed, setup)
+        assert b["sha"] == plain["sha"], "the read-ahead changes the output"
+        # Four files stay open, so only the order of the reads tells the two paths apart.
+        assert [o[1:3] for o in b["ops"]] != [o[1:3] for o in plain["ops"]], "no read-ahead"
+        assert (b["assisted"] > 0) == bool(helper), "helper claimed %u slices" % b["assisted"]
+        todo += plan(m, "tif", 4, packed, True, setup)
+    fast = BATCH + (("HARNESS_HELPER", 1),)
+    assert m.base("fast", 4, packed, fast)["assisted"] > 0, "no helper in the advanced merge"
+    todo += plan(m, "fast", 4, packed, True, fast)
     if lossless:
         todo += plan(m, "fast", 4, lossless, True)
     if not quick:
@@ -302,19 +331,16 @@ def main():
     # slot), and an earlier merge whose name probe fails with a read error.
     stale = ["PS%02u0002.TMP" % n for n in range(100)]
     probe = next(o[0] for o in m.base("fast", 4, packed)["ops"] if o[1] == "open" and "Synthesis" in o[2])
-    extra = [("fast", 4, packed, ("1 stale .TMP on the card", {}, "0"), stale[:1]),
-             ("fast", 4, packed, ("100 stale .TMP files (every name slot)", {}, None), stale),
+    extra = [("fast", 4, packed, ("1 stale .TMP on the card", {}, "0"), stale[:1], ()),
+             ("fast", 4, packed, ("100 stale .TMP files (every name slot)", {}, None), stale, ()),
              ("fast", 4, packed, ("earlier PS000002.DNG, its name probe fails",
-                                  {"FAULT_AT": probe, "FAULT_KIND": "error"}, None), ["PS000002.DNG"])]
+                                  {"FAULT_AT": probe, "FAULT_KIND": "error"}, None), ["PS000002.DNG"], ())]
     good = True
     lines = []
 
     def job(item):
-        if len(item) == 5:
-            fmt, frames, nef, (label, env, want), stale = item
-            return m.scenario(label, fmt, frames, nef, env, want, stale)
-        fmt, frames, nef, (label, env, want) = item
-        return m.scenario(label, fmt, frames, nef, env, want)
+        fmt, frames, nef, (label, env, want), stale, setup = item
+        return m.scenario(label, fmt, frames, nef, env, want, stale, setup)
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for line, ok in pool.map(job, todo + extra):

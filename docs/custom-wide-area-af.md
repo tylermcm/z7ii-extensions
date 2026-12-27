@@ -10,6 +10,8 @@
 
 从 v0.43.0 起，C1／C2 设为人物或动物时可显示区域内的多个主体。打开「照片拍摄菜单 → 宽区域主体切换」，可用方向键或 f2 分配的方向键切换区内主体，同时保留区域位置。 [多主体识别框与实机截图](subject-af-multiple-boxes.md)
 
+在[照片 i 菜单的双行选择页](photo-af-area.md)中，上排选 C1 或 C2，下排选主体，按 OK 只更新该预设的主体，保留宽高。宽区域 S 的主体识别使用独立的 `WIDES.CFG`。
+
 可在照片拍摄菜单或照片 i 菜单的「AF 区域模式」中选择 C1/C2。高亮 i 菜单里的 AF 区域模式后，也可以用波轮切换。开启「自动旋转信息显示」时，i 菜单和取景状态栏中的 C1/C2 图标会随竖拍界面转正。
 
 在「f2 → 自定义控制」中，可以把 C1/C2 分配给 Fn1、Fn2、AF-ON、辅助选择器中央或照片模式下的录像键。按一下切换，松开后保持。通过快捷键切换到原厂区域时，相机会恢复该区域的对焦框和图标。[AF 区域快捷切换](af-area-shortcut.md)
@@ -28,6 +30,8 @@ Starting with v0.34.0, C1/C2 with **Subject detection** set to **People** can us
 
 Starting with v0.43.0, C1/C2 with People or Animals can show multiple subjects within the focus area. Enable **Photo Shooting Menu → Wide-area subject switching** to select an in-area subject with a direction key or an f2 direction assignment while keeping the area in place. [Multiple subject boxes and camera screenshots](subject-af-multiple-boxes.md#english)
 
+In the [two-row photo i menu](photo-af-area.md#english), choose C1 or C2 on the top row and a subject below. Press OK to update that preset’s subject while keeping its dimensions. Wide-area S stores its detection setting separately in `WIDES.CFG`.
+
 Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i menu. You can also turn a command dial while the i-menu AF-area tile is highlighted. With **Auto rotate info** enabled, the i-menu and live-view C1/C2 icons follow the portrait layout.
 
 In **f2 → Custom controls**, assign C1/C2 to Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button in photo mode. Press once to select the preset. It stays selected after release. Selecting a native area with a shortcut restores that area's focus box and icon. [AF-area shortcuts](af-area-shortcut.md)
@@ -37,6 +41,15 @@ Preset settings and the active selection are saved in `WIDEAF.CFG` in the module
 If colored lines still appear, select **Setup Menu → Export log** before turning the camera off. Send the latest `Z72DGnnn.LOG` from the same folder. Include the preset (C1 or C2), area width and height, subject detection setting, whether you saw the lines on the monitor or in the viewfinder, and what you did just before they appeared. [Log fields](firmware-version.md#导出日志--export-log)
 
 ## 实机截图 / Camera screenshots
+
+### 照片 i 菜单中的主体选择 / Subject selection in the photo i menu
+
+| C1 · 人物 → 飞机 / People → Aircraft | C2 · 鸟类 → 飞机 / Birds → Aircraft |
+| --- | --- |
+| ![C1 选中人物 / People selected for C1](images/custom-wide-area-af/c1-people.png) | ![C2 选中鸟类 / Birds selected for C2](images/custom-wide-area-af/c2-birds.png) |
+| ![C1 切换到飞机 / Aircraft selected for C1](images/custom-wide-area-af/c1-aircraft.png) | ![C2 切换到飞机 / Aircraft selected for C2](images/custom-wide-area-af/c2-aircraft.png) |
+
+### 早期版本的菜单 / Menus in earlier versions
 
 这些截图来自较早通过实机验证的组合模块，首行显示当时位于设定菜单的入口。
 

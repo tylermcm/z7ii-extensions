@@ -21,6 +21,7 @@ enum {
     CAPTURE_MS=65u, MAX_AGE_MS=180u, PATCH_SIDE=5u, PATCH_BYTES=PATCH_SIDE*PATCH_SIDE
 };
 enum { SNAPSHOT_IDLE, SNAPSHOT_FILLING, SNAPSHOT_READY, SNAPSHOT_BUSY };
+enum { SNAPSHOT_EVENT=1u };
 struct people_sample {
     struct face_hit box;
     struct z72_subject_af_roi roi;
@@ -41,7 +42,7 @@ static struct people_result recent;
 /* Protected by result_lock. The seed always belongs to the original detection. */
 static struct subject_patch wide_seed;
 static struct z72_subject_af_task task;
-static u32 snapshot_state,result_lock,last_tick,last_epoch;
+static u32 snapshot_event,snapshot_state,result_lock,last_tick,last_epoch;
 static u32 single_frames,head_runs,peer_hits,head_boxes,eye_boxes;
 
 static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
@@ -249,6 +250,13 @@ static void people_worker(void *unused)
 {
     (void)unused;
     for (;;) {
+        if ((int)snapshot_event>0 &&
+            CALL(0x10361117u,int,u32 *,u32,u32 *,u32)(&snapshot_event,SNAPSHOT_EVENT,0,UINT32_MAX)) {
+            /* Clear the bit before releasing the slot for the next frame. */
+            CALL(0x103610d3u,void,u32 *,u32)(&snapshot_event,SNAPSHOT_EVENT);
+        } else {
+            CALL(0x103dc539u,void,u32)(people_af_enabled_epoch() ? 5u : 60u);
+        }
         u32 state=SNAPSHOT_READY;
         if (__atomic_compare_exchange_n(&snapshot_state,&state,SNAPSHOT_BUSY,0,
                                         __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
@@ -265,7 +273,6 @@ static void people_worker(void *unused)
             }
             STORE(snapshot_state,SNAPSHOT_IDLE);
         }
-        CALL(0x103dc539u,void,u32)(people_af_enabled_epoch() ? 5u : 60u);
     }
 }
 
@@ -283,6 +290,8 @@ static void capture(const unsigned char *image,const struct people_sample *sampl
     CALL(0x10360f44u,void,void *,const void *,u32)(&snapshot,sample,sizeof(snapshot));
     CALL(0x10360f44u,void,void *,const void *,u32)(pixels,image,sizeof(pixels));
     STORE(snapshot_state,SNAPSHOT_READY);
+    if ((int)snapshot_event>0)
+        CALL(0x103610cdu,void,u32 *,u32)(&snapshot_event,SNAPSHOT_EVENT);
 }
 
 static int has_eye(const volatile u16 *eye) { return eye[2]!=0 && eye[3]!=0; }
@@ -401,6 +410,7 @@ int people_af_ready(void)
 
 void people_af_install(void)
 {
+    CALL(0x10361083u,void,u32 *)(&snapshot_event);
     if (!z72_subject_af_start_task(&task,2u,people_worker)) return;
     z72_face_stage_register(Z72_FACE_PEOPLE,people_supplement);
 }
