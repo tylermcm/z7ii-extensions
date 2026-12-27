@@ -13,7 +13,8 @@ enum { WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJE
 static u32 configuration=DEFAULT_PRESETS,active,pending_boot,live_size;
 static u32 small_subject;
 static u32 crop; /* Of the teleconverter, for the next time the size is applied. */
-static int changing,geometry_pending;
+/* A crop that waits for a busy AF is not a reason to refuse another area. */
+static int changing,geometry_pending,crop_pending;
 static const struct wide_subject_provider *providers[WIDE_SUBJECT_COUNT-WIDE_SUBJECT_BIRDS];
 static const struct wide_subject_provider *active_provider;
 
@@ -170,10 +171,11 @@ static int apply_size(u32 size)
 {
     const u32 shape=size ? size : WIDE_DEFAULT_SIZE;
     const int failed=size || crop ? wide_geometry_set(shape&255u,shape>>8,crop) : wide_geometry_clear();
-    if (!failed)
-        __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
-                         (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0),__ATOMIC_RELEASE);
-    return !failed;
+    if (failed) return 0;
+    crop_pending=0;
+    __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
+                     (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0),__ATOMIC_RELEASE);
+    return 1;
 }
 
 u32 wide_af_live_scale(void)
@@ -283,9 +285,9 @@ static void update(void)
     const u32 now=tele_zoom_crop();
     if (now!=crop) {
         crop=now;
-        geometry_pending=1;
+        crop_pending=1;
     }
-    if (geometry_pending) geometry_pending=!apply_size(active ? wide_size(active-1) : 0);
+    if ((geometry_pending || crop_pending) && apply_size(active ? wide_size(active-1) : 0)) geometry_pending=0;
     if (!pending_boot || movie || !z72_photo_af_live_ready()) return;
     if (z72_photo_af_selected_target()) return;
     activate(pending_boot,wide_size(pending_boot-1),wide_subject(pending_boot-1),configuration,0);
