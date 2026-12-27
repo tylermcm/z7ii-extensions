@@ -4,9 +4,9 @@ Show the current focal length in photo live view with an electronically reportin
 
 照片取景支持显示电子镜头报告的当前焦距，包括手动转动变焦环的普通变焦镜头。直接读取机身的实时镜头属性，无需先拍照或读取 EXIF 文件。
 
-**Setup Menu → Focal length display** switches the feature on or off for photo and movie modes. The switch is saved in `EXTENSIONS/FOCALDEV.CFG` on the module card.
+**Custom Settings Menu → d19 Custom monitor shooting display → Focal length display** switches the feature on or off for photo and movie modes. The switch is saved in `EXTENSIONS/FOCALDEV.CFG` on the module card.
 
-「设定菜单 → 焦距显示」可统一开关照片和视频中的焦距显示，设置保存在加载卡的 `EXTENSIONS/FOCALDEV.CFG`。
+「自定义设定菜单 → d19 自定义 LCD 拍摄显示 → 焦距显示」可统一开关照片和视频中的焦距显示，设置保存在加载卡的 `EXTENSIONS/FOCALDEV.CFG`。
 
 - Retains the native focal-length text widget, font, and `24mm` / `24.5mm` formatting. LCD text follows Auto rotate info; the viewfinder uses its native landscape layout.
 - On custom photo DISP pages, enable **Detailed shooting info** to include the focal length. Display 2 hides this group by default.

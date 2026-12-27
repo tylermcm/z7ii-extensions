@@ -43,8 +43,18 @@ _Static_assert(ADV_READ_ROWS*MERGE_ROW_BYTES<=MERGE_INPUT_BYTES,"Packed rows fit
  * less memory but re-read more halo rows per band (see CAMERA_INTEGRATION.md). */
 static const unsigned short adv_band_ladder[]={0,32,16,8};
 
+/* Keep a cursor per reader across the short reads of alignment and
+ * packed peer requests. Only the master worker touches the actual files. */
+struct adv_stream {
+    struct merge_source *source;
+    z72_u32 file[10];
+    unsigned next;
+};
+
 struct adv_context {
     unsigned count,status,decoded;
+    unsigned aligning;
+    struct adv_stream local;
     unsigned char *input;                     /* MERGE_INPUT_BYTES, 64-byte aligned         */
     struct merge_lossless *checkpoints;       /* count * ADV_CHECKPOINTS (lossless only)    */
     unsigned short valid[PIXEL_MAX_SHOTS];    /* checkpoints recorded per frame            */
@@ -55,6 +65,7 @@ struct adv_context {
     int file;
 #ifdef Z72_PIXEL_MERGE_PEER
     struct merge_stream_peer peer;
+    struct adv_stream remote;
     uint16_t *peer_scratch;
     unsigned next_y,peer_failed;
     struct merge_lossless initial[PIXEL_MAX_SHOTS];
@@ -68,16 +79,33 @@ static ps_job adv_job;
 static ps_frame_info adv_info[PIXEL_MAX_SHOTS];
 static ps_params adv_params;
 
-static unsigned adv_packed_rows(struct merge_source *source,z72_u32 *file,unsigned char *input,
-                                unsigned short *pixels,unsigned row,unsigned rows)
+static int adv_close_stream(struct adv_stream *stream)
 {
+    if (!stream->source) return 1;
+    int shared=stream->source->open;
+    stream->source=0;
+    return shared || nx_close(stream->file);
+}
+
+static z72_u32 *adv_file(struct adv_stream *stream,struct merge_source *source)
+{
+    if (stream->source!=source) {
+        if (!adv_close_stream(stream)) return 0;
+        if (!source->open && !card_open(stream->file,source->path)) return 0;
+        stream->source=source;
+    }
+    return source->open ? source->file : stream->file;
+}
+
+static unsigned adv_packed_rows(struct merge_source *source,z72_u32 *file,unsigned char *input,
+                                unsigned short *pixels,unsigned row,unsigned rows,int sequential)
+{
+    if (!sequential && !nx_seek(file,source->strip+row*MERGE_ROW_BYTES)) return MERGE_FILE_ERROR;
     while (rows) {
         unsigned n=rows>ADV_READ_ROWS ? ADV_READ_ROWS : rows;
-        if (!nx_read(file,source->strip+row*MERGE_ROW_BYTES,input,n*MERGE_ROW_BYTES))
-            return MERGE_FILE_ERROR;
+        if (!nx_read_current(file,input,n*MERGE_ROW_BYTES)) return MERGE_FILE_ERROR;
         nx_unpack_packed(pixels,input,n);
         pixels+=n*MERGE_RAW_WIDTH;
-        row+=n;
         rows-=n;
     }
     return 0;
@@ -98,16 +126,27 @@ static unsigned adv_decode(struct adv_context *adv,unsigned frame,unsigned row,u
                            unsigned short *pixels)
 {
     struct merge_source *source=&merge_sources[frame];
-    z72_u32 local[10],*file=source->open ? source->file : local;
-    if (!source->open && !card_open(file,source->path)) return MERGE_FILE_ERROR;
+    struct adv_stream *stream=&adv->local;
+#ifdef Z72_PIXEL_MERGE_PEER
+    /* During the merge only one extra source handle is needed, even for
+     * 32 shots. The two streams never hold the same NEF: it would be open
+     * twice, or its single pre-opened cursor would move under the other. */
+    if ((adv->remote.source==source || (!adv->aligning && !source->open)) &&
+        !adv_close_stream(&adv->remote)) return MERGE_FILE_ERROR;
+#endif
+    int sequential=stream->source==source && stream->next==row;
+    z72_u32 *file=adv_file(stream,source);
+    if (!file) return MERGE_FILE_ERROR;
     unsigned status=MERGE_FILE_ERROR;
     if (!file[7] && file[6]==source->size) {
-        /* The shared input buffer may hold another frame's bytes. */
-        adv->reader=(struct merge_reader){adv->input,0,0};
-        status=source->packed ? adv_packed_rows(source,file,adv->input,pixels,row,rows) :
+        /* Lossless refills use absolute offsets. Discard the unread bytes
+         * when switching files or restarting from a checkpoint. */
+        if (!sequential) adv->reader=(struct merge_reader){adv->input,0,0};
+        status=source->packed ? adv_packed_rows(source,file,adv->input,pixels,row,rows,sequential) :
             adv_lossless_rows(adv,frame,file,pixels,row,rows);
+        stream->next=row+rows;
     }
-    if (!source->open && !nx_close(file) && !status) status=MERGE_FILE_ERROR;
+    if (!adv->aligning && !adv_close_stream(stream) && !status) status=MERGE_FILE_ERROR;
     adv->decoded+=rows;
     if (adv->decoded>=ADV_SLEEP_ROWS) {
         adv->decoded=0;
@@ -164,11 +203,19 @@ static int adv_peer_bytes(void *ctx,unsigned frame,unsigned offset,void *dst,uns
 {
     struct adv_context *adv=ctx;
     struct merge_source *source=&merge_sources[frame];
-    z72_u32 local[10],*file=source->open ? source->file : local;
-    int opened=source->open || card_open(file,source->path);
-    int ok=opened && !file[7] && file[6]==source->size &&
-        offset<=source->size && bytes<=source->size-offset && nx_read(file,offset,dst,bytes);
-    if (opened && !source->open && !nx_close(file)) ok=0;
+    struct adv_stream *stream=&adv->remote;
+    if (adv->local.source==source && !adv_close_stream(&adv->local)) {
+        adv->status=MERGE_FILE_ERROR;
+        return -1;
+    }
+    int sequential=stream->source==source && stream->next==offset;
+    z72_u32 *file=adv_file(stream,source);
+    int ok=file && !file[7] && file[6]==source->size &&
+        offset<=source->size && bytes<=source->size-offset &&
+        merge_read_input(file,sequential,offset,dst,bytes);
+    stream->next=offset+bytes;
+    /* The next chunk of a single request is usually contiguous. The
+     * cursor is closed on a source change, a local read or final cleanup. */
     if (!ok) adv->status=MERGE_FILE_ERROR;
     return ok ? 0 : -1;
 }
@@ -488,7 +535,7 @@ static unsigned adv_status(int rc,const struct adv_context *adv)
 static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const struct merge_color *color,
                                      const struct merge_metadata *metadata,const char *temp,
                                      const char *final,int (*stop_requested)(void),
-                                     void (*progress)(unsigned),unsigned *used,int allow_stream)
+                                     void (*progress)(unsigned),unsigned *used,int allow_stream,ps_assist *assist)
 {
     const unsigned scale=count>=16 ? 2u : 1u;
     const enum ps_algorithm algorithm=format==MERGE_DNG_FAST ? PS_ALG_FAST : PS_ALG_ADAPTIVE;
@@ -536,6 +583,8 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
     adv_job.sink=(ps_sink){&adv,adv_emit_rows,0};
     adv_job.hal=(ps_hal){&adv,adv_ticks_us,adv_cancelled,adv_progress,adv_yield};
     adv_job.arena=&arena;
+    adv_job.reuse_rows=1;
+    adv_job.assist=assist;
 
     unsigned status=stop_requested() ? MERGE_CANCELLED : adv_status(ps_job_prepare(&adv_job),&adv);
     if (!status && (adv_job.out_width!=meta->width || adv_job.out_height!=meta->height))
@@ -612,6 +661,7 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
      * reference frame alone as a merge. With some frames aligned the merge is saved and
      * *used < count makes the menu show a distinct warning. */
     if (!status) {
+        adv.aligning=1;
 #ifdef Z72_PIXEL_MERGE_PEER
         if (adv.peer.buffer) {
             merge_stream_align(&adv.peer);
@@ -624,6 +674,11 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
         } else
 #endif
         status=adv_status(ps_align(&adv_job),&adv);
+        adv.aligning=0;
+        if (!adv_close_stream(&adv.local) && !status) status=MERGE_FILE_ERROR;
+#ifdef Z72_PIXEL_MERGE_PEER
+        if (!adv_close_stream(&adv.remote) && !status) status=MERGE_FILE_ERROR;
+#endif
         *used=adv_job.frames_aligned;
     }
 
@@ -650,6 +705,10 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
     if (!status && ps_dng_end(&adv.dng)) status=MERGE_OUTPUT_ERROR;
 
 #ifdef Z72_PIXEL_MERGE_PEER
+    if (!adv_close_stream(&adv.remote)) {
+        adv.status=MERGE_FILE_ERROR;
+        if (!status) status=adv.status;
+    }
     int retry=adv.peer_failed && !stop_requested() && !adv.status;
     merge_stream_close(&adv.peer);
     if (retry) {
@@ -676,13 +735,14 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
 
 static unsigned merge_write_advanced(unsigned count,unsigned format,const struct merge_color *color,
                                     const struct merge_metadata *metadata,const char *temp,const char *final,
-                                    int (*stop_requested)(void),void (*progress)(unsigned),unsigned *used)
+                                    int (*stop_requested)(void),void (*progress)(unsigned),unsigned *used,
+                                    ps_assist *assist)
 {
-    unsigned status=merge_write_advanced_mode(count,format,color,metadata,temp,final,stop_requested,progress,used,1);
+    unsigned status=merge_write_advanced_mode(count,format,color,metadata,temp,final,stop_requested,progress,used,1,assist);
 #ifdef Z72_PIXEL_MERGE_PEER
     if (status==ADV_RETRY_LOCAL) {
         z72_pixel_merge_peer_retry();
-        status=merge_write_advanced_mode(count,format,color,metadata,temp,final,stop_requested,progress,used,0);
+        status=merge_write_advanced_mode(count,format,color,metadata,temp,final,stop_requested,progress,used,0,assist);
     }
 #endif
     return status;

@@ -75,6 +75,12 @@ foreach(t ${Z7PS_TESTS})
   set_tests_properties(${name} PROPERTIES TIMEOUT 900)
 endforeach()
 
+# Camera merge and alignment headers use the SDK.
+foreach(name test_nef_io test_placement test_camera_bands)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../extensions/sdk/abi
+                             ${CMAKE_CURRENT_SOURCE_DIR}/../../extensions/sdk/core)
+endforeach()
+
 # The generated lens table (core/ps_lens_db.h) must match its inputs. test_lens also gets a
 # table generated from a made-up fixture (vignetting, TCA, distortion) in the build directory.
 find_package(Python3 COMPONENTS Interpreter)

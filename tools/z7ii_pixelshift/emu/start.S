@@ -18,6 +18,28 @@ _start:
     bl      emu_target_main                  @ Thumb: ld.lld turns this into BLX
 2:  b       2b
 
+#ifdef EMU_SMP
+/* QEMU virt only. PSCI CPU_ON starts CPU 1 on its own stack, well below
+ * the primary's stack painting area. No such call is made on the camera. */
+    .arch_extension virt
+    .global emu_start_helper
+    .type emu_start_helper, %function
+emu_start_helper:
+    ldr     r0, =0x84000003
+    mov     r1, #1
+    ldr     r2, =secondary
+    mov     r3, #0
+    hvc     #0
+    bx      lr
+secondary:
+    cpsid   if
+    ldr     r0, =vectors
+    mcr     p15, 0, r0, c12, c0, 0
+    ldr     sp, =__stack_top - 0x100000
+    bl      emu_helper_loop
+    b       .
+#endif
+
     .balign 32
 vectors:
     b       exc_reset

@@ -1,8 +1,16 @@
-# Gen3 串联猫狗（宠物）识别模型（`gen3_cascade_s8_w16`）
+# 猫狗识别模型 / Pet AF models
+
+## v0.45.0 · Gen4 V8
+
+机内使用 [#61](https://github.com/JKWTCN/z7ii-extensions/pull/61) 的统一猫狗模型。副 E6 的[两阶段推理](../../extensions/plugins/pet_af/pet_twostage_infer.h)使用[第一阶段权重](../../extensions/plugins/pet_af/pet_twostage_s1_weights.h)和[第二阶段权重](../../extensions/plugins/pet_af/pet_twostage_s2_weights.h)。菜单、配置迁移和实机数据见[增强动物识别](../../docs/enhanced-animal-detection.md)。
+
+The camera uses one Gen4 V8 model for cats and dogs. The training scripts and Gen3 measurements below cover earlier models. [Camera setup and results](../../docs/enhanced-animal-detection.md#english)
+
+## v0.44.0 · Gen3 串联模型（`gen3_cascade_s8_w16`）
 
 **Gen3 串联**模型用于从尼康 Z 7II 的 `384×256` 灰度取景帧中检测猫（含野生猫科）或狗（含深色毛发、长嘴与毛遮眼犬种），输出头部/眼部对焦点与框信息。全部网络以纯整数定点数（**零浮点、零 `libm`、零堆分配、零 `__aeabi_*`**）运行在单一 `pet_af` 从核插件内，菜单提供英文三选一开关 **`Enhanced animal detection` → `OFF` / `Cat` / `Dog`**（`PETMODE.CFG` 保存 `0/1/2`），并保留副核 → 主控 → `Z72DGxxx.LOG` 的 Q9 遥测通道。
 
-旧版开关保留在 `PETAF.CFG`；从 v0.43.0 升级后请重新选猫或狗。设置位置见[增强动物识别](../../docs/enhanced-animal-detection.md)；该页的 v0.43.0 实机验收记录属于 Gen2，Gen3 的离线评估见下文，尚未经过同等的实机验收。
+Gen3 的菜单和权重对应 v0.44.0。下文中的猫、狗分档和分数门限仅适用于旧版。
 
 ## 一、实现方式与架构
 

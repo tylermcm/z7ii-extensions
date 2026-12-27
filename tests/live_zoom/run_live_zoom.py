@@ -302,6 +302,24 @@ for trial in range(24):
                 lo,hi=view[k],view[k+2]; e0,e1=max(p[k],lo),min(q[k],hi)
                 if e1-e0>=5: assert abs(b[k]-e0)<=2 and abs(b[k]+b[k+2]-e1)<=2,(f,a,b,p,q,view)
                 assert lo<=b[k] and b[k]+b[k+2]<=hi and b[k+2]>=4
+        # Wide-area AF (S) and Dynamic-area AF (M) of the extensions: their size on the whole picture, then the zoom
+        x,y=[round((view[k]+view[k+2])/2) for k in (0,1)]; big=(x-45,y-30,90,60)
+        c.call('test_bitmap_ready',1); c.set('wide_scale',1); _,small=c.boxes([big],1,d,view=view,canvas=view); c.set('small_known',0); _,stock=c.boxes([big],1,d,view=view,canvas=view); c.set('small_known',1); c.set('wide_scale',0)
+        for b,w,h in ((small[0],60,40),(stock[0],90,60)):
+            p=where(x-w/2-view[0],y-h/2-view[1]); assert abs(b[0]-p[0])<=3 and abs(b[1]-p[1])<=3 and abs(b[2]-w*r)<=3 and abs(b[3]-h*r)<=3,(f,b,p)
+        dots=[(x-10,y-10,20,20),(x-34,y-4,8,8),(x+26,y-4,8,8),(x-4,y+26,8,8)]
+        c.set('medium_on',1); c.fewer=1; _,out=c.boxes(dots,6,d,view=view); c.set('medium_on',0); c.fewer=0
+        for a,b in zip([dots[0],(x-46,y-1,8,8),(x+44,y-1,8,8)],out):
+            p=where(a[0]-view[0],a[1]-view[1]); assert abs(b[0]-p[0])<=3 and abs(b[1]-p[1])<=3 and abs(b[2]-a[2]*r)<=3,(f,a,b,p)
+        # assist points outside the enlarged picture are left out; the focus point itself stays at the edge
+        for medium in (0,1):
+            for _ in range(20):
+                x,y=rng.randrange(view[0]+70,view[2]-90),rng.randrange(view[1]+70,view[3]-90); dots=[(x,y,20,20)]+[(x+dx,y+dy,8,8) for dx in (-44,6,56) for dy in (-44,6,56) if (dx,dy)!=(6,6)]
+                spread=[(a[0]+(a[0]-x)//2,a[1]+(a[1]-y)//2,8,8) for a in dots[1:-1]] if medium else dots[1:]
+                places=[(*where(a[0]-view[0],a[1]-view[1]),*where(a[0]+8-view[0],a[1]+8-view[1])) for a in spread]; margin=lambda p: min(p[0]-view[0],p[1]-view[1],view[2]-p[2],view[3]-p[3])
+                c.set('medium_on',medium); _,out=c.boxes(dots,6,d,view=view,fewer=None); c.set('medium_on',0)
+                near=lambda b,p: max(abs(b[0]-p[0]),abs(b[1]-p[1]),abs(b[0]+b[2]-p[2]),abs(b[1]+b[3]-p[3]))<=2
+                assert all(any(near(b,p) and margin(p)>-2 for p in places) for b in out[1:]) and all(any(near(b,p) for b in out[1:]) for p in places if margin(p)>2),(f,medium,dots,out,places)
 print('T focus boxes within 2 pixels of the detail')
 c=Cam(); assert c.boxes([(10,10,30,30)],3,0)[0]; c.live(5); c.choose(2); c.live(8); over=0
 for trial in range(2000):
@@ -310,7 +328,18 @@ for trial in range(2000):
     pitch=(b[0][2]+15)&~15; size=pitch*b[0][3]*3
     if same: over+=1; continue
     assert b[0][0]>=2 and b[0][1]>=2 and b[0][0]+pitch<=1024 and b[0][1]+b[0][3]<=682 and b[0][2]%2==b[0][3]%2==0 and size<=(5 if ready else 1)*0x303f<<7,(r,b)
-print('U 2000 wide-area frames stay inside view and bitmap memory; native size kept',over,'times')
+for d in (0,1):  # the frame of a subject moves with it, and a large area frame gets the large bitmap memory
+    for f in (1,2):
+        c=start(f,d=d); g=c.geo[d]; view=(g['x0'],g['y0'],g['x1'],g['y1']); v=c.shown(); r=11/8 if f==1 else 2; c.call('test_bitmap_ready',1)
+        for trial in range(60):
+            c.set('wide_scale',rng.choice([0,0x0a0a,0x1414,0x1e1e])); w,h=rng.randrange(8,300),rng.randrange(8,200); s=(rng.randrange(view[0],view[2]-60),rng.randrange(view[1],view[3]-60),rng.randrange(10,60),rng.randrange(10,60))
+            same,b=c.boxes([(rng.randrange(view[0],view[2]-w),rng.randrange(view[1],view[3]-h),w,h),s],7,d,view=view,canvas=(0,0,g['w'],g['h']+2*g['y0']))
+            if same: assert not c.get('enlarged_request'); continue
+            if ((b[0][2]+15)&~15)*b[0][3]*3>0x303f<<7: assert c.get('enlarged_request')==1
+            for k in (0,1):
+                e=[(v['x'],v['y'])[k]+(s[k]+n-view[k]-(v['left'],v['top'])[k])*r for n in (0,s[k+2])]; e=max(e[0],view[k]),min(e[1],view[k+2])
+                assert e[1]-e[0]<5 or (abs(b[1][k]-e[0])<=2.5 and abs(b[1][k]+b[1][k+2]-e[1])<=2.5),(d,f,s,b,e)
+print('U 2000 wide-area frames stay inside view and bitmap memory; native size kept',over,'times; subject frames follow')
 # dark frame
 def mask(c,area,w=720,h=480): m=0xb0800000; c.call('test_mask',w,h,area,m); return [c.peek(m+16*i,4) for i in range(4)]
 none=[(0,)*4]*4

@@ -14,11 +14,25 @@ The yellow box shows the detected vehicle in live view. Half-press the shutter-r
 
 To run detection on the second processor, see [dual EXPEED 6 setup and build instructions](bird-af.md#v0320-双-expeed-6--dual-expeed-6).
 
+## v0.45.0
+
+车辆 AF 使用全幅 S4 双尺度模型。每帧输入为 384×256 灰度图。模型在 P3（48×32）和 P4（24×16）两张网格上查找目标，将 P4 分数加上偏移量后，在所选 AF 区域内选出最高分候选。随附权重的 Q9 偏移量为 −42，检出门限为 −363。 [PR #64](https://github.com/JKWTCN/z7ii-extensions/pull/64)
+
+Vehicle AF uses a full-frame S4 model with two detection grids, P3 (48×32) and P4 (24×16). For each 384×256 grayscale frame, the model adjusts the P4 score before selecting the highest-scoring candidate in the AF area. The bundled weights use a Q9 offset of −42 and a detection threshold of −363.
+
+Z 7 II 实机验证通过（`1.70-r5`，副核独立区 15 MiB）。下表取自同一次开机的最后一份 `[vehicle_af_perf]` 累计记录。所有完成的请求均有副核计时，另有 1 次取消，未出现超时或主核回退。
+
+Verified on a Z 7 II running `1.70-r5` with a 15 MiB secondary memory window. The final cumulative `[vehicle_af_perf]` snapshot includes timing for every completed request. One additional request was cancelled. There were no timeouts or local fallbacks.
+
+| 完成请求 / Completed | 副核推理均值 / Mean inference | 副核推理峰值 / Peak inference | 往返均值 / Mean round trip | 往返峰值 / Peak round trip |
+| ---: | ---: | ---: | ---: | ---: |
+| 750 | 42.45 ms | 42.59 ms | 51.64 ms | 100.19 ms |
+
 ## 训练 / Training
 
 从公开数据集训练和评估候选模型。 Train and evaluate candidates using public datasets. [训练指南 / Training guide](af-model-training.md)
 
-## 离线评估 / Offline evaluation
+## v0.30.0 离线评估 / Offline evaluation
 
 v0.30.0 使用 384×256 灰度输入、8 像素输出步长和 Q9 定点分数门槛 −619。每帧评估最高分候选。中心命中和框召回以有车帧为分母，要求候选通过门槛，并分别满足候选中心落在标注框内或框的 IoU ≥ 0.50。误报率以无车帧为分母。两组有车测试集绝大多数标注框长边超过 128 像素，远处小车的表现仍需更多样本。以下数字衡量单帧模型识别，实机追焦与合焦另行验收。
 

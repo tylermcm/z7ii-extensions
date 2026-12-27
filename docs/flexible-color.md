@@ -32,7 +32,7 @@ ARM 模拟验证了启动直读、提前恢复和补发表的重试条件。六�
 
 将 `Z72NPCAL.BIN` 放到加载卡根目录，与 `Z72APP.BIN` 放在一起。原始 NP3 放在 `CUSTOMPC`，复制后完整关机再开机。相机按 NP3 的字节长度和内容指纹匹配校准，重命名文件或调整 B 槽顺序也能匹配。修改 NP3 内容后，使用新内容重新拟合对应记录。
 
-[模块](../releases/latest/Z72APP.BIN) · [校准文件](../releases/latest/Z72NPCAL.BIN) · [SHA-256 校验](../releases/latest/SHA256SUMS)
+[标准卡载包下载与校验](quick-start.md#复制模块)
 
 [v0.36.0 校准库](#v0360)新增 G200，共 113 条记录。此前批次的实拍对照见 [v0.30.0 批量校准](#np3-batch-v0300)。
 
@@ -81,7 +81,7 @@ ARM emulation verified direct startup reads, early restoration, and retry condit
 
 Put `Z72NPCAL.BIN` beside `Z72APP.BIN` at the root of the card that loads the module and keep the original presets in `CUSTOMPC`. Fully power the camera off and on. The module matches each preset by file length and content fingerprint. Renaming or reordering the files preserves the match. If you edit a preset, fit a new record for its updated content.
 
-[Module](../releases/latest/Z72APP.BIN) · [Calibration file](../releases/latest/Z72NPCAL.BIN) · [SHA-256 checksums](../releases/latest/SHA256SUMS)
+[Download and verify the standard card package](quick-start.md#copy-the-module)
 
 The [v0.36.0 calibration file](#v0360) adds G200 for a total of 113 records. See [v0.30.0 batch calibration](#np3-batch-v0300) for the earlier comparisons.
 

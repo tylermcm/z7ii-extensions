@@ -99,3 +99,14 @@ Pet AF Gen3 training data
 PR #48 by ADTouGou identifies CatFLW and DogFLW as non-commercial research
 datasets under CC BY-NC 4.0 and lists the other training sources.
 https://github.com/JKWTCN/z7ii-extensions/pull/48
+
+Android transfer third-party material
+-------------------------------------
+
+BearSSL 0.6 (MIT), Copyright (c) 2016 Thomas Pornin. The bundled archive
+contains source code used to build the transfer module. See
+extensions/plugins/android_mta/third_party/LICENSE-BearSSL.txt.
+
+Android transfer menu glyph outlines are distributed under the SIL Open
+Font License 1.1. See
+extensions/plugins/android_mta/third_party/LICENSE-Menu-Font.txt.

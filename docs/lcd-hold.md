@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-按机身的显示屏模式按钮选择 **自动显示开关**。打开 **设定菜单**，在自定义 LCD 和 EVF 拍摄显示下方找到以下两个开关。两项默认关闭。分别选择 **启用** 或 **禁用**，右侧显示 ON 或 OFF。
+按机身的显示屏模式按钮选择 **自动显示开关**。打开 **设定菜单**，最上方是以下两个开关。两项默认关闭。分别选择 **启用** 或 **禁用**，右侧显示 ON 或 OFF。
 
 | 设定菜单 | 开启后的效果 |
 | --- | --- |
@@ -17,7 +17,7 @@
 
 ## English
 
-Press the monitor mode button to select **Automatic display switch**. In the **Setup Menu**, look just below the custom monitor and viewfinder shooting display settings. Both switches default to **OFF**. Choose **Enable** or **Disable** for each one. The row shows ON or OFF.
+Press the monitor mode button to select **Automatic display switch**. Both switches are at the top of the **Setup Menu**. Both switches default to **OFF**. Choose **Enable** or **Disable** for each one. The row shows ON or OFF.
 
 | Setup Menu | What happens when enabled |
 | --- | --- |

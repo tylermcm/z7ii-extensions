@@ -2,14 +2,14 @@
 
 ## v0.33.0 曝光图表 / Exposure graph
 
-在「设定菜单 → 曝光图表」选择「直方图」或「波形图」。默认是直方图。父菜单右侧显示 `--`，子菜单打开时定位到当前选项。设置保存到实际加载模块的卡上的 `EXTENSIONS/EXPOSURE.CFG`，照片与视频共用。
+在「自定义设定菜单 → d19 自定义 LCD 拍摄显示 → 曝光图表」选择「直方图」或「波形图」。默认是直方图。父菜单右侧显示 `--`，子菜单打开时定位到当前选项。设置保存到实际加载模块的卡上的 `EXTENSIONS/EXPOSURE.CFG`，照片与视频共用。
 
 - **照片取景**使用 DISP 切到直方图页或水平仪页。启用自定义 DISP 时，后屏仍按每页的「直方图」开关显示所选图表。
 - **视频取景**在待机时用 DISP 切到原厂直方图页。开录和停录后，该页继续显示所选图表。
 
 波形图的横轴对应画面从左到右，纵轴对应从暗到亮。波形读取取景画面的亮度。
 
-In **Setup Menu → Exposure graph**, choose **Histogram** or **Waveform**. Histogram is the default. The menu row shows `--`, and the submenu opens on the current selection. Photo and movie modes share the setting stored in `EXTENSIONS/EXPOSURE.CFG` on the card that loaded the module.
+In **Custom Settings Menu → d19 Custom monitor shooting display → Exposure graph**, choose **Histogram** or **Waveform**. Histogram is the default. The menu row shows `--`, and the submenu opens on the current selection. Photo and movie modes share the setting stored in `EXTENSIONS/EXPOSURE.CFG` on the card that loaded the module.
 
 In photo mode, press DISP to reach the histogram or virtual horizon page, or enable Histogram on a Custom DISP page. In movie mode, use the native histogram page. The selected graph is available in standby and during recording.
 

@@ -321,6 +321,11 @@ static u32 open_button(u32 a,u32 b,u32 c,u32 d)
 static u32 button_icon(u32 selected) { (void)selected;return 0xd2; }
 static u32 button_name(u32 selected) { (void)selected;return first_label; }
 static u32 value(void) { return 0xd7u; }
+static u32 changed(void)
+{
+    /* The f2 button is not part of this row. */
+    return (composition_options()&~(u32)(REFERENCE_BUTTON_MASK|REFERENCE_HOLD))!=REFERENCE_DEFAULT;
+}
 
 struct z72_f2_action composition_action={
     .prepare_choice=prepare_button,.open=open_button,.target=target,.save=save_target,
@@ -329,5 +334,5 @@ struct z72_f2_action composition_action={
 
 const struct z72_feature_setup composition_menu={
     .group=Z72_PHOTO_GROUP,.label=label,.open=open,.value=value,.bind_page=bind_page,
-    .help=REFERENCE_LABELS
+    .help=REFERENCE_LABELS,.changed=changed
 };

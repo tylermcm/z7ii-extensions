@@ -17,7 +17,7 @@ flowchart TD
 
 ### 连接与拍摄
 
-1. 相机使用 Z 7II C 1.70 的 `1.70-r4` 宿主固件和 v0.31.0 或更新的扩展模块。手机需为 Android 7.0 或更新版本。 [下载 ZBridge APK](https://github.com/JKWTCN/ZBridge/releases)
+1. 在 Z 7 II 上按[快速开始](quick-start.md#复制模块)安装当前标准卡载包。手机需为 Android 7.0 或更新版本。 [下载 ZBridge APK](https://github.com/JKWTCN/ZBridge/releases)
 2. 在相机上选择照片 AF-S 或 AF-C，将 USB 模式设为 MTP/PTP。在照片拍摄菜单或 i 菜单的「AF 区域模式」选择带 USB 插头图标的外接选项。闭合边框表示宽区域，四角边框表示自动区域。
 3. 用支持 OTG 的数据线连接手机和相机。在 ZBridge 的「USB 外接识别」卡片点「开始 USB 识别」，允许应用访问 USB 设备，并将应用保持在前台。下方蓝牙遥控卡片的「相机未连接」表示蓝牙状态，USB 识别可以独立运行。
 4. 手机与相机取景会显示识别框。半按快门或按 AF-ON 启动对焦。结束时在 ZBridge 点「停止 USB 识别」。
@@ -32,7 +32,7 @@ flowchart TD
 
 ### Connect and shoot
 
-1. Use the `1.70-r4` host for the Nikon Z 7II C 1.70 and extension module v0.31.0 or later. The phone requires Android 7.0 or later. [Download the ZBridge v1.0 APK](https://github.com/JKWTCN/ZBridge/releases/tag/v1.0)
+1. Follow the [Quick Start guide](quick-start.md#copy-the-module) to install the current standard card package on the Nikon Z 7 II. The phone requires Android 7.0 or later. [Download the ZBridge v1.0 APK](https://github.com/JKWTCN/ZBridge/releases/tag/v1.0)
 2. Select photo AF-S or AF-C and set the camera's USB mode to MTP/PTP. Under **AF-area mode** in the Photo Shooting Menu or the i menu, select an external option marked with a USB plug. A closed frame indicates wide-area AF. Four corner marks indicate auto-area AF.
 3. Connect the phone and camera with a USB OTG data cable. Start USB recognition in ZBridge, grant USB device access, and keep the app in the foreground. The Bluetooth remote-control card below it reports Bluetooth status. USB recognition runs independently.
 4. The phone and camera show the detected subject box. Half-press the shutter button or press AF-ON to focus. Tap the stop button in ZBridge when finished.

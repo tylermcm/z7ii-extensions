@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-从「照片拍摄菜单 → 日期水印」设置拍摄日期或时间。功能默认关闭。请使用 `1.70-r5` 宿主，并将配对的 `Z72APP.BIN` 和 `Z72SLV.BIN` 放在同一卡的根目录。
+从「照片拍摄菜单 → 日期水印」设置拍摄日期或时间。功能默认关闭。请使用 `1.70-r5` 宿主，并按[安装说明](quick-start.md#复制模块)复制完整卡载包。
 
 - **水印样式**提供四个内置格式，菜单用 `2006-01-02` 和 `15:04:05` 一类的示例显示格式。选「关闭」停用水印。
 - **编辑水印**可调大小、水平位置、垂直位置、边距和颜色。大小以照片短边的百分比计。水平位置 0% 为左、100% 为右，垂直位置 0% 为上、100% 为下。
@@ -29,7 +29,7 @@ glow=off
 
 ## English
 
-Use **Photo Shooting Menu → Date stamp** to add the capture date or time. Date stamp is off by default. Use host `1.70-r5` with matching `Z72APP.BIN` and `Z72SLV.BIN` in the root of the same card.
+Use **Photo Shooting Menu → Date stamp** to add the capture date or time. Date stamp is off by default. Use host `1.70-r5` and follow the [installation guide](quick-start.md#copy-the-module) to copy the complete card package.
 
 - **Stamp style** shows four built-in formats using examples such as `2006-01-02` and `15:04:05`. Select **Off** to disable the stamp.
 - **Edit stamp** adjusts size, horizontal and vertical position, margin, and color. Size is a percentage of the short edge. Set horizontal to 0% for left or 100% for right, and vertical to 0% for top or 100% for bottom.

@@ -1,350 +1,319 @@
 /* SPDX-License-Identifier: MIT */
-/* Playback shows the small JPEGs inside a photo, which the camera makes from the
- * whole picture. While it encodes them, enlarge the part that the teleconverter
- * keeps to their full size. The sizes in the file stay as they were. The planes
- * can serve more than one file, so put them back afterwards. */
 #include "preview_crop.h"
-#include "jpeg_crop.h"
+#include "preview_enlarge.h"
 #include "slave_peer.h"
-#ifndef Z72_STAMP_SLAVE
-#include "diagnostics.h"
-#include "xpan.h"
-#include "../live_lut/full_master.h"
-#endif
 
 typedef uint32_t u32;
-typedef unsigned char byte;
-typedef u32 __attribute__((may_alias)) word;
-#define WORD(a) (*(const volatile u32 *)(a))
-#define HALF(a) (*(const volatile unsigned short *)(a))
-#define BYTE(a) (*(const volatile byte *)(a))
+typedef uint16_t u16;
+typedef uint8_t u8;
+#define WORD(address) (*(const volatile u32 *)(address))
 
-#ifdef Z72_STAMP_SLAVE
-enum { CONTEXT_START=0xc1000000u, CONTEXT_END=0xc8200000u, PLANE_START=0xc8000000u, PAGE_TABLE=0xc18e4000u,
-       SAVES_JPEG=0x10135ac1u, COPY=0x101675b8u, TICKS_PER_MS=48000,
-       POOLS=0xc167b6b8u, POOL_ROOM=0x100361ecu, ALLOC=0x10069db9u, FREE=0x10069e07u };
+#ifdef Z72_ISP_SLAVE_SERVICE
+enum { CONTEXT_BASE=0xc1000000u, CONTEXT_END=0xc8200000u, PLANE_BASE=0xc8000000u,
+       PAGE_TABLE=0xc18e4000u, ALLOC=0x10069db9u, FREE=0x10069e07u, COPY=0x10167704u };
 #else
-enum { CONTEXT_START=0xb1800000u, CONTEXT_END=0xb5f00000u, PLANE_START=0xb6000000u, PAGE_TABLE=0xb2b74000u,
-       SAVES_JPEG=0x103ad5c1u, COPY=0x10360facu, TICKS_PER_MS=1,
-       POOLS=0xb1f7cbacu, POOL_ROOM=0x10104788u, ALLOC=0x1034fe31u, FREE=0x1034fe7fu };
+#include "inline_call.h"
+#include "xpan.h"
+enum { CONTEXT_BASE=0xb1800000u, CONTEXT_END=0xb5f00000u, PLANE_BASE=0xb6000000u,
+       PAGE_TABLE=0xb2b74000u, ALLOC=0x1034fe31u, FREE=0x1034fe7fu, COPY=0x10360facu };
 #endif
 
-enum { PREVIEWS=3, MAX_WIDTH=1920, MAX_HEIGHT=1280,
-       OWNER_BYTES=0x4f8, SETTINGS_BYTES=0x286b, PICTURE=0x408, PREVIEW_SET=0x418, SETTINGS=0x4f4,
-       IMAGE_AREA=0x200, NO_RAW_TAG=0x222, SPARE=2u<<20 };
+enum { THUMB_WIDTH=160, THUMB_HEIGHT=120, RGB_PITCH=THUMB_WIDTH*3 };
 
-struct preview {
-    struct z72_xpan_nv16 shape;
-    int cached_y,cached_uv;
-    u32 top,rows,offset; /* Picture without black bars, and its place in the copy. */
-};
-/* Where the crop starts and how far to move for each pixel, in 1/65536. */
-struct axis { u32 first,step; };
-
-static u32 busy;
-static struct preview found[PREVIEWS];
-static _Alignas(8) byte lines[2][MAX_WIDTH];
-
-#ifdef Z72_STAMP_SLAVE
-static u32 crop_area(void) { return z72_xpan_slave_crop_area(); }
-static struct z72_preview_status *report(void) { return z72_xpan_slave_preview_status(); }
-static u32 ticks(void)
+static int context(u32 address,u32 bytes)
 {
-    u32 low,high;
-    __asm__ volatile("isb\n\tmrrc p15,0,%0,%1,c14" : "=&r"(low),"=&r"(high) :: "memory");
-    return low;
+    return z72_xpan_jpeg_ram(address,bytes,CONTEXT_BASE,CONTEXT_END);
 }
+
+static u32 divide(u32 numerator,u32 denominator)
+{
+    u32 quotient;
+    __asm__(".arch_extension idiv\n udiv %0,%1,%2" : "=r"(quotient) : "r"(numerator),"r"(denominator));
+    return quotient;
+}
+
+static u32 crop_area(void)
+{
+#ifdef Z72_ISP_SLAVE_SERVICE
+    return z72_xpan_slave_crop_area();
 #else
-static struct z72_preview_status local;
-static u32 crop_area(void) { return z72_xpan_capture_area(); }
-static struct z72_preview_status *report(void) { return &local; }
-static u32 ticks(void) { return ((u32 (*)(void))0x1062e59du)(); }
+    return z72_xpan_capture_area();
 #endif
-
-static int ram(u32 address,u32 bytes) { return z72_xpan_jpeg_ram(address,bytes,CONTEXT_START,CONTEXT_END); }
-static void copy(void *to,const void *from,u32 bytes) { ((void (*)(void *,const void *,u32))COPY)(to,from,bytes); }
-
-/* About 4 MB for one encode, only where the camera keeps enough for itself.
- * Pool 0 also holds this module, so try it last. */
-static byte *allocate(u32 bytes)
-{
-    for (u32 pool=2;pool--;) {
-        const u32 id=WORD(POOLS+20u*pool);
-        u32 info[4];
-        if ((int)id<=0 || ((int (*)(u32,u32 *))POOL_ROOM)(id,info) || info[1] ||
-            info[3]<bytes || info[2]<bytes+SPARE) continue;
-        byte *data=((byte *(*)(u32,u32))ALLOC)(bytes,pool);
-        if (data) return data;
-    }
-    return 0;
 }
 
-static int page_table_known(void)
+static const struct z72_crop_source *capture_crop(u32 owner,u32 area,struct z72_aspect_crop *crop)
 {
-    u32 ttbr,ctl;
-    __asm__ volatile("mrc p15,0,%0,c2,c0,0\n mrc p15,0,%1,c2,c0,2" : "=&r"(ttbr),"=&r"(ctl));
-    return !(ctl&0x80000007u) && (ttbr&0xffffc000u)==PAGE_TABLE;
+    if (!area || !context(owner,0x4f8)) return 0;
+    u32 metadata=WORD(owner+0x4f4);
+    if (!context(metadata,0x201)) return 0;
+    const struct z72_crop_source *source=z72_crop_image_area(*(const u8 *)(metadata+0x200));
+    return source && z72_aspect_crop(area,source->width,source->height,crop) && (crop->left || crop->top) ? source : 0;
 }
 
-/* Whether the plane is cached, or -1 if it is not image memory. */
-static int plane(u32 address,u32 bytes)
+/* The full JPEG is encoded first and leaves its dimensions here. One that is
+ * not Large keeps the whole picture. */
+static int full_jpeg_cropped(u32 output,const struct z72_crop_source *source,const struct z72_aspect_crop *crop)
 {
-    if ((address&63u) || address<PLANE_START || address>UINT32_MAX-bytes) return -1;
+    const u16 *full=(const void *)(output+0x38);
+    return !full[1] || (full[1]==crop->width && full[2]==crop->height) ||
+        (full[1]==source->width && full[2]==source->height);
+}
+
+static int plane_cache(u32 address,u32 bytes)
+{
+    u32 ttbr,control;
+    __asm__ volatile("mrc p15,0,%0,c2,c0,0\n mrc p15,0,%1,c2,c0,2" : "=&r"(ttbr),"=&r"(control));
+    if ((control&0x80000007u) || (ttbr&0xffffc000u)!=PAGE_TABLE ||
+        (address&63u) || address<PLANE_BASE || address>UINT32_MAX-bytes) return -1;
     int cached=0;
-    for (u32 page=address>>20;page<=(address+bytes-1u)>>20;++page) {
-        const u32 type=WORD(PAGE_TABLE+page*4u)^(page<<20);
-        if (type!=0x14422u && type!=0x14426u) return -1;
-        cached|=type==0x14426u;
+    for (u32 page=address>>20;page<=(address+bytes-1)>>20;++page) {
+        u32 entry=WORD(PAGE_TABLE+4*page)^(page<<20);
+        if (entry!=0x14422u && entry!=0x14426u) return -1;
+        cached|=entry==0x14426u;
     }
     return cached;
 }
 
-static int overlap(const struct z72_xpan_nv16 *a,const struct z72_xpan_nv16 *b)
+static void copy_row(void *destination,const void *source,u32 bytes)
 {
-    const u32 starts[2][2]={{a->y,a->uv},{b->y,b->uv}};
-    const u32 bytes[2][2]={{a->pitch_y*a->height,a->pitch_uv*a->height},{b->pitch_y*b->height,b->pitch_uv*b->height}};
-    for (u32 i=0;i<4u;++i)
-        if (starts[0][i&1u]<starts[1][i>>1]+bytes[1][i>>1] && starts[1][i>>1]<starts[0][i&1u]+bytes[0][i&1u]) return 1;
-    return 0;
+    /* The native row-copy helpers on both engines enter in ARM state. */
+    ((void (*)(void *,const void *,u32))COPY)(destination,source,bytes);
 }
 
-static __attribute__((target("hwdiv"))) int check(struct preview *p,const struct z72_crop_source *source)
+static u8 *backup_alloc(u32 bytes)
 {
-    const struct z72_xpan_nv16 *s=&p->shape;
-    if (s->format!=1 || s->offset || s->extra || s->width<16 || s->width>MAX_WIDTH || (s->width&3u) ||
-        s->height<16 || s->height>MAX_HEIGHT || s->pitch_y<s->width || s->pitch_uv<s->width ||
-        s->pitch_y>MAX_WIDTH+128u || s->pitch_uv>MAX_WIDTH+128u || ((s->pitch_y|s->pitch_uv)&3u)) return 0;
-    const u32 ybytes=s->pitch_y*s->height,uvbytes=s->pitch_uv*s->height;
-    p->cached_y=plane(s->y,ybytes);
-    p->cached_uv=plane(s->uv,uvbytes);
-    if (p->cached_y<0 || p->cached_uv<0 || (p->cached_y && (s->pitch_y&31u)) || (p->cached_uv && (s->pitch_uv&31u)) ||
-        (s->y<s->uv+uvbytes && s->uv<s->y+ybytes)) return 0;
-    /* 160 x 120 has black bars above and below the picture. The larger ones
-     * are filled, even if their shape differs a little from the photo. */
-    p->top=0;
-    p->rows=s->height;
-    const u32 rows=(s->width*source->height/source->width)&~1u;
-    if (rows+s->height/32u<s->height) {
-        p->rows=rows;
-        p->top=(s->height-rows)/2u;
+    u8 *(*alloc)(u32,u32)=(void *)ALLOC;
+    u8 *backup=alloc(bytes,0);
+    return backup ? backup : alloc(bytes,1);
+}
+
+static struct z72_aspect_crop project(const struct z72_aspect_crop *crop,const struct z72_crop_source *source,
+                                      u32 width,u32 rows,u32 x_align,u32 y_align)
+{
+    u32 w=divide(width*crop->width+source->width/2u,source->width)&~(x_align-1u);
+    u32 h=divide(rows*crop->height+source->height/2u,source->height)&~(y_align-1u);
+    return (struct z72_aspect_crop){w,h,((width-w)/2u)&~1u,(rows-h)/2u};
+}
+
+struct thumb_crop { struct z72_aspect_crop input,output; };
+
+/* Nikon fits the source in the 160x120 canvas before this stage. */
+static u32 fitted_rows(u32 width,const struct z72_crop_source *source)
+{
+    return divide(width*source->height+source->width,source->width)&~1u;
+}
+
+static struct thumb_crop thumb_geometry(const struct z72_aspect_crop *crop,const struct z72_crop_source *source)
+{
+    u32 active=fitted_rows(THUMB_WIDTH,source);
+    struct z72_aspect_crop input=project(crop,source,THUMB_WIDTH,active,2,2);
+    input.top+=(THUMB_HEIGHT-active)/2u;
+    u32 w=THUMB_WIDTH,h=THUMB_HEIGHT;
+    if (w*crop->height>h*crop->width)
+        w=divide(h*crop->width,crop->height)&~1u;
+    else
+        h=divide(w*crop->height,crop->width)&~1u;
+    return (struct thumb_crop){input,{w,h,((THUMB_WIDTH-w)/2u)&~1u,(THUMB_HEIGHT-h)/2u}};
+}
+
+/* One sample is a luma byte, an interleaved UV pair, or one RGB pixel. */
+static void render_thumb(u8 *pixels,u32 pitch,const u8 *stock,const struct thumb_crop *geometry,
+                         u32 bytes,u32 shift,u8 black)
+{
+    const struct z72_aspect_crop *in=&geometry->input,*out=&geometry->output;
+    u32 row_bytes=(THUMB_WIDTH>>shift)*bytes,columns=out->width>>shift;
+    u32 dx=divide((u32)in->width<<16,out->width),dy=divide((u32)in->height<<16,out->height);
+    for (u32 y=0;y<THUMB_HEIGHT;++y) {
+        u8 *row=pixels+y*pitch;
+        for (u32 x=0;x<row_bytes;++x) row[x]=black;
+        if (y<out->top || y>=out->top+out->height) continue;
+        u32 sy=in->top+(((y-out->top)*dy+dy/2u)>>16);
+        const u8 *src=stock+sy*row_bytes+(in->left>>shift)*bytes;
+        row+=(out->left>>shift)*bytes;
+        for (u32 x=0;x<columns;++x) {
+            u32 sx=(x*dx+dx/2u)>>16;
+            for (u32 k=0;k<bytes;++k) row[x*bytes+k]=src[sx*bytes+k];
+        }
+    }
+}
+
+struct plane { u8 *pixels,*backup; u32 pitch; int cached; };
+
+static void snapshot(const struct plane *p,u32 width,u32 height)
+{
+    if (p->cached) z72_slave_peer_invalidate(p->pixels,p->pitch*height);
+    for (u32 y=0;y<height;++y) copy_row(p->backup+y*width,p->pixels+y*p->pitch,width);
+}
+
+static void restore(const struct plane *p,u32 width,u32 height)
+{
+    for (u32 y=0;y<height;++y) copy_row(p->pixels+y*p->pitch,p->backup+y*width,width);
+    if (p->cached) z72_slave_peer_clean(p->pixels,p->pitch*height);
+}
+
+uint32_t z72_xpan_encode_preview(u32 address,u32 owner,z72_jpeg_encoder encode,void *encoder)
+{
+    struct z72_aspect_crop capture;
+    const u32 area=crop_area();
+    const struct z72_crop_source *photo=capture_crop(owner,area,&capture);
+    if (!photo || !context(address,0x30)) return encode(address,encoder);
+    u32 *request=(void *)address;
+    u32 output=WORD(owner+0x41c),previews=WORD(owner+0x418);
+    if ((request[3]&255u) || request[10] || !context(request[11],0x60) ||
+        !context(output,0x104) || !context(previews,0x68)) return encode(address,encoder);
+
+    const int enlarge=z72_crop_is_teleconverter(area);
+    u32 destination=request[1],source=request[0],descriptor;
+    switch (destination-output) {
+    case 0x78: case 0xc8: descriptor=0x14; break;
+    case 0x8c: case 0xdc: descriptor=0x30; break;
+    case 0xa0: descriptor=0x4c; break;
+    default: return encode(address,encoder);
+    }
+    if (source!=previews+descriptor) return encode(address,encoder);
+    /* The previews of a NEF are at 0xc8 and 0xdc. */
+    if (enlarge && destination-output<0xc8 && !full_jpeg_cropped(output,photo,&capture)) return encode(address,encoder);
+    struct z72_xpan_nv16 image=*(const struct z72_xpan_nv16 *)source;
+    u16 *dimensions=(void *)destination;
+    u32 w=image.width,h=image.height;
+    const int thumbnail=descriptor==0x4c;
+    if (image.format!=1 || image.offset || image.extra || !w || w>1920u || (w&1u) || !h || h>1280u ||
+        (thumbnail && (w!=THUMB_WIDTH || h!=THUMB_HEIGHT)) ||
+        dimensions[1]!=w || dimensions[2]!=h ||
+        image.pitch_y<w || image.pitch_uv<w || image.pitch_y>w+64u || image.pitch_uv>w+64u ||
+        (enlarge && ((w|image.pitch_y|image.pitch_uv)&3u)))
+        return encode(address,encoder);
+
+    struct z72_aspect_crop crop=project(&capture,photo,w,h,4,8);
+    u32 y_bytes=image.pitch_y*h,uv_bytes=image.pitch_uv*h;
+    int y_cache=plane_cache(image.y,y_bytes),uv_cache=plane_cache(image.uv,uv_bytes);
+    if (!crop.width || !crop.height || y_cache<0 || uv_cache<0 ||
+        (image.y<image.uv+uv_bytes && image.uv<image.y+y_bytes)) return encode(address,encoder);
+
+    /* Keep the original planes for the second file in RAW+JPEG. Moving the
+     * crop to their aligned origins also handles narrow crops at any even x. */
+    u8 *backup=backup_alloc(2u*w*(enlarge ? h+1u : h)); /* Two rows more to enlarge. */
+    if (!backup) return encode(address,encoder);
+    struct plane y={(void *)image.y,backup,image.pitch_y,y_cache};
+    struct plane uv={(void *)image.uv,backup+w*h,image.pitch_uv,uv_cache};
+    snapshot(&y,w,h);
+    snapshot(&uv,w,h);
+    if (enlarge) {
+        /* The picture between black bars, or all of a preview that only
+         * rounds the shape of the photo. */
+        const u32 fitted=fitted_rows(w,photo),rows=fitted+h/32u<h ? fitted : h,top=(h-rows)/2u;
+        const struct z72_enlarge_plane luma={y.pixels,y.backup,y.pitch,w,top,rows};
+        const struct z72_enlarge_plane chroma={uv.pixels,uv.backup,uv.pitch,w,top,rows};
+        z72_preview_enlarge(&luma,photo,&capture,1,backup+2u*w*h);
+        z72_preview_enlarge(&chroma,photo,&capture,2,backup+2u*w*h);
+    } else if (thumbnail) {
+        const struct thumb_crop geometry=thumb_geometry(&capture,photo);
+        render_thumb(y.pixels,y.pitch,y.backup,&geometry,1,0,16);
+        render_thumb(uv.pixels,uv.pitch,uv.backup,&geometry,2,1,128);
+    } else {
+        for (u32 row=0;row<crop.height;++row) {
+            u32 offset=(row+crop.top)*w+crop.left;
+            copy_row(y.pixels+row*y.pitch,y.backup+offset,crop.width);
+            copy_row(uv.pixels+row*uv.pitch,uv.backup+offset,crop.width);
+        }
+        image.width=crop.width;
+        image.height=crop.height;
+        request[0]=(u32)&image;
+    }
+    if (y.cached) z72_slave_peer_clean(y.pixels,y_bytes);
+    if (uv.cached) z72_slave_peer_clean(uv.pixels,uv_bytes);
+    __asm__ volatile("dsb sy" ::: "memory");
+    u32 result=encode(address,encoder);
+    request[0]=source;
+    if (!thumbnail && result && WORD(request[11])==1u && WORD(destination+0xc)) {
+        dimensions[1]=image.width;
+        dimensions[2]=image.height;
+    }
+    restore(&y,w,h);
+    restore(&uv,w,h);
+    __asm__ volatile("dsb sy" ::: "memory");
+    ((void (*)(void *))FREE)(backup);
+    return result;
+}
+
+#ifdef Z72_ISP_SLAVE_SERVICE
+static u32 native_rgb(u32 request)
+{
+    return ((u32 (*)(u32))0x1012d4adu)(request);
+}
+#else
+__attribute__((naked)) static u32 native_rgb(u32 request __attribute__((unused)))
+{
+    __asm__ volatile("push {r4,r5,r6,lr}\n ldr r4,[r0,#0xc]\n ldr.w pc,1f\n .balign 4\n 1: .word 0x102c527b");
+}
+#endif
+
+static u32 rgb_preview(u32 request)
+{
+    struct z72_aspect_crop capture;
+    u32 owner=context(request,0x10) ? WORD(request+0xc) : 0;
+    const struct z72_crop_source *photo=capture_crop(owner,crop_area(),&capture);
+    u32 output=photo ? WORD(owner+0x41c) : 0;
+    if (!context(output,0x104) || WORD(output+0x2c)) return native_rgb(request);
+    u32 result=native_rgb(request);
+    const u16 *rgb=(const void *)(output+0xf0);
+    if (WORD(owner+0x41c)!=output || WORD(output+0x2c)!=1 ||
+        rgb[0]!=RGB_PITCH || rgb[3]!=THUMB_WIDTH || rgb[4]!=THUMB_HEIGHT) return result;
+    u32 address=WORD(output+0x100),bytes=RGB_PITCH*THUMB_HEIGHT;
+    int cached=plane_cache(address,bytes);
+    if (cached<0) return result;
+    u8 *backup=backup_alloc(bytes);
+    if (!backup) return result;
+    struct plane p={(void *)address,backup,RGB_PITCH,cached};
+    snapshot(&p,RGB_PITCH,THUMB_HEIGHT);
+    const struct thumb_crop geometry=thumb_geometry(&capture,photo);
+    render_thumb(p.pixels,p.pitch,backup,&geometry,3,0,0);
+    if (cached) z72_slave_peer_clean(p.pixels,bytes);
+    __asm__ volatile("dsb sy" ::: "memory");
+    ((void (*)(void *))FREE)(backup);
+    return result;
+}
+
+int z72_xpan_rgb_preview_install(void)
+{
+#ifdef Z72_ISP_SLAVE_SERVICE
+    static const u32 slots[]={0xc1931cdcu,0xc1933eccu};
+    for (u32 i=0;i<sizeof(slots)/sizeof(*slots);++i) {
+        const u32 address=slots[i];
+        if (WORD(address-12)!=0x1012d443u || WORD(address)!=0x1012d4adu ||
+            WORD(address+4)!=1u || WORD(address+12)!=0x1012bba7u) return 0;
+    }
+    for (u32 i=0;i<sizeof(slots)/sizeof(*slots);++i) {
+        volatile u32 *slot=(void *)slots[i];
+        __atomic_store_n(slot,(u32)rgb_preview,__ATOMIC_RELEASE);
+        z72_slave_peer_clean(slot,sizeof(*slot));
     }
     return 1;
-}
-
-static __attribute__((target("hwdiv"))) struct axis axis(u32 skipped,u32 kept,u32 whole,u32 pixels)
-{
-    const u32 step=(kept<<16)/whole;
-    return (struct axis){skipped*((pixels<<16)/whole)+step/2u-0x8000u,step};
-}
-
-static void cache_row(u32 address,u32 bytes,int clean)
-{
-    const u32 lead=address&31u;
-    if (clean) z72_slave_peer_clean((const void *)(address-lead),bytes+lead);
-    else z72_slave_peer_invalidate((const void *)(address-lead),bytes+lead);
-}
-
-static void copy_plane(u32 address,u32 pitch,int cached,byte *kept,u32 width,u32 height,int restore)
-{
-    for (u32 row=0;row<height;++row,address+=pitch,kept+=width) {
-        if (cached && !restore) cache_row(address,width,0);
-        if (restore) copy((void *)address,kept,width);
-        else copy(kept,(const void *)address,width);
-        if (cached && restore) cache_row(address,width,1);
-    }
-}
-
-static inline byte between(u32 a,u32 b,u32 weight) { return (byte)((a*256u+(b-a)*weight+128u)>>8); }
-
-/* A chroma row holds pairs, so its neighbour is two bytes on. */
-static void widen(byte *out,const byte *in,u32 width,struct axis x,u32 pair)
-{
-    u32 at=x.first;
-    if (pair==1) {
-        for (byte *end=out+width;out!=end;++out,at+=x.step) {
-            const byte *p=in+(at>>16);
-            *out=between(p[0],p[1],(at>>8)&255u);
-        }
-        return;
-    }
-    for (byte *end=out+width;out!=end;out+=2,at+=x.step) {
-        const byte *p=in+(at>>16)*2u;
-        const u32 weight=(at>>8)&255u;
-        out[0]=between(p[0],p[2],weight);
-        out[1]=between(p[1],p[3],weight);
-    }
-}
-
-/* Four pixels at a time: image memory is slow to reach byte by byte. */
-static void mix(word *out,const word *a,const word *b,u32 width,u32 weight)
-{
-    enum { EVEN=0x00ff00ff, HALVES=0x00800080 };
-    const u32 rest=256u-weight;
-    for (u32 i=0;i<width/4u;++i) {
-        const u32 even=((a[i]&EVEN)*rest+(b[i]&EVEN)*weight+HALVES)>>8;
-        const u32 odd=((a[i]>>8)&EVEN)*rest+((b[i]>>8)&EVEN)*weight+HALVES;
-        out[i]=(even&EVEN)|(odd&~(u32)EVEN);
-    }
-}
-
-static void enlarge(u32 address,u32 pitch,int cached,const byte *kept,u32 width,u32 rows,
-                    struct axis x,struct axis y,u32 pair)
-{
-    /* Most output rows need the same two rows again. */
-    u32 held[2]={~0u,~0u},at=y.first;
-    for (u32 row=0;row<rows;++row,at+=y.step,address+=pitch) {
-        const u32 above=at>>16;
-        for (u32 n=above;n<above+2u;++n) {
-            if (held[n&1u]==n) continue;
-            widen(lines[n&1u],kept+n*width,width,x,pair);
-            held[n&1u]=n;
-        }
-        mix((word *)address,(const word *)lines[above&1u],(const word *)lines[(above+1u)&1u],width,(at>>8)&255u);
-        if (cached) cache_row(address,width,1);
-    }
-}
-
-static void crop(const struct preview *p,const byte *kept,const struct z72_crop_source *source,
-                 const struct z72_aspect_crop *window)
-{
-    const struct z72_xpan_nv16 *s=&p->shape;
-    const u32 width=s->width,picture=p->top*width;
-    const struct axis y=axis(window->top,window->height,source->height,p->rows);
-    enlarge(s->y+p->top*s->pitch_y,s->pitch_y,p->cached_y,kept+picture,width,p->rows,
-            axis(window->left,window->width,source->width,width),y,1);
-    enlarge(s->uv+p->top*s->pitch_uv,s->pitch_uv,p->cached_uv,kept+width*s->height+picture,width,p->rows,
-            axis(window->left,window->width,source->width,width/2u),y,2);
-}
-
-/* Crop the previews only if the file itself gets the crop: a JPEG or RAW of
- * size Large. The main picture tells the size. Without it, trust the settings
- * of a photo that is saved as RAW only. */
-static const struct z72_crop_source *photo_source(u32 owner,struct z72_preview_status *status)
-{
-    const u32 settings=WORD(owner+SETTINGS),picture=WORD(owner+PICTURE);
-    if (!ram(settings,SETTINGS_BYTES)) return 0;
-    const u32 jpeg=((u32 (*)(u32))SAVES_JPEG)(settings+IMAGE_AREA)!=0;
-    status->settings=BYTE(settings+IMAGE_AREA)|((u32)BYTE(settings+NO_RAW_TAG)<<8)|(jpeg<<16);
-    status->picture=0;
-    if (ram(picture,0x34) && BYTE(picture+0x18)==1)
-        status->picture=HALF(picture+0x22)|((u32)HALF(picture+0x24)<<16);
-    const struct z72_crop_source *source=z72_crop_image_area(BYTE(settings+IMAGE_AREA));
-    if (!source || BYTE(settings+NO_RAW_TAG)) return 0;
-    if (!status->picture) return jpeg ? 0 : source;
-    return status->picture==(source->width|((u32)source->height<<16)) ? source : 0;
-}
-
-static u32 find_previews(u32 owner,const struct z72_crop_source *source,struct z72_preview_status *status,u32 *bytes)
-{
-    static const byte descriptors[PREVIEWS]={0x14,0x30,0x4c};
-    const u32 set=WORD(owner+PREVIEW_SET);
-    u32 count=0;
-    *bytes=0;
-    for (u32 i=0;i<PREVIEWS;++i) status->sizes[i]=0;
-    if (!ram(set,0x68)) return 0;
-    for (u32 i=0;i<PREVIEWS;++i) {
-        if (WORD(set+8u+4u*i)!=1) continue;
-        struct preview *p=&found[count];
-        p->shape=*(const struct z72_xpan_nv16 *)(set+descriptors[i]);
-        status->sizes[i]=p->shape.width|((u32)p->shape.height<<16);
-        if (!check(p,source)) continue;
-        u32 other=0;
-        while (other<count && !overlap(&p->shape,&found[other].shape)) ++other;
-        if (other<count) continue;
-        p->offset=*bytes;
-        *bytes+=2u*p->shape.width*p->shape.height;
-        ++count;
-    }
-    return count;
-}
-
-static void move_previews(u32 count,byte *kept,int restore)
-{
-    for (u32 i=0;i<count;++i) {
-        const struct preview *p=&found[i];
-        const struct z72_xpan_nv16 *s=&p->shape;
-        byte *to=kept+p->offset;
-        copy_plane(s->y,s->pitch_y,p->cached_y,to,s->width,s->height,restore);
-        copy_plane(s->uv,s->pitch_uv,p->cached_uv,to+s->width*s->height,s->width,s->height,restore);
-    }
-    __asm__ volatile("dsb sy" ::: "memory");
-}
-
-static __attribute__((target("hwdiv"))) u32 encode_cropped(u32 request,u32 (*next)(u32),u32 area,
-                                                           struct z72_preview_status *status)
-{
-    const u32 owner=ram(request,0x10) ? WORD(request+0xcu) : 0;
-    status->result=PREVIEW_CONTEXT;
-    if (!ram(owner,OWNER_BYTES) || !page_table_known()) return next(request);
-    const struct z72_crop_source *source=photo_source(owner,status);
-    struct z72_aspect_crop window;
-    status->result=PREVIEW_SIZE;
-    if (!source || !z72_aspect_crop(area,source->width,source->height,&window)) return next(request);
-    u32 bytes;
-    const u32 count=find_previews(owner,source,status,&bytes);
-    status->result=PREVIEW_PLANES;
-    if (!count) return next(request);
-    byte *block=allocate(bytes+7u);
-    status->result=PREVIEW_MEMORY;
-    if (!block) return next(request);
-
-    byte *kept=(byte *)(((u32)block+7u)&~7u);
-    u32 start=ticks();
-    move_previews(count,kept,0);
-    for (u32 i=0;i<count;++i) crop(&found[i],kept+found[i].offset,source,&window);
-    __asm__ volatile("dsb sy" ::: "memory");
-    u32 spent=ticks()-start;
-    const u32 result=next(request);
-    start=ticks();
-    move_previews(count,kept,1);
-    spent+=ticks()-start;
-    ((void (*)(void *))FREE)(block);
-    status->ms=spent/TICKS_PER_MS;
-    status->result=PREVIEW_CROPPED;
-    ++status->cropped;
-    return result;
-}
-
-uint32_t z72_xpan_encode_previews(uint32_t request,uint32_t (*next)(uint32_t))
-{
-    const u32 area=crop_area();
-    /* The Viewfinder area crops have another shape than the previews. */
-    if (area<Z72_VIEW_COUNT || area>=Z72_CROP_COUNT) return next(request);
-    struct z72_preview_status *status=report();
-    __atomic_fetch_add(&status->photos,1,__ATOMIC_RELAXED);
-    if (__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) {
-        status->result=PREVIEW_BUSY;
-        return next(request);
-    }
-    status->area=area;
-    const u32 result=encode_cropped(request,next,area,status);
-#ifdef Z72_STAMP_SLAVE
-    z72_slave_peer_clean(status,sizeof(*status));
+#else
+    static const struct z72_inline_site site={
+        .site=0x102c5276u,.original=0x68c4b570u,.continuation=0x04f4f8d4u,.island=0x100ffbe0u
+    };
+    static enum z72_inline_result hook;
+    if (hook==Z72_INLINE_BUSY) hook=z72_inline_replace_install(&site,(u32)rgb_preview);
+    return hook==Z72_INLINE_READY;
 #endif
-    __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
-    return result;
 }
 
-#ifndef Z72_STAMP_SLAVE
-static void log_status(struct z72_diagnostic_log *log,const char *processor,const struct z72_preview_status *status)
+#ifndef Z72_ISP_SLAVE_SERVICE
+static u32 encode_nef_preview(u32 request)
 {
-    static const char names[][9]={"photos","cropped","result","area","settings","picture","size_0","size_1","size_2","ms"};
-    _Static_assert(sizeof(*status)==4u*sizeof(names)/sizeof(*names),"One name for each value");
-    char key[24];
-    for (u32 i=0;i<sizeof(names)/sizeof(*names);++i) {
-        char *end=key;
-        for (const char *p=processor;*p;) *end++=*p++;
-        for (const char *p=names[i];(*end++=*p++);) {}
-        z72_diagnostics_u32(log,key,((const u32 *)status)[i]);
-    }
+    return z72_xpan_crop_jpeg(request,z72_native_jpeg_encode,(void *)0x102b3363u,
+                             CONTEXT_BASE,CONTEXT_END,z72_xpan_capture_area());
 }
 
-static void collect(struct z72_diagnostic_log *log)
+int z72_xpan_nef_preview_install(void)
 {
-    struct z72_preview_status peer;
-    log_status(log,"main_",&local);
-    if (full_xpan_preview_status(&peer)) log_status(log,"companion_",&peer);
+    /* The RAW-derived full-size JPEG is a separate optional NEF component. */
+    static const struct z72_inline_site site={
+        .site=0x102c7aa6u,.original=0xfc5cf7ebu,.continuation=0x141cf8d4u,.island=0x100ffbd8u
+    };
+    static enum z72_inline_result hook;
+    if (hook==Z72_INLINE_BUSY) hook=z72_inline_call_install(&site,(u32)encode_nef_preview);
+    return hook==Z72_INLINE_READY;
 }
-
-const struct z72_diagnostics_source z72_xpan_diagnostics={"preview_crop",collect};
 #endif

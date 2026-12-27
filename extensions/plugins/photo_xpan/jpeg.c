@@ -2,10 +2,9 @@
 #include "photo_capture_hooks.h"
 #include "photo_capture_state.h"
 #include "xpan.h"
+#include "preview_crop.h"
 #include "../live_lut/full_master.h"
-#ifdef Z72_DATE_STAMP
-#include "../date_stamp/stamp.h"
-#endif
+#include "../live_lut/jpeg_preview.h"
 
 static z72_u32 active_area,live_source,playback_ready,nef_ready;
 
@@ -71,14 +70,10 @@ void z72_xpan_jpeg_update(void)
     if (!idle || full_jpeg_activity()!=FULL_JPEG_IDLE) note_activity();
     const int quiet=(area<Z72_VIEW_COUNT && previous<Z72_VIEW_COUNT) || z72_xpan_photos_finished();
     if (area!=previous && playback_ready && nef_ready && idle && quiet &&
-        (!area || full_master_grain_install()) &&
+        (!area || (full_master_grain_install() && z72_film_master_preview_install() &&
+                   z72_xpan_rgb_preview_install() && z72_xpan_nef_preview_install())) &&
         full_xpan_jpeg_set(area))
         __atomic_store_n(&active_area,area,__ATOMIC_RELEASE);
-#ifdef Z72_DATE_STAMP
-    /* The date stamp owns the preview hook. If it is missing, only playback
-     * shows the whole picture, so it does not hold back the crop. */
-    if (tele && idle) z72_stamp_master_preview_install();
-#endif
 
     z72_u32 packed=0;
     const z72_u32 capture=z72_xpan_capture_area();

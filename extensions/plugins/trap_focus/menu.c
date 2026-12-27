@@ -31,6 +31,8 @@ static const unsigned short trap_first_choice[]={
 
 static u32 status(void) { return trap_available() && (trap_options()&TRAP_ENABLED) ? 0xd2u : 0xd1u; }
 
+static u32 changed(void) { return trap_options()!=TRAP_DEFAULT; }
+
 static void set_text_status(u32 *row,u32 slot,u32 image,const char *value)
 {
     if (image) {
@@ -242,5 +244,5 @@ static const unsigned short title_label[]={TEXT_TITLE};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),title_label,1};
 const struct z72_feature_setup trap_menu={
     .group=Z72_PHOTO_GROUP,.label_count=TEXT_END+1,.label=label,.menu_font=&font,
-    .open=trap_open,.value=status,.bind_page=bind_page,.help=TEXT_END
+    .open=trap_open,.value=status,.bind_page=bind_page,.help=TEXT_END,.changed=changed
 };

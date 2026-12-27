@@ -82,6 +82,11 @@ static int mg_stream_field(struct merge_stream_peer *peer,ps_field *local,ps_fie
     void *confidence=mg_stream_address(peer,(uint32_t)remote->confidence,nodes*sizeof(*remote->confidence));
     if (!dx || !dy || !confidence) return 0;
     if (to_remote) {
+        /* dx follows the 32-byte origin header written by the slave. On
+         * a 64-byte cache line, publishing dx could also publish a stale
+         * origin. Import that line before the partial overwrite. The
+         * other two arrays start at separate 64-byte arena boundaries. */
+        z72_slave_peer_invalidate(dx,sizeof(*local->dx_q8));
         mg_peer_copy(dx,local->dx_q8,nodes*sizeof(*local->dx_q8));
         mg_peer_copy(dy,local->dy_q8,nodes*sizeof(*local->dy_q8));
         mg_peer_copy(confidence,local->confidence,nodes*sizeof(*local->confidence));
