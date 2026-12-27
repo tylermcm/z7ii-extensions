@@ -182,7 +182,6 @@ u32 wide_af_live_scale(void)
 {
     return WORD(0xb25519b8u) ? 0 : __atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
 }
-u32 wide_af_area(void) { return property(AREA_PROP); }
 
 static int activate(u32 preset,u32 size,u32 subject,u32 next,int persist)
 {
