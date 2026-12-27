@@ -45,7 +45,7 @@
 
 1. 照常在 `z72_feature` 中提供 `setup`，并在 `extensions/build_modules.py` 中登记功能。构建时会生成 `Z72_ID_<功能名>`。
 2. 在 `extensions/sdk/menu/menu_placement.c` 的 `placements[]` 中加一项：`P(功能名, 菜单, 锚点, 顺序)`。功能名省略 `z72_` 前缀。
-   - 菜单为 `SETUP`、`PHOTO`、`MOVIE`、`PLAYBACK`、`A`、`D`、`F` 或 `DISP`（d19 的列表）。
+   - 菜单为 `SETUP`、`PHOTO`、`MOVIE`、`PLAYBACK`、`A`、`D` 或 `F`。`DISP`（d19 的列表）的两个位置已用完，不能再添加。
    - 锚点是上一行原厂项目的标签 ID。`0` 表示第一行之前，`Z72_ANCHOR_END` 表示最后一行之后，在自定义设定中指该组的首尾。
    - 多个扩展项使用同一锚点时，按顺序值从小到大排列。
 3. 自定义设定中的扩展项还应提供 `setup->changed`（非默认值时返回非零，用于星号）和 `reset_custom`（重设自定义设定时依次执行快照、应用、恢复和提交）。
@@ -116,7 +116,7 @@ As with Nikon's items, an asterisk appears beside the code when an extension row
 
 1. Provide `setup` in the `z72_feature` as usual and list the feature in `extensions/build_modules.py`. The build creates `Z72_ID_<feature name>`.
 2. Add one entry to `placements[]` in `extensions/sdk/menu/menu_placement.c`: `P(feature, host, anchor, order)`. Leave the `z72_` prefix out of the feature name.
-   - The host is `SETUP`, `PHOTO`, `MOVIE`, `PLAYBACK`, `A`, `D`, `F`, or `DISP` (the d19 list).
+   - The host is `SETUP`, `PHOTO`, `MOVIE`, `PLAYBACK`, `A`, `D`, or `F`. The two places in `DISP`, the d19 list, are in use, so it takes no more rows.
    - The anchor is the label ID of the Nikon row above. `0` means before the first row and `Z72_ANCHOR_END` after the last, counted within the group in Custom Settings.
    - Rows that share an anchor are sorted by order, lowest first.
 3. Rows in Custom Settings should also provide `setup->changed` (nonzero when the setting differs from its default, for the asterisk) and `reset_custom` (snapshot, apply, restore, and commit steps for Reset custom settings).

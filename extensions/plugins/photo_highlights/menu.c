@@ -154,6 +154,7 @@ int zebra_menu_ready(void)
 }
 
 static u32 status(void) { return (zebra_settings()&3u) ? 0xd2u : 0xd1u; }
+static u32 changed(void) { return zebra_settings()!=ZEBRA_DEFAULT; }
 static const unsigned short *label(u32 lang,u32 offset)
 {
     static const unsigned short *const labels[][3]={
@@ -166,5 +167,5 @@ static const unsigned short *label(u32 lang,u32 offset)
 
 const struct z72_feature_setup zebra_setup={
     .group=Z72_PHOTO_GROUP,.label_count=3,.label=label,
-    .open=open_zebra_menu,.value=status,.bind_page=bind_page
+    .open=open_zebra_menu,.value=status,.bind_page=bind_page,.changed=changed
 };
