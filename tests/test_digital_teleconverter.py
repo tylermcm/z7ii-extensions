@@ -150,7 +150,8 @@ z72_u32 test_value(void) { return tele_menu.value(); }
 z72_u32 test_text(void) { return (z72_u32)tele_menu.value_text_slot; }
 z72_u32 test_visible(void) { return tele_menu.visible(); }
 int z72_card_peer_active(void) { return 1; }
-z72_u32 playback_asked;
+z72_u32 playback_asked,crops_forgotten;
+void z72_xpan_forget_crops(void) { ++crops_forgotten; }
 int z72_xpan_jpeg_playback_ready(void) { ++playback_asked; return 1; }
 int full_master_grain_install(void) { return 1; }
 z72_u32 preview_hooks,preview_works=7;
@@ -297,6 +298,12 @@ class StartTests(unittest.TestCase):
         camera = Camera()
         camera.call('test_hooks')
         self.assertEqual(camera.get('playback_asked'), 1)
+
+    def test_a_new_photo_does_not_get_the_size_of_a_deleted_one(self):
+        camera = Camera()
+        for event in (0x041b0030, 0x041b0090, 0x041b0095, 0x041b0001):
+            camera.notice(0, event)
+        self.assertEqual(camera.get('crops_forgotten'), 3)
 
 
 class Card:

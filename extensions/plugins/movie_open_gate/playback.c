@@ -57,15 +57,23 @@ __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32
 {
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
-    if (cached!=1u || !playback_ready() || (caller!=0x1066e2fbu && caller!=0x1066dcf1u &&
-        caller!=0x1055f1a3u)) {
-        const int look=cached==1u && playback_ready() && copied_caller(caller);
-        z72_xpan_log_metadata(caller,file,cached,look ? WORD(CALL(0x105294b1u,u32,u32)(entry)+0xcu) : 0);
+    const int preview=caller==0x1066e2fbu || caller==0x1066dcf1u || caller==0x1055f1a3u;
+    const int usable=cached==1u && playback_ready();
+    const u32 crop=usable ? z72_xpan_known_crop(file) : 0;
+    if (!usable || (!crop && !preview && !copied_caller(caller))) {
+        z72_xpan_log_metadata(caller,file,cached,0);
         return cached;
     }
     const u32 info=CALL(0x105294b1u,u32,u32)(entry),size=WORD(info+0xcu);
     z72_xpan_log_metadata(caller,file,cached,size);
-    if (BYTE(info+0x16u)!=0x80u || size) return cached;
+    if (crop) {
+        /* A new photo, cropped by the teleconverter or by Image crop. */
+        const int wrong=z72_xpan_is_crop_of(crop,size);
+        z72_xpan_log_memory(file,(const u32 *)info,wrong);
+        if (wrong) *(volatile u32 *)(info+0xcu)=crop;
+        return cached;
+    }
+    if (!preview || BYTE(info+0x16u)!=0x80u || size) return cached;
     const u32 type=CALL(0x1055df29u,u32,u32)(file);
     if ((type!=4u && type!=5u) || !retry_cached_file(file)) return cached;
     /* The caller reloads the metadata through its original file-task path. */

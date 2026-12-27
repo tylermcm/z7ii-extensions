@@ -14,7 +14,7 @@ enum {
      * border, 8288 x 5520. A camera log shows the full JPEG of a NEF as stream 6. */
     MAIN_PICTURE=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5, NEF_FULL_JPEG=6,
     IMAGE_SIZE=0x398, PREVIEW_SIZE=0x39c,
-    DECODE_RECORDS=6, DECODE_WORDS=6
+    DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8
 };
 _Static_assert(ZOOM_LOG_RECORDS==DECODE_RECORDS && ZOOM_LOG_RECORD_WORDS==DECODE_WORDS,"The log keeps all records");
 
@@ -83,6 +83,55 @@ static int cropped_full_size(const u16 image[2])
     for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
         if (crop_of(&z72_crop_sources[i],image)) return 1;
     return 0;
+}
+
+/* For a photo taken since power-on, the camera remembers the size of the whole
+ * photo. It reads the real one from the card only after a restart. Zooming in uses
+ * the remembered size before the decode, so the metadata hook of Open Gate corrects
+ * it. What it needs is noted here when the photo is opened, before any zoom. */
+static struct { u32 file,crop; } known_crops[KNOWN_CROPS];
+static u32 known_busy,known_next;
+
+/* Zero for a photo that is not cropped. */
+static void note_crop(u32 file,u32 crop)
+{
+    if (z72_xpan_known_crop(file)==crop || __atomic_exchange_n(&known_busy,1,__ATOMIC_ACQUIRE)) return;
+    u32 slot=KNOWN_CROPS;
+    for (u32 i=0;i<KNOWN_CROPS;++i)
+        if (known_crops[i].file==file) slot=i;
+    if (slot==KNOWN_CROPS && crop) {
+        slot=known_next;
+        known_next=(known_next+1u)%KNOWN_CROPS;
+    }
+    if (slot<KNOWN_CROPS) {
+        /* A reader never sees the file with the crop of another one. */
+        __atomic_store_n(&known_crops[slot].file,0,__ATOMIC_SEQ_CST);
+        __atomic_store_n(&known_crops[slot].crop,crop,__ATOMIC_SEQ_CST);
+        if (crop) __atomic_store_n(&known_crops[slot].file,file,__ATOMIC_SEQ_CST);
+    }
+    __atomic_store_n(&known_busy,0,__ATOMIC_RELEASE);
+}
+
+u32 z72_xpan_known_crop(u32 file)
+{
+    for (u32 i=0;file && i<KNOWN_CROPS;++i) {
+        if (__atomic_load_n(&known_crops[i].file,__ATOMIC_SEQ_CST)!=file) continue;
+        const u32 crop=__atomic_load_n(&known_crops[i].crop,__ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&known_crops[i].file,__ATOMIC_SEQ_CST)==file) return crop;
+    }
+    return 0;
+}
+
+int z72_xpan_is_crop_of(u32 crop,u32 whole)
+{
+    const u16 full[2]={(u16)crop,(u16)(crop>>16)};
+    return whole_of(whole&0xffffu,whole>>16,full);
+}
+
+/* A new photo can have the number of a deleted one. */
+void z72_xpan_forget_crops(void)
+{
+    for (u32 i=0;i<KNOWN_CROPS;++i) __atomic_store_n(&known_crops[i].file,0,__ATOMIC_SEQ_CST);
 }
 
 static u32 refused(const u8 *file)
@@ -218,7 +267,9 @@ __attribute__((noinline)) static void correct_decode(const u8 *file,u16 *image,u
         whole|=(u8)records[i][0]==NEF_FULL_JPEG && whole_photo(records[i][2],records[i][3]);
     u16 full[2]={0};
     if (whole && query_size(file,NEF_FULL_JPEG,call,full)) {
-        if (!cropped_full_size(full)) zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
+        const int cropped=cropped_full_size(full);
+        note_crop(*(const u32 *)file,cropped ? full[0]|((u32)full[1]<<16) : 0);
+        if (!cropped) zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
         else if (whole_of(image[0],image[1],full)) {
             image[0]=full[0];
             image[1]=full[1];

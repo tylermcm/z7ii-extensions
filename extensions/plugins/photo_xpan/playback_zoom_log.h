@@ -5,6 +5,8 @@
  *   metadata  order, first and last time in ms, number of equal calls, then the
  *          native caller, the file, whether the camera had its metadata in memory,
  *          and the size in there (0 if nobody looked)
+ *   memory a cropped NEF and the start of its metadata in the camera's memory: the
+ *          latest one with the wrong size, before our correction, and the latest other one
  *   seen   order, first and last time in ms, number of equal calls
  *   from   ZOOM_LOG_* corrections, native caller, file structure, native result
  *   file   the first 0x28 bytes of the file structure
@@ -26,7 +28,7 @@ enum zoom_log_reason {
 enum { ZOOM_LOG_PHOTO=2, ZOOM_LOG_PREVIEW=4, ZOOM_LOG_RECORD=0x100 };
 enum {
     ZOOM_LOG_CALLS=24, ZOOM_LOG_FIRST_CALLS=8, ZOOM_LOG_FILE_WORDS=10, ZOOM_LOG_RECORDS=6, ZOOM_LOG_RECORD_WORDS=6,
-    ZOOM_LOG_STREAMS=3, ZOOM_LOG_WHOLE=8, ZOOM_LOG_METADATA=8
+    ZOOM_LOG_STREAMS=3, ZOOM_LOG_WHOLE=8, ZOOM_LOG_METADATA=12, ZOOM_LOG_MEMORY=17
 };
 
 /* A size is one word, width in the low half. */
@@ -47,8 +49,10 @@ struct zoom_log_metadata { struct zoom_log_seen seen; u32 caller,file,cached,siz
 
 static struct zoom_log_entry zoom_log_entries[ZOOM_LOG_CALLS],zoom_log_draft;
 static struct zoom_log_metadata zoom_log_metadata[ZOOM_LOG_METADATA];
+static u32 zoom_log_memory[2][ZOOM_LOG_MEMORY]; /* The file, then its metadata. */
 static u32 zoom_log_busy,zoom_log_last,zoom_log_missed,zoom_log_calls[2],zoom_log_ready_ms;
 
+static int readable(const void *p,u32 bytes);
 static u32 zoom_log_clock(void) { return ((u32 (*)(void))0x1062e59du)(); }
 
 static void zoom_log_why(struct zoom_log_call *call,enum zoom_log_reason reason)
@@ -120,6 +124,16 @@ void z72_xpan_log_metadata(u32 caller,u32 file,u32 cached,u32 size)
     __atomic_store_n(&zoom_log_busy,0,__ATOMIC_RELEASE);
 }
 
+void z72_xpan_log_memory(u32 file,const u32 *info,int wrong)
+{
+    if (!readable(info,4*(ZOOM_LOG_MEMORY-1)) || !zoom_log_take()) return;
+    if (wrong || file!=zoom_log_memory[0][0]) {
+        zoom_log_memory[!wrong][0]=file;
+        zoom_log_copy(&zoom_log_memory[!wrong][1],info,ZOOM_LOG_MEMORY-1);
+    }
+    __atomic_store_n(&zoom_log_busy,0,__ATOMIC_RELEASE);
+}
+
 /* Menu task: a private copy of the next call after a given one, or of all metadata. */
 static int zoom_log_next(u32 after,struct zoom_log_entry *copy,struct zoom_log_metadata *metadata)
 {
@@ -165,6 +179,11 @@ static void zoom_log_collect(struct z72_diagnostic_log *log)
     int more=zoom_log_next(0,&entry,metadata);
     for (u32 i=0;more>=0 && i<ZOOM_LOG_METADATA;++i)
         if (metadata[i].seen.count) zoom_log_line(log,"metadata",&metadata[i].seen.last,sizeof(*metadata)/4);
+    for (u32 i=0;i<2;++i) {
+        if (!zoom_log_memory[i][0]) continue;
+        zoom_log_line(log,"memory",&zoom_log_memory[i][0],9);
+        zoom_log_line(log,"memory",&zoom_log_memory[i][9],8);
+    }
     for (u32 i=0;i<ZOOM_LOG_CALLS && more>0;++i) {
         const struct zoom_log_call *call=&entry.call;
         z72_diagnostics_text(log,"call",call->hook==ZOOM_LOG_SIZE ? "size" : "decode");

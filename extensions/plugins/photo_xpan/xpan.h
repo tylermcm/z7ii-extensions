@@ -22,9 +22,15 @@ extern __attribute__((visibility("hidden"))) const struct z72_photo_capture_even
 z72_u32 z72_xpan_capture_area(void);
 z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */
 int z72_xpan_jpeg_playback_ready(void);
+/* Real size of the full JPEG in a cropped NEF that playback has decoded, or zero.
+ * A size is one word, width in the low half. */
+z72_u32 z72_xpan_known_crop(z72_u32 file);
+int z72_xpan_is_crop_of(z72_u32 crop,z72_u32 whole);
+void z72_xpan_forget_crops(void);
 extern __attribute__((visibility("hidden"))) const struct z72_diagnostics_source z72_xpan_playback_diagnostics;
 /* For Export log: the camera asked whether it has the metadata of a file in memory. */
 void z72_xpan_log_metadata(z72_u32 caller,z72_u32 file,z72_u32 cached,z72_u32 size);
+void z72_xpan_log_memory(z72_u32 file,const z72_u32 *info,int wrong);
 int z72_xpan_nef_xmp_ready(void);
 void z72_xpan_nef_xmp_peer(z72_u32 event,z72_u32 packet);
 
