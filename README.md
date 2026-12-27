@@ -65,7 +65,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [多主体识别框与宽区域主体切换](docs/subject-af-multiple-boxes.md) | 照片自动区域、宽区域 L、C1／C2 显示多主体和双眼框，宽区域可用方向键或 f2 分配切换主体                |
 | [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 分别调整两个照片 AF 区域的宽度、高度和识别主体 |
 | [主体跟踪](docs/subject-tracking.md)                              | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                                      |
-| [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，照片拍摄菜单提供开关，默认关闭                                               |
+| [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，自定义设定 a14 提供开关，默认关闭                                               |
 | [AF-C 合焦反馈](docs/afc-focus-feedback.md)                       | 照片 AF-C 合焦时对焦框变绿。蜂鸣音可按 AF-S 或 AF-C 筛选，AF-C 默认每次半按快门或按住 AF-ON 只响一次 |
 | [USB 外接识别](docs/usb-external-af.md)                           | ZBridge 通过 USB OTG 本地识鸟，支持照片 AF-S／AF-C 的宽区域、自动区域及 C1／C2                       |
 
@@ -98,7 +98,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [星光视图](docs/starlight-view.md)                  | 在照片实时取景中提亮暗部，方便暗光构图                                                                                                        |
 | [照片拍摄加亮显示](docs/photo-highlights.md)        | LCD 与取景器的独立照片斑马纹，支持两种图案和八档阈值                                                                                          |
 | [曝光图表与水平仪](docs/histogram-horizon.md)       | 照片取景和视频待机、录制可选直方图或亮度波形图。照片水平仪页支持图表同显                                                                      |
-| [水平仪样式](docs/virtual-horizon.md)               | 设定菜单可选中央 Type A、边缘标尺 Type B 和原厂 Type C，右侧显示当前样式                                                                      |
+| [水平仪类型](docs/virtual-horizon.md)               | 自定义设定 d14 可选中央 Type A、边缘标尺 Type B 和原厂 Type C，右侧显示当前样式                                                                      |
 | [取景网格](docs/framing-grid.md)                    | 关闭、2×2、3×3、4×4、黄金分割，支持保存设置                                                                                                |
 | [竖拍界面](docs/portrait-ui.md)                     | 照片和视频 i 菜单在后屏和取景器中随相机方向转正，后屏拍摄信息、音频电平和直方图也会旋转                                                       |
 | [自定义 DISP 页面](docs/custom-disp.md) | 后屏和取景器各有四个可自定义的照片页面，可分别开关基本和详细拍摄信息。后屏还支持原厂参数信息页。 |
@@ -127,12 +127,13 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [照片 f2 按钮自定义](docs/f2-custom-controls.md)          | 方向键、OK、播放键、释放模式键和删除键可独立分配功能，机身图随焦点高亮              |
 | [AF 区域快捷切换](docs/af-area-shortcut.md) | 13 个照片按键均可指定一个 AF 区域或循环切换多个区域，每颗按键单独选择要循环的区域 |
-| 双击 ISO 快捷切换                                        | 在设定菜单开启后，350 毫秒内双击 ISO 键可切换自动和手动 ISO                         |
+| 双击 ISO 快捷切换                                        | 在自定义设定 f13 开启后，350 毫秒内双击 ISO 键可切换自动和手动 ISO                         |
+| [菜单位置与编号](docs/native-menu-placement.md)           | 扩展项位于相关原厂项目旁，自定义设定中使用原厂样式的字母编号，后续项目自动顺延      |
 | [我的菜单](docs/my-menu.md)                               | 在原厂「我的菜单」中收藏、删除和排序扩展项，收藏和顺序保存在模块加载卡              |
 | [U1、U2、U3 扩展设置](docs/user-settings.md)              | 通过原厂菜单按档保存和重设照片与视频扩展设置                                        |
 | [屏幕截图](docs/screen-capture.md)                        | 在 f2 分配按键，单按保存菜单、实时取景或回放画面，可选 JPEG、BMP 或同时保存两种格式 |
 | [菜单惯性滚动](docs/menu-scroll.md)                       | 在设定菜单开启「优雅动画」后，竖向列表可连续滑动，轻触即可停下。默认关闭                         |
-| [菜单帮助与数值显示](docs/menu-help.md)                   | 照片拍摄和设定菜单提供机内 `?` 帮助，部分设置以原厂样式的图片显示当前值             |
+| [菜单帮助与数值显示](docs/menu-help.md)                   | 照片拍摄、自定义设定和设定菜单提供机内 `?` 帮助，部分设置以原厂样式的图片显示当前值             |
 | [菜单本地化](docs/menu-localization.md)                   | 扩展设置支持简体中文、繁体中文和英文标签                                            |
 | [导出日志](docs/firmware-version.md#导出日志--export-log) | 将启动、对焦框和录像等诊断信息保存到模块加载卡                                      |
 

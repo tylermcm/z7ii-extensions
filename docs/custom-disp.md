@@ -33,7 +33,7 @@ Nikon's **Custom Settings → Reset custom settings** returns every Display of b
 
 Presets with the virtual horizon enabled use the type selected under **Custom Settings → d14 Virtual horizon type**. [Virtual horizon type](virtual-horizon.md#english)
 
-启用「水平仪」的预设使用「设定菜单 → 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
+启用「水平仪」的预设使用「自定义设定菜单 → d14 水平仪类型」中选择的样式。 [水平仪类型](virtual-horizon.md)
 
 Use **Setup Menu → Battery percentage display** to control battery percentage for photo and movie live view. The global switch defaults to off and operates independently of the DISP presets. [Battery percentage display](battery-percent.md)
 
@@ -78,9 +78,9 @@ With **Virtual horizon** and **Detailed shooting info** enabled together, the wh
 
 同时开启「水平仪」和「详细拍摄信息」时，后屏及取景器的白平衡图标与其他拍摄信息同步刷新。
 
-Shooting mode stays in the basic group on both displays, even where it appears at the top left. The camera decides which icons apply to the current lens and shooting settings. Holding ISO can temporarily reveal the ISO setting. **Setup Menu → Focal length display** still controls whether the lens can report a visible focal length.
+Shooting mode stays in the basic group on both displays, even where it appears at the top left. The camera decides which icons apply to the current lens and shooting settings. Holding ISO can temporarily reveal the ISO setting. **Custom Settings Menu → d19 Custom monitor shooting display → Focal length display** still controls whether the lens can report a visible focal length.
 
-拍摄模式在后屏和取景器上都属于基本组，即使图标位于左上角。机身根据镜头和拍摄设置决定显示哪些图标。按住 ISO 按钮可临时显示 ISO 设定。焦距显示仍需开启「设定菜单 → 焦距显示」。
+拍摄模式在后屏和取景器上都属于基本组，即使图标位于左上角。机身根据镜头和拍摄设置决定显示哪些图标。按住 ISO 按钮可临时显示 ISO 设定。焦距显示仍需开启「自定义设定菜单 → d19 自定义 LCD 拍摄显示 → 焦距显示」。
 
 **Existing presets.** Display 1–4 use the saved Standard, Minimal, Composition and Exposure slots in that order. Any enabled shutter, aperture, ISO or shooting-mode switch enables the basic group. Any enabled release, focus, other information or focal-length switch enables the detailed group. Loading a preset leaves the saved file intact. Changing a group sets or clears all its former switches together.
 

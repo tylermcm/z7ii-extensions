@@ -6,7 +6,7 @@
 
 在照片拍摄菜单、自定义设定或设定菜单中选中带 `?` 图标的扩展项目，按机身的 `?` 键打开原厂帮助页。用上下方向键滚动正文。帮助支持简体中文、繁体中文和英文，其他菜单语言显示英文帮助。
 
-照片拍摄菜单中支持帮助的项目有[自动拍摄](auto-capture.md)（全部八行）、[陷阱对焦](trap-focus.md)、[预拍摄](jpeg-pre-capture.md)、[像素变化拍摄](pixel-shift.md)、[构图辅助](composition-reference.md)、[星光视图](starlight-view.md)和[自拍指示灯](self-timer-lamp.md)。设定菜单中的[播放时保持 LCD 显示和菜单中保持 LCD 显示](lcd-hold.md)也支持帮助。
+支持帮助的照片扩展有[自动拍摄](auto-capture.md)（全部八行）、[陷阱对焦](trap-focus.md)、[预拍摄](jpeg-pre-capture.md)、[像素变化拍摄](pixel-shift.md)、[构图辅助](composition-reference.md)、[星光视图](starlight-view.md)和[自拍指示灯](self-timer-lamp.md)。设定菜单中的[播放时保持 LCD 显示和菜单中保持 LCD 显示](lcd-hold.md)也支持帮助。
 
 [机内合成](pixel-shift.md#机内合成)的「输出格式」页中，每种格式都有单独的帮助。
 
@@ -32,7 +32,7 @@
 
 In the Photo Shooting Menu, Custom Settings, or Setup Menu, highlight an extension row showing a `?` icon and press the camera’s `?` button. Use the up and down controls to scroll. Help is available in Simplified Chinese, Traditional Chinese, and English. Other menu languages show English help.
 
-The Photo Shooting Menu has help for [Auto capture](auto-capture.md#english) (all eight rows), [Trap focus](trap-focus.md#english), [Pre-capture](jpeg-pre-capture.md), [Pixel shift shooting](pixel-shift.md#english), [Composition reference](composition-reference.md#english), [Starlight view](starlight-view.md#english), and [Self-timer lamp](self-timer-lamp.md#english). The Setup Menu has help for [Keep playback on LCD and Keep menus on LCD](lcd-hold.md#english).
+Photo extensions with help are [Auto capture](auto-capture.md#english) (all eight rows), [Trap focus](trap-focus.md#english), [Pre-capture](jpeg-pre-capture.md), [Pixel shift shooting](pixel-shift.md#english), [Composition reference](composition-reference.md#english), [Starlight view](starlight-view.md#english), and [Self-timer lamp](self-timer-lamp.md#english). The Setup Menu has help for [Keep playback on LCD and Keep menus on LCD](lcd-hold.md#english).
 
 On the **Output format** page of [In-camera merge](pixel-shift.md#in-camera-merge), each format has its own help.
 
