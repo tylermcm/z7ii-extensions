@@ -1,8 +1,8 @@
 # 数码增距 / Digital teleconverter
 
-> 已在 Z 7II 实机验证（v0.44.0，宿主固件 r5）：后背屏和取景器放大取景，1.4x、2.0x 和关闭之间切换流畅，图标位置正确，待机后保留倍率，回放显示裁切后的画面。与 v0.45.0 合并后的版本尚未在相机上测试。内嵌预览的裁切改用 v0.45.0 的方式，同时拍摄 RAW + JPEG 时的预览裁切是新加入的，也有待实机确认。
+> 已在 Z 7II 实机验证（v0.44.0 和 v0.45.0，宿主固件 r5）：后背屏和取景器放大取景，1.4x、2.0x 和关闭之间切换流畅，图标位置正确，待机后保留倍率，只拍 RAW、只拍 JPEG 和同时拍摄 RAW + JPEG 时，回放均显示裁切后的画面。
 
-> Verified on a Z 7II (v0.44.0, host firmware r5): the rear screen and the viewfinder enlarge live view, switching between Off, 1.4x, and 2.0x is smooth, the icons are in the right place, the factor stays on after standby, and playback shows the cropped picture. The version merged with v0.45.0 has not been tested on a camera yet. It crops the embedded previews the way v0.45.0 does. Cropped previews with RAW + JPEG are new and still need a check on the camera.
+> Verified on a Z 7II (v0.44.0 and v0.45.0, host firmware r5): the rear screen and the viewfinder enlarge live view, switching between Off, 1.4x, and 2.0x is smooth, the icons are in the right place, the factor stays on after standby, and playback shows the cropped picture for RAW, JPEG, and RAW + JPEG.
 
 **照片拍摄菜单 → 数码增距**可选**关闭、1.4x、2.0x**，把照片裁切到画面中央，视角接近使用更长焦距的镜头。
 
@@ -37,6 +37,7 @@
 
 - 宿主固件 `1.70-r5`，以及同一张卡根目录下来自同一个包的 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN`。更新时请同时替换这四个文件，否则数码增距、图片裁切、3D LUT、胶片模拟和柔光都不会生效。此时菜单仍可能显示 1.4x 或 2.0x，但取景既不放大，也没有数码增距遮幅。旧宿主不显示此菜单和按键功能。
 - 图像尺寸 **L**，影像区域 **FX、DX 或 16:9**。JPEG 和 NEF 的图像尺寸是两项设置，请都设为 L，否则同一张照片可能只有一个文件被裁切。选择 M 或 S 时取景仍会放大，但 JPEG 不会被裁切，保留整个画面。选择 1:1 或 5:4 时不裁切，也没有数码增距遮幅，已选的取景区域遮幅会继续显示。
+- **宽区域 AF** 的对焦区域会随倍率缩小，因此对焦框在画面上保持平时的大小，框内仍是相机实际对焦的范围。这适用于宽区域 AF（S）、（L）、（C1）和（C2），包括主体识别的范围。区域不会小于自定义宽区域的最小尺寸。微点、单点和动态区域 AF 的对焦区域不变，所以它们的对焦点会随画面放大。
 - 对焦点和测光仍使用整个影像区域。放大后，会被记录范围以外的对焦点看不到，请选择画面内的对焦点。触摸对焦和触摸快门尚未跟随放大后的画面，会对焦到别的位置，请改用副选择器或多重选择器选择对焦点。
 - 开启时会暂时取代[取景区域](viewfinder-area.md)的画幅，关闭后恢复。
 - 像素变化拍摄的机内合成始终使用完整画幅，8 张和 32 张系列的 NEF 不带裁切框。
@@ -83,6 +84,7 @@ About half a second after the last press, the factor is written to `TELELAST.CFG
 
 - Host firmware `1.70-r5`, with `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN`, and `Z72SMAIN.BIN` from the same package in the root of one card. Replace all four together when updating. With mismatched files, the teleconverter, Image crop, 3D LUTs, Film simulation, and Soft glow do not take effect. The menu can still show 1.4x or 2.0x, but live view is neither enlarged nor framed. Older hosts do not show the menu item or the button functions.
 - Image size **Large** with image area **FX, DX, or 16:9**. JPEG and NEF (RAW) image size are separate settings. Set both to Large, or only one file of a pair may be cropped. At size M or S live view is still enlarged, but JPEGs are not cropped and keep the whole picture. With 1:1 or 5:4 nothing is cropped and there is no teleconverter frame. A selected Viewfinder area stays visible.
+- **Wide-area AF** focuses on a smaller area as the factor goes up. Its box therefore keeps its usual size on the screen and still marks exactly what the camera focuses on. This covers Wide-area AF (S), (L), (C1), and (C2), including the area for subject detection. The area never gets smaller than the smallest custom size. Pinpoint, Single-point, and Dynamic-area AF keep their focus areas, so their points grow with the picture.
 - Focus points and metering still cover the whole image area. With live view enlarged, points outside the recorded area cannot be seen, so choose one inside the picture. Touch AF and the touch shutter do not follow the enlarged picture yet and focus somewhere else. Choose the focus point with the sub-selector or the multi selector.
 - While it is on, it replaces the [Viewfinder area](viewfinder-area.md#english) shape, which returns when you turn it off.
 - In-camera pixel shift merges use the full image size, and NEFs from 8- and 32-shot series carry no crop.

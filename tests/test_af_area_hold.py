@@ -76,7 +76,7 @@ z72_u32 test_trap_focus(z72_u32 options) { return trap_detection_enabled(options
 #include "f2_menu.h"
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_f2_controls;
 const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_f2_controls};
-z72_u32 saves,save_ok=1,armed,pre_capture,stored[16],stored_count,geometry,bird_area;
+z72_u32 saves,save_ok=1,armed,pre_capture,stored[16],stored_count,geometry,area_crop,factor,bird_area;
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; if (!save_ok) return 0; ++saves; return 1; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
@@ -96,8 +96,11 @@ z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32
 const struct z72_subject_af_detector bird_detector={0};
 int bird_af_prepare(void) { return 1; }
 void z72_subject_af_set(const struct z72_subject_af_detector *d,z72_u32 area) { (void)d; bird_area=area; }
-z72_u32 wide_geometry_set(z72_u32 w,z72_u32 h) { geometry=w|(h<<8); return 0; }
-z72_u32 wide_geometry_clear(void) { geometry=0; return 0; }
+/* The teleconverter crop. The stock size counts as no size of a preset. */
+z72_u32 tele_zoom_crop(void) { return factor; }
+z72_u32 wide_geometry_set(z72_u32 w,z72_u32 h,z72_u32 crop) { geometry=crop && (w|(h<<8))==WIDE_DEFAULT_SIZE ? 0 : w|(h<<8); area_crop=crop; return 0; }
+z72_u32 wide_geometry_clear(void) { geometry=0; area_crop=0; return 0; }
+z72_u32 wide_geometry_small_cropped(void) { return area_crop!=0; }
 z72_u32 wide_geometry_ready(void) { return 1; }
 z72_u32 wide_display_ready(void) { return 1; }
 void wide_display_install(void) {}
@@ -150,7 +153,7 @@ EXPORTS = ('test_start', 'test_cycle', 'test_fixed', 'test_f2', 'test_controls',
            'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_remaining', 'trap_button_afon', 'ended_by_key', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
            'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
-           'geometry', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
+           'geometry', 'area_crop', 'factor', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
 
 
 class Camera:
@@ -411,6 +414,26 @@ class Hold(unittest.TestCase):
                     cam.release(FN1)
                     self.rest(cam, home)
                     self.assertEqual((cam.get('geometry'), cam.get('bird_area')), picture)
+
+    def test_the_teleconverter_crop_of_the_wide_areas_stays_during_a_hold(self):
+        for home in (C1, WIDE_L, WIDE_S, SINGLE, BIRD_WIDE):
+            for target in (WIDE_S, WIDE_L, WIDE_PEOPLE, SINGLE, AUTO):
+                if home == target:
+                    continue
+                with self.subTest(home=home, target=target):
+                    cam = Camera(home, AF_C, target)
+                    for factor in (2, 1, 0):
+                        cam.set('factor', factor)
+                        cam.steps(3)
+                        cam.press(FN1)
+                        cam.steps(4)
+                        self.assertEqual((cam.area(), cam.down, cam.get('area_crop')), (target, True, factor))
+                        cam.set('factor', 2 - factor)  # changed with another button meanwhile
+                        cam.steps(2)
+                        self.assertEqual((cam.area(), cam.get('area_crop')), (target, 2 - factor))
+                        cam.release(FN1)
+                        self.rest(cam, home)
+                        self.assertEqual(cam.get('area_crop'), 2 - factor)
 
     def test_a_waiting_extension_area_still_resumes(self):
         """Right after power-on the saved area may not be active yet."""
