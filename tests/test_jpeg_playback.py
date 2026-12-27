@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Playback uses the real size of a cropped full-size JPEG inside a NEF. Compiled for ARM, no firmware bytes."""
 from pathlib import Path
+import itertools
 import re
 import struct
 import sys
@@ -57,7 +58,7 @@ void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 
 void test_export(void) { text_size=0; z72_xpan_playback_diagnostics.collect(0); }
 '''}
 EXPORTED = ('test_size', 'test_decode', 'test_ready', 'test_export', 'z72_xpan_jpeg_playback_ready',
-            'z72_xpan_log_metadata', 'z72_xpan_known_crop', 'z72_xpan_forget_crops')
+            'z72_xpan_log_metadata', 'z72_xpan_stale_metadata')
 
 
 def setUpModule():
@@ -431,7 +432,14 @@ class PlaybackLogTests(unittest.TestCase):
             camera.poke(FILE + 0xc, VIEW)
             camera.uc.mem_write(VIEW + 0x398, struct.pack('<2H', *FX))
             camera.decode()
+        for number in range(1, 9):  # Cropped photos, and the start of the metadata of two.
+            camera.poke(camera.symbols['known_crops'] + 16 * (number - 1), 0xfffffff1 - 16 * number, word(TELE), ~0 & 0xffffffff, 1)
+        for size in (FX, TELE):
+            camera.poke(VIEW, *[0xffffffff] * 3, word(size), *[0xffffffff] * 60)
+            camera.call('z72_xpan_stale_metadata', 0xffffffe1, VIEW)
         self.assertEqual(len(camera.export()[1]), CALLS)
+        text = bytes(camera.uc.mem_read(camera.symbols['text'], camera.get('text_size')[0]))
+        self.assertEqual((text.count(b'memory='), text.count(b'known=')), (18, 8))
         export = (arm_build.ROOT / 'extensions/plugins/diagnostics/export.c').read_text(encoding='utf-8')
         room = int(re.search(r'LOG_BYTES=(\d+)\*1024', export)[1]) * 1024 - 16 * 1024
         self.assertGreater(camera.get('text_size')[0], 20 * 1024)
@@ -462,43 +470,55 @@ enum z72_inline_result z72_inline_call_restore(const struct z72_inline_site *s,u
 
 
 class NewPhotoTests(unittest.TestCase):
-    """A camera log: for a photo taken since power-on, the size in the camera's memory is that of the whole one."""
-    ENTRY, INFO, LOADED, GET_INFO = 0xb2000100, 0xb2000200, 0x10567fb8, 0x105294b0
+    """Camera logs: for a photo taken since power-on, the size in the camera's memory is that of the whole one.
+    Writing the real one there is lost before the next question. Read from the card, it is right."""
+    ENTRY, INFO, LOADED, GET_INFO, FORGET = 0xb2000100, 0xb2000200, 0x10567fb8, 0x105294b0, 0x10567ffe
     OPEN, REOPEN, ZOOM, LIST = 0xad1f1231, 0xad1f183b, 0xad1f6045, 0x105a22c1
 
     @classmethod
     def setUpClass(cls):
         class Memory(Camera):
+            card_ready = True  # Whether the camera can read the whole file.
+
             def stand_in(self, uc, address, size, user):
-                if address not in (cls.LOADED, cls.GET_INFO):
+                if address not in (cls.LOADED, cls.GET_INFO, cls.FORGET):
                     return super().stand_in(uc, address, size, user)
                 assert uc.reg_read(UC_ARM_REG_R0) == cls.ENTRY
+                if address == cls.GET_INFO:
+                    uc.mem_write(cls.INFO, bytes(self.memory))
+                if address == cls.FORGET:
+                    self.loaded = 0
                 uc.reg_write(UC_ARM_REG_R0, self.loaded if address == cls.LOADED else cls.INFO)
                 uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
                 uc.reg_write(UC_ARM_REG_CPSR, uc.reg_read(UC_ARM_REG_CPSR) | 0x20)
 
+            def size(self):
+                return struct.unpack_from('<2H', self.memory, 12)
+
             def native(self, address):
                 """The size of the photo comes from the metadata in memory. The record always has the whole one."""
-                self.stock = self.pair(cls.INFO + 0xc)
+                self.stock = self.size()
                 super().native(address)
                 if address == NATIVE_DECODE and self.uc.mem_read(FILE + 4, 1)[0] == NEF:
                     self.poke(RECORD + 24 * 4 + 8, *self.whole)
 
             def asks(self, caller, file):
                 """What native code gets from the metadata for one view."""
-                assert self.call('test_cached', cls.ENTRY, file, caller) == self.loaded
-                return self.pair(cls.INFO + 0xc)
+                if self.call('test_cached', cls.ENTRY, file, caller) != 1:
+                    self.reads += 1
+                    self.loaded = 1
+                    self.memory[12:16] = struct.pack('<2H', *(self.embedded if self.card_ready else (0, 0)))
+                return self.size()
 
             def take(self, size, embedded, file_type=NEF, number=0x37a100, whole=None):
-                self.loaded, self.embedded, self.whole = 1, embedded, whole or size
-                self.uc.mem_write(cls.INFO, bytes(range(64)))
-                self.poke(cls.INFO + 0xc, word(size))
+                self.loaded, self.reads, self.embedded, self.whole = 1, 0, embedded, whole or size
+                self.memory = bytearray(range(64)) + bytes(192)
+                self.memory[12:16] = struct.pack('<2H', *size)
                 self.open(file_type, number=number)
                 self.poke(FILE + 0xc, VIEW)
                 return number << 4 | file_type
         cls.Memory = Memory
-        sources = dict(SOURCES, cache=open_gate())
-        Memory.build(sources, (*EXPORTED, 'test_cached'), 1)
+        Memory.build(dict(SOURCES, cache=open_gate()), (*EXPORTED, 'test_cached'), 1)
 
     def camera(self, **options):
         camera = self.Memory(FX, **options)
@@ -513,60 +533,78 @@ class NewPhotoTests(unittest.TestCase):
                     file = camera.take(whole, crop)
                     self.assertEqual(camera.asks(self.OPEN, file), whole)  # Nothing is known yet.
                     camera.decode()
-                    self.assertEqual((camera.photo, camera.record(4)[2:4]), (crop, crop))
-                    self.assertEqual(camera.asks(self.REOPEN, file), crop)
-                    camera.decode()
-                    for step in range(6):
-                        self.assertEqual(camera.asks(self.ZOOM, file), crop)
+                    self.assertEqual((camera.photo, camera.record(4)[2:4], camera.reads), (crop, crop, 0))
+                    for caller in (self.REOPEN, *[self.ZOOM] * 6, self.OPEN, self.REOPEN, self.ZOOM):
+                        self.assertEqual(camera.asks(caller, file), crop)
                         camera.decode()
                         # As for a photo from the card: native code itself has the real size now.
                         self.assertEqual((camera.stock, camera.photo, camera.record(4)[2:4]), (crop, crop, crop))
-                    # Nothing else in there has changed.
-                    memory = bytearray(range(64))
-                    memory[12:16] = struct.pack('<2H', *crop)
-                    self.assertEqual(bytes(camera.uc.mem_read(self.INFO, 64)), bytes(memory))
+                    self.assertEqual(camera.reads, 1)
 
-    def test_every_caller_gets_it_as_soon_as_the_photo_was_decoded(self):
-        for caller in (self.OPEN, self.REOPEN, self.ZOOM, self.LIST, 0x1066e2fb, 0x1066dcf1, 0x1055f1a3):
+    def test_a_zoom_as_the_first_step_is_right_from_the_second_one_on(self):
+        camera = self.camera()
+        file = camera.take(FX, TELE)
+        sizes = []
+        for _ in range(3):
+            sizes.append(camera.asks(self.ZOOM, file))
+            camera.decode()
+        self.assertEqual(sizes, [FX, TELE, TELE])
+
+    def test_only_playback_of_a_photo_reads_it_again(self):
+        for caller in (self.OPEN, self.REOPEN, self.ZOOM, 0x1066dcf1, 0x1066e2fb, 0x10672b05, self.LIST, 0x1055f1a3):
             camera = self.camera()
             file = camera.take(FX, TELE)
             camera.decode()
-            self.assertEqual(camera.asks(caller, file), TELE)
+            wrong = caller in (self.LIST, 0x1055f1a3)
+            self.assertEqual((camera.asks(caller, file), camera.reads), (FX, 0) if wrong else (TELE, 1))
 
-    def test_a_photo_from_the_card_works_as_before(self):
-        camera = self.camera()
-        file = camera.take(TELE, TELE, whole=FX)
-        for caller in (self.OPEN, self.REOPEN, self.ZOOM, self.ZOOM):
-            self.assertEqual(camera.asks(caller, file), TELE)
-            camera.decode()
-            self.assertEqual((camera.stock, camera.photo, camera.record(4)[2:4]), (TELE, TELE, TELE))
-
-    def test_other_photos_keep_their_size(self):
-        for whole, embedded, file_type in ((FX, FX, NEF), (FX, TELE, JPEG), ((8256, 4640), (8256, 4640), NEF),
-                                           (TELE, TELE, NEF), (FX, (3872, 2576), NEF), ((6192, 4128), TELE, NEF)):
-            with self.subTest(whole=whole, embedded=embedded, file_type=file_type):
+    def test_other_photos_are_left_alone(self):
+        for size, embedded, file_type in ((FX, FX, NEF), (FX, TELE, JPEG), ((8256, 4640), (8256, 4640), NEF),
+                                          (TELE, TELE, NEF), (FX, (3872, 2576), NEF), ((6192, 4128), TELE, NEF)):
+            with self.subTest(size=size, embedded=embedded, file_type=file_type):
                 camera = self.camera()
-                file = camera.take(whole, embedded, file_type)
-                for caller in (self.OPEN, self.REOPEN, self.ZOOM):
-                    self.assertEqual(camera.asks(caller, file), whole)
+                file = camera.take(size, embedded, file_type, whole=FX if size == TELE else None)
+                for caller in (self.OPEN, self.REOPEN, self.ZOOM, self.ZOOM):
+                    self.assertEqual(camera.asks(caller, file), size)
                     camera.decode()
+                self.assertEqual(camera.reads, 0)
 
-    def test_a_crop_belongs_to_one_photo_until_a_new_one_is_written(self):
+    def test_a_file_that_could_not_be_read_is_read_again(self):
         camera = self.camera()
-        first = camera.take(FX, TELE)
+        file = camera.take(FX, TELE)
         camera.decode()
-        other = camera.take(FX, FX, number=0x37a101)
-        self.assertEqual(camera.asks(self.ZOOM, other), FX)
-        self.assertEqual(camera.asks(self.ZOOM, first), TELE)
-        # A new photo with the number of the deleted one.
-        camera.call('z72_xpan_forget_crops')
-        camera.take(FX, FX)
-        self.assertEqual(camera.asks(self.ZOOM, first), FX)
-        # Or without that notice, once it was opened.
-        for embedded in (TELE, FX):
-            camera.take(FX, embedded)
-            camera.decode()
-        self.assertEqual(camera.asks(self.ZOOM, first), FX)
+        camera.card_ready = False
+        self.assertEqual([camera.asks(self.ZOOM, file) for _ in range(2)], [(0, 0)] * 2)
+        camera.card_ready = True
+        self.assertEqual([camera.asks(self.ZOOM, file) for _ in range(5)], [TELE] * 5)
+        self.assertEqual(camera.reads, 3)
+
+    def test_it_gives_up_if_reading_does_not_help(self):
+        camera = self.camera()
+        file = camera.take(FX, TELE)
+        camera.decode()
+        camera.embedded = FX  # What the metadata would get. The query still knows the crop.
+        for _ in range(9):
+            self.assertEqual(camera.asks(self.ZOOM, file), FX)
+        self.assertEqual(camera.reads, 3)
+
+    def test_another_photo_with_the_same_number_keeps_its_own_size(self):
+        """From another card, or taken after the first one was deleted."""
+        for known in (TELE, (5952, 3968)):
+            for real in (FX, TELE, (5952, 3968)):
+                for size in {FX, real}:
+                    with self.subTest(known=known, real=real, size=size):
+                        camera = self.camera()
+                        camera.take(FX, known)
+                        camera.decode()
+                        file = camera.take(size, real, whole=FX)
+                        for caller in (self.OPEN, self.REOPEN, self.ZOOM, self.ZOOM):
+                            got = camera.asks(caller, file)
+                            self.assertIn(got, (size, real))
+                            camera.decode()
+                            self.assertEqual((camera.photo, camera.record(4)[2:4]), (real, real))
+                        self.assertEqual(got, real)
+                        self.assertLessEqual(camera.reads, 2)
 
     def test_the_last_eight_cropped_photos_are_known(self):
         camera = self.camera()
@@ -574,8 +612,10 @@ class NewPhotoTests(unittest.TestCase):
             camera.take(FX, TELE if number % 2 else (5952, 3968), number=number)
             camera.decode()
             camera.decode()
-        known = [camera.call('z72_xpan_known_crop', number << 4 | NEF) for number in range(12)]
-        self.assertEqual(known, [0] * 4 + [word(TELE if number % 2 else (5952, 3968)) for number in range(4, 12)])
+        for number in range(1, 12):
+            crop = TELE if number % 2 else (5952, 3968)
+            file = camera.take(FX, crop, number=number)
+            self.assertEqual(camera.asks(self.ZOOM, file), crop if number > 3 else FX)
 
     def test_metadata_that_is_not_loaded_is_left_alone(self):
         for loaded, ready in ((0, 1), (2, 1), (1, 0)):
@@ -584,67 +624,74 @@ class NewPhotoTests(unittest.TestCase):
             file = camera.take(FX, TELE)
             camera.decode()
             camera.loaded = loaded
-            self.assertEqual(camera.asks(self.ZOOM, file), FX)
+            self.assertEqual(camera.call('test_cached', self.ENTRY, file, self.ZOOM), loaded)
+            self.assertEqual(camera.loaded, loaded)  # Not invalidated.
 
-    def test_the_log_shows_the_memory_of_a_new_photo_and_of_one_from_the_card(self):
+    def test_the_log_shows_the_metadata_before_and_after(self):
         camera = self.camera()
-        for number, size in ((1, TELE), (2, FX)):  # From the card, then a new one.
-            file = camera.take(size, TELE, number=number, whole=FX)
-            camera.decode()
-            for _ in range(2):
-                camera.asks(self.ZOOM, file)
+        file = camera.take(FX, TELE)
+        camera.decode()
+        for _ in range(3):
+            camera.asks(self.ZOOM, file)
         camera.call('test_export')
         text = bytes(camera.uc.mem_read(camera.symbols['text'], camera.get('text_size')[0])).decode('ascii')
-        lines = [[int(word, 16) for word in line[7:].split()] for line in text.split('\r\n') if line.startswith('memory=')]
-        words = list(struct.unpack('<16I', bytes(range(64))))
-        memory = [[file, *words[:3], word(size), *words[4:]] for file, size in ((0x21, FX), (0x11, TELE))]
-        self.assertEqual(lines, [part for photo in memory for part in (photo[:9], photo[9:])])
+        lines = [line.split('=') for line in text.split('\r\n') if line.startswith(('memory=', 'known='))]
+        lines = [(key, [int(word, 16) for word in words.split()]) for key, words in lines]
+        words = [*struct.unpack('<16I', bytes(range(64))), *[0] * 48]
+        expected = []
+        for size in (FX, TELE):
+            words[3] = word(size)
+            expected += [('memory', [file, self.INFO]), *(('memory', words[i:i + 8]) for i in range(0, 64, 8))]
+        self.assertEqual(lines, [*expected, ('known', [file, word(TELE), 0, 1])])
 
 
 class MetadataCacheTests(unittest.TestCase):
-    """The hook of Open Gate that also feeds the log. It must answer as it did before."""
-    ENTRY, INFO, HANDLE, LOADED, GET_INFO, GET_TYPE = 0xb2000100, 0xb2000200, 0x77, 0x10567fb8, 0x105294b0, 0x1055df28
+    """The hook of Open Gate that also feeds the log. For movies it must answer as it did before."""
+    ENTRY, INFO, HANDLE = 0xb2000100, 0xb2000200, 0x77
+    LOADED, GET_INFO, GET_TYPE, FORGET = 0x10567fb8, 0x105294b0, 0x1055df28, 0x10567ffe
 
-    def test_only_a_movie_without_a_size_is_loaded_again(self):
+    def test_only_a_movie_without_a_size_or_a_stale_photo_is_loaded_again(self):
         class Cache(arm_build.Program):
             peek, poke, stand_in = Camera.peek, Camera.poke, arm_build.Program._native
         Cache.build({'cache': open_gate() + """
-u32 noted[4],crop,remembered;
+u32 noted[4],stale;
 void z72_xpan_log_metadata(u32 a,u32 b,u32 c,u32 d) { noted[0]=a; noted[1]=b; noted[2]=c; noted[3]=d; }
-void z72_xpan_log_memory(u32 file,const u32 *info,int wrong) { (void)file; (void)info; remembered+=wrong ? 1u : 0x100u; }
-u32 z72_xpan_known_crop(u32 file) { return file==0x77 ? crop : 0; }
-int z72_xpan_is_crop_of(u32 real,u32 whole) { return real==0x0a800fc0 && whole==0x15802040; }
+int z72_xpan_stale_metadata(u32 file,const u32 *info) { return stale && file==0x77 && (u32)info==0xb2000200; }
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
 """}, ('test_cached',), 1)
-        for ready in (0, 1):
-            for cached in (0, 1, 2):
-                # The last three are the copied code, as in a log of the camera.
-                for caller in (0x1066e2fb, 0x1066dcf1, 0x1055f1a3, 0x10123457, 0xad1f183b, 0xad1f1231, 0xad1f6045):
-                    for crop, state, size, kind in ((c, *rest) for c in (0, word(TELE)) for rest in ((0x80, 0, 4), (0x80, 0, 1), (0x80, word(FX), 4), (0, 0, 4))):
-                        with self.subTest(ready=ready, cached=cached, caller=hex(caller), crop=crop, state=state, size=size, kind=kind):
-                            cache, asked = Cache(), []
-                            cache.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
-                            cache.uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
-                            for address, length in ((arm_build.BASE, 0x100000), (arm_build.STACK - 0x100000, 0x200000),
-                                                    (arm_build.STOP, 0x1000), (0x10000000, 0x1000000), (0xb2000000, 0x1000)):
-                                cache.uc.mem_map(address, length)
-                            for address, data in cache.image:
-                                cache.uc.mem_write(address, data)
-                            cache.native = {self.LOADED: lambda r: cached, self.GET_TYPE: lambda r: kind,
-                                            self.GET_INFO: lambda r: asked.append(r[0]) or self.INFO}
-                            cache.uc.hook_add(UC_HOOK_CODE, cache.stand_in, begin=0x10000000, end=0x10ffffff)
-                            cache.poke(cache.symbols['playback_installed'], ready)
-                            cache.poke(self.INFO + 0xc, size)
-                            cache.byte(self.INFO + 0x16, state)
-                            cache.poke(cache.symbols['crop'], crop)
-                            looked = ready and cached == 1 and (crop or caller != 0x10123457)
-                            again = looked and not crop and caller < 0x20000000 and (state, size, kind) == (0x80, 0, 4)
-                            answer = [cache.call('test_cached', self.ENTRY, self.HANDLE, caller) for _ in range(2)]
-                            self.assertEqual(answer, [0 if again else cached, cached])
-                            self.assertEqual(asked, [self.ENTRY] * 2 if looked else [])
-                            self.assertEqual(cache.peek(cache.symbols['noted'], 4),
-                                             (caller, self.HANDLE, cached, 0 if not looked else crop if crop and size else size))
-                            self.assertEqual(cache.peek(self.INFO + 0xc)[0], crop if looked and crop and size else size)
+        movie = (0x1066e2fb, 0x1066dcf1, 0x1055f1a3)
+        # The last three are the copied code, as in a log of the camera.
+        photo = (0x1066e2fb, 0x1066dcf1, 0x10672b05, 0xad1f183b, 0xad1f1231, 0xad1f6045)
+        for ready, cached, stale in itertools.product((0, 1), (0, 1, 2), (0, 1)):
+            for caller in (0x10123457, *{*movie, *photo}):
+                for state, size, kind in ((0x80, 0, 4), (0x80, 0, 1), (0x80, word(FX), 4), (0, 0, 4)):
+                    with self.subTest(ready=ready, cached=cached, caller=hex(caller), stale=stale, state=state, size=size, kind=kind):
+                        cache, asked, forgotten = Cache(), [], []
+                        cache.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+                        cache.uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
+                        for address, length in ((arm_build.BASE, 0x100000), (arm_build.STACK - 0x100000, 0x200000),
+                                                (arm_build.STOP, 0x1000), (0x10000000, 0x1000000), (0xb2000000, 0x1000)):
+                            cache.uc.mem_map(address, length)
+                        for address, data in cache.image:
+                            cache.uc.mem_write(address, data)
+                        cache.native = {self.LOADED: lambda r: cached, self.GET_TYPE: lambda r: kind,
+                                        self.FORGET: lambda r: forgotten.append(r[0]) or 0,
+                                        self.GET_INFO: lambda r: asked.append(r[0]) or self.INFO}
+                        cache.uc.hook_add(UC_HOOK_CODE, cache.stand_in, begin=0x10000000, end=0x10ffffff)
+                        cache.poke(cache.symbols['playback_installed'], ready)
+                        cache.poke(self.INFO + 0xc, size)
+                        cache.byte(self.INFO + 0x16, state)
+                        cache.poke(cache.symbols['stale'], stale)
+                        looked = ready and cached == 1 and caller != 0x10123457
+                        again = looked and caller in movie and (state, size, kind) == (0x80, 0, 4)
+                        forget = looked and stale and caller in photo
+                        answer = [cache.call('test_cached', self.ENTRY, self.HANDLE, caller) for _ in range(2)]
+                        self.assertEqual(answer, [0, 0] if forget else [0 if again else cached, cached])
+                        self.assertEqual(forgotten, [self.ENTRY] * 2 if forget else [])
+                        self.assertEqual(asked, [self.ENTRY] * 2 if looked else [])
+                        self.assertEqual(cache.peek(cache.symbols['noted'], 4),
+                                         (caller, self.HANDLE, cached, size if looked else 0))
+                        self.assertEqual(cache.peek(self.INFO + 0xc)[0], size)
 
 
 if __name__ == '__main__':

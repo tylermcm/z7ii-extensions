@@ -14,7 +14,7 @@ enum {
      * border, 8288 x 5520. A camera log shows the full JPEG of a NEF as stream 6. */
     MAIN_PICTURE=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5, NEF_FULL_JPEG=6,
     IMAGE_SIZE=0x398, PREVIEW_SIZE=0x39c,
-    DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8
+    DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8, READ_TRIES=3
 };
 _Static_assert(ZOOM_LOG_RECORDS==DECODE_RECORDS && ZOOM_LOG_RECORD_WORDS==DECODE_WORDS,"The log keeps all records");
 
@@ -86,52 +86,59 @@ static int cropped_full_size(const u16 image[2])
 }
 
 /* For a photo taken since power-on, the camera remembers the size of the whole
- * photo. It reads the real one from the card only after a restart. Zooming in uses
- * the remembered size before the decode, so the metadata hook of Open Gate corrects
- * it. What it needs is noted here when the photo is opened, before any zoom. */
-static struct { u32 file,crop; } known_crops[KNOWN_CROPS];
+ * photo. Native decode takes it from there every time, and zooming in then looks for
+ * the picture in the wrong place. Read from the card, the size is the real one. So the
+ * metadata hook of Open Gate has a photo noted here read again. A log showed that it
+ * does not help to write the size into the metadata: the camera restores the old one. */
+static struct { u32 file,crop,tries,reads; } known_crops[KNOWN_CROPS];
 static u32 known_busy,known_next;
 
-/* Zero for a photo that is not cropped. */
+static u32 known_slot(u32 file)
+{
+    u32 slot=0;
+    while (slot<KNOWN_CROPS && __atomic_load_n(&known_crops[slot].file,__ATOMIC_ACQUIRE)!=file) ++slot;
+    return slot;
+}
+
+/* After a decode, when the full JPEG could be read. Zero for a photo that is not cropped. */
 static void note_crop(u32 file,u32 crop)
 {
-    if (z72_xpan_known_crop(file)==crop || __atomic_exchange_n(&known_busy,1,__ATOMIC_ACQUIRE)) return;
-    u32 slot=KNOWN_CROPS;
-    for (u32 i=0;i<KNOWN_CROPS;++i)
-        if (known_crops[i].file==file) slot=i;
-    if (slot==KNOWN_CROPS && crop) {
+    u32 slot=known_slot(file);
+    if ((slot<KNOWN_CROPS ? known_crops[slot].crop : 0)==crop ||
+        __atomic_exchange_n(&known_busy,1,__ATOMIC_ACQUIRE)) return;
+    if (slot==KNOWN_CROPS) {
         slot=known_next;
         known_next=(known_next+1u)%KNOWN_CROPS;
     }
-    if (slot<KNOWN_CROPS) {
-        /* A reader never sees the file with the crop of another one. */
-        __atomic_store_n(&known_crops[slot].file,0,__ATOMIC_SEQ_CST);
-        __atomic_store_n(&known_crops[slot].crop,crop,__ATOMIC_SEQ_CST);
-        if (crop) __atomic_store_n(&known_crops[slot].file,file,__ATOMIC_SEQ_CST);
-    }
+    __atomic_store_n(&known_crops[slot].file,0,__ATOMIC_SEQ_CST);
+    known_crops[slot].crop=crop;
+    known_crops[slot].tries=known_crops[slot].reads=0;
+    if (crop) __atomic_store_n(&known_crops[slot].file,file,__ATOMIC_RELEASE);
     __atomic_store_n(&known_busy,0,__ATOMIC_RELEASE);
 }
 
-u32 z72_xpan_known_crop(u32 file)
+/* Playback asks for the metadata of a file, and the camera has it in memory. Must it be
+ * read from the card again? If that does not help, only a few times. */
+int z72_xpan_stale_metadata(u32 file,const u32 *info)
 {
-    for (u32 i=0;file && i<KNOWN_CROPS;++i) {
-        if (__atomic_load_n(&known_crops[i].file,__ATOMIC_SEQ_CST)!=file) continue;
-        const u32 crop=__atomic_load_n(&known_crops[i].crop,__ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&known_crops[i].file,__ATOMIC_SEQ_CST)==file) return crop;
-    }
-    return 0;
+    const u32 slot=file ? known_slot(file) : KNOWN_CROPS;
+    if (slot==KNOWN_CROPS) return 0;
+    const u32 size=info[3];
+    const u16 full[2]={(u16)known_crops[slot].crop,(u16)(known_crops[slot].crop>>16)};
+    /* No size: the camera could not read the file the last time. */
+    const int stale=!size || whole_of(size&0xffffu,size>>16,full);
+    zoom_log_metadata_start(file,info,stale);
+    if (!stale) known_crops[slot].tries=0;
+    if (!stale || known_crops[slot].tries>=READ_TRIES) return 0;
+    ++known_crops[slot].tries;
+    ++known_crops[slot].reads;
+    return 1;
 }
 
-int z72_xpan_is_crop_of(u32 crop,u32 whole)
+static void log_known_crops(struct z72_diagnostic_log *log)
 {
-    const u16 full[2]={(u16)crop,(u16)(crop>>16)};
-    return whole_of(whole&0xffffu,whole>>16,full);
-}
-
-/* A new photo can have the number of a deleted one. */
-void z72_xpan_forget_crops(void)
-{
-    for (u32 i=0;i<KNOWN_CROPS;++i) __atomic_store_n(&known_crops[i].file,0,__ATOMIC_SEQ_CST);
+    for (u32 i=0;i<KNOWN_CROPS;++i)
+        if (known_crops[i].file) zoom_log_line(log,"known",&known_crops[i].file,sizeof(*known_crops)/4);
 }
 
 static u32 refused(const u8 *file)

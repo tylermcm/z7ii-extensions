@@ -39,10 +39,7 @@ int z72_xpan_photos_finished(void)
 static z72_u32 file_written(z72_u32 event,z72_u32 argument)
 {
     (void)argument;
-    if (event==0x041b0030u || event==0x041b0090u || event==0x041b0095u) {
-        note_activity();
-        z72_xpan_forget_crops();
-    }
+    if (event==0x041b0030u || event==0x041b0090u || event==0x041b0095u) note_activity();
     return 0;
 }
 
