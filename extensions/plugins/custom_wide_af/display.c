@@ -22,7 +22,7 @@ static const struct z72_inline_site bitmap_site={
 };
 static u32 bitmap_hook;
 static int enlarged_request;
-static volatile u32 lcd_peak,evf_peak,large_draws,bank_switches,fallbacks;
+static volatile u32 lcd_peak,evf_peak,large_draws,bank_switches,fallbacks,small_request;
 
 static void collect(struct z72_diagnostic_log *log)
 {
@@ -32,6 +32,8 @@ static void collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"large_draws",large_draws);
     z72_diagnostics_u32(log,"bank_switches",bank_switches);
     z72_diagnostics_u32(log,"fallbacks",fallbacks);
+    z72_diagnostics_u32(log,"live_scale",wide_af_live_scale());
+    z72_diagnostics_u32(log,"small_request",small_request);
 }
 const struct z72_diagnostics_source wide_display_diagnostics={"wide_af_bitmap",collect};
 
@@ -127,6 +129,16 @@ static int zoom_box(struct z72_af_display_rect *box,const short *viewport,const 
     return zoom_axis(&box->y,&box->height,viewport[1],viewport[3],zoom->scale,zoom->y) && inside;
 }
 
+/* The focus area itself is smaller with a teleconverter crop, around the same
+ * center (geometry.c). Draw what it covers. */
+static void crop_axis(short *origin,short *size,int stock,u32 crop)
+{
+    int cropped=wide_af_cropped_extent(*size,stock,crop);
+    if (cropped<4) cropped=4;
+    *origin+=(*size-cropped)/2;
+    *size=cropped;
+}
+
 /* The bitmap allocator pads the size. Keep the padded frame inside, too. */
 static void align_axis(short *origin,short *size,int low,int high,int pitch)
 {
@@ -175,6 +187,19 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
             count=n;
         }
     }
+    const u32 live=wide_af_live_scale(),area=live>>WIDE_CROP_SHIFT ? wide_af_area() : 0;
+    enum { SMALL_AREA=3, LARGE_AREA=4 };
+    const u32 crop=area==LARGE_AREA || (area==SMALL_AREA && (live&WIDE_CROP_SMALL)) ?
+        (live>>WIDE_CROP_SHIFT)&WIDE_CROP_MASK : ZOOM_OFF;
+    if (area==SMALL_AREA) small_request=request[0]|(count<<8);
+    struct z72_af_display_rect alone;
+    /* The native small area has no subject frames: a single box is the area. */
+    if (!bitmap && crop && area==SMALL_AREA && count==1) {
+        alone=rect[0];
+        crop_axis(&alone.x,&alone.width,alone.width,crop);
+        crop_axis(&alone.y,&alone.height,alone.height,crop);
+        rect=&alone;
+    }
     if (!bitmap) {
         if (!zoom || !count || count>MOST_BOXES) return draw(renderer,rect,request,count,display);
         u32 kept=0;
@@ -186,10 +211,10 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
         return draw(renderer,zoomed,request,kept,display);
     }
 
-    z72_u32 scale=wide_af_live_scale();
+    z72_u32 scale=live&WIDE_SIZE_BITS;
     z72_u32 width_steps=scale&0xffu,height_steps=(scale>>8)&0xffu;
     if (!scale || scale==WIDE_DEFAULT_SIZE) {
-        if (!zoom) return draw(renderer,rect,request,count,display);
+        if (!zoom && !crop) return draw(renderer,rect,request,count,display);
         width_steps=height_steps=WIDE_STOCK;
     }
     if (rect[0].width<4 || rect[0].height<4)
@@ -204,14 +229,24 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
             resized[0]=(struct z72_af_display_rect){rect->x+(rect->width-w)/2,rect->y+(rect->height-h)/2,
                                                     w,h,rect->attributes};
         }
-        if (!zoom) return draw(renderer,resized,request,count,display);
+        if (!zoom && !crop) return draw(renderer,resized,request,count,display);
         width_steps=height_steps=WIDE_STOCK;
     }
+    const int stock_width=resized[0].width,stock_height=resized[0].height;
     int enlarged=zoom!=0 || width_steps>WIDE_STOCK || height_steps>WIDE_STOCK;
-    if (zoom) {
+    if (zoom || crop) {
         /* The size on the whole picture first, as without the zoom. */
         wide_display_resize_axis(&resized[0].x,&resized[0].width,width_steps,left,right,0);
         wide_display_resize_axis(&resized[0].y,&resized[0].height,height_steps,top,bottom,0);
+        /* The focus area does not leave the picture, whatever its size. */
+        if (width_steps>(u32)WIDE_FIXED_MAX)
+            resized[0].x=wide_af_fit_start(resized[0].x,left,right-resized[0].width);
+        if (height_steps>(u32)WIDE_FIXED_MAX)
+            resized[0].y=wide_af_fit_start(resized[0].y,top,bottom-resized[0].height);
+        crop_axis(&resized[0].x,&resized[0].width,stock_width,crop);
+        crop_axis(&resized[0].y,&resized[0].height,stock_height,crop);
+    }
+    if (zoom) {
         zoom_box(&resized[0],viewport,zoom);
         if (count==2) zoom_box(&resized[1],viewport,zoom);
     }
@@ -231,10 +266,10 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
         if (right-left<WIDE_DISPLAY_PITCH_X || bottom-top<4)
             return draw(renderer,rect,request,count,display);
     }
-    if (zoom) {
+    if (zoom || (crop && enlarged)) {
         align_axis(&resized[0].x,&resized[0].width,left,right,WIDE_DISPLAY_PITCH_X);
         align_axis(&resized[0].y,&resized[0].height,top,bottom,WIDE_DISPLAY_PITCH_Y);
-    } else {
+    } else if (!crop) {
         wide_display_resize_axis(&resized[0].x,&resized[0].width,width_steps,left,right,
                                  enlarged ? WIDE_DISPLAY_PITCH_X : 0);
         wide_display_resize_axis(&resized[0].y,&resized[0].height,height_steps,top,bottom,

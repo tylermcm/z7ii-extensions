@@ -27,6 +27,7 @@ u32 test_draw(u32 r,u32 q,u32 c,u32 d){enum{X=WIDE_DISPLAY_RENDERER}; return wid
 void test_bitmap_ready(u32 v){bitmap_hook=v;}
 int wide_af_scaled_extent(int s,int n,int e){int v=s*n/10; return v>e?e:v;} int wide_af_fit_start(int s,int l,int h){return s>h?h:s<l?l:s;}
 u32 wide_scale; u32 wide_af_live_scale(void){return wide_scale;}
+u32 wide_area=4; u32 wide_af_area(void){return wide_area;} int wide_af_cropped_extent(int s,int t,u32 c){(void)t; return c==2 ? s/2 : c==1 ? s*5/7 : s;}
 u32 small_known=1; int wide_small_display_size(int w,int h,short *a,short *b){*a=w*2/3; *b=h*2/3; return (int)small_known;}
 /* Dynamic-area M spreads the dots and leaves out the last one. */
 static u32 spread(const struct z72_af_display_rect *r,u32 n,const short *view,struct z72_af_display_rect *out)

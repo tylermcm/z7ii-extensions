@@ -58,6 +58,7 @@ static inline int zoom_picture_command(z72_u32 command)
 }
 
 z72_u32 tele_zoom_step(void);
+z72_u32 tele_zoom_crop(void);                /* ZOOM_*: what the next photo keeps. Off in movie mode. */
 int tele_zoom_running(void);                 /* The current display shows the crop itself, or is about to. */
 int tele_zoom_cropped(z72_u32 size);          /* A display register holds the size of an enlarged frame. */
 const struct zoom_plan *tele_zoom_boxes(z72_u32 output); /* For focus boxes. Null while not enlarged. */

@@ -858,6 +858,13 @@ void tele_zoom_update(void)
     }
 }
 
+u32 tele_zoom_crop(void)
+{
+    const u32 area=z72_xpan_capture_area();
+    if (WORD(MOVIE) || !source_number(z72_xpan_live_source())) return ZOOM_OFF;
+    return area==Z72_VIEW_TELE_1_4 ? ZOOM_1_4 : area==Z72_VIEW_TELE_2_0 ? ZOOM_2_0 : ZOOM_OFF;
+}
+
 /* With the crop, this is true at once, or the dark frame would flash. */
 int tele_zoom_running(void)
 {
