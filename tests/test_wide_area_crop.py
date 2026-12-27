@@ -36,7 +36,7 @@ void test_update(void) { update(); }
 int test_choose(u32 preset,u32 size) { if (preset<3) configuration=with_preset(preset-1u,size,1); else small_subject=1; return preset<3 ? select_preset(preset) :
     select_subject(Z72_AF_WIDE_S,1); }
 int test_leave(void) { return leave(); }
-u32 test_pending(void) { return (u32)geometry_pending; }
+u32 test_pending(void) { return (u32)(geometry_pending|crop_pending); }
 ''',
     'stubs': '''#include "../plugins/custom_wide_af/wide.h"
 #include "../plugins/digital_teleconverter/live_zoom.h"
@@ -337,6 +337,31 @@ class WideAreaCrop(unittest.TestCase):
         cam.call('test_update')
         self.assertEqual((cam.area()[4], cam.call('test_pending')), (2244 // 2, 0))
         self.assertSeen(cam, X20, cam.box(4, 3)[0], cam.place(4, 3))
+
+    def test_a_waiting_crop_does_not_block_another_area(self):
+        cam = Camera()
+        cam.free = False
+        cam.tele(X20)
+        self.assertEqual((cam.call('test_pending'), cam.call('test_leave')), (1, 1))
+        cam.free = True
+        cam.call('test_update')
+        self.assertEqual((cam.area()[4], cam.call('test_pending')), (2244 // 2, 0))
+        # the size of a preset must be gone first, as before
+        self.assertEqual(cam.call('test_choose', 1, 10 | 10 << 8), 1)
+        cam.free = False
+        self.assertEqual(cam.call('test_leave'), 0)
+        cam.free = True
+        self.assertEqual((cam.call('test_leave'), cam.area()[4]), (1, 2244 // 2))
+        # a preset that ended while AF was busy keeps waiting, with and without a new factor
+        for factor in (X20, X14):
+            self.assertEqual(cam.call('test_choose', 1, 10 | 10 << 8), 1)
+            cam.props[AREA], cam.free = 1, False
+            cam.tele(factor)
+            self.assertEqual((cam.call('test_pending'), cam.call('test_leave')), (1, 0))
+            cam.free = True
+            cam.call('test_update')
+            cam.props[AREA] = 4
+            self.assertEqual((cam.area()[4], cam.call('test_pending')), (int(2244 * PART[factor] + 1e-6), 0))
 
     def test_an_unknown_small_table_keeps_its_size(self):
         cam = Camera()
