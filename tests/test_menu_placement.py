@@ -36,7 +36,9 @@ LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
          'z72_lcd_playback', 'z72_lcd_menus', 'z72_focus_distance',
          'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
          'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
-         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll')  # up to v0.44.0
+         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll',  # up to v0.44.0
+         'z72_skin_softening', 'z72_photo_ev_display', 'z72_movie_ev_display',
+         'z72_android_mta_send', 'z72_self_timer_lamp', 'z72_dynamic_area_af')  # v0.45.0
 HELP_FEATURE = 22  # declares root-row help (label offset 1)
 EMPTY_HELP = 23    # the same, with an empty help text: no ? on that row
 HIDDEN_FEATURE = 19  # its row can be hidden for a whole boot
@@ -96,7 +98,7 @@ struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_opt
             ','.join(f'&f{i}' for i in range(len(names))) + '''};
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     (void)c;
-    if (!op) { z72_placement_init(); z72_code_images_set_base(0x15e4); z72_code_images_plan(); return 0; }
+    if (!op) { z72_placement_init(); z72_code_images_set_base(0x15e4); z72_code_images_reserve(79); z72_code_images_plan(); return 0; }
     if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
     if (op==2) {
         for (z72_u32 r=0;r<80;++r) {
@@ -342,8 +344,51 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         for row, label in ((20,0x26c),(30,0x707)): self.write(0x116e0130+row*28,label)
         self.init()
         in_d = [struct.unpack_from('<4I', self.original_policy, i*16)[1] for i in range(POLICY)].count(5)
-        self.assertEqual(self.call('z72_code_images_reserve'), 2*in_d)  # d15 and up, plain and changed
+        self.assertEqual(self.call('z72_code_images_reserve',79), 2*in_d)  # d15 and up, plain and changed
         self.assertLessEqual(self.call('z72_code_images_plan'), 2*in_d)
+        for room in range(40):  # Never more than there is room for; value pictures come second.
+            places = self.call('z72_code_images_reserve',room)
+            self.assertEqual(places, 0 if room<in_d else max(in_d,min(2*in_d,room-3)))
+
+    def place_six_codes(self, room):
+        self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
+        self.call('test_call',4,1,0,0)
+        for i,feature in enumerate((13,15,22,23,0,27)): self.move(feature,5,0xffff,i)
+        self.init()
+        self.assertEqual(len(self.rows(5)),6)
+        self.call('z72_code_images_reserve',room)
+        return [n for n in range(15,30) if self.call('z72_code_known',5,n)]
+
+    def test_codes_take_a_place_when_first_shown(self):
+        self.assertEqual(self.place_six_codes(11),[15,16,17,18,19,20])  # d1 to d14 are Nikon's own
+        image = lambda n,changed: self.call('z72_code_image',5,n,changed)
+        self.assertEqual([image(18,1),image(15,0),image(18,0)],[0x15e4,0x15e5,0x15e6])
+        self.assertEqual([image(18,1),image(15,0),image(18,0)],[0x15e4,0x15e5,0x15e6])  # kept
+        self.assertEqual(image(15,1),0x15e7)       # the last one that leaves a place for the other four
+        self.assertEqual([image(16,0),image(16,1)],[0x15e8]*2)  # an old asterisk, never a missing number
+        self.assertEqual([image(17,1),image(19,0),image(20,1)],[0x15e9,0x15ea,0x15eb])
+        self.assertEqual([image(17,0),image(19,1),image(20,0)],[0x15e9,0x15ea,0x15eb])
+        self.assertEqual(image(21,0),0)
+
+    def test_every_code_is_shown_in_any_order(self):
+        rng = random.Random(3)
+        self.place_six_codes(79)
+        # The policy also counts features without a row in this fixture.
+        least = next(room for room in range(40) if self.call('z72_code_images_reserve',room))
+        self.assertIn(least,(6,7))
+        for room in (least,9,10,11,12,15,79):
+            for _ in range(6):
+                self.setUp()
+                known = self.place_six_codes(room)
+                self.assertEqual(len(known),6)
+                seen = {}
+                for _ in range(40):
+                    n,changed = rng.choice(known),rng.randrange(2)
+                    got = self.call('z72_code_image',5,n,changed)
+                    self.assertTrue(0x15e4<=got<0x15e4+min(room,16),(room,n,hex(got)))
+                    self.assertEqual(seen.setdefault(got,n),n)  # one number per place
+        self.setUp()
+        self.assertEqual(self.place_six_codes(least-1),[])  # upstream's menu instead
 
     def test_custom_groups_share_one_stock_list_and_keep_group_order(self):
         self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
