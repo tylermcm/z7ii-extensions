@@ -1,8 +1,8 @@
 # Silent shutter sound / 静音拍摄快门声音
 
-The Nikon Z 7II running C 1.70 can play a custom WAV through its speaker when silent photography is enabled in photo mode. Put one or more WAV files named `SHUTTER1.WAV` through `SHUTTER5.WAV` in the root of the card that loads the module. Fully power the camera off and on after adding or replacing a file. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Silent shutter sound** to select and preview a file.
+The Nikon Z 7II running C 1.70 can play a custom WAV through its speaker when silent photography is enabled in photo mode. Put one or more WAV files named `SHUTTER1.WAV` through `SHUTTER5.WAV` in the root of the card that loads the module. Fully power the camera off and on after adding or replacing a file. Open **Setup Menu → Silent shutter sound**, below **Beep options**, to select and preview a file.
 
-Nikon Z 7II C 1.70 在照片模式下开启静音拍摄后，可以通过机身扬声器播放自定义快门声。将一个或多个 WAV 文件放在加载模块的卡根目录，文件名为 `SHUTTER1.WAV` 至 `SHUTTER5.WAV`。添加或替换音效后，请完整关机再开机。在照片拍摄菜单底部的「静音拍摄」之后打开「静音拍摄快门声音」，选择文件并试听。
+Nikon Z 7II C 1.70 在照片模式下开启静音拍摄后，可以通过机身扬声器播放自定义快门声。将一个或多个 WAV 文件放在加载模块的卡根目录，文件名为 `SHUTTER1.WAV` 至 `SHUTTER5.WAV`。添加或替换音效后，请完整关机再开机。打开设定菜单中「蜂鸣音选项」下方的「静音拍摄快门声音」，选择文件并试听。
 
 | Setting / 设置 | Options / 选项 | Default / 默认 |
 | --- | --- | --- |

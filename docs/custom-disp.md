@@ -3,15 +3,15 @@
 v0.44.0 将拍摄信息拆分为基本与详细两组，已在 Z 7 II 实机验证。 v0.44.0 separates basic and detailed shooting info. Verified on a Z 7 II.
 
 
-In photo mode, use **Setup Menu → Custom monitor shooting display** for the rear LCD and **Setup Menu → Custom viewfinder shooting display** for the electronic viewfinder (EVF). Each has its own **Custom pages** switch, enabled pages, component choices and remembered selection. The monitor defaults to On and the viewfinder to Off. Select **Custom pages → Enable** in the viewfinder menu to use its presets. DISP skips disabled pages. Each output must keep at least one page enabled. The menus support English, Simplified Chinese and Traditional Chinese.
+In photo mode, use **Custom Settings Menu → d19 Custom monitor shooting display** for the rear LCD and **d20 Custom viewfinder shooting display** for the electronic viewfinder (EVF). Each has its own **Custom pages** switch, enabled pages, component choices and remembered selection. The monitor defaults to On and the viewfinder to Off. Select **Custom pages → Enable** in the viewfinder menu to use its presets. DISP skips disabled pages. Each output must keep at least one page enabled. The monitor list also holds [Exposure graph](histogram-horizon.md) and [Focal length display](focal-length.md). The menus support English, Simplified Chinese and Traditional Chinese.
 
-照片模式下，设定菜单中依次提供「自定义 LCD 拍摄显示」和「自定义 EVF 拍摄显示」。后屏和取景器分别保存总开关、页面开关、各页组件和当前页。后屏默认启用，取景器默认关闭。要使用取景器预设，请在取景器菜单启用「自定义页面」。DISP 跳过禁用页面，每个显示设备至少保留一页。菜单支持简体中文、繁体中文和英文。
+照片模式下，自定义设定菜单中依次提供「d19 自定义 LCD 拍摄显示」和「d20 自定义 EVF 拍摄显示」。后屏和取景器分别保存总开关、页面开关、各页组件和当前页。后屏默认启用，取景器默认关闭。要使用取景器预设，请在取景器菜单启用「自定义页面」。DISP 跳过禁用页面，每个显示设备至少保留一页。后屏列表末尾还有[曝光图表](histogram-horizon.md)和[焦距显示](focal-length.md)。菜单支持简体中文、繁体中文和英文。
 
 | Page / 页面 | Default components / 默认组件 |
 | --- | --- |
-| Display 1 / 显示 1 | Basic and detailed shooting info, grid follows d12 / 基本和详细拍摄信息、取景网格使用 D12 |
+| Display 1 / 显示 1 | Basic and detailed shooting info, grid follows d13 / 基本和详细拍摄信息、取景网格使用 D13 |
 | Display 2 / 显示 2 | Basic shooting info only / 仅基本拍摄信息 |
-| Display 3 / 显示 3 | Virtual horizon, grid follows d12 / 水平仪、取景网格使用 D12 |
+| Display 3 / 显示 3 | Virtual horizon, grid follows d13 / 水平仪、取景网格使用 D13 |
 | Display 4 / 显示 4 | Basic and detailed shooting info, histogram and photo highlights / 基本和详细拍摄信息、直方图、照片加亮 |
 | Information display / 参数信息页 | Rear monitor only, excluded by default / 仅后屏，默认不加入循环 |
 
@@ -23,9 +23,9 @@ Turning off **Custom pages** restores the native DISP cycle for that output. On 
 
 关闭「自定义页面」后，相应的显示设备恢复原厂 DISP 循环。后屏的「参数信息页」有独立开关，也可作为唯一启用的页面，内容和方向沿用原厂界面。
 
-Presets with the virtual horizon enabled use the style selected under **Setup Menu → Virtual horizon style**. [Virtual horizon style](virtual-horizon.md#english)
+Presets with the virtual horizon enabled use the style selected under **Custom Settings Menu → d14 Virtual horizon style**. [Virtual horizon style](virtual-horizon.md#english)
 
-启用「水平仪」的预设使用「设定菜单 → 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
+启用「水平仪」的预设使用「自定义设定菜单 → d14 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
 
 Use **Setup Menu → Battery percentage display** to control battery percentage for photo and movie live view. The global switch defaults to off and operates independently of the DISP presets. [Battery percentage display](battery-percent.md)
 
@@ -70,17 +70,17 @@ With **Virtual horizon** and **Detailed shooting info** enabled together, the wh
 
 同时开启「水平仪」和「详细拍摄信息」时，后屏及取景器的白平衡图标与其他拍摄信息同步刷新。
 
-Shooting mode stays in the basic group on both displays, even where it appears at the top left. The camera decides which icons apply to the current lens and shooting settings. Holding ISO can temporarily reveal the ISO setting. **Setup Menu → Focal length display** still controls whether the lens can report a visible focal length.
+Shooting mode stays in the basic group on both displays, even where it appears at the top left. The camera decides which icons apply to the current lens and shooting settings. Holding ISO can temporarily reveal the ISO setting. **Custom Settings Menu → d19 Custom monitor shooting display → Focal length display** still controls whether the lens can report a visible focal length.
 
-拍摄模式在后屏和取景器上都属于基本组，即使图标位于左上角。机身根据镜头和拍摄设置决定显示哪些图标。按住 ISO 按钮可临时显示 ISO 设定。焦距显示仍需开启「设定菜单 → 焦距显示」。
+拍摄模式在后屏和取景器上都属于基本组，即使图标位于左上角。机身根据镜头和拍摄设置决定显示哪些图标。按住 ISO 按钮可临时显示 ISO 设定。焦距显示仍需开启「自定义设定菜单 → d19 自定义 LCD 拍摄显示 → 焦距显示」。
 
 **Existing presets.** Display 1–4 use the saved Standard, Minimal, Composition and Exposure slots in that order. Any enabled shutter, aperture, ISO or shooting-mode switch enables the basic group. Any enabled release, focus, other information or focal-length switch enables the detailed group. Loading a preset leaves the saved file intact. Changing a group sets or clears all its former switches together.
 
 **旧预设。** 显示 1 至 4 依次沿用标准、极简、构图、曝光的保存位置。原快门速度、光圈、ISO 或拍摄模式任一项开启即启用基本组。原释放模式、对焦信息、其他信息或焦距显示任一项开启即启用详细组。读取时保留原文件，切换某组时会同时更改该组的所有原有开关。
 
-In **Framing grid**, choose Off, Follow d12, 2×2, 3×3, 4×4, or Golden ratio for each preset. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when d12 is off. A grid enabled in an older configuration becomes Follow d12. Highlight pattern and threshold come from Photo shooting highlights.
+In **Framing grid**, choose Off, Follow d13, 2×2, 3×3, 4×4, or Golden ratio for each preset. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when d13 is off. A grid enabled in an older configuration becomes Follow d13. d13 is Nikon’s d12 Framing grid display, which moves down one place below Pre-capture. Highlight pattern and threshold come from Photo shooting highlights.
 
-每套预设的「取景网格」都可选择关闭、使用 D12、2×2、3×3、4×4 或黄金分割，右栏显示当前选择。选定具体样式后，即使全局 d12 关闭，该预设也会显示网格。旧配置的网格开启对应「使用 D12」。照片加亮图案及阈值取自「照片拍摄加亮显示」。
+每套预设的「取景网格」都可选择关闭、使用 D13、2×2、3×3、4×4 或黄金分割，右栏显示当前选择。选定具体样式后，即使全局 d13 关闭，该预设也会显示网格。旧配置的网格开启对应「使用 D13」。d13 即原厂 d12「取景网格显示」，因上方新增「预拍摄」而顺延一位。照片加亮图案及阈值取自「照片拍摄加亮显示」。
 
 The AF frame layer, unidentified controls, and native warnings retain their original behavior.
 

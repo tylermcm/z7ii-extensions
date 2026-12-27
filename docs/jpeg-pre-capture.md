@@ -1,8 +1,8 @@
 # Pre-capture / 预拍摄
 
-In photo mode on the Nikon Z 7II C 1.70, scroll past **Silent photography** at the bottom of the Photo Shooting Menu and open **Pre-capture** to enable it and choose the duration, start control and file type. After you enable pre-capture and return to photo live view, the camera switches to silent photography and **Continuous H (extended)**. Turning it off restores the previous settings after the current burst and writes have finished.
+In photo mode on the Nikon Z 7II C 1.70, open **Custom Settings Menu → d3 Pre-capture** to enable it and choose the duration, start control and file type. After you enable pre-capture and return to photo live view, the camera switches to silent photography and **Continuous H (extended)**. Turning it off restores the previous settings after the current burst and writes have finished.
 
-在 Nikon Z 7II C 1.70 的照片模式下，在照片拍摄菜单底部的「静音拍摄」之后打开「预拍摄」并开启，选择时长、启动方式和文件类型。开启后回到照片取景时，相机会临时切换至静音拍摄和**高速连拍（延长，H+）**，关闭后会等本轮连拍和写卡结束，再恢复原来的设置。
+在 Nikon Z 7II C 1.70 的照片模式下，打开「自定义设定菜单 → d3 预拍摄」并开启，选择时长、启动方式和文件类型。开启后回到照片取景时，相机会临时切换至静音拍摄和**高速连拍（延长，H+）**，关闭后会等本轮连拍和写卡结束，再恢复原来的设置。
 
 | Setting / 设置                     | Options / 选项                                                        | Default / 默认            |
 | ---------------------------------- | --------------------------------------------------------------------- | ------------------------- |
@@ -11,9 +11,9 @@ In photo mode on the Nikon Z 7II C 1.70, scroll past **Silent photography** at t
 | Start pre-capture / 预拍摄启动方式 | Half-press, AF-ON, or either / 仅半按快门、仅 AF-ON、半按快门或 AF-ON | Either / 半按快门或 AF-ON |
 | Pre-capture type / 预拍摄类型     | RAW+JPEG, JPEG, RAW                                                  | JPEG                      |
 
-In the value column, `1s` corresponds to the `1.0 s` choice, and `RAW+J` means RAW+JPEG. For help, highlight **Pre-capture** in the Photo Shooting Menu and press `?`. [Menu help and values](menu-help.md#english)
+In the value column, `1s` corresponds to the `1.0 s` choice, and `RAW+J` means RAW+JPEG. For help, highlight **Pre-capture** in the Custom Settings Menu and press `?`. [Menu help and values](menu-help.md#english)
 
-右侧的 `1s` 对应选择页的 `1.0 s`，`RAW+J` 表示 RAW＋JPEG。在照片拍摄菜单选中「预拍摄」并按 `?` 可打开机内帮助。 [菜单帮助与数值显示](menu-help.md)
+右侧的 `1s` 对应选择页的 `1.0 s`，`RAW+J` 表示 RAW＋JPEG。在自定义设定菜单选中「预拍摄」并按 `?` 可打开机内帮助。 [菜单帮助与数值显示](menu-help.md)
 
 Hold the selected control to start H+. Fully pressing the shutter keeps the same burst running and marks the point for saving buffered frames. Release the shutter and let pending writes finish. The chosen pre-capture type applies to the entire session. The camera's card role controls placement, including backup or saving RAW and JPEG to separate cards.
 

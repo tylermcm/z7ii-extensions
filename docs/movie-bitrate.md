@@ -2,7 +2,7 @@
 
 ## 简体中文
 
-在 Nikon Z 7II 的「视频拍摄菜单」末尾选择「提升视频码率」。选 ON 并按 OK 后，下一次录制会使用提升档。菜单右侧显示当前档位，默认 OFF。
+在 Nikon Z 7II 的「视频拍摄菜单」中选择「提升视频码率」，位于「视频品质」之后。选 ON 并按 OK 后，下一次录制会使用提升档。菜单右侧显示当前档位，默认 OFF。
 
 下表为峰值／平均目标，单位 Mbps。目标码率用于编码器的码率控制，成片的平均码率会随画面变化。
 
@@ -37,7 +37,7 @@
 
 ## English
 
-Open **Movie Shooting Menu → Increase video bitrate** at the bottom of the menu. Choose **ON** and press **OK** to use the higher targets for the next recording. The current setting appears on the right and defaults to **OFF**.
+Open **Movie Shooting Menu → Increase video bitrate**, right after **Movie quality**. Choose **ON** and press **OK** to use the higher targets for the next recording. The current setting appears on the right and defaults to **OFF**.
 
 Rates below are peak / average targets in Mbps. The actual average varies with the footage.
 

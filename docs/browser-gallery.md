@@ -28,7 +28,7 @@
 
 ## 上传构图参考图
 
-点相册首页的「构图参考图」选择手机或电脑上的 JPG 或 PNG，也可以在相机照片详情选择「用作构图参考」。在预览框拖动图片或双指缩放，用滑块调整缩放和角度。选 1 至 6 号槽位并保存，已有图片会被替换。上传后可在相机的「照片拍摄菜单 → 构图辅助 → 参考图片」查看缩略图。 [构图辅助用法](composition-reference.md)
+点相册首页的「构图参考图」选择手机或电脑上的 JPG 或 PNG，也可以在相机照片详情选择「用作构图参考」。在预览框拖动图片或双指缩放，用滑块调整缩放和角度。选 1 至 6 号槽位并保存，已有图片会被替换。上传后可在相机的「自定义设定菜单 → d18 构图辅助 → 参考图片」查看缩略图。 [构图辅助用法](composition-reference.md)
 
 独立 SD 模块已在实机验证滚动浏览、预览、多选逐个下载，以及星级、保护状态和拍摄日期的组合筛选。用户已确认双卡组合测试版通过实机验证。
 
@@ -48,7 +48,7 @@ In multi-select mode, selected photos stay selected as you scroll. Choose **JPG 
 
 Original and ZIP downloads of at least 4 MiB can use a 4 MiB TCP send buffer when memory is available. The gallery defers the Wi-Fi idle timer while it is on. Choosing **Off** restores the camera's usual timer. You can also turn off the hotspot manually.
 
-Choose **构图参考图** on the gallery home page to edit and upload a JPG or PNG, or choose **用作构图参考** on a photo's detail page to use the camera preview. Drag or pinch in the preview, or use the zoom and rotation controls. Save to a slot from 1 to 6, then select its thumbnail under **Photo Shooting Menu → Composition reference → Reference image**. [Composition reference instructions](composition-reference.md#english)
+Choose **构图参考图** on the gallery home page to edit and upload a JPG or PNG, or choose **用作构图参考** on a photo's detail page to use the camera preview. Drag or pinch in the preview, or use the zoom and rotation controls. Save to a slot from 1 to 6, then select its thumbnail under **Custom Settings Menu → d18 Composition reference → Reference image**. [Composition reference instructions](composition-reference.md#english)
 
 Scrolling, previews, sequential batch downloads, and the combined rating, protection, and capture-date filters were tested on camera with the standalone SD module. The dual-card combined test build also passed user testing on camera.
 

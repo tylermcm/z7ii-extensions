@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-在照片拍摄菜单中打开「自动拍摄」（Z 8／Z 9 也把它放在照片拍摄菜单），位于本模块其他照片菜单项之后。开启后，相机在画面中出现符合条件的主体或运动时自动连拍，适合把相机架在三脚架上等待野生动物或运动主体。
+在照片拍摄菜单的「像素变化拍摄」之后打开「自动拍摄」，与 Z 8／Z 9 的位置相同。开启后，相机在画面中出现符合条件的主体或运动时自动连拍，适合把相机架在三脚架上等待野生动物或运动主体。
 
 | 设置         | 选项                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------ |
@@ -48,7 +48,7 @@
 
 ## English
 
-Open **Auto capture** in the Photo Shooting Menu (the Z 8 and Z 9 keep it in the same menu), after this module's other Photo Shooting Menu items. While it is on, the camera fires bursts by itself when a subject or movement meets the chosen criteria, for example with the camera on a tripod waiting for wildlife.
+Open **Auto capture** in the Photo Shooting Menu, right after **Pixel shift shooting** as on the Z 8 and Z 9. While it is on, the camera fires bursts by itself when a subject or movement meets the chosen criteria, for example with the camera on a tripod waiting for wildlife.
 
 | Setting             | Options                                                                          |
 | ------------------- | -------------------------------------------------------------------------------- |

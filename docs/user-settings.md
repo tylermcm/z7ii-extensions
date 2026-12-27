@@ -4,9 +4,10 @@
 
 | 菜单 | 随 U 档保存的设置 |
 | --- | --- |
-| 照片拍摄 | 预拍摄、像素变化拍摄、陷阱对焦、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、照片拍摄加亮显示、遮挡后找回主体、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、构图辅助、静音拍摄快门声音、星光视图、[自拍指示灯](self-timer-lamp.md) |
+| 照片拍摄 | 像素变化拍摄、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、星光视图、[自拍指示灯](self-timer-lamp.md) |
 | 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate |
-| 设定 | 双击 ISO 快捷切换 |
+| 自定义设定 | 陷阱对焦、遮挡后找回主体、预拍摄、照片拍摄加亮显示、构图辅助、双击 ISO 快捷切换 |
+| 设定 | 静音拍摄快门声音 |
 
 每个功能单独保存一份 CFG，位置是实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/U1/`、`EXTENSIONS/U2/` 或 `EXTENSIONS/U3/`。FAT32 卡使用 `Z72EXT/`。普通档和全局选项使用顶层设置目录。缺少 CFG 的 U 档沿用普通档的功能设置及 C1／C2 的尺寸和主体定义，当前 AF 区域由机身保存的设定决定。选好扩展 AF 区域后，通过「保存用户设定」把扩展选项和对应的机身 AF 设置一起保存到所选档位。
 
@@ -30,9 +31,10 @@ Starting with v0.35.0, **Setup Menu → Save user settings** also saves extensio
 
 | Menu | Settings that follow U modes |
 | --- | --- |
-| Photo Shooting | Pre-capture, pixel shift shooting, trap focus, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), photo highlight display, reacquire after occlusion, enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, composition reference, silent shutter sound, Starlight view, and [Self-timer lamp](self-timer-lamp.md#english) |
+| Photo Shooting | Pixel shift shooting, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, Starlight view, and [Self-timer lamp](self-timer-lamp.md#english) |
 | Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, and Open Gate under frame size |
-| Setup | Double-press ISO shortcut |
+| Custom Settings | Trap focus, reacquire after occlusion, pre-capture, photo highlight display, composition reference, and double-press ISO shortcut |
+| Setup | Silent shutter sound |
 
 Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `EXTENSIONS/U3/` on the card that loaded `Z72APP.BIN`. FAT32 cards use `Z72EXT/`. Regular modes and global options use the top-level settings folder. A U mode with a missing CFG inherits the regular-mode settings, including C1 and C2 dimensions and subject definitions. The camera's saved AF-area mode controls which area is selected when the extension record is missing. After choosing an extended AF area, use **Save user settings** to store it together with its corresponding camera AF settings.
 

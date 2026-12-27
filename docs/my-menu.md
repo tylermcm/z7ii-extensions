@@ -8,6 +8,8 @@ v0.41.0 支持在 Z 7 II 原厂「我的菜单」中收藏扩展项。从收藏�
 2. 选中要收藏的项目，按 OK 进入位置选择。用方向键调整位置，再按 OK 保存。退出位置选择会取消这次添加。
 3. 已收藏的项目可以在 **为项目排序** 中移动，或在 **删除项目** 中勾选删除。也可以在收藏列表中选中一项，按删除键并确认。
 
+自定义设定菜单中的扩展项，以及自定义 LCD 拍摄显示列表中的「曝光图表」和「焦距显示」，不能加入「我的菜单」。之前收藏的此类项目不再显示，下次更改收藏时会从列表中移除。[菜单位置与编号](native-menus.md)
+
 ## 收藏保存位置
 
 收藏和顺序保存在实际加载 `Z72APP.BIN` 的卡上。exFAT 使用 `EXTENSIONS/MYMENU.CFG`，FAT32 使用 `Z72EXT/MYMENU.CFG`。首次使用时，从机身现有的「我的菜单」读入初始列表。确认添加、排序或删除后才写卡，写入失败时保留上次保存的列表。
@@ -35,6 +37,8 @@ In v0.41.0, you can add extension entries to the Z 7 II’s Nikon **My Menu** an
 1. Open **My Menu → Add items**, pick the source menu, and select an extension such as **3D LUT** or **Film simulation** from the Photo Shooting Menu. If the tab shows **Recent Settings**, use **Choose tab** to switch to **My Menu**.
 2. Press OK, move the new item to the desired position, then press OK again to save it. Leaving the position picker cancels the addition.
 3. Use **Rank items** to reorder favorites. Use **Remove items** to delete one or more favorites, or press the delete button on a highlighted favorite and confirm.
+
+Extension rows in the Custom Settings Menu, and **Exposure graph** and **Focal length display** in the custom monitor display list, cannot be added to My Menu. Earlier favorites of these rows no longer appear and are removed from the list the next time you change your favorites. [Menu locations and codes](native-menus.md#english)
 
 The card that loaded `Z72APP.BIN` stores the favorites and their order in `EXTENSIONS/MYMENU.CFG` on exFAT or `Z72EXT/MYMENU.CFG` on FAT32. The first session starts with the camera’s existing favorites. A failed save keeps the previous list.
 

@@ -20,7 +20,7 @@ flowchart TD
 
 1. 使用三脚架和静止主体。若机身允许通过菜单控制防抖，模块会在拍摄组内临时打开已关闭的防抖，并在拍摄结束后恢复。
 2. 将照片影像区域设为 FX，NEF（RAW）尺寸设为 L。每组拍摄期间，模块会启用静音拍摄，并将 NEF 设为 14 位未压缩，拍摄结束后恢复原来的设置。
-3. 在照片拍摄菜单底部的「静音拍摄」之后打开「像素变化拍摄」，选择模式与张数，然后返回取景。全按一次快门后松开，等待相机完成整组拍摄、传感器回中和存卡。
+3. 在照片拍摄菜单中打开「像素变化拍摄」，位于「焦距变化拍摄」之后，选择模式与张数，然后返回取景。全按一次快门后松开，等待相机完成整组拍摄、传感器回中和存卡。
 
 单卡记录时，每帧保存一张 NEF。自 v0.37.0 起，双卡可分存 NEF 和 JPEG。将图像品质设为 **RAW＋JPEG**，在「副插槽功能」选择 **RAW 主卡、JPEG 副卡**。以 CFexpress Type B 为主插槽时，NEF 存入 CFexpress，JPEG 存入 SD。两张卡都写完后才拍下一帧。
 
@@ -88,7 +88,7 @@ Pixel shift shooting on the Nikon Z 7II C 1.70 moves the sensor between exposure
 
 1. Use a tripod and a static subject. On bodies with menu-controlled vibration reduction, the module temporarily enables it for the series if it was off and restores it afterward.
 2. Select FX image area and L NEF (RAW) size. The module enables silent photography and records uncompressed 14-bit NEFs during each series. It restores your settings after capture.
-3. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Pixel shift shooting**, then choose the mode and shot count. Return to live view, press the shutter-release button fully once, and release it. Wait for the camera to finish the series, recenter the sensor and write the files.
+3. In the Photo Shooting Menu, open **Pixel shift shooting**, right after **Focus shift shooting**, then choose the mode and shot count. Return to live view, press the shutter-release button fully once, and release it. Wait for the camera to finish the series, recenter the sensor and write the files.
 
 Single-card recording saves one NEF per exposure. Starting with v0.37.0, you can split NEF and JPEG across two cards. Set image quality to **RAW+JPEG** and select **RAW primary – JPEG secondary** for **Secondary slot function**. With CFexpress Type B set as the primary slot, NEFs go to CFexpress and JPEGs go to SD. The next exposure starts after both cards finish writing.
 
