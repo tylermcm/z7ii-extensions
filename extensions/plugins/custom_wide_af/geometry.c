@@ -332,6 +332,8 @@ done:
     return result;
 }
 
+/* Only a memory read: the display task asks for it with every box. */
+u32 wide_af_area(void) { return Z72_DISPLAY_BYTE(WIDE_GEOMETRY_MODE); }
 z72_u32 wide_geometry_small_cropped(void) { return wide_geometry_small; }
 
 z72_u32 wide_geometry_set(z72_u32 width_steps,z72_u32 height_steps,z72_u32 crop)

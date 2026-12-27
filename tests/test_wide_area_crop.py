@@ -19,7 +19,7 @@ LIVE, CACHE, PROFILE, MODE, LOCK = 0xb23cd674, 0xb23cce18, 0xb1866d57, 0xb1866d5
 MOVIE, BOXES, REQUEST = 0xb25519b8, 0xb1fa3bc0, 0xb1fa3dc8
 AREA, WIDE_SUBJECT, FOCUS = 0x56c, 0x58a, 0x56b
 WIDTH, HEIGHT, PROFILES, MODES = 8256, 5504, 9, 12
-VIEW = (0, 0, 1024, 682)
+VIEWS = {1: (0, 0, 1024, 682), 4: (0, 43, 1024, 725)}  # rear screen, viewfinder
 OFF, X14, X20 = 0, 1, 2
 PART = {OFF: 1, X14: 5 / 7, X20: 1 / 2}
 ZOOM = {OFF: 1, X14: 8256 / 5888, X20: 2}
@@ -27,8 +27,8 @@ ZOOM = {OFF: 1, X14: 8256 / 5888, X20: 2}
 UNITS = {
     'geometry': '#include "../plugins/custom_wide_af/geometry.c"\n',
     'display': '''#include "../plugins/custom_wide_af/display.c"
-u32 test_draw(u32 count) { return wide_display_draw(WIDE_DISPLAY_RENDERER,(const struct z72_af_display_rect *)0xb1fa3bc0u,
-    (unsigned char *)WIDE_DISPLAY_REQUEST,count,1); }
+u32 test_draw(u32 count,u32 display) { return wide_display_draw(WIDE_DISPLAY_RENDERER,(const struct z72_af_display_rect *)0xb1fa3bc0u,
+    (unsigned char *)WIDE_DISPLAY_REQUEST,count,display); }
 void test_large_bitmaps(void) { bitmap_hook=Z72_INLINE_READY; }
 ''',
     'presets': '''#include "../plugins/custom_wide_af/presets.c"
@@ -108,7 +108,7 @@ class Camera(arm_build.Program):
         self.uc.mem_write(FRAME, struct.pack('<2H', WIDTH, HEIGHT))
         for address, value in ((0x103a573c, FRAME), (0x10354834, LIVE), (0x10353eec, CACHE), (LOCK, 1)):
             self.poke(address, value)
-        self.bank, self.profile = bank, profile
+        self.bank, self.profile, self.display = bank, profile, 1
         self.uc.mem_write(PROFILE, bytes([profile]))
         self.load()
 
@@ -135,6 +135,13 @@ class Camera(arm_build.Program):
         self.drawn = [struct.unpack('<4h', self.uc.mem_read(r[1] + 12 * i, 8)) for i in range(r[3])]
         return count and 1
 
+    @property
+    def view(self): return VIEWS[self.display]
+
+    def in_use(self):
+        """The area that AF uses: manual focus works with the single point, whatever is stored."""
+        return self.props[AREA] if self.props[FOCUS] in (1, 2) else 1
+
     def tele(self, factor, zoomed=True):
         self.set('factor', factor)
         self.set('zoomed', int(zoomed and factor != OFF))
@@ -144,27 +151,29 @@ class Camera(arm_build.Program):
 
     def place(self, column, line, mode=None):
         """The native rectangle at a position of the area: sensor pixels, from the live table."""
-        r = self.live()[(self.props[AREA] if mode is None else mode) * PROFILES + self.profile]
+        r = self.live()[(self.in_use() if mode is None else mode) * PROFILES + self.profile]
         x, y = r[0] + min(column, r[10] - 1) * r[8], r[1] + min(line, r[11] - 1) * r[9]
         return x, y, x + r[4], y + r[5]
 
     def box(self, column, line, kind=1, subject=None):
         """What the camera hands to the box renderer: the stock size, around the same center."""
         x0, y0, x1, y1 = self.place(column, line)
-        stock = self.stock[self.bank][self.props[AREA] * PROFILES + self.profile]
-        k = VIEW[2] / WIDTH
+        stock = self.stock[self.bank][self.in_use() * PROFILES + self.profile]
+        view, k = self.view, self.view[2] / WIDTH
         w, h = round(stock[4] * k), round(stock[5] * k)
-        rects = [(round((x0 + x1) * k / 2 - w / 2), round((y0 + y1) * k / 2 - h / 2), w, h)] + ([subject] if subject else [])
+        rects = [(round((x0 + x1) * k / 2 - w / 2), round((y0 + y1) * k / 2 - h / 2) + view[1], w, h)] + ([subject] if subject else [])
         self.uc.mem_write(BOXES, b''.join(struct.pack('<4hI', *r, 7) for r in rects))
-        self.uc.mem_write(REQUEST, bytes([kind, 0]) + struct.pack('<8h', *VIEW, *VIEW))
-        self.call('test_draw', len(rects))
+        self.uc.mem_write(REQUEST, bytes([kind, 0]) + struct.pack('<8h', *view, *view))
+        self.uc.mem_write(MODE, bytes([self.in_use()]))
+        self.call('test_draw', len(rects), self.display)
         return self.drawn
 
     def seen(self, rect, factor):
         """A sensor rectangle on the enlarged screen, cut at its edges."""
-        k, r = VIEW[2] / WIDTH, ZOOM[factor]
-        x = [min(max((v * k - VIEW[2] / 2) * r + VIEW[2] / 2, 0), VIEW[2]) for v in rect[::2]]
-        y = [min(max((v * k - VIEW[3] / 2) * r + VIEW[3] / 2, 0), VIEW[3]) for v in rect[1::2]]
+        left, top, right, bottom = self.view
+        k, r, high = right / WIDTH, ZOOM[factor], bottom - top
+        x = [min(max((v * k - right / 2) * r + right / 2, left), right) for v in rect[::2]]
+        y = [min(max((v * k - high / 2) * r + high / 2, 0), high) + top for v in rect[1::2]]
         return x[0], y[0], x[1] - x[0], y[1] - y[0]
 
 
@@ -181,7 +190,7 @@ class WideAreaCrop(unittest.TestCase):
             return 0
         x, y, w, h = drawn
         # The camera pads the bitmap of a frame to 16 pixels. At the right edge the frame moves in by that much.
-        side = 20 if want[0] + want[2] > VIEW[2] - 18 else slack
+        side = 20 if want[0] + want[2] > cam.view[2] - 18 else slack
         for got, expected, allowed in ((x, want[0], side), (y, want[1], slack), (x + w, want[0] + want[2], side),
                                        (y + h, want[1] + want[3], slack)):
             self.assertLessEqual(abs(got - expected), allowed, (factor, drawn, want))
@@ -215,18 +224,18 @@ class WideAreaCrop(unittest.TestCase):
 
     def test_the_box_marks_the_real_focus_area(self):
         checked = 0
-        for kind, areas in ((1, (4, 3)), (3, (3,))):
-            for area in areas:
-                for factor in (OFF, X14, X20):
-                    cam = Camera()
-                    cam.props[AREA] = area
-                    cam.call('test_large_bitmaps')
-                    cam.tele(factor)
-                    r = cam.area()
-                    for column in range(r[10]):
-                        for line in range(r[11]):
-                            checked += self.assertSeen(cam, factor, cam.box(column, line, kind)[0], cam.place(column, line))
-        self.assertGreater(checked, 300)
+        for kind, area, display in ((1, 4, 1), (1, 4, 4), (1, 3, 1), (3, 3, 4)):
+            for factor in (OFF, X14, X20):
+                cam = Camera()
+                cam.display = display
+                cam.props[AREA] = area
+                cam.call('test_large_bitmaps')
+                cam.tele(factor)
+                r = cam.area()
+                for column in range(r[10]):
+                    for line in range(r[11]):
+                        checked += self.assertSeen(cam, factor, cam.box(column, line, kind)[0], cam.place(column, line))
+        self.assertGreater(checked, 500)
 
     def test_same_size_on_the_screen_with_every_factor(self):
         for area in (3, 4):
@@ -262,6 +271,11 @@ class WideAreaCrop(unittest.TestCase):
                         for column in (0, r[10] // 2, r[10] - 1):
                             for line in (0, r[11] // 2, r[11] - 1):
                                 checked += self.assertSeen(cam, factor, cam.box(column, line)[0], cam.place(column, line), 10)
+                        cam.set('zoomed', 0)  # not enlarged yet
+                        x, y, w_now, h_now = cam.box(r[10] // 2, r[11] // 2)[0]
+                        self.assertSeen(cam, OFF, (x, y, w_now, h_now), cam.place(r[10] // 2, r[11] // 2), 10)
+                        if w > 20 or h > 20:
+                            self.assertTrue(x >= 2 and y >= 2 and x + (w_now + 15 & ~15) <= 1022 and x % 2 == w_now % 2 == h_now % 2 == 0)
                     cam.tele(OFF)
                     self.assertEqual(cam.area(), plain)
                     self.assertEqual(cam.call('test_leave'), 1)
@@ -397,8 +411,20 @@ class WideAreaCrop(unittest.TestCase):
             for kind in (1, 3):
                 x, y, w, h = cam.box(6, 5, kind)[0]
                 stock = cam.stock[0][area * PROFILES]
-                self.assertAlmostEqual(w, stock[4] * VIEW[2] / WIDTH * 2, delta=4)
-                self.assertAlmostEqual(h, stock[5] * VIEW[2] / WIDTH * 2, delta=4)
+                self.assertAlmostEqual(w, stock[4] * 1024 / WIDTH * 2, delta=4)
+                self.assertAlmostEqual(h, stock[5] * 1024 / WIDTH * 2, delta=4)
+
+    def test_manual_focus_keeps_the_box_of_the_single_point(self):
+        for stored in (3, 4):
+            for display in (1, 4):
+                cam = Camera()
+                cam.display = display
+                cam.call('test_large_bitmaps')
+                cam.tele(X20)
+                cam.props.update({AREA: stored, FOCUS: 0})
+                point = cam.place(7, 5)
+                self.assertEqual(point[2] - point[0], cam.stock[0][PROFILES][4])
+                self.assertEqual(self.assertSeen(cam, X20, cam.box(7, 5)[0], point), 1)
 
 
 if __name__ == '__main__':

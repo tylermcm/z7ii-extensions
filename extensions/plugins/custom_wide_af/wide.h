@@ -33,7 +33,7 @@ void wide_display_install(void);
 void wide_display_update(void);
 extern const struct z72_diagnostics_source wide_display_diagnostics;
 u32 wide_af_live_scale(void);
-u32 wide_af_area(void);
+u32 wide_af_area(void); /* The area that AF uses now: 3 small, 4 large, 1 in manual focus. */
 u32 wide_size(unsigned index);
 u32 wide_subject(unsigned index);
 int wide_save_preset(unsigned index,u32 size,u32 subject);
