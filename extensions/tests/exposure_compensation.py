@@ -120,6 +120,7 @@ def replay(firmware):
         call(symbol('ev_restore'))
         flags = max(0, saved)
         assert all(call(symbol('disp_exposure_enabled'), m) == (flags >> m) & 1 for m in (0, 1))
+    call(symbol('z72_placement_init'))
     assert call(symbol('z72_movie_menu_prepare'), first)
     assert call(symbol('z72_photo_menu_prepare'), symbol('z72_setup_menu_open'), first)
     call(symbol('z72_setup_menu_publish_choice'), read(first), read(first+4))

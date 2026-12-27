@@ -88,6 +88,8 @@ int pre_capture_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORD
 }
 
 static u32 status(void) { return pre_capture_switch_on() ? 0xd2u : 0xd1u; }
+static u32 changed(void)
+{ return pre_capture_switch_on() || __atomic_load_n(&options,__ATOMIC_ACQUIRE)!=PRE_DEFAULT_OPTIONS; }
 
 static void text_status(u32 row,u32 slot,u32 image,const char *text)
 {
@@ -304,5 +306,5 @@ static const unsigned short *label(u32 language,u32 index)
 
 const struct z72_feature_setup z72_pre_capture_menu={
     .group=Z72_PHOTO_GROUP,.label_count=LABEL_COUNT+1,.label=label,.open=open,.value=status,.bind_page=bind_page,
-    .help=LABEL_COUNT
+    .help=LABEL_COUNT,.changed=changed
 };
