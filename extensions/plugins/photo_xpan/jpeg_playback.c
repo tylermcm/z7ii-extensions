@@ -6,6 +6,8 @@ typedef z72_u32 u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
+#include "playback_zoom_log.h"
+
 enum {
     JPEG_DCF_TYPE=0, NEF_DCF_TYPE=1, DCF_TYPE_MASK=15,
     /* Stream 1 is the photo itself: the JPEG, or in a NEF the RAW picture with its
@@ -14,6 +16,7 @@ enum {
     IMAGE_SIZE=0x398, PREVIEW_SIZE=0x39c,
     DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8, READ_TRIES=3
 };
+_Static_assert(ZOOM_LOG_RECORDS==DECODE_RECORDS && ZOOM_LOG_RECORD_WORDS==DECODE_WORDS,"The log keeps all records");
 
 static u32 installing,ready;
 static enum z72_inline_result size_hook,decode_hook;
@@ -33,6 +36,20 @@ static int ram(const void *p,u32 bytes)
 {
     const u32 address=(u32)p;
     return address>=0xb0000000u && address<=0xc0000000u-bytes && !(address&3u);
+}
+
+/* Before native code has filled a structure, or for the log, a pointer in it can
+ * be anything. Look at the memory only if the page table maps it. */
+static int readable(const void *p,u32 bytes)
+{
+    if (!ram(p,bytes)) return 0;
+    const u32 address=(u32)p;
+    if (address>=0xb1800000u && address<=0xb5f00000u-bytes) return 1;
+    for (u32 page=address>>20;page<=(address+bytes-1u)>>20;++page) {
+        const u32 entry=*(const volatile u32 *)(0xb2b74000u+4u*page)^(page<<20);
+        if (entry!=0x14422u && entry!=0x14426u) return 0;
+    }
+    return 1;
 }
 
 static const struct z72_crop_source *whole_photo(u32 width,u32 height)
@@ -73,7 +90,7 @@ static int cropped_full_size(const u16 image[2])
  * the picture in the wrong place. Read from the card, the size is the real one. So the
  * metadata hook of Open Gate has a photo noted here read again. A log showed that it
  * does not help to write the size into the metadata: the camera restores the old one. */
-static struct { u32 file,crop,tries; } known_crops[KNOWN_CROPS];
+static struct { u32 file,crop,tries,reads; } known_crops[KNOWN_CROPS];
 static u32 known_busy,known_next;
 
 static u32 known_slot(u32 file)
@@ -95,7 +112,7 @@ static void note_crop(u32 file,u32 crop)
     }
     __atomic_store_n(&known_crops[slot].file,0,__ATOMIC_SEQ_CST);
     known_crops[slot].crop=crop;
-    known_crops[slot].tries=0;
+    known_crops[slot].tries=known_crops[slot].reads=0;
     if (crop) __atomic_store_n(&known_crops[slot].file,file,__ATOMIC_RELEASE);
     __atomic_store_n(&known_busy,0,__ATOMIC_RELEASE);
 }
@@ -110,54 +127,135 @@ int z72_xpan_stale_metadata(u32 file,const u32 *info)
     const u16 full[2]={(u16)known_crops[slot].crop,(u16)(known_crops[slot].crop>>16)};
     /* No size: the camera could not read the file the last time. */
     const int stale=!size || whole_of(size&0xffffu,size>>16,full);
+    zoom_log_metadata_start(file,info,stale);
     if (!stale) known_crops[slot].tries=0;
     if (!stale || known_crops[slot].tries>=READ_TRIES) return 0;
     ++known_crops[slot].tries;
+    ++known_crops[slot].reads;
     return 1;
 }
 
-static u8 *playback_photo_size(const u8 *file)
+static void log_known_crops(struct z72_diagnostic_log *log)
 {
-    if (!__atomic_load_n(&ready,__ATOMIC_ACQUIRE) || !ram(file,0x28) || file[0x24]) return 0;
+    for (u32 i=0;i<KNOWN_CROPS;++i)
+        if (known_crops[i].file) zoom_log_line(log,"known",&known_crops[i].file,sizeof(*known_crops)/4);
+}
+
+static u32 refused(const u8 *file)
+{
+    if (!__atomic_load_n(&ready,__ATOMIC_ACQUIRE)) return ZOOM_LOG_NOT_READY;
+    if (!ram(file,0x28)) return ZOOM_LOG_FILE_POINTER;
+    if (file[0x24]) return ZOOM_LOG_FLAG;
     const u32 id=*(const u32 *)file;
-    if (!id || (id&DCF_TYPE_MASK)>NEF_DCF_TYPE || file[4]>2u) return 0;
+    if (!id || (id&DCF_TYPE_MASK)>NEF_DCF_TYPE || file[4]>2u) return ZOOM_LOG_FILE_TYPE;
+    return ZOOM_LOG_CHECKED;
+}
+
+static u8 *playback_photo_size(const u8 *file,struct zoom_log_call *call)
+{
+    const u32 reason=refused(file);
+    zoom_log_why(call,reason);
+    if (reason) return 0;
     u8 *size=*(u8 *const *)(file+0xc);
-    if (!ram(size,PREVIEW_SIZE+4)) return 0;
+    if (!ram(size,PREVIEW_SIZE+4)) {
+        zoom_log_why(call,ZOOM_LOG_SIZE_POINTER);
+        return 0;
+    }
     if (file[4]!=JPEG_DCF_TYPE || cropped_full_size((const u16 *)(size+IMAGE_SIZE))) return size;
+    zoom_log_why(call,ZOOM_LOG_WHOLE_JPEG);
     return 0;
 }
 
 static u32 full_stream(const u8 *file) { return file[4]==NEF_DCF_TYPE ? NEF_FULL_JPEG : MAIN_PICTURE; }
 
-static int query_size(const u8 *file,u32 stream,u16 size[2])
+static int query_size(const u8 *file,u32 stream,struct zoom_log_call *call,u16 size[2])
 {
     u32 (*query)(u32,u32,u32,u16 *)=(void *)0x1055dd59u;
-    return !query(stream,file[4],*(const u32 *)file,size);
+    const u32 index=stream==SMALL_PREVIEW ? 1u : stream==LARGE_PREVIEW ? 2u : 0;
+    const u32 error=query(stream,file[4],*(const u32 *)file,size);
+    call->asked|=1u<<index;
+    call->answers[index]=error ? error : size[0]|((u32)size[1]<<16);
+    if (!error) return 1;
+    call->failed|=1u<<index;
+    zoom_log_why(call,ZOOM_LOG_QUERY_FAILED);
+    return 0;
 }
 
-static int preview_size(const u8 *file,u32 stream,u16 size[2])
+static int preview_size(const u8 *file,u32 stream,struct zoom_log_call *call,u16 size[2])
 {
-    if (!query_size(file,stream,size)) return 0;
+    if (!query_size(file,stream,call,size)) return 0;
     if (stream==full_stream(file)) return cropped_full_size(size);
     return size[0] && size[1] &&
         size[0]<=(stream==SMALL_PREVIEW ? 640u : 1920u) &&
         size[1]<=(stream==SMALL_PREVIEW ? 480u : 1080u);
 }
 
-static u32 playback_size(u8 *file,u32 b,u32 c,u32 d)
+static const u8 *log_sizes(const u8 *file,u32 sizes[2])
 {
-    const u32 result=native_size(file,b,c,d);
-    u8 *size=playback_photo_size(file);
-    if (!size) return result;
+    const u8 *size=ram(file,0x28) ? *(const u8 *const *)(file+0xc) : 0;
+    _Static_assert(PREVIEW_SIZE==IMAGE_SIZE+4,"The size of the preview follows");
+    if (!readable(size,PREVIEW_SIZE+4)) return 0;
+    zoom_log_copy(sizes,(const u32 *)(size+IMAGE_SIZE),2);
+    return size;
+}
+
+static void log_start(struct zoom_log_call *call,enum zoom_log_hook hook,const u8 *file,u32 caller)
+{
+    zoom_log_copy((u32 *)call,0,sizeof(*call)/4);
+    call->hook=hook;
+    call->caller=caller;
+    call->file=(u32)file;
+    log_sizes(file,call->sizes[0]);
+}
+
+/* Lists where the size structure still describes a whole photo, as two halves of
+ * a word or as two words. */
+static void find_whole(const u32 *size,u32 whole[ZOOM_LOG_WHOLE])
+{
+    enum { WORDS=(PREVIEW_SIZE+4)/4 };
+    for (u32 i=0,used=0;i<WORDS && used<ZOOM_LOG_WHOLE;++i) {
+        if (whole_photo(size[i]&0xffffu,size[i]>>16)) whole[used++]=(1u<<24)|(4*i);
+        else if (i+1<WORDS && whole_photo(size[i],size[i+1])) whole[used++]=(2u<<24)|(4*i);
+    }
+}
+
+static void log_end(const u8 *file,const u32 *records,struct zoom_log_call *call)
+{
+    u32 whole[ZOOM_LOG_WHOLE];
+    zoom_log_copy(whole,0,ZOOM_LOG_WHOLE);
+    const u8 *size=log_sizes(file,call->sizes[2]);
+    if (size) find_whole((const u32 *)size,whole);
+    zoom_log_add(call,whole,ram(file,0x28) ? (const u32 *)file : 0,records);
+}
+
+__attribute__((noinline)) static void correct_size(u8 *file,struct zoom_log_call *call)
+{
+    u8 *size=playback_photo_size(file,call);
+    if (!size) return;
     const u32 request=*(const u16 *)(file+6);
-    if (request>2 || (!request && file[4]==JPEG_DCF_TYPE)) return result;
+    if (request>2 || (!request && file[4]==JPEG_DCF_TYPE)) {
+        zoom_log_why(call,ZOOM_LOG_REQUEST);
+        return;
+    }
     /* Playback ordinarily infers previews from a fixed aspect table. */
     u16 actual[2]={0};
-    if (preview_size(file,request ? request+3u : full_stream(file),actual)) {
+    if (preview_size(file,request ? request+3u : full_stream(file),call,actual)) {
         u16 *expected=(u16 *)(size+(request ? PREVIEW_SIZE : IMAGE_SIZE));
+        if (expected[0]!=actual[0] || expected[1]!=actual[1])
+            call->corrected|=request ? ZOOM_LOG_PREVIEW : ZOOM_LOG_PHOTO;
         expected[0]=actual[0];
         expected[1]=actual[1];
     }
+}
+
+static u32 playback_size(u8 *file,u32 b,u32 c,u32 d)
+{
+    struct zoom_log_call call;
+    log_start(&call,ZOOM_LOG_SIZE,file,(u32)__builtin_return_address(0));
+    const u32 result=call.result=native_size(file,b,c,d);
+    log_sizes(file,call.sizes[1]);
+    correct_size(file,&call);
+    log_end(file,0,&call);
     return result;
 }
 
@@ -165,45 +263,62 @@ static u32 playback_size(u8 *file,u32 b,u32 c,u32 d)
  * Zooming in shows that JPEG. With the size of the whole photo, old memory shows
  * around the crop, on the whole screen or in the overview map. JPEG files have
  * the right size already.
+ * The records get their real sizes later: the log needs them as they are.
  * Not inlined, to leave more of the stack to native code. */
-__attribute__((noinline)) static void correct_decode(const u8 *file)
+__attribute__((noinline)) static void correct_decode(const u8 *file,u16 *image,u32 (*records)[DECODE_WORDS],
+                                                      struct zoom_log_call *call)
 {
-    u8 *size=playback_photo_size(file);
-    if (!size) return;
-    u32 (*records)[DECODE_WORDS]=*(u32 (*const *)[DECODE_WORDS])(file+0x1c);
-    if (!ram(records,DECODE_RECORDS*sizeof(*records))) return;
-    u16 *image=(u16 *)(size+IMAGE_SIZE);
     const int nef=file[4]==NEF_DCF_TYPE;
     int whole=nef && whole_photo(image[0],image[1]);
     for (u32 i=0;nef && i<DECODE_RECORDS;++i)
         whole|=(u8)records[i][0]==NEF_FULL_JPEG && whole_photo(records[i][2],records[i][3]);
     u16 full[2]={0};
-    if (whole && query_size(file,NEF_FULL_JPEG,full)) {
+    if (whole && query_size(file,NEF_FULL_JPEG,call,full)) {
         const int cropped=cropped_full_size(full);
         note_crop(*(const u32 *)file,cropped ? full[0]|((u32)full[1]<<16) : 0);
-        if (cropped && whole_of(image[0],image[1],full)) {
+        if (!cropped) zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
+        else if (whole_of(image[0],image[1],full)) {
             image[0]=full[0];
             image[1]=full[1];
+            call->corrected|=ZOOM_LOG_PHOTO;
         }
     }
     for (u32 i=0;i<DECODE_RECORDS;++i) {
         const u32 stream=(u8)records[i][0];
         u16 actual[2]={full[0],full[1]};
-        int real;
+        int real=0;
         if (records[i][1]==1 && (stream==SMALL_PREVIEW || stream==LARGE_PREVIEW ||
-            (stream==MAIN_PICTURE && !nef && file[4]!=JPEG_DCF_TYPE)))
-            real=preview_size(file,stream,actual);
-        else real=stream==NEF_FULL_JPEG && whole_of(records[i][2],records[i][3],full);
+            (stream==MAIN_PICTURE && !nef && file[4]!=JPEG_DCF_TYPE))) {
+            real=preview_size(file,stream,call,actual);
+        } else if (whole_of(records[i][2],records[i][3],full)) {
+            real=stream==NEF_FULL_JPEG;
+            if (!real) zoom_log_why(call,ZOOM_LOG_OTHER_STREAM);
+        }
         if (!real) continue;
-        records[i][2]=actual[0];
-        records[i][3]=actual[1];
+        call->real[i]=actual[0]|((u32)actual[1]<<16);
+        if (records[i][2]!=actual[0] || records[i][3]!=actual[1]) call->corrected|=ZOOM_LOG_RECORD<<i;
     }
 }
 
 static u32 playback_decode(u8 *file,u32 b,u32 c,u32 d)
 {
-    const u32 result=native_decode(file,b,c,d);
-    correct_decode(file);
+    struct zoom_log_call call;
+    log_start(&call,ZOOM_LOG_DECODE,file,(u32)__builtin_return_address(0));
+    const u32 result=call.result=native_decode(file,b,c,d);
+    log_sizes(file,call.sizes[1]);
+    u8 *size=playback_photo_size(file,&call);
+    u32 (*records)[DECODE_WORDS]=ram(file,0x28) ? *(u32 (**)[DECODE_WORDS])(file+0x1c) : 0;
+    if (size && !ram(records,DECODE_RECORDS*sizeof(*records))) {
+        zoom_log_why(&call,ZOOM_LOG_RECORD_POINTER);
+        size=0;
+    }
+    if (size) correct_decode(file,(u16 *)(size+IMAGE_SIZE),records,&call);
+    log_end(file,readable(records,DECODE_RECORDS*sizeof(*records)) ? &records[0][0] : 0,&call);
+    for (u32 i=0;i<DECODE_RECORDS;++i) {
+        if (!call.real[i]) continue;
+        records[i][2]=call.real[i]&0xffffu;
+        records[i][3]=call.real[i]>>16;
+    }
     return result;
 }
 
@@ -222,7 +337,10 @@ int z72_xpan_jpeg_playback_ready(void)
     if (size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_BUSY)
         decode_hook=z72_inline_entry_install(&decode_site,(u32)playback_decode);
     const int installed=size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_READY;
-    if (installed) __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
+    if (installed) {
+        __atomic_store_n(&zoom_log_ready_ms,zoom_log_clock(),__ATOMIC_RELAXED);
+        __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
+    }
     __atomic_store_n(&installing,0,__ATOMIC_RELEASE);
     return installed;
 }

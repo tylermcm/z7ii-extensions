@@ -24,6 +24,10 @@ z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */
 int z72_xpan_jpeg_playback_ready(void);
 /* Playback task: does the camera's metadata of a cropped NEF have the size of the whole photo? */
 int z72_xpan_stale_metadata(z72_u32 file,const z72_u32 *info);
+extern __attribute__((visibility("hidden"))) const struct z72_diagnostics_source z72_xpan_playback_diagnostics;
+/* For Export log: the camera asked whether it has the metadata of a file in memory. */
+void z72_xpan_log_metadata(z72_u32 caller,z72_u32 file,z72_u32 cached,z72_u32 size);
+z72_u32 z72_open_gate_playback_state(z72_u32 *retries); /* For Export log. */
 int z72_xpan_nef_xmp_ready(void);
 void z72_xpan_nef_xmp_peer(z72_u32 event,z72_u32 packet);
 

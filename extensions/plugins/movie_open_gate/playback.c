@@ -60,15 +60,19 @@ __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
     const int preview=caller==0x1066e2fbu || caller==0x1066dcf1u || caller==0x1055f1a3u,photo=photo_caller(caller);
-    if (cached!=1u || !playback_ready() || (!preview && !photo)) return cached;
-    const u32 info=CALL(0x105294b1u,u32,u32)(entry);
+    if (cached!=1u || !playback_ready() || (!preview && !photo)) {
+        z72_xpan_log_metadata(caller,file,cached,0);
+        return cached;
+    }
+    const u32 info=CALL(0x105294b1u,u32,u32)(entry),size=WORD(info+0xcu);
+    z72_xpan_log_metadata(caller,file,cached,size);
     if (photo && z72_xpan_stale_metadata(file,(const u32 *)info)) {
         /* As Pre-Capture does: invalidate it with the native function. The caller then
          * reads it from the card, as after a restart. */
         CALL(0x10567fffu,void,u32)(entry);
         return 0;
     }
-    if (!preview || BYTE(info+0x16u)!=0x80u || WORD(info+0xcu)) return cached;
+    if (!preview || BYTE(info+0x16u)!=0x80u || size) return cached;
     const u32 type=CALL(0x1055df29u,u32,u32)(file);
     if ((type!=4u && type!=5u) || !retry_cached_file(file)) return cached;
     /* The caller reloads the metadata through its original file-task path. */
@@ -319,16 +323,40 @@ static const struct {
     {{0x10535578u,0xfd76f018u,0xd1e22800u,0x100ffea0u},(u32)metadata_copy,0},
 };
 
+/* For Export log: 1 when ready, else the hook that failed, from 0x100, and its result. */
+static u32 playback_hook_state,playback_hook_retries;
+u32 z72_open_gate_playback_state(u32 *retries)
+{
+    *retries=playback_hook_retries;
+    return playback_hook_state;
+}
+
+/* The other core can be too busy to stop for the change. Playback of cropped photos
+ * needs these hooks too, so do not give up at once. */
+static enum z72_inline_result install_hook(unsigned i)
+{
+    enum { TRIES=8 };
+    enum z72_inline_result result=Z72_INLINE_BUSY;
+    for (u32 tries=0;result==Z72_INLINE_BUSY && tries<TRIES;++tries) {
+        if (tries) ++playback_hook_retries;
+        result=hooks[i].entry ?
+            z72_inline_entry_install(&hooks[i].site,hooks[i].target) :
+            z72_inline_call_install(&hooks[i].site,hooks[i].target);
+    }
+    return result;
+}
+
 static void install_playback_hooks(void)
 {
     unsigned i=0;
     for (;i<sizeof(hooks)/sizeof(*hooks);++i) {
-        const enum z72_inline_result result=hooks[i].entry ?
-            z72_inline_entry_install(&hooks[i].site,hooks[i].target) :
-            z72_inline_call_install(&hooks[i].site,hooks[i].target);
-        if (result!=Z72_INLINE_READY) break;
+        const enum z72_inline_result result=install_hook(i);
+        if (result==Z72_INLINE_READY) continue;
+        playback_hook_state=0x100u+16u*i+result;
+        break;
     }
     if (i==sizeof(hooks)/sizeof(*hooks)) {
+        playback_hook_state=1;
         __atomic_store_n(&playback_installed,1,__ATOMIC_RELEASE);
         return;
     }
