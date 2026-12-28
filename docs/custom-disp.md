@@ -84,13 +84,13 @@ Back up the settings folder before upgrading. Existing profiles retain the first
 
 ## 实机截图 / On-camera screenshots
 
-以下截图来自 Z 7II 的编辑器。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
+以下截图来自 Z 7II 的编辑器。入口现已移到自定义设定的 d18 和 d19。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
 
-These Z 7II screenshots show the editor with sample readings. The check marks reflect the settings on this camera.
+These Z 7II screenshots show the editor with sample readings. The rows are now d18 and d19 in the Custom Settings Menu. The check marks reflect the settings on this camera.
 
 ### 照片 / Photo
 
-| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
+| 旧版设定菜单入口 · Earlier Setup Menu entry | 选择显示设备 · Select a display |
 | --- | --- |
 | ![设定菜单选中自定义照片 DISP](images/custom-disp/Z72S0248.png) | ![照片后屏和取景器分别显示 ON](images/custom-disp/Z72S0249.png) |
 
@@ -101,7 +101,7 @@ These Z 7II screenshots show the editor with sample readings. The check marks re
 
 ### 视频 / Movie
 
-| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
+| 旧版设定菜单入口 · Earlier Setup Menu entry | 选择显示设备 · Select a display |
 | --- | --- |
 | ![设定菜单选中自定义视频 DISP](images/custom-disp/Z72S0254.png) | ![视频后屏和取景器分别显示 ON](images/custom-disp/Z72S0255.png) |
 

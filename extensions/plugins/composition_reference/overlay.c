@@ -154,6 +154,14 @@ void composition_load_selected(void)
     if (!composition_available()) load_asset(composition_options(),RELOAD);
 }
 
+/* Same state as after a start without the reference: the next use loads the picture again. */
+void composition_unload(void)
+{
+    __atomic_store_n(&composition_requested,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&composition_boot_pending,0,__ATOMIC_RELEASE);
+    __atomic_store_n(&composition_image_ready,0,__ATOMIC_RELEASE);
+}
+
 void composition_set_boot(int enabled)
 {
     if (enabled) composition_load_selected();

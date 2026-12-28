@@ -84,7 +84,7 @@ int pre_capture_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORD
         pre_capture_apply_options(next);
         return 1;
     }
-    return save_options(next);
+    return next==options || save_options(next);
 }
 
 static u32 status(void) { return pre_capture_switch_on() ? 0xd2u : 0xd1u; }

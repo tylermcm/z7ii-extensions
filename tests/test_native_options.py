@@ -141,6 +141,110 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
 '''
 
 
+# The real composition reference with a card that returns a picture whose first byte is its number.
+COMPOSITION = r'''
+#include "features.h"
+#include "reference.h"
+#include "work_buffer.h"
+#include "graphics.h"
+#include "display_state.h"
+#include "reference_files.h"
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset,z72_composition_reference;
+const struct z72_feature *const z72_feature_registry[]={&z72_composition_reference,&z72_custom_reset};
+const struct z72_feature_setup composition_menu;
+const struct z72_menu_resources composition_resources;
+static z72_u32 target(z72_u32 button) { return composition_button(composition_options())==button+1; }
+static int save(z72_u32 button,z72_u32 on)
+{ return !on && !target(button) ? 1 : composition_save_binding(on ? composition_button_bits(button+1) : 0); }
+struct z72_f2_action composition_action={.target=target,.save=save,.buttons=1};
+static _Alignas(64) unsigned char buffer[sizeof(struct composition_file)+256];
+static z72_u32 saves,deny;
+int z72_buffer_acquire(struct z72_buffer *b,z72_u32 n,z72_u32 f) { (void)n; (void)f; b->data=buffer; return 1; }
+void z72_buffer_release(struct z72_buffer *b) { (void)b; }
+int z72_reference_open(z72_u32 *file,z72_u32 slot)
+{
+    struct composition_file *image=(void *)buffer;
+    for (z72_u32 i=0;i<10;++i) file[i]=i==6 ? REFERENCE_BYTES : 0;
+    image->header[0]=REFERENCE_MAGIC;
+    image->header[1]=REFERENCE_W;
+    image->header[2]=REFERENCE_H;
+    image->header[3]=REFERENCE_STRIDE;
+    image->rgba[0]=(unsigned char)(slot+1);
+    image->rgba[3]=255;
+    return 1;
+}
+z72_u32 z72_reference_revision(z72_u32 slot) { (void)slot; return 0; }
+int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; ++saves; return !deny; }
+int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
+void z72_graphics_native(volatile z72_u32 *m) { (void)m; }
+void z72_graphics_defer_completion(z72_u32 a,z72_u32 b) { (void)a; (void)b; }
+void z72_graphics_bind_lcd_backdrop(int (*c)(const short r[4])) { (void)c; }
+void z72_guide_underlay(int on) { (void)on; }
+int z72_f2_photo_context(void) { return 1; }
+int z72_f2_photo_view(void) { return 1; }
+int z72_f2_pressed(z72_u32 p,z72_u32 b) { (void)p; (void)b; return 0; }
+int z72_f2_held(z72_u32 p,z72_u32 b) { (void)p; (void)b; return 0; }
+int z72_f2_was_held(z72_u32 p,z72_u32 b) { (void)p; (void)b; return 0; }
+z72_u32 z72_f2_active_target(const struct z72_f2_action *a,z72_u32 b) { return a->target(b); }
+z72_u32 test_select(z72_u32 slot,z72_u32 opacity) { return composition_select_image(slot) && composition_select_opacity(opacity); }
+z72_u32 test_assign(void) { const z72_u32 done=(z72_u32)save(0,1); composition_load_selected(); return done; }
+/* Success, and the number of saves above it. */
+z72_u32 test_reset(z72_u32 refuse)
+{ saves=0; deny=refuse; const z72_u32 done=(z72_u32)z72_custom_reset_run(); deny=0; return done|saves<<8; }
+z72_u32 test_options(void) { return composition_options(); }
+z72_u32 test_loaded(void) { return (z72_u32)composition_available(); }
+z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
+'''
+
+# Trap focus and photo highlights with the real user mode routing and a card that can refuse writes.
+USER_MODE = r'''
+#include "features.h"
+#include "user_settings.h"
+#include "extension_settings_internal.h"
+#include "trap.h"
+#include "highlights.h"
+extern const struct extension_settings_profile trap_settings_profiles[];
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset,z72_photo_highlights;
+static const struct z72_feature trap={.settings_profiles=trap_settings_profiles,.reset_custom=trap_reset_custom};
+const struct z72_feature *const z72_feature_registry[]={&trap,&z72_photo_highlights,&z72_custom_reset};
+static extension_settings_save_route route;
+static z72_u32 writes,deny;
+int trap_available(void) { return 1; }
+const struct z72_feature_setup zebra_setup;
+int zebra_menu_ready(void) { return 1; }
+void zebra_install(void) {}
+void zebra_live(void) {}
+void zebra_packet_update(enum z72_display_channel c,void *m) { (void)c; (void)m; }
+int zebra_packet_cancel(const void *m) { (void)m; return 0; }
+void zebra_packet_complete(z72_u32 a,z72_u32 b) { (void)a; (void)b; }
+int extension_settings_record_valid(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v)
+{ return v ? v(w,n) : n==1 && s->valid(w[0]); }
+z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid v)
+{ (void)s; (void)w; (void)n; (void)v; return 0; }
+z72_u32 extension_settings_read_slot(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid v,z72_u32 slot)
+{ (void)s; (void)w; (void)n; (void)v; (void)slot; return 0; }
+int extension_settings_write_slot(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v,z72_u32 slot)
+{ (void)s; (void)w; (void)n; (void)v; (void)slot; ++writes; return !deny; }
+int extension_settings_slot_exists(z72_u32 slot) { (void)slot; return 0; }
+int extension_settings_clear_slot(z72_u32 slot) { (void)slot; return 1; }
+void extension_settings_route_saves(extension_settings_save_route r) { route=r; }
+char extension_settings_module_drive(void) { return 'B'; }
+int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { return route(s,&v,1,0); }
+int z72_inline_call_install(void *p,z72_u32 a) { (void)p; (void)a; return 0; }
+int z72_inline_entry_install(void *p,z72_u32 a) { (void)p; (void)a; return 0; }
+void z72_photo_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
+void z72_movie_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
+void z72_setup_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
+z72_u32 test_load(void) { return (z72_u32)z72_user_settings_load(); }
+z72_u32 test_change(void) { return trap_save(TRAP_DEFAULT^TRAP_ENABLED) && zebra_save(2,3); }
+z72_u32 test_state(void) { return (trap_options()!=TRAP_DEFAULT)|(zebra_settings()!=ZEBRA_DEFAULT)<<1; }
+z72_u32 test_reset(z72_u32 refuse)
+{ writes=0; deny=refuse; const z72_u32 done=(z72_u32)z72_custom_reset_run(); deny=0; return done|writes<<8; }
+z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
+'''
+
+
+
 def build(directory, features, fixture, *sources, include=()):
     """Module image and symbols of the sources with a fixture."""
     d = Path(directory)
@@ -163,6 +267,8 @@ def build(directory, features, fixture, *sources, include=()):
 
 class Module(unittest.TestCase):
     """A module image in the simulator."""
+    LIMIT = 1000000  # instructions per call
+
     def load(self, image, report):
         self.report = report
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
@@ -188,7 +294,7 @@ class Module(unittest.TestCase):
             self.uc.reg_write(reg, value)
         self.uc.reg_write(UC_ARM_REG_SP, STACK+0xf000)
         self.uc.reg_write(UC_ARM_REG_LR, STOP | 1)
-        self.uc.emu_start(address | 1, STOP, count=1000000)
+        self.uc.emu_start(address | 1, STOP, count=self.LIMIT)
         return self.uc.reg_read(UC_ARM_REG_R0)
 
 
@@ -225,6 +331,88 @@ class ReacquireResetTests(Module):
                 self.assertEqual((self.reset(self.APPLY, refuse=1), self.state()), (0, (1, 1)))
                 self.set(0)
                 self.assertEqual(self.state(), (0, 0))
+
+
+class CompositionResetTests(Module):
+    CARD_CLOSED, CARD_READ = 0x104d3c90, 0x104d3d82
+    PICTURE_BYTES = 128+4*368*240
+    LIMIT = 50000000  # a picture is copied pixel by pixel
+
+    @classmethod
+    def setUpClass(cls):
+        plugins = ROOT/'extensions/plugins'
+        with tempfile.TemporaryDirectory() as directory:
+            cls.built = build(directory, 2, COMPOSITION, plugins/'custom_reset/reset.c', plugins/'composition_reference/overlay.c',
+                              plugins/'composition_reference/settings.c', include=(plugins/'composition_reference',))
+
+    def setUp(self):
+        self.load(*self.built)
+        self.uc.mem_map(0x10300000, 0x300000)
+        for address in (0x1034f9ec, 0x1034fa28): self.uc.mem_write(address, struct.pack('<H', 0x4770))  # cache calls
+        success = struct.pack('<HHI', 0x4800, 0x4770, 0x043a0080)  # ldr r0,[pc]; bx lr
+        self.uc.mem_write(self.CARD_CLOSED, success)
+        self.uc.mem_write(self.CARD_READ, struct.pack('<H', 0x4770))
+        def read(uc, address, size, data):
+            self.write(uc.reg_read(UC_ARM_REG_R3), self.PICTURE_BYTES)
+            uc.reg_write(UC_ARM_REG_R0, 0x043a0080)
+        self.uc.hook_add(UC_HOOK_CODE, read, begin=self.CARD_READ, end=self.CARD_READ)
+
+    def op(self, name, *args): return self.call(self.symbol('test_'+name), *args)
+
+    def picture(self):
+        """(number, opacity 0..255) of the loaded picture"""
+        first = self.uc.mem_read(self.symbol('composition_asset')+128, 4)
+        return self.op('loaded') and (first[0], first[3])
+
+    def test_reset_drops_the_loaded_picture(self):
+        self.assertEqual((self.op('select', 2, 4), self.op('assign'), self.picture()), (1, 1, (3, 255)))
+        self.assertEqual(self.op('reset', 0) & 255, 1)
+        self.assertEqual((self.op('options'), self.picture()), (2 << 8, 0))
+        self.assertEqual((self.op('assign'), self.picture()), (1, (1, 128)))
+
+    def test_failed_reset_keeps_the_loaded_picture(self):
+        self.op('select', 2, 4)
+        before = self.op('options')
+        self.assertEqual(self.op('reset', 1) & 255, 0)
+        self.assertEqual((self.op('options'), self.picture()), (before, (3, 255)))
+
+    def test_reset_at_the_defaults_saves_nothing(self):
+        self.assertEqual(self.op('reset', 1), 1)
+
+
+class UserModeResetTests(Module):
+    MODES = {'M': 1, 'U1': 7}
+
+    @classmethod
+    def setUpClass(cls):
+        plugins = ROOT/'extensions/plugins'
+        with tempfile.TemporaryDirectory() as directory:
+            cls.built = build(directory, 3, USER_MODE, plugins/'custom_reset/reset.c', plugins/'trap_focus/settings.c',
+                              plugins/'photo_highlights/settings.c', ROOT/'extensions/sdk/settings/user_settings.c',
+                              include=(plugins/'trap_focus', plugins/'photo_highlights'))
+
+    def start(self, mode):
+        self.load(*self.built)
+        self.uc.mem_map(0x10600000, 0x100000)
+        for address, value in ((0x1063c7d4, mode), (0x1062e59c, 100)):  # mode dial, playback state
+            self.uc.mem_write(address, struct.pack('<HH', 0x2000 | value, 0x4770))
+        self.assertEqual(self.op('load'), 1)
+
+    def op(self, name, *args): return self.call(self.symbol('test_'+name), *args)
+
+    def test_reset_at_the_defaults_needs_no_card(self):
+        for name, mode in self.MODES.items():
+            with self.subTest(mode=name):
+                self.start(mode)
+                self.assertEqual((self.op('state'), self.op('reset', 1), self.op('reset', 0)), (0, 1, 1))
+
+    def test_changed_settings_are_reset_or_kept_together(self):
+        for name, mode in self.MODES.items():
+            with self.subTest(mode=name):
+                self.start(mode)
+                self.assertEqual((self.op('change'), self.op('state')), (1, 3))
+                self.assertEqual((self.op('reset', 1) & 255, self.op('state')), (0, 3))
+                self.assertEqual((self.op('reset', 0), self.op('state')), (1 | 2 << 8, 0))
 
 
 class NativeOptionsTests(Module):

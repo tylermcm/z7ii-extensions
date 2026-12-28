@@ -38,15 +38,14 @@ int composition_save(u32 next)
  * save goes to that mode's file, like any other edit made there. */
 int composition_reset_custom(enum z72_reset_phase phase,u32 state[Z72_RESET_WORDS])
 {
-    if (phase==Z72_RESET_COMMIT) { composition_set_boot(0); return 1; }
+    if (phase==Z72_RESET_COMMIT) { composition_unload(); return 1; }
     if (phase==Z72_RESET_SNAPSHOT) { state[0]=composition_options(); return 1; }
     const u32 next=phase==Z72_RESET_RESTORE ? state[0] : REFERENCE_DEFAULT;
     if (phase==Z72_RESET_RESTORE) {
         if (!extension_settings_save(&config,next&~(u32)KEY_MASK)) return 0;
         composition_apply_options(next);
-    } else if (!composition_save(next)) return 0;
-    /* Restore settings without scheduling a second boot-time overlay. The
-     * pending flag is cleared only after the entire transaction succeeds. */
+    } else if (next!=(composition_options()&~(u32)KEY_MASK) && !composition_save(next)) return 0;
+    /* The loaded picture and startup flag go only at COMMIT, when every reset has succeeded. */
     return 1;
 }
 

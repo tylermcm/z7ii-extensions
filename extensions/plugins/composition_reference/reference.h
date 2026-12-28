@@ -64,6 +64,7 @@ int composition_select_image(u32 slot);
 int composition_select_opacity(u32 opacity);
 void composition_load_selected(void);
 void composition_set_boot(int enabled);
+void composition_unload(void);
 int composition_available(void);
 
 struct z72_menu_page composition_picker_prepare(u32 first_label);

@@ -357,8 +357,8 @@ static int prepare_candidates(void)
         u32 label=first;
         first+=z72_feature_label_count(i);
         if (!setup || !setup->open) continue;
-        /* The placement table decides the list, not the upstream group. Rows in
-         * Custom Settings or inside another item have no candidate list here:
+        /* The placement table decides the list, not the setup group. Rows in
+         * Custom Settings have no candidate list here:
          * how a favorite reopens Nikon's shared Custom page is not known. */
         const u32 host=z72_placement_feature_host(i);
         u32 s=0;
