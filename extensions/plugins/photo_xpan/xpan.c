@@ -529,7 +529,12 @@ int z72_xpan_save_crop(u32 enabled)
     return 1;
 }
 
+/* Playback can come before the first live view, so do not wait for that. If the
+ * installer is busy now, z72_xpan_jpeg_update() asks again. */
+static void install_hooks(void) { z72_xpan_jpeg_playback_ready(); }
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_xpan={
+    .install_hooks=install_hooks,
     .setup=&z72_xpan_menu,.load_settings=load,.after_live=update,.after_live_idle=update,
     .before_card_peer=z72_xpan_nef_xmp_peer,.photo_events=&z72_xpan_photo_events,
     .draw_content=draw

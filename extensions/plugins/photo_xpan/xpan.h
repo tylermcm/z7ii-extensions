@@ -20,6 +20,8 @@ extern __attribute__((visibility("hidden"))) const struct z72_photo_capture_even
 z72_u32 z72_xpan_capture_area(void);
 z72_u32 z72_xpan_live_source(void); /* Uncropped width and height, or zero. */
 int z72_xpan_jpeg_playback_ready(void);
+/* Playback task: does the camera's metadata of a cropped NEF have the size of the whole photo? */
+int z72_xpan_stale_metadata(z72_u32 file,const z72_u32 *info);
 int z72_xpan_nef_xmp_ready(void);
 void z72_xpan_nef_xmp_peer(z72_u32 event,z72_u32 packet);
 

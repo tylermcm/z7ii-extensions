@@ -2,6 +2,8 @@
 #include "features.h"
 #include "inline_call.h"
 #include "open_gate_playback_preview.h"
+#include "playback.h"
+#include "../photo_xpan/xpan.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -43,14 +45,30 @@ static int retry_cached_file(u32 file)
     return retry;
 }
 
+/* Playback opens a photo, or zooms in. While our copy of the playback code runs, its
+ * calls come from other addresses. */
+static int photo_caller(u32 caller)
+{
+    static const u32 callers[]={0x1066dcf1u,0x1066e2fbu,0x10672b05u};
+    for (u32 i=0;i<sizeof(callers)/sizeof(*callers);++i)
+        if (caller==callers[i] || caller==z72_playback_translate(callers[i])) return 1;
+    return 0;
+}
+
 __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32 caller)
 {
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
-    if (cached!=1u || !playback_ready() || (caller!=0x1066e2fbu && caller!=0x1066dcf1u &&
-        caller!=0x1055f1a3u)) return cached;
+    const int preview=caller==0x1066e2fbu || caller==0x1066dcf1u || caller==0x1055f1a3u,photo=photo_caller(caller);
+    if (cached!=1u || !playback_ready() || (!preview && !photo)) return cached;
     const u32 info=CALL(0x105294b1u,u32,u32)(entry);
-    if (BYTE(info+0x16u)!=0x80u || WORD(info+0xcu)) return cached;
+    if (photo && z72_xpan_stale_metadata(file,(const u32 *)info)) {
+        /* As Pre-Capture does: invalidate it with the native function. The caller then
+         * reads it from the card, as after a restart. */
+        CALL(0x10567fffu,void,u32)(entry);
+        return 0;
+    }
+    if (!preview || BYTE(info+0x16u)!=0x80u || WORD(info+0xcu)) return cached;
     const u32 type=CALL(0x1055df29u,u32,u32)(file);
     if ((type!=4u && type!=5u) || !retry_cached_file(file)) return cached;
     /* The caller reloads the metadata through its original file-task path. */
