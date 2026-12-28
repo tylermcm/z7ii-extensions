@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Calls of the two playback hooks for Export log, with the sizes that pass through
- * them, before and after our correction. The first calls stay, then the latest.
+ * them, before and after our correction. The first calls stay, then the latest. A
+ * call with the size of a whole photo or a failed query stays longer than others.
  * A wrong size from anywhere else does not show up here. All words are hex:
  *   metadata  order, first and last time in ms, number of equal calls, then the
  *          native caller, the file, whether the camera had its metadata in memory,
@@ -9,6 +10,8 @@
  *          that had to be read from the card again, and the latest one that was right
  *   known  a cropped NEF, its real size, how often it was read again since the size
  *          was right for the last time, and in all
+ *   waited a NEF that could not be read, when, then the last question before its
+ *          metadata: native caller, time, and the size or the error
  *   seen   order, first and last time in ms, number of equal calls
  *   from   ZOOM_LOG_* corrections, native caller, file structure, native result
  *   file   the first 0x28 bytes of the file structure
@@ -30,7 +33,7 @@ enum zoom_log_reason {
 enum { ZOOM_LOG_PHOTO=2, ZOOM_LOG_PREVIEW=4, ZOOM_LOG_RECORD=0x100 };
 enum {
     ZOOM_LOG_CALLS=24, ZOOM_LOG_FIRST_CALLS=8, ZOOM_LOG_FILE_WORDS=10, ZOOM_LOG_RECORDS=6, ZOOM_LOG_RECORD_WORDS=6,
-    ZOOM_LOG_STREAMS=3, ZOOM_LOG_WHOLE=8, ZOOM_LOG_METADATA=12, ZOOM_LOG_MEMORY=66
+    ZOOM_LOG_STREAMS=3, ZOOM_LOG_WHOLE=8, ZOOM_LOG_METADATA=24, ZOOM_LOG_MEMORY=66, ZOOM_LOG_WAITS=8
 };
 
 /* A size is one word, width in the low half. */
@@ -39,6 +42,7 @@ struct zoom_log_call {
     u32 sizes[3][2];              /* Photo and preview: before native code, after it, when we leave. */
     u32 asked,failed,answers[ZOOM_LOG_STREAMS]; /* Size query for the full JPEG and streams 4 and 5. An error keeps its code. */
     u32 real[ZOOM_LOG_RECORDS];   /* Corrected size of a record, or zero. */
+    u32 keep;                     /* Not written: more important than other calls. */
 };
 struct zoom_log_seen { u32 last,first_ms,last_ms,count; };
 /* After "seen", repeated calls are equal. */
@@ -56,6 +60,7 @@ static u32 zoom_log_busy,zoom_log_last,zoom_log_missed,zoom_log_calls[2],zoom_lo
 
 static int readable(const void *p,u32 bytes);
 static void log_known_crops(struct z72_diagnostic_log *log);
+static void log_waits(struct z72_diagnostic_log *log);
 static u32 zoom_log_clock(void) { return ((u32 (*)(void))0x1062e59du)(); }
 
 static void zoom_log_why(struct zoom_log_call *call,enum zoom_log_reason reason)
@@ -77,8 +82,9 @@ static int zoom_log_take(void)
 }
 
 /* Counts a repeated call, or puts it in place of the one that was not seen for
- * the longest time. The first ones stay. Every entry starts with zoom_log_seen. */
-static void zoom_log_note(u32 *entries,u32 count,u32 first,const u32 *draft,u32 words)
+ * the longest time. The first ones stay. "keep" is the word that marks important
+ * ones, or zero. Every entry starts with zoom_log_seen. */
+static void zoom_log_note(u32 *entries,u32 count,u32 first,u32 keep,const u32 *draft,u32 words)
 {
     enum { SAME=sizeof(struct zoom_log_seen)/4 };
     const u32 now=zoom_log_clock();
@@ -89,7 +95,7 @@ static void zoom_log_note(u32 *entries,u32 count,u32 first,const u32 *draft,u32 
         struct zoom_log_seen *const entry=(struct zoom_log_seen *)old;
         while (word<words && old[word]==draft[word]) ++word;
         same=entry->count && word==words;
-        const u32 age=entry->count && i<first ? ~0u : entry->last;
+        const u32 age=entry->count && i<first ? ~0u : entry->last|(keep && old[keep] ? 1u<<31 : 0);
         if (!same && age>=oldest) continue;
         oldest=age;
         seen=entry;
@@ -114,8 +120,9 @@ static void zoom_log_add(const struct zoom_log_call *call,const u32 *whole,const
     zoom_log_copy(zoom_log_draft.whole,whole,ZOOM_LOG_WHOLE);
     zoom_log_copy(zoom_log_draft.words,file,ZOOM_LOG_FILE_WORDS);
     zoom_log_copy(&zoom_log_draft.records[0][0],records,ZOOM_LOG_RECORDS*ZOOM_LOG_RECORD_WORDS);
+    zoom_log_draft.call.keep=call->failed || (call->corrected&ZOOM_LOG_PHOTO);
     zoom_log_note((u32 *)zoom_log_entries,ZOOM_LOG_CALLS,ZOOM_LOG_FIRST_CALLS,
-                  (const u32 *)&zoom_log_draft,sizeof(zoom_log_draft)/4);
+                  __builtin_offsetof(struct zoom_log_entry,call.keep)/4,(const u32 *)&zoom_log_draft,sizeof(zoom_log_draft)/4);
     __atomic_store_n(&zoom_log_busy,0,__ATOMIC_RELEASE);
 }
 
@@ -123,7 +130,7 @@ void z72_xpan_log_metadata(u32 caller,u32 file,u32 cached,u32 size)
 {
     const struct zoom_log_metadata draft={.caller=caller,.file=file,.cached=cached,.size=size};
     if (!zoom_log_take()) return;
-    zoom_log_note((u32 *)zoom_log_metadata,ZOOM_LOG_METADATA,0,(const u32 *)&draft,sizeof(draft)/4);
+    zoom_log_note((u32 *)zoom_log_metadata,ZOOM_LOG_METADATA,0,0,(const u32 *)&draft,sizeof(draft)/4);
     __atomic_store_n(&zoom_log_busy,0,__ATOMIC_RELEASE);
 }
 
@@ -192,6 +199,7 @@ static void zoom_log_collect(struct z72_diagnostic_log *log)
         for (u32 word=2;word<ZOOM_LOG_MEMORY;word+=8) zoom_log_line(log,"memory",&zoom_log_memory[i][word],8);
     }
     log_known_crops(log);
+    log_waits(log);
     for (u32 i=0;i<ZOOM_LOG_CALLS && more>0;++i) {
         const struct zoom_log_call *call=&entry.call;
         z72_diagnostics_text(log,"call",call->hook==ZOOM_LOG_SIZE ? "size" : "decode");
@@ -221,4 +229,4 @@ static void zoom_log_collect(struct z72_diagnostic_log *log)
 __attribute__((visibility("hidden"))) const struct z72_diagnostics_source z72_xpan_playback_diagnostics={
     "playback_zoom",zoom_log_collect
 };
-_Static_assert(sizeof(struct zoom_log_entry)==4*(4+23+8+10+36),"No gaps between the words that are compared");
+_Static_assert(sizeof(struct zoom_log_entry)==4*(4+24+8+10+36),"No gaps between the words that are compared");

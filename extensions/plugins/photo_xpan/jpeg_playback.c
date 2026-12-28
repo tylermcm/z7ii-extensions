@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "inline_call.h"
+#include "playback.h"
 #include "xpan.h"
 
 typedef z72_u32 u32;
@@ -14,7 +15,8 @@ enum {
      * border, 8288 x 5520. A camera log shows the full JPEG of a NEF as stream 6. */
     MAIN_PICTURE=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5, NEF_FULL_JPEG=6,
     IMAGE_SIZE=0x398, PREVIEW_SIZE=0x39c,
-    DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8, READ_TRIES=3
+    DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8, READ_TRIES=3,
+    CROP_WAITING=1 /* Instead of a crop: the camera could not read the file yet. */
 };
 _Static_assert(ZOOM_LOG_RECORDS==DECODE_RECORDS && ZOOM_LOG_RECORD_WORDS==DECODE_WORDS,"The log keeps all records");
 
@@ -100,7 +102,7 @@ static u32 known_slot(u32 file)
     return slot;
 }
 
-/* After a decode, when the full JPEG could be read. Zero for a photo that is not cropped. */
+/* The size of the full JPEG, zero for a photo that is not cropped, or CROP_WAITING. */
 static void note_crop(u32 file,u32 crop)
 {
     u32 slot=known_slot(file);
@@ -122,7 +124,8 @@ static void note_crop(u32 file,u32 crop)
 int z72_xpan_stale_metadata(u32 file,const u32 *info)
 {
     const u32 slot=file ? known_slot(file) : KNOWN_CROPS;
-    if (slot==KNOWN_CROPS) return 0;
+    /* Before the size query can read a file, neither can the camera, and it would keep the error. */
+    if (slot==KNOWN_CROPS || known_crops[slot].crop==CROP_WAITING) return 0;
     const u32 size=info[3];
     const u16 full[2]={(u16)known_crops[slot].crop,(u16)(known_crops[slot].crop>>16)};
     /* No size: the camera could not read the file the last time. */
@@ -139,6 +142,32 @@ static void log_known_crops(struct z72_diagnostic_log *log)
 {
     for (u32 i=0;i<KNOWN_CROPS;++i)
         if (known_crops[i].file) zoom_log_line(log,"known",&known_crops[i].file,sizeof(*known_crops)/4);
+}
+
+static struct zoom_log_wait { u32 file,failed_ms,caller,asked_ms,answer; } waits[ZOOM_LOG_WAITS];
+
+static void log_wait(u32 file,u32 caller,u32 now,u32 answer)
+{
+    static u32 next;
+    u32 i=0;
+    while (i<ZOOM_LOG_WAITS && waits[i].file!=file) ++i;
+    if (i==ZOOM_LOG_WAITS) {
+        i=next;
+        next=(next+1u)%ZOOM_LOG_WAITS;
+        waits[i]=(struct zoom_log_wait){.file=file};
+    }
+    if (!caller) waits[i].failed_ms=zoom_log_clock();
+    else {
+        waits[i].caller=caller;
+        waits[i].asked_ms=now;
+        waits[i].answer=answer;
+    }
+}
+
+static void log_waits(struct z72_diagnostic_log *log)
+{
+    for (u32 i=0;i<ZOOM_LOG_WAITS;++i)
+        if (waits[i].file) zoom_log_line(log,"waited",&waits[i].file,sizeof(*waits)/4);
 }
 
 static u32 refused(const u8 *file)
@@ -273,7 +302,12 @@ __attribute__((noinline)) static void correct_decode(const u8 *file,u16 *image,u
     for (u32 i=0;nef && i<DECODE_RECORDS;++i)
         whole|=(u8)records[i][0]==NEF_FULL_JPEG && whole_photo(records[i][2],records[i][3]);
     u16 full[2]={0};
-    if (whole && query_size(file,NEF_FULL_JPEG,call,full)) {
+    if (whole && !query_size(file,NEF_FULL_JPEG,call,full)) {
+        /* Right after the shot the file is still being written. A crop known for this
+         * number can be that of a deleted photo. */
+        note_crop(*(const u32 *)file,CROP_WAITING);
+        log_wait(*(const u32 *)file,0,0,0);
+    } else if (whole) {
         const int cropped=cropped_full_size(full);
         note_crop(*(const u32 *)file,cropped ? full[0]|((u32)full[1]<<16) : 0);
         if (!cropped) zoom_log_why(call,ZOOM_LOG_WHOLE_PHOTO);
@@ -321,6 +355,42 @@ static u32 playback_decode(u8 *file,u32 b,u32 c,u32 d)
     }
     return result;
 }
+
+enum { OPEN_CALL=0x1066dcecu, REOPEN_CALL=0x1066e2f6u, ZOOM_CALL=0x10672b00u, METADATA=0x1060bf2bu };
+
+/* Playback is about to ask for the metadata of a photo. If the camera could not read
+ * the file at the last decode, it may now: look for a crop before the zoom, not after
+ * it. When a photo is opened, also check the crop known for its number. Not in the
+ * metadata hook, because the camera's locks there are not known. */
+__attribute__((used,noinline)) static void before_metadata(u32 file,u32 caller)
+{
+    const u32 slot=file ? known_slot(file) : KNOWN_CROPS;
+    if (!__atomic_load_n(&ready,__ATOMIC_ACQUIRE) || slot==KNOWN_CROPS) return;
+    const int zoom=caller==ZOOM_CALL+5u || caller==z72_playback_translate(ZOOM_CALL+5u);
+    if (zoom && known_crops[slot].crop!=CROP_WAITING) return;
+    u16 full[2]={0};
+    const u32 error=((u32 (*)(u32,u32,u32,u16 *))0x1055dd59u)(NEF_FULL_JPEG,NEF_DCF_TYPE,file,full);
+    const u32 size=full[0]|((u32)full[1]<<16);
+    log_wait(file,caller,zoom_log_clock(),error ? error : size);
+    note_crop(file,error ? (u32)CROP_WAITING : cropped_full_size(full) ? size : 0);
+}
+
+/* Registers and LR go on as they came: the metadata hook knows playback by LR. */
+__attribute__((naked)) static void photo_metadata(void)
+{
+    __asm__ volatile("push.w {r0-r3,r12,lr}\n mov r1, lr\n bl before_metadata\n pop.w {r0-r3,r12,lr}\n"
+                     " ldr.w pc,1f\n .balign 4\n 1: .word 0x1060bf2b");
+}
+
+static u32 playback_target(u32 site,u32 target)
+{
+    return target==METADATA && (site==OPEN_CALL || site==REOPEN_CALL || site==ZOOM_CALL) ? (u32)photo_metadata : target;
+}
+
+static int playback_configure(void) { return 1; }
+__attribute__((visibility("hidden"))) const struct z72_playback_client z72_xpan_playback_client={
+    playback_target,playback_configure
+};
 
 int z72_xpan_jpeg_playback_ready(void)
 {

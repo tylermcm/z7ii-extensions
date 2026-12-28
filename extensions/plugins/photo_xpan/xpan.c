@@ -537,5 +537,6 @@ __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_xpan={
     .install_hooks=install_hooks,
     .setup=&z72_xpan_menu,.load_settings=load,.after_live=update,.after_live_idle=update,
     .before_card_peer=z72_xpan_nef_xmp_peer,.photo_events=&z72_xpan_photo_events,
+    .playback=&z72_xpan_playback_client,
     .draw_content=draw,.diagnostics=&z72_xpan_playback_diagnostics
 };
