@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "battery.h"
 #include "display_state.h"
+#include "live_draw.h"
 #include "graphics.h"
 #include "lcd_orientation.h"
 
@@ -116,7 +117,13 @@ static void clear_old_layout(u32 orientation)
 
 static void battery_prepare(void)
 {
-    if (battery_enabled() || !native_bound || z72_display_work_pending()) return;
+    if (!native_bound || battery_enabled()) return;
+    /* The percentage belongs to the LCD scene. A photo EVF preset has
+     * no battery option. Keep the LCD object until its own page is active
+     * again so leaving the panel does not invalidate the EVF snapshot. */
+    if (z72_live_photo_ready() &&
+        (previous_output==Z72_EVF_OUTPUT || z72_output_switching())) return;
+    if (z72_display_work_pending()) return;
     battery_hook_native(0);
     retire(battery_owned_object());
 }
@@ -134,9 +141,22 @@ static u32 battery_read_percent(void)
     return 0xffffffffu;
 }
 
+static void rearm_battery(void)
+{
+    u32 object=battery_owned_object();
+    if (object && WORD(object+0x28) && WORD(object+0x48)==0xb202ce28u) {
+        WORD(object+0x44)=1;
+        WORD(0xb202ce28u+0x44)=1;
+    }
+}
+
 static u32 battery_painter(u32 object,u32 next,u32 c,u32 d)
 {
     if (WORD(object+0x28)) {
+        /* A retained LCD object can be dirty during both native draws.
+         * Keep the five backdrop rectangles and the text in the final one. */
+        if (object==battery_text_object && WORD(object+0x48)==0xb202ce28u &&
+            z72_live_defer_lcd_paint(rearm_battery)) return 1;
         /* Redraw the whole silhouette: the stock glyph's visible frame is
          * inset from its layout box, so an interior-only cover clips it.
          * Keep a two-pixel white frame with transparent padding. Native RGBA
@@ -166,22 +186,24 @@ static u32 battery_painter(u32 object,u32 next,u32 c,u32 d)
     return result;
 }
 
-__attribute__((noinline)) static void battery_update(u32 output_before)
+__attribute__((noinline)) static int battery_update(u32 output_before)
 {
-    /* battery_prepare retires the owned overlay before the native pass. No
-     * container, icon, readiness or clock queries are needed while disabled. */
+    /* Preserve an unexpired sample while the LCD is parked. The first
+     * LCD draw still checks source changes and the one-second deadline. */
+    if (z72_live_photo_ready() &&
+        (output_before==Z72_EVF_OUTPUT || z72_output_switching())) return 0;
     if (!battery_enabled()) {
         battery_sampled=0;
-        return;
+        return 0;
     }
     u32 container=WORD(0xb202ce20u);
-    if (container<0xb1800000u || container>=0xc0000000u || (container&3u)) return;
-    if (*(volatile unsigned short *)(container+4)<=BATTERY_POOL_SLOT) return;
+    if (container<0xb1800000u || container>=0xc0000000u || (container&3u)) return 0;
+    if (*(volatile unsigned short *)(container+4)<=BATTERY_POOL_SLOT) return 0;
     u32 slots=WORD(container+8);
-    if (slots<0xb1800000u || slots>=0xc0000000u-4*(BATTERY_POOL_SLOT+1) || (slots&3u)) return;
+    if (slots<0xb1800000u || slots>=0xc0000000u-4*(BATTERY_POOL_SLOT+1) || (slots&3u)) return 0;
     u32 object=WORD(slots+4*BATTERY_POOL_SLOT);
     if (object && (object<0xb1800000u || object>=0xc0000000u || (object&3u) ||
-                   object!=battery_text_object || WORD(object)!=BATTERY_TEXT_ID)) return;
+                   object!=battery_text_object || WORD(object)!=BATTERY_TEXT_ID)) return 0;
     u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
     u32 mode=WORD(0xb25519b8u),state=BYTE(DISPLAY_SNAPSHOT+0x1a7),op=BYTE(DISPLAY_SNAPSHOT);
     /* Both photo (0) and movie (1) use the live LCD's native battery layers.
@@ -197,11 +219,11 @@ __attribute__((noinline)) static void battery_update(u32 output_before)
     u32 icon=0;
     for (u32 i=0;i<10;++i) icon|=BYTE(0xb2bb22e9u+48*i);
     visible=visible && icon;
-    if (z72_display_work_pending() || !CALL(0x1052336bu,u32,void)()) return;
+    if (z72_display_work_pending() || !CALL(0x1052336bu,u32,void)()) return 0;
     if (!visible) {
         if (object) CALL(0x106361b7u,u32,u32,u32)(object,0);
         battery_sampled=0;
-        return;
+        return 0;
     }
     u32 now=CALL(0x1062e59du,u32,void)();
     /* The native live battery painter uses this field for its slot label. */
@@ -214,14 +236,14 @@ __attribute__((noinline)) static void battery_update(u32 output_before)
     }
     if (battery_percent>100) {
         retire(object);
-        return;
+        return 0;
     }
-    if (!WORD(0xb20287b8u+12*BATTERY_LABEL_SLOT)) return;
+    if (!WORD(0xb20287b8u+12*BATTERY_LABEL_SLOT)) return 0;
     u32 rebound=battery_hook_native(1);
     u32 created=!object;
     if (created) {
         object=CALL(0x10634623u,u32,u32,u32,u32)(container,0,BATTERY_POOL_SLOT);
-        if (!object) return;
+        if (!object) return 0;
         WORD(object)=BATTERY_TEXT_ID;
         *(volatile unsigned short *)(object+4)=2;
         WORD(object+8)=BATTERY_LABEL_SLOT;
@@ -256,9 +278,14 @@ __attribute__((noinline)) static void battery_update(u32 output_before)
         battery_text_object=object;
         battery_text_value=battery_percent;
         battery_text_orientation=orientation;
-        if (CALL(0x1052273fu,u32,void)() && !z72_display_work_pending())
-            CALL(0x105218bbu,void,void)();
+        return 1;
     }
+    return 0;
+}
+
+int battery_queue_live_draw(void)
+{
+    return gui_depth==1 && battery_update(previous_output);
 }
 
 void battery_before_live(void)
@@ -274,7 +301,8 @@ void battery_before_live(void)
 
 void battery_after_live(void)
 {
-    if (gui_depth==1) battery_update(previous_output);
+    if (battery_queue_live_draw() && CALL(0x1052273fu,u32,void)() && !z72_display_work_pending())
+        z72_overlay_present();
     --gui_depth;
 }
 

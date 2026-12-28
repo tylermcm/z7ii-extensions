@@ -22,7 +22,7 @@ def seal(data):
     return bytes(data)
 
 
-def from_elf(data, *, slave=False):
+def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
     if data[:7] != b'\x7fELF\x01\x01\x01' or struct.unpack_from('<H', data, 18)[0] != 40:
         raise ValueError('Expected little-endian ELF32 ARM')
     entry, _, shoff = struct.unpack_from('<III', data, 24)
@@ -45,8 +45,8 @@ def from_elf(data, *, slave=False):
     image_size, memory_size = symbols['__image_end'], symbols['__memory_end']
     if not 0 < image_size <= memory_size or not entry & 1 or entry & ~1 >= image_size:
         raise ValueError('Invalid module image or Thumb entry')
-    if memory_size > MAX_MEMORY:
-        raise ValueError(f'Module image and BSS exceed the {MAX_MEMORY >> 20} MiB memory limit')
+    if memory_size > max_memory:
+        raise ValueError(f'Module image and BSS exceed the {max_memory >> 20} MiB memory limit')
     image = bytearray(image_size)
     for _, kind, flags, addr, off, size, *_ in sections:
         if flags & 2 and kind != 8 and size:
@@ -87,7 +87,7 @@ def from_elf(data, *, slave=False):
 
 
 def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", include_dirs=(), defines=(),
-          target_cpu=None, check_sources=None, keep=(), source_flags=()):
+          target_cpu=None, check_sources=None, keep=(), source_flags=(), max_memory=MAX_MEMORY):
     if slave:
         include_dirs = (*include_dirs, ROOT / 'sdk/abi')
     with tempfile.TemporaryDirectory(prefix='z72-native-module-') as folder:
@@ -112,7 +112,7 @@ def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", includ
         roots = ('--gc-sections', *(f'--undefined={symbol}' for symbol in keep)) if keep else ()
         subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld', '-T', sdk_dir / 'module.ld',
                         '--emit-relocs', '--no-undefined', *roots, *objects, '-o', elf], check=True)
-        return from_elf(elf.read_bytes(), slave=slave)
+        return from_elf(elf.read_bytes(), slave=slave, max_memory=max_memory)
 
 
 def main(sdk_dir=ROOT / 'sdk'):

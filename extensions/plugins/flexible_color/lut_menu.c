@@ -6,7 +6,7 @@
 #include "../live_lut/full_master.h"
 #include "../live_lut/lut_peer.h"
 
-enum { TITLE, PREVIEW, BASE, STRENGTH, NEUTRAL, PERCENT_0 };
+enum { TITLE, PREVIEW, BASE, STRENGTH, NEUTRAL, PERCENT_0, SHORT_BASE=PERCENT_0+LUT_STRENGTH_MAX+1 };
 enum { PREVIEW_ROW, BASE_ROW, STRENGTH_ROW, ROOT_ROWS };
 enum {
     ROOT_ID=0x3682u, PREVIEW_ID=0x3680u, BASE_ID=0x36a0u, STRENGTH_ID=0x36c0u,
@@ -54,6 +54,31 @@ static u32 base_label(u32 option)
     return ((const u32 (*)[7])PC_ROWS)[row][0];
 }
 
+/* Only the parent row abbreviates three-character C 1.70 names. */
+static const struct {
+    u32 option;
+    const unsigned short *name[3];
+} short_bases[]={
+    {10,{u"",u"",u"普普"}},
+    {11,{u"",u"星期",u"星期"}},
+    {13,{u"",u"",u"戲劇"}},
+    {18,{u"",u"牛仔",u""}},
+    {20,{u"",u"棕褐",u"棕褐"}},
+    {23,{u"",u"",u"粉紅"}},
+    {26,{u"",u"",u"雙色"}}
+};
+enum { SHORT_BASE_COUNT=sizeof(short_bases)/sizeof(*short_bases) };
+
+static u32 base_status_label(u32 option)
+{
+    u32 language=FN(0x1073b8a1u,u32,void)();
+    if(language==8 || language==9)
+        for(u32 i=0;i<SHORT_BASE_COUNT;++i)
+            if(short_bases[i].option==option && *short_bases[i].name[language-7])
+                return first_label+SHORT_BASE+i;
+    return base_label(option);
+}
+
 static u32 root_status(void) { return VALUE_DASHES; }
 
 static void set_status_label(const u32 *page,u32 row,u32 label)
@@ -72,7 +97,7 @@ static void set_status_label(const u32 *page,u32 row,u32 label)
 
 static void root_refresh(const u32 *page)
 {
-    set_status_label(page,BASE_ROW,base_label(cloud_lut_base()));
+    set_status_label(page,BASE_ROW,base_status_label(cloud_lut_base()));
     set_status_label(page,STRENGTH_ROW,first_label+PERCENT_0+cloud_lut_strength());
 }
 
@@ -284,8 +309,11 @@ static const unsigned short *text(u32 language,u32 offset)
     static const unsigned short *const percentages[]={
         u"0%",u"10%",u"20%",u"30%",u"40%",u"50%",u"60%",u"70%",u"80%",u"90%",u"100%"
     };
-    _Static_assert(PERCENT_0+sizeof(percentages)/sizeof(*percentages)==CLOUD_LUT_MENU_LABEL_COUNT,
+    _Static_assert(PERCENT_0+sizeof(percentages)/sizeof(*percentages)==SHORT_BASE,
+                   "LUT percentages precede the short base names");
+    _Static_assert(SHORT_BASE+SHORT_BASE_COUNT==CLOUD_LUT_MENU_LABEL_COUNT,
                    "LUT menu labels precede the notices");
+    if(offset>=SHORT_BASE) return short_bases[offset-SHORT_BASE].name[language];
     return offset<PERCENT_0 ? labels[language][offset] : percentages[offset-PERCENT_0];
 }
 

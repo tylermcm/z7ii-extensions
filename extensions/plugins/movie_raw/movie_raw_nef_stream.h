@@ -25,7 +25,7 @@ static int nef_wait_event(u32 timeout)
     u32 events=0;
     return CALL(0x10361117u,int,u32 *,u32,u32 *,u32)(&nef_event,1u,&events,timeout) && (events&1u);
 }
-static void *nef_owner;
+static struct z72_buffer nef_storage;
 static unsigned char *nef_scratch;
 static u32 nef_slot_payload_limit=NEF_CAPACITY,nef_slot_pair_bytes;
 /* The writer publishes consumed only after the synchronous file write. */
@@ -109,15 +109,9 @@ static int nef_allocate(void)
     const u32 alignment=WRITE_ALIGNMENT,span=NEF_SCRATCH+WRITE_ALIGNMENT;
     const u32 request=span+alignment-1u;
     log.requested=request;
-    const u32 heap=WORD(0xb1f7cbc0u);
-    u32 info[4];
-    if ((int)heap<=0 || CALL(0x10104788u,int,u32,u32 *)(heap,info)) return 0;
-    log.nef_buffers.scratch_largest_block=info[3];
-    if (info[1] || info[3]<request) return 0;
-    nef_owner=CALL(0x1034fe31u,void *,u32,u32)(request,1);
-    if (!nef_owner) return 0;
-    nef_scratch=(void *)(((u32)nef_owner+alignment-1u)&~(alignment-1u));
-    if (!z72_raw_identity_span((u32)nef_scratch,span)) return 0;
+    if (!z72_buffer_acquire_local(&nef_storage,span,alignment,0) &&
+        !z72_movie_frame_native(&nef_storage,span,alignment,1u,2u<<20)) return 0;
+    nef_scratch=nef_storage.data;
     invalidate_dma_pixels((u32)nef_scratch,span);
     return 1;
 }
@@ -129,31 +123,26 @@ static void nef_allocate_slot_pair(void)
     u32 info[4];
     nef_slot_payload_limit=NEF_CAPACITY;
     nef_slot_pair_bytes=0;
-    if ((int)heap<=0 || CALL(0x10104788u,int,u32,u32 *)(heap,info)) return;
-    log.free_bytes[0]=info[2];
-    log.largest_block[0]=info[3];
-    if (info[1] || info[2]<=RESERVE) return;
-
-    const u32 available=info[2]-RESERVE<info[3] ? info[2]-RESERVE : info[3];
-    if (available<=WRITE_ALIGNMENT-1u) return;
-    u32 stride=((available-(WRITE_ALIGNMENT-1u))/2u)&~(WRITE_ALIGNMENT-1u);
-    if (stride<MIN_PAYLOAD+SLOT_OVERHEAD) return;
     const u32 max_stride=(NEF_CAPACITY+SLOT_OVERHEAD+WRITE_ALIGNMENT-1u)&~(WRITE_ALIGNMENT-1u);
-    if (stride>max_stride) stride=max_stride;
-    const u32 request=2u*stride+WRITE_ALIGNMENT-1u;
-    void *owner=CALL(0x1034fe31u,void *,u32,u32)(request,0u);
-    if (!owner) return;
-    const u32 address=((u32)owner+WRITE_ALIGNMENT-1u)&~(WRITE_ALIGNMENT-1u);
-    if (!z72_raw_identity_span(address,2u*stride)) {
-        CALL(0x1034fe7fu,void,void *)(owner);
-        return;
+    u32 stride=max_stride;
+    if (!z72_buffer_acquire_local(&frame_storage[0],2u*stride,WRITE_ALIGNMENT,0)) {
+        if ((int)heap<=0 || CALL(0x10104788u,int,u32,u32 *)(heap,info)) return;
+        log.free_bytes[0]=info[2];
+        log.largest_block[0]=info[3];
+        if (info[1] || info[2]<=RESERVE) return;
+        const u32 available=info[2]-RESERVE<info[3] ? info[2]-RESERVE : info[3];
+        if (available<=WRITE_ALIGNMENT-1u) return;
+        stride=((available-(WRITE_ALIGNMENT-1u))/2u)&~(WRITE_ALIGNMENT-1u);
+        if (stride<MIN_PAYLOAD+SLOT_OVERHEAD) return;
+        if (stride>max_stride) stride=max_stride;
+        if (!z72_movie_frame_native(&frame_storage[0],2u*stride,WRITE_ALIGNMENT,0u,RESERVE)) return;
+        log.allocated_slots[0]=2;
     }
+    const u32 address=(u32)frame_storage[0].data;
     nef_slot_payload_limit=stride-SLOT_OVERHEAD;
     if (nef_slot_payload_limit>NEF_CAPACITY) nef_slot_payload_limit=NEF_CAPACITY;
-    nef_slot_pair_bytes=request;
+    nef_slot_pair_bytes=2u*stride+WRITE_ALIGNMENT-1u;
     /* Both slots are views into one DMA allocation. Slot 0 owns it. */
-    frame_owners[0]=owner;
-    frame_owners[1]=0;
     frame_slots[0]=(struct packet *)address;
     frame_slots[1]=(struct packet *)(address+stride);
     invalidate_dma_pixels(address,2u*stride);

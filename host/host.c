@@ -23,10 +23,13 @@ enum { NO_CARD=1, NO_FILE, BAD_SIZE, ALLOC_FAILED, READ_FAILED, CLOSE_FAILED,
 enum { CFB_SLOT, SD_SLOT };
 
 #ifdef Z72_CARD_LOADER
-#define Z72_PRIVATE_LOADER_BASE 0xad000000u
-#define Z72_PRIVATE_LOADER_END 0xae000000u
+#define Z72_PRIVATE_LOADER_BASE 0xac200000u
+#define Z72_PRIVATE_LOADER_SCRATCH 0xaf100000u
+#define Z72_PRIVATE_LOADER_END 0xaf200000u
 #define Z72_RTOS_HEAP_END 0xb5f00000u
-#define MAX_MEMORY (Z72_PRIVATE_LOADER_END-Z72_PRIVATE_LOADER_BASE)
+#define MAX_MEMORY (Z72_PRIVATE_LOADER_SCRATCH-Z72_PRIVATE_LOADER_BASE)
+_Static_assert(((Z72_READ_CHUNK+64u)&~63u)<=Z72_PRIVATE_LOADER_END-Z72_PRIVATE_LOADER_SCRATCH,
+               "Card read staging must fit including the EOF byte and cache alignment");
 
 static u8 *private_scratch(void)
 {
@@ -35,10 +38,10 @@ static u8 *private_scratch(void)
     __asm__ volatile("mrc p15,0,%0,c2,c0,0" : "=r"(ttbr0));
     if ((ttbr0&0xffffc000u)!=(u32)page_table) return 0;
     if (*(const volatile u32 *)0xb18ad8d4u!=Z72_RTOS_HEAP_END) return 0;
-    /* The 16 MiB image reservation is followed by aligned read staging. */
-    for (u32 page=Z72_PRIVATE_LOADER_BASE>>20;page<=(Z72_PRIVATE_LOADER_END>>20);++page)
+    /* Validate the resident image and the staging section within the window. */
+    for (u32 page=Z72_PRIVATE_LOADER_BASE>>20;page<(Z72_PRIVATE_LOADER_END>>20);++page)
         if (page_table[page]!=((page<<20)|0x14426u)) return 0;
-    return (u8 *)Z72_PRIVATE_LOADER_END;
+    return (u8 *)Z72_PRIVATE_LOADER_SCRATCH;
 }
 #else
 #define MAX_MEMORY Z72_HOST_MAX_MEMORY
@@ -387,19 +390,27 @@ static void show_load_failure(const char *label)
         z72_menu_publish_rows(&failure_menu,1);
 }
 
+static int retry_card_load(int slot,u32 status)
+{
+    /* An SD open can fail transiently even after r5 has read Z72APP.BIN. */
+    return status==READ_FAILED || (slot==Z72_LOAD_SLOT_SD && status==NO_FILE);
+}
+
 u32 z72_main(const struct z72_api *parent_api)
 {
     if (parent_api->abi!=Z72_ABI || parent_api->size<sizeof(*parent_api) ||
        parent_api->target!=Z72_TARGET || z72_host_detect()!=Z72_HOST_R5) return BAD_HEADER;
     const int slot=z72_r4_load_slot();
     if (slot==Z72_LOAD_SLOT_UNKNOWN) return NO_CARD;
+    const u32 retries=slot==Z72_LOAD_SLOT_SD ? 10u : 2u;
+    const u32 retry_ms=slot==Z72_LOAD_SLOT_SD ? 50u : 100u;
     const char *path=slot==Z72_LOAD_SLOT_SD ? "B:\\Z72MAIN.BIN" : "A:\\Z72MAIN.BIN";
     struct load_diagnostics diagnostics;
     for (u32 i=0;i<sizeof(diagnostics)/4u;++i) ((volatile u32 *)&diagnostics)[i]=0;
 #ifdef Z72_CARD_DUAL_PRIVATE
     u32 slave_status=stage_slave(slot,&diagnostics);
-    for (u32 retry=0;slave_status==READ_FAILED && retry<2;++retry) {
-        delay(100);
+    for (u32 retry=0;retry<retries && retry_card_load(slot,slave_status);++retry) {
+        delay(retry_ms);
         slave_status=stage_slave(slot,&diagnostics);
     }
     if (slave_status) {
@@ -411,8 +422,8 @@ u32 z72_main(const struct z72_api *parent_api)
     }
 #endif
     u32 status=load(path,parent_api,&diagnostics);
-    for (u32 retry=0;status==READ_FAILED && retry<2;++retry) {
-        delay(100);
+    for (u32 retry=0;retry<retries && retry_card_load(slot,status);++retry) {
+        delay(retry_ms);
         status=load(path,parent_api,&diagnostics);
     }
     /* R5 starts the companion on the selected card after this entry returns zero. */

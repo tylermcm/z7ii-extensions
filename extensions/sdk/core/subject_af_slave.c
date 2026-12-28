@@ -131,7 +131,11 @@ static void process_frame(void)
 #endif
     if (infer && roi.left<roi.right && roi.top<roi.bottom &&
         roi.right<=Z72_SUBJECT_AF_WIDTH && roi.bottom<=Z72_SUBJECT_AF_HEIGHT) {
-        z72_slave_peer_invalidate(mailbox.pixels,sizeof(mailbox.pixels));
+        u32 bytes=sizeof(mailbox.pixels);
+#ifdef Z72_BIRD_S4
+        if (z72_people_eye_request(model,mailbox.request.source_tick)) bytes=sizeof(struct z72_people_eye_input);
+#endif
+        z72_slave_peer_invalidate(mailbox.pixels,bytes);
         int timed=timed_model && inference_clock_ready();
         u32 start=timed ? inference_counter() : 0;
         found=(*infer)(mailbox.pixels,&roi,&hit);

@@ -4,6 +4,7 @@
 #include "film_glow.h"
 #include "full_copy.h"
 #include "../../sdk/abi/slave_peer.h"
+#include "../../sdk/core/jpeg_backup.h"
 #include "../photo_xpan/jpeg_crop.h"
 #ifdef Z72_PHOTO_XPAN
 #include "../photo_xpan/preview_crop.h"
@@ -22,12 +23,12 @@ typedef unsigned char byte;
 #ifdef Z72_ISP_SLAVE_SERVICE
 #include "../../sdk/core/code_copy.h"
 enum { CONTEXT_BASE=0xc1000000u, CONTEXT_END=0xc8200000u, PLANE_BASE=0xc8000000u,
-       PAGE_TABLE=0xc18e4000u, ALLOC=0x10069db9u, FREE=0x10069e07u, ENCODE=0x1011600fu };
+       PAGE_TABLE=0xc18e4000u, ENCODE=0x1011600fu };
 #else
 #include "full_master.h"
 #include "../../sdk/core/inline_call.h"
 enum { CONTEXT_BASE=0xb1800000u, CONTEXT_END=0xb5f00000u, PLANE_BASE=0xb6000000u,
-       PAGE_TABLE=0xb2b74000u, ALLOC=0x1034fe31u, FREE=0x1034fe7fu, ENCODE=0x102b3363u };
+       PAGE_TABLE=0xb2b74000u, ENCODE=0x102b3363u };
 #endif
 
 enum { MAX_WIDTH=1920, MAX_HEIGHT=1280, MAX_JPEG_WIDTH=8256, GRAIN_FULL_WEIGHT=256 };
@@ -207,9 +208,8 @@ static __attribute__((used)) u32 encode_preview(u32 request,u32 owner)
     /* The JPEG and NEF destinations share source planes. Keep a CPU-only
      * backup until the synchronous encoder has consumed the JPG pixels. */
     u32 stride=(s.width+31u)&~31u;
-    byte *(*alloc)(u32,u32)=(void *)ALLOC;
-    byte *backup=alloc(stride*s.height,0);
-    if (!backup) backup=alloc(stride*s.height,1);
+    z72_jpeg_backup storage={0};
+    byte *backup=z72_jpeg_backup_acquire(&storage,stride*s.height);
     if (!backup) {
         __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
         return submit_preview(request,owner);
@@ -244,7 +244,7 @@ static __attribute__((used)) u32 encode_preview(u32 request,u32 owner)
         if (cached) z72_slave_peer_clean(row,s.width);
     }
     __asm__ volatile("dsb sy" ::: "memory");
-    ((void (*)(void *))FREE)(backup);
+    z72_jpeg_backup_release(&storage);
     __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
     return result;
 }

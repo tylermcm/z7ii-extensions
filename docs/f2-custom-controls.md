@@ -1,5 +1,7 @@
 # 照片 f2 按钮自定义
 
+视频按键请在[视频 g2 自定义控制](g2-custom-controls.md)中单独设置。 [Movie g2 controls](g2-custom-controls.md#english) use separate assignments.
+
 v0.38.0 在照片模式的「自定义设定菜单 → f2 自定义控制」中加入上、下、左、右四个方向按钮和 OK 按钮。右侧图块显示每个按键的当前分配，左侧机身示意图用黄色标出所选按键的位置。播放键、释放模式键和删除键从 v0.33.0 起已可分配。
 
 ## 使用方法
@@ -28,6 +30,18 @@ v0.43.0 在「按下」中新增「方向键（上／下／左／右）」。例
 按键分配保存在实际加载主模块的卡上。方向按钮和 OK 的原厂功能分配使用 `NAVKEYS.CFG`，播放键、释放模式键和删除键的原厂功能分配使用 `FNKEYS.CFG`，播放和释放模式快捷分配使用 `F2KEYS.CFG`。已有分配可以继续使用。
 
 从 v0.33.1 起，保留照片 f2 按键分配时，也可以在实时取景后开启并保存[视频慢门](movie-slow-shutter.md#v0331)。
+
+## 对焦模式切换与白框回中
+
+v0.46.0 新增两项照片取景操作，已通过 Z 7II 实机验证。
+
+**一键切换 AF-S 和 AF-C**。进入「自定义设定菜单 → f2 自定义控制」，选择按键，在「按下」中选「切换 AF-S/AF-C」，按 OK 保存。13 个可分配按下动作的机身按键都支持这项功能，包括四个方向键和 OK。每按一次切换一次，按住不连跳，MF 下保持手动对焦。分配保存在模块加载卡的 `EXTENSIONS/AFTOGGLE.CFG`，FAT32 卡使用 `Z72EXT` 目录。
+
+![照片 f2 的 Fn2 按钮已勾选「切换 AF-S/AF-C」](images/z7ii-f2-af-mode-toggle-zh-cn.png)
+
+**用摇杆让白框回中**。将「f2 自定义控制 → 副选择器中央」设为原厂「选择中央对焦点」。想同时使用两项功能，可把模式切换分配给上图的 Fn2。
+
+在自动区域 AF 下，按摇杆中央可调出白色跟踪框。用 OK 调出的白框也可用摇杆回中。白框可移动时，按摇杆中央回中，再按仍保留白框。按减号键 **W（Q）** 退出。已锁定的主体不会被强制移到中央。单点和宽区域 AF 沿用原厂回中操作。
 
 ## 实机照片
 
@@ -69,7 +83,21 @@ Assignments are saved on the card that loaded the module. Native assignments for
 
 Starting with v0.33.1, you can keep your photo f2 assignments and turn on [Extended shutter speeds (mode M)](movie-slow-shutter.md#v0331) after entering live view.
 
+### AF-S/AF-C toggle and tracking frame
+
+In photo **f2 Custom controls**, choose a button and select **Press → Toggle AF-S/AF-C**. All 13 assignable buttons support this action, including OK and the four multi-selector directions. Each press switches between AF-S and AF-C. Holding the button does not repeat the action. Manual focus is unchanged. The assignment is saved in `EXTENSIONS/AFTOGGLE.CFG` on the module card (`Z72EXT` on FAT32).
+
+To use both shortcuts, assign the toggle to [Fn2 as shown above](#对焦模式切换与白框回中) and set **Sub-selector center → Select center focus point**. In Auto-area AF, press the center of the sub-selector to bring up the white tracking frame. If you moved the frame after opening it with OK or the sub-selector, press the sub-selector center to recenter it. Pressing again leaves it visible. Press **W (Q)** to exit. A locked subject stays tracked. Single-point and wide-area AF retain their normal centering behavior.
+
 ## 版本更新 / Version history
+
+### v0.46.0
+
+- 新增「切换 AF-S/AF-C」。自动区域 AF 下，「选择中央对焦点」可用摇杆中央调出白框或将白框移回中央。 [操作与实机截图](#对焦模式切换与白框回中)
+- Added **Toggle AF-S/AF-C**. In Auto-area AF, **Select center focus point** now brings up or recenters the tracking frame. [Instructions](#af-saf-c-toggle-and-tracking-frame)
+
+- 镜头控制环不可分配时，照片 f2 总览会同时隐藏控制环图标及其分配状态，避免在 L-Fn 与播放键图标之间留下白线。
+- When the lens control ring is unavailable for assignment, the photo f2 overview now hides both the ring icon and its assignment to prevent a white line between the L-Fn and playback icons.
 
 ### v0.45.0
 

@@ -2,6 +2,7 @@
 #include "wireless.h"
 #include "wireless_aux_blob.h"
 #include "tcp_send_buffer.h"
+#include "work_buffer.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -49,17 +50,16 @@ static int invalidate_routes(void)
     return !ap && !sta;
 }
 
-static unsigned char *allocate_wireless_image(void)
+/* ARM926 executes the image and owns the TCP rings while connected.
+ * Both must be in the shared window, even with the private loader. */
+int z72_wireless_acquire(struct z72_buffer *buffer,u32 bytes,u32 keep)
 {
-    /* ARM926 executes and reads from shared RAM, including when the main
-     * module itself runs from the independent memory window. */
+    if (bytes>TCP_SHARED_RAM_END-TCP_SHARED_RAM_MIN) return 0;
     for (u32 pool=0;pool<2u;++pool) {
-        void *raw=CALL(0x1034fe31u,void *,u32,u32)(WIFI_AUX_BYTES+63u,pool);
-        if (!raw) continue;
-        const u32 address=((u32)raw+63u)&~63u;
-        if (address>=TCP_SHARED_RAM_MIN && address<=TCP_SHARED_RAM_END-WIFI_AUX_BYTES)
-            return (unsigned char *)address;
-        CALL(0x1034fe7fu,void,void *)(raw);
+        if (!z72_buffer_acquire_native(buffer,bytes,64u,pool,keep)) continue;
+        const u32 address=(u32)buffer->data;
+        if (address>=TCP_SHARED_RAM_MIN && address<=TCP_SHARED_RAM_END-bytes) return 1;
+        z72_buffer_release(buffer);
     }
     return 0;
 }
@@ -72,8 +72,11 @@ int z72_wireless_install(u32 fallback,u32 options)
         if (WORD(routes[i].address-4)!=routes[i].command ||
             WORD(routes[i].address)!=routes[i].original) return 0;
     /* Once an address is published, an in-flight callback may still hold it. */
-    if (!wifi_aux) wifi_aux=allocate_wireless_image();
-    if (!wifi_aux) return 0;
+    static struct z72_buffer image;
+    if (!wifi_aux) {
+        if (!z72_wireless_acquire(&image,WIFI_AUX_BYTES,2u<<20)) return 0;
+        wifi_aux=image.data;
+    }
     for (u32 i=0;i<WIFI_AUX_IMAGE_BYTES;++i) wifi_aux[i]=wifi_aux_blob[i];
     for (u32 i=WIFI_AUX_IMAGE_BYTES;i<WIFI_AUX_BYTES;++i) wifi_aux[i]=0;
     for (u32 i=0;i<WIFI_AUX_RELOCATION_COUNT;++i)

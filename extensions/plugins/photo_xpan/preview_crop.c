@@ -2,6 +2,7 @@
 #include "preview_crop.h"
 #include "preview_enlarge.h"
 #include "slave_peer.h"
+#include "../../sdk/core/jpeg_backup.h"
 
 typedef uint32_t u32;
 typedef uint16_t u16;
@@ -10,12 +11,12 @@ typedef uint8_t u8;
 
 #ifdef Z72_ISP_SLAVE_SERVICE
 enum { CONTEXT_BASE=0xc1000000u, CONTEXT_END=0xc8200000u, PLANE_BASE=0xc8000000u,
-       PAGE_TABLE=0xc18e4000u, ALLOC=0x10069db9u, FREE=0x10069e07u, COPY=0x10167704u };
+       PAGE_TABLE=0xc18e4000u, COPY=0x10167704u };
 #else
 #include "inline_call.h"
 #include "xpan.h"
 enum { CONTEXT_BASE=0xb1800000u, CONTEXT_END=0xb5f00000u, PLANE_BASE=0xb6000000u,
-       PAGE_TABLE=0xb2b74000u, ALLOC=0x1034fe31u, FREE=0x1034fe7fu, COPY=0x10360facu };
+       PAGE_TABLE=0xb2b74000u, COPY=0x10360facu };
 #endif
 
 enum { THUMB_WIDTH=160, THUMB_HEIGHT=120, RGB_PITCH=THUMB_WIDTH*3 };
@@ -78,13 +79,6 @@ static void copy_row(void *destination,const void *source,u32 bytes)
 {
     /* The native row-copy helpers on both engines enter in ARM state. */
     ((void (*)(void *,const void *,u32))COPY)(destination,source,bytes);
-}
-
-static u8 *backup_alloc(u32 bytes)
-{
-    u8 *(*alloc)(u32,u32)=(void *)ALLOC;
-    u8 *backup=alloc(bytes,0);
-    return backup ? backup : alloc(bytes,1);
 }
 
 static struct z72_aspect_crop project(const struct z72_aspect_crop *crop,const struct z72_crop_source *source,
@@ -192,7 +186,8 @@ uint32_t z72_xpan_encode_preview(u32 address,u32 owner,z72_jpeg_encoder encode,v
 
     /* Keep the original planes for the second file in RAW+JPEG. Moving the
      * crop to their aligned origins also handles narrow crops at any even x. */
-    u8 *backup=backup_alloc(2u*w*(enlarge ? h+1u : h)); /* Two rows more to enlarge. */
+    z72_jpeg_backup storage={0};
+    u8 *backup=z72_jpeg_backup_acquire(&storage,2u*w*(enlarge ? h+1u : h)); /* Two rows more to enlarge. */
     if (!backup) return encode(address,encoder);
     struct plane y={(void *)image.y,backup,image.pitch_y,y_cache};
     struct plane uv={(void *)image.uv,backup+w*h,image.pitch_uv,uv_cache};
@@ -232,7 +227,7 @@ uint32_t z72_xpan_encode_preview(u32 address,u32 owner,z72_jpeg_encoder encode,v
     restore(&y,w,h);
     restore(&uv,w,h);
     __asm__ volatile("dsb sy" ::: "memory");
-    ((void (*)(void *))FREE)(backup);
+    z72_jpeg_backup_release(&storage);
     return result;
 }
 
@@ -262,7 +257,8 @@ static u32 rgb_preview(u32 request)
     u32 address=WORD(output+0x100),bytes=RGB_PITCH*THUMB_HEIGHT;
     int cached=plane_cache(address,bytes);
     if (cached<0) return result;
-    u8 *backup=backup_alloc(bytes);
+    z72_jpeg_backup storage={0};
+    u8 *backup=z72_jpeg_backup_acquire(&storage,bytes);
     if (!backup) return result;
     struct plane p={(void *)address,backup,RGB_PITCH,cached};
     snapshot(&p,RGB_PITCH,THUMB_HEIGHT);
@@ -270,7 +266,7 @@ static u32 rgb_preview(u32 request)
     render_thumb(p.pixels,p.pitch,backup,&geometry,3,0,0);
     if (cached) z72_slave_peer_clean(p.pixels,bytes);
     __asm__ volatile("dsb sy" ::: "memory");
-    ((void (*)(void *))FREE)(backup);
+    z72_jpeg_backup_release(&storage);
     return result;
 }
 

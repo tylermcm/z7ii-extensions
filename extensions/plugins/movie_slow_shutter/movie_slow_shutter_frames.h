@@ -2,6 +2,8 @@
 #ifndef Z72_MOVIE_SLOW_SHUTTER_FRAMES_H
 #define Z72_MOVIE_SLOW_SHUTTER_FRAMES_H
 
+#include "movie_frame_buffer.h"
+
 enum {
     GRAPH_SLOT=0xb2bd0fa4u, GRAPH_NATIVE=0x10269f0du, GRAPH_CODE=0x64u,
     NATIVE_UPLOAD=0x10484bf5u, VIDEO_QUEUE=0xb1f58e04u, VIDEO_MUTEX=0xb1811778u,
@@ -17,7 +19,8 @@ static u32 repeat_count;
 static int graph_prepared;
 static _Alignas(64) unsigned char graph_dispatch[GRAPH_CODE+24u];
 static struct {
-    u32 owner, pixels, inputs_pending;
+    struct z72_buffer storage;
+    u32 pixels, inputs_pending;
     u32 lease_count, leases[MAX_REPEATS];
 } repeat_buffer[WORK_BUFFERS];
 static struct {
@@ -134,31 +137,28 @@ static int codec_released(u32 buffer)
 static int allocate_repeats(void)
 {
     const struct movie_format *format=clip_rate->format;
-    const u32 bytes=format->slot_bytes+511u, limit=format->max_buffers;
-    for (u32 pool=0;pool<2u && repeat_count<limit;++pool) {
-        const u32 id=WORD(0xb1f7cbacu+20u*pool);
-        while ((int)id>0 && repeat_count<limit) {
-            u32 info[4];
-            if (CALL(0x10104788u,int,u32,u32 *)(id,info) || info[1] ||
-                info[3]<bytes || info[2]<bytes+0x200000u) break;
-            const u32 owner=CALL(0x1034fe31u,u32,u32,u32)(bytes,pool);
-            if (!owner) break;
-            const u32 pixels=(owner+511u)&~511u;
-            if (pixels<owner || pixels>0xffffffffu-format->slot_bytes ||
-                !z72_raw_identity_span(pixels,format->slot_bytes)) {
-                CALL(0x1034fe7fu,void,u32)(owner);
-                break;
-            }
-            repeat_buffer[repeat_count].owner=owner;
-            repeat_buffer[repeat_count].inputs_pending=0;
-            repeat_buffer[repeat_count].lease_count=0;
-            repeat_buffer[repeat_count++].pixels=pixels;
-        }
+    while (repeat_count<format->max_buffers) {
+        struct z72_buffer *storage=&repeat_buffer[repeat_count].storage;
+        if (!z72_movie_frame_acquire(storage,format->slot_bytes,0)) break;
+        repeat_buffer[repeat_count].inputs_pending=0;
+        repeat_buffer[repeat_count].lease_count=0;
+        repeat_buffer[repeat_count++].pixels=(u32)storage->data;
     }
     TRACE(buffers_allocated,repeat_count);
     if (repeat_count>=format->min_buffers) return 1;
-    while (repeat_count) CALL(0x1034fe7fu,void,u32)(repeat_buffer[--repeat_count].owner);
+    while (repeat_count) z72_buffer_release(&repeat_buffer[--repeat_count].storage);
     return 0;
+}
+
+/* The CPU copies into cacheable private RAM. Publish the entire aligned
+ * frame before handing a descriptor to the encoder. */
+static void copy_repeat(u32 index,u32 source,u32 bytes)
+{
+    const u32 dest=repeat_buffer[index].pixels;
+    CALL(0x10360f44u,void,void *,const void *,u32)((void *)dest,(const void *)source,bytes);
+    if (repeat_buffer[index].storage.source==Z72_BUFFER_LOCAL)
+        CALL(0x1034f9edu,void,u32,u32)(dest,bytes);
+    __asm__ volatile("dmb sy" ::: "memory");
 }
 
 static int stock_yuv(u32 desc)
@@ -200,7 +200,7 @@ static int release_repeats(void)
                 if (pixels==repeat_buffer[i].pixels) return 0;
         }
     }
-    while (repeat_count) CALL(0x1034fe7fu,void,u32)(repeat_buffer[--repeat_count].owner);
+    while (repeat_count) z72_buffer_release(&repeat_buffer[--repeat_count].storage);
     return 1;
 }
 
@@ -276,8 +276,7 @@ static u32 submit_frames(u32 desc,u32 entries,u32 repeats,u32 period)
     for (u32 i=0;i<7u;++i) copy[i]=WORD(desc+4u*i);
     copy[7]=0;
     const u32 dst=repeat_buffer[buffer].pixels, start=tick();
-    CALL(0x10360f44u,void,void *,const void *,u32)((void *)dst,(const void *)copy[5],format->slot_bytes);
-    __asm__ volatile("dmb sy" ::: "memory");
+    copy_repeat(buffer,copy[5],format->slot_bytes);
     if (tick()-start>format->copy_ms) return 0;
 
     /* Use the same lock order as 10486376. The bulk copy runs outside both locks. */

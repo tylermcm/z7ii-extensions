@@ -203,6 +203,37 @@ static void copy_layer(unsigned char *dst,const struct shot_viewport *display,co
     }
 }
 
+/* 106b8b60 keeps the last LCD/EVF draw list in fixed RAM. 10767e46
+ * emits an optional center mark, then 1076872c emits top/left/right/bottom.
+ * These coordinates already include the custom area and movie crop. */
+static u32 movie_area(u32 output,const struct shot_viewport *view,struct shot_focus_box *box)
+{
+    enum { DRAW=0xb1fa4f58u, COMMANDS=DRAW+0x50u };
+    u32 visible=output==Z72_EVF_OUTPUT ? 0xb181a62cu : 0xb181a624u;
+    u32 kind=Z72_DISPLAY_BYTE(DRAW),count=HALF(DRAW+0x18);
+    if (!WORD(visible) || (kind!=1 && kind!=7) || (count!=4 && count!=5) ||
+        WORD(DRAW+0x14)!=COMMANDS) return 0;
+
+    u32 first=COMMANDS+16*(count-4);
+    u32 x=HALF(first+4),y=HALF(first+6),w=HALF(first+8),h=HALF(first+16+10);
+    u32 index=WORD(first+12);
+    if (w<4 || h<4 || x+w>view->width || y+h>view->height || index>27) return 0;
+    u32 pos=x|(y<<16),horizontal=w|(2u<<16),vertical=2u|(h<<16);
+    if (WORD(first+4)!=pos || WORD(first+8)!=horizontal ||
+        WORD(first+20)!=pos || WORD(first+24)!=vertical ||
+        WORD(first+36)!=pos+w-2 || WORD(first+40)!=vertical ||
+        WORD(first+52)!=pos+((h-2)<<16) || WORD(first+56)!=horizontal) return 0;
+    for (u32 i=0;i<4;++i)
+        if (WORD(first+16*i+12)!=index) return 0;
+    if (!WORD(visible) || Z72_DISPLAY_BYTE(DRAW)!=kind || HALF(DRAW+0x18)!=count) return 0;
+
+    const unsigned short *rgb=CALL(0x1046ea43u,const unsigned short *,u32,u32,u32)(index,0,0);
+    if (!rgb) return 0;
+    u32 color=(rgb[0]>>8)|(rgb[1]&0xff00u)|((u32)(rgb[2]>>8)<<16);
+    *box=(struct shot_focus_box){pos,w|(h<<16),2u|(2u<<16),color};
+    return 1;
+}
+
 static u32 snapshot_focus(u32 bank,struct shot_focus_box *boxes)
 {
     /* C 1.70's 1046cfb6 writes a separate hardware rectangle layer and
@@ -233,15 +264,17 @@ int screenshots_snapshot(u32 output,enum shot_screen screen,struct shot_display 
     struct shot_viewport *viewport=&display->viewport;
     if (!describe(output,screen,viewport)) return 0;
     display->focus_count=0;
-    if (screen==SCREEN_LIVE)
-        display->focus_count=snapshot_focus(viewport->bank,display->focus);
-    else if (screen==SCREEN_PLAYBACK) copy_layer(buffers->base.pixels,viewport,&viewport->background);
-    copy_layer(buffers->overlays[0].pixels,viewport,&viewport->overlays[0]);
+    if (screen==SCREEN_LIVE) {
+        u32 area=display->movie ? movie_area(output,viewport,display->focus) : 0;
+        display->focus_count=area+snapshot_focus(viewport->bank,display->focus+area);
+    } else if (screen==SCREEN_PLAYBACK) copy_layer(buffers->base.data,viewport,&viewport->background);
+    copy_layer(buffers->overlays[0].data,viewport,&viewport->overlays[0]);
     struct shot_viewport after;
     if (!describe(output,screen,&after)) return 0;
     const unsigned char *a=(const unsigned char *)viewport,*b=(const unsigned char *)&after;
     for (u32 i=0;i<sizeof(after);++i) if (a[i]!=b[i]) return 0;
-    if (screen!=SCREEN_LIVE) return 1;
+    /* Movie AF is captured from the draw list. Never map or copy its bitmap. */
+    if (screen!=SCREEN_LIVE || display->movie) return 1;
 
     /* The AF arrow surface can be republished independently of the primary
      * OSD. Validate it across its own copy. Focus rectangles have their own
@@ -249,7 +282,7 @@ int screenshots_snapshot(u32 output,enum shot_screen screen,struct shot_display 
     u32 regs=viewport->bank+0x3000;
     struct shot_layer aux={0},check={0};
     if (!overlay(&aux,regs) || !aux.width) return 1;
-    copy_layer(buffers->overlays[1].pixels,viewport,&aux);
+    copy_layer(buffers->overlays[1].data,viewport,&aux);
     if (!overlay(&check,regs)) return 1;
     a=(const unsigned char *)&aux;
     b=(const unsigned char *)&check;
@@ -310,16 +343,22 @@ static int compose_layer(unsigned char *dst,const unsigned char *planes,const st
 
 /* The live consumer supplies the owned NV12 planes and their crop. Use
  * that geometry for the preview and the display geometry for its OSD. */
-static int compose_live(unsigned char *out,const unsigned char *planes,const struct shot_frame *frame)
+static int compose_live(unsigned char *out,const unsigned char *planes,const struct shot_frame *frame,
+                        const struct shot_display *display)
 {
+    /* The movie destination is a rectangle within the same canvas as the AF
+     * hardware layer. LCD 16:9 ends at y=629, Open Gate fills all 682 rows.
+     * The queued crop already excludes padding and the AF layer is final. */
+    u32 width=display->movie ? display->viewport.width : frame->right;
+    u32 height=display->movie ? display->viewport.height : frame->bottom;
     unsigned short columns[SHOT_WIDTH];
     const unsigned char *uv=planes+frame->pitch*frame->rows;
     for (u32 x=0;x<SHOT_WIDTH;++x)
-        columns[x]=source_coordinate(x*frame->right/SHOT_WIDTH,frame->x,0,
+        columns[x]=source_coordinate(x*width/SHOT_WIDTH,frame->x,0,
                                      frame->width,frame->right-frame->x,frame->width);
     for (u32 y=0;y<SHOT_HEIGHT;++y) {
         if (!(y&31u) && !screenshots_can_write(0)) return 0;
-        u32 sy=source_coordinate(y*frame->bottom/SHOT_HEIGHT,frame->top_edge,0,
+        u32 sy=source_coordinate(y*height/SHOT_HEIGHT,frame->top_edge,0,
                                  frame->height,frame->bottom-frame->top_edge,frame->height);
         if (sy==OUTSIDE) continue;
         sy+=frame->top;
@@ -372,18 +411,18 @@ static void compose_focus(unsigned char *out,const struct shot_viewport *viewpor
 int screenshots_compose(const struct shot_buffers *buffers,const struct shot_display *display,
                         const struct shot_frame *frame)
 {
-    unsigned char *out=buffers->bitmap.pixels+SHOT_HEADER;
+    unsigned char *out=buffers->bitmap.data+SHOT_HEADER;
     for (u32 i=0;i<SHOT_WIDTH*SHOT_HEIGHT*4;i+=4) {
         out[i]=out[i+1]=out[i+2]=0;
         out[i+3]=255;
     }
-    if (frame && !compose_live(out,buffers->base.pixels,frame)) return 0;
+    if (frame && !compose_live(out,buffers->base.data,frame,display)) return 0;
     const struct shot_viewport *viewport=&display->viewport;
     if (viewport->background.width &&
-        !compose_layer(out,buffers->base.pixels,viewport,&viewport->background,1)) return 0;
+        !compose_layer(out,buffers->base.data,viewport,&viewport->background,1)) return 0;
     for (u32 i=0;i<2;++i) {
         if (viewport->overlays[i].width &&
-            !compose_layer(out,buffers->overlays[i].pixels,viewport,&viewport->overlays[i],!frame)) return 0;
+            !compose_layer(out,buffers->overlays[i].data,viewport,&viewport->overlays[i],!frame)) return 0;
     }
     for (u32 i=0;i<display->focus_count;++i) compose_focus(out,viewport,&display->focus[i]);
     return 1;

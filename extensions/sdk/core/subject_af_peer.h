@@ -10,7 +10,12 @@ enum { Z72_SUBJECT_AF_COUNTER_MHZ=48 };
 enum {
     Z72_SUBJECT_AF_PEER_BIRD_V1=1u, Z72_SUBJECT_AF_PEER_V2=2u,
     Z72_SUBJECT_AF_PEER_PEOPLE_V3=3u, Z72_SUBJECT_AF_PEER_PET_V4=4u,
+    Z72_SUBJECT_AF_PEER_EYES_V5=5u,
+#ifdef Z72_BIRD_S4
+    Z72_SUBJECT_AF_PEER_VERSION=Z72_SUBJECT_AF_PEER_EYES_V5
+#else
     Z72_SUBJECT_AF_PEER_VERSION=Z72_SUBJECT_AF_PEER_PET_V4
+#endif
 };
 
 enum z72_subject_af_model {
@@ -33,10 +38,26 @@ struct z72_subject_af_peer_request {
 _Static_assert(sizeof(struct z72_subject_af_peer_request)<=64,"AF request must fit one cache line");
 
 #ifdef Z72_BIRD_S4
+/* V5 reuses the People model slot. Only this tagged request carries a crop
+ * in the first 2312 bytes of pixels. The mailbox offsets never change. */
+enum { Z72_PEOPLE_EYES_REQUEST=0x35594550u };
+struct __attribute__((may_alias)) z72_people_eye_input {
+    uint16_t x,y,width,height;
+    unsigned char pixels[48*48];
+};
+static inline int z72_people_eye_request(uint32_t model,uint32_t data)
+{
+    return model==Z72_SUBJECT_AF_PEOPLE && data==Z72_PEOPLE_EYES_REQUEST;
+}
+
 /* Target kind and run totals fit in the existing reply cache line. */
 struct z72_subject_af_work {
     uint32_t tag,rows,assisted,core_mask,target;
 };
+enum z72_eye_route { Z72_EYE_PEER, Z72_EYE_LOCAL, Z72_EYE_CANCELLED };
+enum z72_eye_route z72_people_eye_try(const struct z72_people_eye_input *input,
+                                    const struct z72_subject_af_roi *roi,uint32_t epoch,
+                                    int (*current)(uint32_t),struct z72_subject_af_work *eyes);
 enum { Z72_BIRD_HEAD=1, Z72_BIRD_BODY, Z72_BIRD_SMALL, Z72_BIRD_BODY_FOLLOW };
 enum { Z72_BIRD_WORK_TAG=0x32445242u, Z72_PET_WORK_TAG=0x32544550u };
 const struct z72_subject_af_peer_request *z72_subject_af_request(void);

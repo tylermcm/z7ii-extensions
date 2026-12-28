@@ -38,6 +38,7 @@ static int valid_formats(u32 value) { return value && !(value&~SHOT_FORMAT_BOTH)
 static struct extension_settings_file format_config=Z72_EXTENSION_SETTINGS("SHOTFMT",0x31464853u,valid_formats);
 
 u32 screenshots_buttons(void) { return __atomic_load_n(&buttons,__ATOMIC_ACQUIRE); }
+u32 screenshots_title(void) { return action.title; }
 u32 screenshots_formats(void) { return __atomic_load_n(&formats,__ATOMIC_ACQUIRE); }
 
 static void restore(void)
@@ -193,7 +194,7 @@ static void update(void)
     u32 visible=CALL(0x10712c25u,u32,void)();
     if (notice_label) {
         int own=visible && CALL(0x1071259fu,u32,void)()==notice_label;
-        if (own && time-notice_started<1500 && screenshots_buttons()) return;
+        if (own && time-notice_started<1500 && screenshots_enabled()) return;
         if (own) {
             CALL(0x107125a5u,void,void)();
             return;
@@ -202,7 +203,7 @@ static void update(void)
     }
     if (!pending) return;
     u32 expected=pending;
-    if (!screenshots_buttons() || (int)(time-__atomic_load_n(&notice_posted,__ATOMIC_RELAXED))>5000) {
+    if (!screenshots_enabled() || (int)(time-__atomic_load_n(&notice_posted,__ATOMIC_RELAXED))>5000) {
         __atomic_compare_exchange_n(&notice_pending,&expected,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
         return;
     }

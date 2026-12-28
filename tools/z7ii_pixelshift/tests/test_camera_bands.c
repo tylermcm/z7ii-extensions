@@ -7,15 +7,19 @@
 #include "nef_file.h"
 #include "../../../extensions/plugins/pixel_merge/pixel_merge.h"
 
-static void *test_alloc(z72_u32 bytes, void **owner) { return *owner = malloc(bytes); }
+#include "work_buffer.h"
+int z72_buffer_acquire(struct z72_buffer *b, z72_u32 bytes, z72_u32 flags)
+{
+    if (flags != Z72_LOCAL_ONLY || b->data) return 0;
+    b->data = malloc(bytes);
+    return b->data != NULL;
+}
 void __aeabi_memcpy4(void *dst, const void *src, z72_u32 size) { memcpy(dst, src, size); }
 static unsigned char nx_scan[NX_SCAN_BYTES];
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "../../../extensions/plugins/pixel_merge/pixels.h"
-#define nx_alloc test_alloc
 #include "../../../extensions/plugins/pixel_merge/lens_correction.h"
-#undef nx_alloc
 #pragma GCC diagnostic pop
 
 #define CHECK(expr) do { if (!(expr)) { \
@@ -89,7 +93,7 @@ static unsigned sample(const struct merge_ca *s, unsigned x, unsigned y, unsigne
 static void check_lens(const struct merge_ca_profile *p, unsigned scale)
 {
     struct merge_ca s;
-    void *owner;
+    struct z72_buffer owner = {0};
     CHECK(merge_ca_init(&s, p, (struct merge_offset){2, -1}, scale, &owner) == MERGE_CA_APPLIED);
     fill((unsigned char *)s.rows, s.capacity * s.stride * sizeof(*s.rows));
     unsigned lines[] = {0, 1, s.margin, 1501, s.height/2, s.height-2, s.height-1};
@@ -109,7 +113,7 @@ static void check_lens(const struct merge_ca_profile *p, unsigned scale)
             }
         }
     }
-    free(owner);
+    free(owner.data);
 }
 
 int main(void)

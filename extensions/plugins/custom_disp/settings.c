@@ -1,30 +1,62 @@
 /* SPDX-License-Identifier: MIT */
 #include "disp.h"
-#include "lcd_presets.h"
 #include "extension_settings.h"
 
 typedef z72_u32 u32;
-enum { WORDS=1+DISP_LIVE_PAGES, FOLLOW=Z72_LCD_GRID_FOLLOW<<Z72_LCD_GRID_SHIFT };
-static const u32 defaults[DISP_LIVE_PAGES]={DISP_INFO_MASK|FOLLOW,DISP_BASIC,FOLLOW|DISP_HORIZON,
-                                             DISP_INFO_MASK|DISP_HISTOGRAM|DISP_HIGHLIGHTS};
-static u32 settings[DISP_TARGETS][WORDS];
+enum { OLD_PAGE_EV=1u<<16, FOLLOW=Z72_LCD_GRID_FOLLOW<<Z72_LCD_GRID_SHIFT,
+       OPTIONS=DISP_FOCAL|DISP_EV|Z72_LCD_BATTERY|Z72_LCD_LEVEL_MASK|Z72_LCD_WAVEFORM };
+static u32 settings[DISP_TARGETS][DISP_WORDS],legacy;
 
+static int boolean(u32 value) { return value<=1; }
+static int level(u32 value) { return value<=2; }
 static int lcd_page(u32 page) { return page<DISP_CHOICES; }
-static int evf_page(u32 page) { return page<DISP_LIVE_PAGES; }
+static int live_page(u32 page) { return page<DISP_LIVE_PAGES; }
 
-static int valid(const u32 *words,u32 count)
+void disp_load_defaults(void)
 {
-    /* R2 stored only the LCD page and master switches. */
-    if ((count!=1 && count!=WORDS) || words[0]>=64 || !(words[0]&DISP_PAGES_MASK)) return 0;
-    for (u32 i=1;i<count;++i)
-        if (words[i]>=1u<<14 || z72_lcd_grid_style(words[i])>Z72_LCD_GRID_FOLLOW) return 0;
+    /* Read-only migration. The display profile becomes the sole writer. */
+    static struct extension_settings_file focal=Z72_EXTENSION_SETTINGS("FOCALDEV",0x31434f46u,boolean);
+    static struct extension_settings_file battery=Z72_EXTENSION_SETTINGS("BATTDEV",0x31544142u,boolean);
+    static struct extension_settings_file graph=Z72_EXTENSION_SETTINGS("EXPOSURE",0x31505845u,boolean);
+    static struct extension_settings_file horizon=Z72_EXTENSION_SETTINGS("HORIZON",0x31525a48u,level);
+    disp_restore_ev();
+    legacy=extension_settings_select(&focal)==0 ? 0 : DISP_FOCAL;
+    if (extension_settings_select(&battery)==1) legacy|=Z72_LCD_BATTERY;
+    if (extension_settings_select(&graph)==1) legacy|=Z72_LCD_WAVEFORM;
+    int style=extension_settings_select(&horizon);
+    if (style>0) legacy|=(u32)style<<Z72_LCD_LEVEL_SHIFT;
+}
+
+u32 disp_default_layout(enum disp_target target,u32 page)
+{
+    const u32 exposure=DISP_SHUTTER|DISP_APERTURE|DISP_ISO;
+    const u32 defaults[]={DISP_INFO_MASK|FOLLOW,exposure,exposure|DISP_MODE|DISP_HORIZON|DISP_HISTOGRAM,
+                          DISP_INFO_MASK|DISP_HISTOGRAM|DISP_HIGHLIGHTS,0};
+    u32 value=defaults[page];
+    if (disp_mode_for(target)==DISP_MOVIE) value=(value&~DISP_HIGHLIGHTS)|(page==4 ? 0 : DISP_AUDIO);
+    return value;
+}
+
+static int validate(const u32 *words,u32 count,int lcd,int movie)
+{
+    if (count!=DISP_WORDS && count!=5 && !(lcd && count==1)) return 0;
+    u32 pages=15u|(lcd ? DISP_INFO_PAGE : 0u)|(count==DISP_WORDS ? DISP_FIFTH : 0u);
+    if (!(words[0]&pages) || (words[0]&~(pages|DISP_MASTER))) return 0;
+    u32 allowed=(DISP_HIGHLIGHTS-1u)|(movie ? DISP_AUDIO : DISP_HIGHLIGHTS);
+    for (u32 i=1;i<count;++i) {
+        u32 word=words[i];
+        if (count==DISP_WORDS) {
+            if (word&~(i==DISP_NATIVE ? OPTIONS : allowed|OPTIONS)) return 0;
+            if ((word&Z72_LCD_LEVEL_MASK)==Z72_LCD_LEVEL_MASK) return 0;
+        } else if (word&~(allowed|((word&OLD_PAGE_EV) ? OLD_PAGE_EV|DISP_EV : 0u))) return 0;
+        if (z72_lcd_grid_style(word)>Z72_LCD_GRID_FOLLOW) return 0;
+    }
     return 1;
 }
 
-static int valid_evf(const u32 *words,u32 count)
-{
-    return count==WORDS && !(words[0]&DISP_INFO_PAGE) && valid(words,count);
-}
+static int valid(const u32 *w,u32 n) { return validate(w,n,1,0); }
+static int valid_evf(const u32 *w,u32 n) { return validate(w,n,0,0); }
+static int valid_movie(const u32 *w,u32 n) { return validate(w,n,0,1); }
 
 static struct {
     struct extension_settings_file layout,page;
@@ -33,22 +65,54 @@ static struct {
     [DISP_LCD]={Z72_EXTENSION_SETTINGS("DISPDEV",0x31505344u,0),
                 Z72_EXTENSION_SETTINGS("DISPPAGE",0x31475044u,lcd_page),valid},
     [DISP_EVF]={Z72_EXTENSION_SETTINGS("EVFDISP",0x31445645u,0),
-                Z72_EXTENSION_SETTINGS("EVFPAGE",0x31505645u,evf_page),valid_evf}
+                Z72_EXTENSION_SETTINGS("EVFPAGE",0x31505645u,live_page),valid_evf},
+    [DISP_MOVIE_LCD]={Z72_EXTENSION_SETTINGS("VDISP",0x31534456u,0),
+                      Z72_EXTENSION_SETTINGS("VDPAGE",0x31475056u,live_page),valid_movie},
+    [DISP_MOVIE_EVF]={Z72_EXTENSION_SETTINGS("VEVFDISP",0x31445656u,0),
+                      Z72_EXTENSION_SETTINGS("VEVFPAGE",0x31505656u,live_page),valid_movie}
 };
+
+/* Photo LCD stored the information app as 4. Keep that on-disk value. */
+static int page_number(enum disp_target target,int page)
+{
+    return target==DISP_LCD && page>=4 ? 9-page : page;
+}
+
+static void publish(enum disp_target target,const u32 *words)
+{
+    for (int i=DISP_WORDS-1;i>=0;--i)
+        __atomic_store_n(&settings[target][i],words[i],__ATOMIC_RELEASE);
+}
 
 int disp_load(enum disp_target target)
 {
-    /* Keep the native viewfinder cycle until explicitly enabled. */
-    u32 words[WORDS]={15u | (target==DISP_LCD ? DISP_MASTER : 0u)};
-    for (u32 i=0;i<DISP_LIVE_PAGES;++i) words[i+1]=defaults[i];
-    extension_settings_load_record(&files[target].layout,words,WORDS,files[target].validate);
-    for (u32 i=0;i<WORDS;++i) __atomic_store_n(&settings[target][i],words[i],__ATOMIC_RELEASE);
-    return extension_settings_select(&files[target].page);
+    u32 words[DISP_WORDS]={15u|DISP_FIFTH|(target==DISP_LCD ? DISP_MASTER : 0u)};
+    for (u32 i=0;i<DISP_LIVE_PAGES;++i) words[i+1]=disp_default_layout(target,i);
+    u32 count=extension_settings_load_record(&files[target].layout,words,DISP_WORDS,files[target].validate);
+    if (count!=DISP_WORDS) {
+        u32 options=legacy|(disp_exposure_enabled(target) ? DISP_EV : 0u);
+        if (target&1u) options&=~Z72_LCD_BATTERY;
+        words[DISP_NATIVE]=options;
+        /* Old four-page profiles keep their original cycle. Display 5
+         * starts disabled until explicitly included by the photographer. */
+        for (u32 i=1;i<=4;++i) {
+            if (!(words[i]&OLD_PAGE_EV) && (words[i]&15u)) words[i]|=options&DISP_EV;
+            words[i]&=~OLD_PAGE_EV;
+            if (!(options&DISP_FOCAL)) words[i]&=~DISP_FOCAL;
+            words[i]|=options&(Z72_LCD_BATTERY|Z72_LCD_LEVEL_MASK|Z72_LCD_WAVEFORM);
+        }
+    }
+    u32 requested=0;
+    for (u32 i=1;i<DISP_WORDS;++i) requested|=words[i];
+    if (!z72_lcd_prepare_options(requested))
+        for (u32 i=1;i<DISP_WORDS;++i) words[i]&=~(Z72_LCD_LEVEL_MASK|Z72_LCD_WAVEFORM);
+    publish(target,words);
+    return page_number(target,extension_settings_select(&files[target].page));
 }
 
 int disp_save_page(enum disp_target target,u32 page)
 {
-    return page<disp_choices(target) && extension_settings_save(&files[target].page,page);
+    return page<disp_choices(target) && extension_settings_save(&files[target].page,page_number(target,page));
 }
 
 u32 disp_settings(enum disp_target target)
@@ -61,26 +125,22 @@ u32 disp_components(enum disp_target target,u32 page)
     return page<DISP_LIVE_PAGES ? __atomic_load_n(&settings[target][1+page],__ATOMIC_ACQUIRE) : 0;
 }
 
-/* Menu edits are serialized by the camera UI. Publish only after verified save. */
-static int save(enum disp_target target,u32 index,u32 value)
+u32 disp_native_options(enum disp_target target)
 {
-    u32 *current=settings[target];
-    if (current[index]==value) return 1;
-    u32 next[WORDS];
-    for (u32 i=0;i<WORDS;++i) next[i]=current[i];
-    next[index]=value;
-    if (!extension_settings_save_record(&files[target].layout,next,WORDS,files[target].validate)) return 0;
-    __atomic_store_n(&current[index],value,__ATOMIC_RELEASE);
-    disp_settings_changed();
-    return 1;
+    return __atomic_load_n(&settings[target][DISP_NATIVE],__ATOMIC_ACQUIRE);
 }
 
-int disp_save_flags(enum disp_target target,u32 value) { return save(target,0,value); }
-int disp_save_components(enum disp_target target,u32 page,u32 value)
+int disp_save_layout(enum disp_target target,const u32 *words)
 {
-    return page<DISP_LIVE_PAGES && save(target,1+page,value);
-}
-int disp_reset_components(enum disp_target target,u32 page)
-{
-    return page<DISP_LIVE_PAGES && save(target,1+page,defaults[page]);
+    u32 requested=0,changed=0;
+    for (u32 i=0;i<DISP_WORDS;++i) {
+        changed|=settings[target][i]^words[i];
+        if (i) requested|=words[i];
+    }
+    if (!changed) return 1;
+    if (!z72_lcd_prepare_options(requested) ||
+        !extension_settings_save_record(&files[target].layout,words,DISP_WORDS,files[target].validate)) return 0;
+    publish(target,words);
+    disp_settings_changed(target);
+    return 1;
 }

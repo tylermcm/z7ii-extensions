@@ -3,6 +3,7 @@
 #define Z72_MOVIE_SLOW_SHUTTER_VFR_H
 
 #include "movie_slow_shutter_vfr_dispatch.h"
+#include "work_buffer.h"
 
 enum {
     VFR_AUDIO_STATE=0xb1811798u, VFR_AUDIO_STATS=0xb1f59998u,
@@ -33,7 +34,7 @@ struct vfr_tables {
     _Alignas(64) u32 stts[2u*(VFR_MAX_FRAMES+1u)];
 };
 static struct vfr_tables *vfr_tables;
-static u32 vfr_table_owner;
+static struct z72_buffer vfr_storage;
 static int vfr_prepared,vfr_aac_trim_installed,vfr_aac_budget_installed;
 
 static int vfr_active(void)
@@ -466,21 +467,18 @@ static int vfr_prepare(u32 audio_mode)
 static void vfr_release_tables(void)
 {
     z72_movie_hook_replace(VFR_CODEC_SLOT,(u32)vfr_codec_task,VFR_CODEC_NATIVE);
-    if (vfr_table_owner) CALL(0x1034fe7fu,void,u32)(vfr_table_owner);
-    vfr_table_owner=0;
     vfr_tables=0;
+    z72_buffer_release(&vfr_storage);
 }
 
 static int vfr_arm(u32 audio_mode)
 {
-    if (BYTE(CODEC_STATE) || vfr_table_owner || !vfr_prepare(audio_mode)) return 0;
-    const u32 owner=CALL(0x1034fe31u,u32,u32,u32)(sizeof(*vfr_tables)+63u,0u);
-    if (!owner) {
+    if (BYTE(CODEC_STATE) || vfr_storage.data || !vfr_prepare(audio_mode)) return 0;
+    if (!z72_buffer_acquire(&vfr_storage,sizeof(*vfr_tables),Z72_LOCAL_ONLY)) {
         vfr_release_tables();
         return 0;
     }
-    vfr_table_owner=owner;
-    vfr_tables=(struct vfr_tables *)((owner+63u)&~63u);
+    vfr_tables=(struct vfr_tables *)vfr_storage.data;
     CALL(0x10361035u,void,void *,u32)(&output,sizeof(output));
     CALL(0x10361035u,void,void *,u32)(&vfr,sizeof(vfr));
     if (!install_graph()) {
@@ -511,9 +509,7 @@ static int vfr_submit(const u32 *request,u32 entries,u32 now)
     if (!vfr.frames && __atomic_load_n(&vfr.prefix_ready,__ATOMIC_ACQUIRE) &&
         sensor_shutter_matches(clip_rate,clip_tv) && !vfr_input_closed()) {
         pixels=repeat_buffer[0].pixels;
-        CALL(0x10360f44u,void,void *,const void *,u32)((void *)pixels,
-            (const void *)WORD(request[0]+20u),uhd.slot_bytes);
-        __asm__ volatile("dmb sy" ::: "memory");
+        copy_repeat(0,WORD(request[0]+20u),uhd.slot_bytes);
         if (tick()-now>uhd.copy_ms) pixels=0;
     }
     if (!CALL(0x10360f19u,int,u32)(VIDEO_MUTEX)) {

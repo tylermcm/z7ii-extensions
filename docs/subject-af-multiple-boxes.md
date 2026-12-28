@@ -1,5 +1,20 @@
 # 多主体识别框与宽区域主体切换
 
+<a id="movie-af"></a>
+## 视频取景与录制 / Movie standby and recording · v0.46.0
+
+在自动区域、宽区域 L 或视频 C1／C2 中启用人物或动物识别。检测到多个主体时，灰框标出其他候选。识别出双眼时，同一主体可同时显示两个眼框。待机和录制中都可以使用这些识别框。
+
+「视频拍摄菜单 → 宽区域主体切换」默认关闭，方向键移动对焦区域。开启后，使用方向键或[视频 g2](g2-custom-controls.md) 分配的方向键切换区内主体，外框留在原位。照片和视频的开关分别保存。
+
+| 宽区域 L · Wide-area L | 自动区域 · Auto-area |
+| --- | --- |
+| ![2160p 30 待机，红色区域外框内显示眼框和灰色候选框](images/movie-af/wide-l-2160p.png) | ![2160p 30 待机，自动区域显示人物候选框和眼框](images/movie-af/auto-area-2160p.png) |
+
+With people or animal detection enabled, Auto-area, Wide-area L and movie C1/C2 can show multiple subjects and both eyes in standby and during recording. **Movie Shooting Menu → Wide-area subject switching** defaults to **OFF**. Turn it on to select another subject inside the area with the multi-selector or [g2 direction assignments](g2-custom-controls.md#english). The screenshots above show movie standby.
+
+## 照片取景
+
 v0.43.0 在 Z 7 II 照片取景中显示多个主体识别框。使用 `1.70-r5` 宿主。支持自动区域 AF、宽区域 AF（L-人物／动物），以及主体识别设为人物或动物的 C1／C2。宽区域只显示当前对焦区域内的候选。
 
 当前主体的框沿用相机 AF 状态的颜色，其他候选使用灰框。检测到眼睛时优先画眼框，同一主体的两只眼可同时显示。AF-S 合焦后，实际合焦的眼框变绿。自动区域沿用原厂方向键选择，左右箭头提示相应方向还有候选主体。

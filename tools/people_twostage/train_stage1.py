@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Train and QAT Stage 1 (21-layer full-frame S4 dual-scale P3/P4) for People AF."""
+"""Train and QAT Stage 1 (23-layer full-frame S4 dual-scale wide-P4 + P4 context) for People AF."""
 
 from __future__ import annotations
 
@@ -55,11 +55,13 @@ def _aug_frame(img: np.ndarray, recs: np.ndarray, rng: np.random.Generator):
             rx, ry, rv = r[:, 8].copy(), r[:, 9].copy(), r[:, 10].copy()
             r[:, 5], r[:, 6], r[:, 7] = np.where(rv > 0.5, IMAGE_W - rx, 0.0), ry, rv
             r[:, 8], r[:, 9], r[:, 10] = np.where(lv > 0.5, IMAGE_W - lx, 0.0), ly, lv
-    gain = rng.uniform(0.35, 1.30) if rng.random() < 0.25 else rng.uniform(0.75, 1.25)
-    x = out.astype(np.float32) * gain + rng.uniform(-16.0, 16.0)
-    if rng.random() < 0.25:
-        x = x + rng.normal(0.0, rng.uniform(0.8, 3.0), size=x.shape).astype(np.float32)
-    return np.clip(x, 0.0, 255.0).astype(np.uint8), r
+    if rng.random() < 0.35:
+        gain = rng.uniform(0.10, 0.50)
+        x = out.astype(np.float32) * gain + rng.normal(0.0, rng.uniform(0.8, 3.6), size=out.shape).astype(np.float32)
+    else:
+        gain = rng.uniform(0.72, 1.32)
+        x = out.astype(np.float32) * gain + rng.uniform(-24.0, 24.0)
+    return np.clip(x + 0.5, 0.0, 255.0).astype(np.uint8), r
 
 
 def _encode_dual_head_face(batch_recs: list[np.ndarray], is_neg: np.ndarray, device: torch.device):
@@ -104,8 +106,9 @@ def _encode_dual_head_face(batch_recs: list[np.ndarray], is_neg: np.ndarray, dev
                     h_reg[i, :, gy, gx] = tgt_reg
         return tuple(torch.from_numpy(a).to(device) for a in (h_hm, f_hm, h_reg, f_reg, h_m, f_m))
 
-    t3 = _pack(32, 48, 8, 4.0, 128.0, EXTENT_BASE_P3)
-    t4 = _pack(16, 24, 16, 48.0, 320.0, EXTENT_BASE_P4)
+    # Dual-scale wide-P4 ranges matching people_twostage_infer.h: P3 [8..56], wide P4 [20..256].
+    t3 = _pack(32, 48, 8, 8.0, 56.0, EXTENT_BASE_P3)
+    t4 = _pack(16, 24, 16, 20.0, 256.0, EXTENT_BASE_P4)
     return t3, t4, torch.from_numpy(is_neg.astype(np.float32)).to(device)
 
 
@@ -133,15 +136,15 @@ def _scale_loss(out: torch.Tensor, tgt, is_neg: torch.Tensor) -> torch.Tensor:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Train Stage 1 (21-layer full-frame S4 dual-scale) for People AF.")
+    ap = argparse.ArgumentParser(description="Train Stage 1 (23-layer full-frame S4 wide-P4 + P4 context) for People AF.")
     ap.add_argument("--data-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--epochs", type=int, default=48)
-    ap.add_argument("--steps", type=int, default=320)
+    ap.add_argument("--epochs", type=int, default=60)
+    ap.add_argument("--steps", type=int, default=360)
     ap.add_argument("--batch", type=int, default=96)
-    ap.add_argument("--lr", type=float, default=1.5e-3)
-    ap.add_argument("--qat-epochs", type=int, default=6)
-    ap.add_argument("--qat-lr", type=float, default=3e-5)
+    ap.add_argument("--lr", type=float, default=2.0e-3)
+    ap.add_argument("--qat-epochs", type=int, default=8)
+    ap.add_argument("--qat-lr", type=float, default=4e-5)
     ap.add_argument("--seed", type=int, default=3001)
     args = ap.parse_args()
 
@@ -173,7 +176,7 @@ def main() -> None:
     def _eval_cal(runner: FixedPeopleStage1Runner) -> float:
         p3_n, p4_n = runner.infer_frames(cal_neg_g)
         sn = np.maximum(np.maximum(p3_n[:, 0].max((1, 2)), p3_n[:, 5].max((1, 2))), np.maximum(p4_n[:, 0].max((1, 2)), p4_n[:, 5].max((1, 2))))
-        gate = int(np.quantile(sn, 0.97))
+        gate = int(np.quantile(sn, 0.98))
         recs = []
         for vg in (val_wf_g, val_ch_g):
             if vg is None:
@@ -183,7 +186,10 @@ def main() -> None:
             recs.append(float((sp >= gate).mean()))
         return float(np.mean(recs))
 
-    model = PeopleStage1S4(s4_ch=16, p3_ch=24, p6_ch=96, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=False).to(device)
+    model = PeopleStage1S4(
+        s4_ch=16, p3_ch=28, p4_ch=36, p6_ch=96,
+        use_p4_ctx=True, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=False,
+    ).to(device)
     ema = copy.deepcopy(model).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=2e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * args.steps, eta_min=args.lr * 0.05)
@@ -218,9 +224,9 @@ def main() -> None:
             t3, t4, is_neg_t = _encode_dual_head_face(recs_l, isn, device)
             opt.zero_grad(set_to_none=True)
             o3, o4 = model(feats)
-            loss = _scale_loss(o3, t3, is_neg_t) + _scale_loss(o4, t4, is_neg_t) + 0.05 * shift_safe_folded_weight_reg(model, 12.5)
+            loss = _scale_loss(o3, t3, is_neg_t) + _scale_loss(o4, t4, is_neg_t) + 0.05 * shift_safe_folded_weight_reg(model, 12.0)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 4.0)
             opt.step()
             sched.step()
             step += 1
@@ -231,13 +237,16 @@ def main() -> None:
             aud = runner.audit
             if aud["min_weight_shift"] >= 11:
                 rec = _eval_cal(runner)
-                print(f"Ep {ep:02d}/{args.epochs} ({time.time()-t0:.1f}s) loss={lsum/args.steps:.3f} cal_rec@3%={rec*100:.2f}% sh={aud['min_weight_shift']}", flush=True)
+                print(f"Ep {ep:02d}/{args.epochs} ({time.time()-t0:.1f}s) loss={lsum/args.steps:.3f} cal_rec@2%={rec*100:.2f}% sh={aud['min_weight_shift']}", flush=True)
                 if rec > best_score:
                     best_score = rec
                     torch.save(copy.deepcopy(deploy_people_stage1(ema).state_dict()), best_path)
 
     if args.qat_epochs > 0 and best_path.exists():
-        qm = PeopleStage1S4(s4_ch=16, p3_ch=24, p6_ch=96, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=True).to(device).eval()
+        qm = PeopleStage1S4(
+            s4_ch=16, p3_ch=28, p4_ch=36, p6_ch=96,
+            use_p4_ctx=True, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=True,
+        ).to(device).eval()
         qm.load_state_dict(torch.load(best_path, map_location="cpu", weights_only=True))
         qm.enable_qat(True)
         q_ema = copy.deepcopy(qm).to(device).eval()
@@ -251,7 +260,7 @@ def main() -> None:
                 t3, t4, is_neg_t = _encode_dual_head_face(recs_l, isn, device)
                 opt_q.zero_grad(set_to_none=True)
                 o3, o4 = qm(feats)
-                loss = _scale_loss(o3, t3, is_neg_t) + _scale_loss(o4, t4, is_neg_t) + 0.05 * shift_safe_folded_weight_reg(qm, 12.5)
+                loss = _scale_loss(o3, t3, is_neg_t) + _scale_loss(o4, t4, is_neg_t) + 0.05 * shift_safe_folded_weight_reg(qm, 12.0)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(qm.parameters(), 2.0)
                 opt_q.step()
@@ -261,7 +270,7 @@ def main() -> None:
                 runner = FixedPeopleStage1Runner(cand, device)
                 if runner.audit["min_weight_shift"] >= 11:
                     rec = _eval_cal(runner)
-                    print(f"QAT {qep:02d}/{args.qat_epochs} [{tag}] cal_rec@3%={rec*100:.2f}%", flush=True)
+                    print(f"QAT {qep:02d}/{args.qat_epochs} [{tag}] cal_rec@2%={rec*100:.2f}%", flush=True)
                     if rec >= best_score:
                         best_score = rec
                         torch.save(copy.deepcopy(cand.state_dict()), best_path)

@@ -21,6 +21,7 @@
 static struct lut_peer *remote;
 /* One full-capacity master allocation for the life of the module.
  * The idle slave retains the last committed payload until settings save. */
+static struct z72_buffer table_storage;
 static u32 *table,*remote_table;
 static u32 candidate_bytes;
 static u32 enabled,worker_mask,loaded,requested,changing,selected;
@@ -190,7 +191,7 @@ struct raw_source {
 static struct raw_source raw_saved,raw_candidate;
 static u32 service_gate,stream_id,preparing,raw_error;
 static u32 *stream_file;
-static unsigned char *stream_buffer;
+static struct z72_buffer stream_storage;
 enum { STREAM_STRIDE=RAW_CHUNK+256, STREAM_COPY_FAILED=RAW_CHUNKS+1 };
 /* One outstanding job. A nonzero block number owns its input until the
  * transfer worker publishes a result. The caller owns card I/O and hash. */
@@ -223,7 +224,7 @@ static int stream_wait(u32 count,int ready)
 
 static unsigned char *stream_input(u32 i)
 {
-    return stream_buffer+(i&1u)*STREAM_STRIDE;
+    return stream_storage.data+(i&1u)*STREAM_STRIDE;
 }
 
 static int stream_read(u32 i)
@@ -292,15 +293,12 @@ static int stream_load(const struct raw_source *source)
     u32 file[10];
     _Alignas(64) u32 header[16];
     if(loan.lease || !lut_dma_drained()) return 0;
-    if(!stream_buffer) {
-        void *buf=Z72_CARD_CALL(0x1034fe31u,void *,u32,u32)(2*STREAM_STRIDE+255u,1u);
-        if(!buf) return 0;
-        stream_buffer=(void *)(((u32)buf+255u)&~255u);
-    }
     if(!card_open(file,source->path)) return 0;
     int ok=!file[7] && file[6]==RAW_BYTES+16 && card_read(file,header,64,16,0) &&
            header[0]==0x34443359u && header[1]==source->checksum &&
            header[2]==FULL_EDGE && header[3]==RAW_BYTES;
+    if(ok && !stream_storage.data)
+        ok=z72_buffer_acquire_local(&stream_storage,2*STREAM_STRIDE,256u,0);
     if(ok) {
         if(!++stream_id) ++stream_id;
         remote->stream.seed=source->seed;
@@ -315,6 +313,8 @@ static int stream_load(const struct raw_source *source)
         __atomic_store_n(&stream_file,0,__ATOMIC_RELEASE);
         ok=direct_state==9;
     }
+    /* A late domain-0 transfer still owns its source until terminal reply. */
+    if(lut_dma_drained()) z72_buffer_release(&stream_storage);
     if(!card_close(file) || !ok) {
         stream_stop();
         direct_close();
@@ -666,9 +666,12 @@ static int read_table(const char *filename,int load,u32 preview_hash)
         return stream_load(&raw_candidate);
     }
     if(!table) {
-        void *buffer=Z72_CARD_CALL(0x1034fe31u,void *,u32,u32)(WIDE_LIMIT+127u,1u);
-        if(!buffer) { card_close(file); return 0; }
-        table=(void *)(((u32)buffer+63u)&~63u);
+        /* card_read asks for one extra byte to verify EOF. */
+        if(!z72_buffer_acquire(&table_storage,WIDE_LIMIT+64u,Z72_LOCAL_ONLY)) {
+            card_close(file);
+            return 0;
+        }
+        table=(void *)table_storage.data;
     }
     candidate_bytes=info[3];
     unsigned char *data=(void *)table;
@@ -893,15 +896,13 @@ int full_prepare(const char *filename,u32 hash,u32 slot)
 void full_finish(int saved)
 {
     if(saved && candidate_bytes) {
-        if(!loaded) {
-            reserve_columns();
-        }
         if(candidate_bytes==RAW_BYTES) {
             z72_style_copy(&raw_saved,&raw_candidate,sizeof(raw_saved));
             remote->control.ticket=stream_id;
             __atomic_store_n(&servicing,1,__ATOMIC_RELEASE);
         } else {
             remote->control.ticket=0;
+            if(!expanded) reserve_columns();
             full_expand(table,candidate_bytes);
             Z72_CARD_CALL(0x10360facu,void,void *,const void *,u32)(remote_table,table,candidate_bytes);
             z72_slave_peer_clean(remote_table,candidate_bytes);

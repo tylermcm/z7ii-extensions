@@ -18,6 +18,70 @@ For USB external recognition, install ZBridge. [Download and setup](https://gith
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
 
+## v0.46.0
+
+### 卡载模块 / Card modules
+
+- 改善从 SD 卡加载扩展时的待机唤醒可靠性。打开 `Z72SMAIN.BIN` 或 `Z72MAIN.BIN` 失败，或读取失败且文件已成功关闭时，每个文件最多重试 10 次，间隔 50 毫秒。CFexpress／XQD 加载行为保持不变。已在 Z 7II 上实机验证。唤醒后请等待读卡模块完成初始化，通常需要 **1–10 秒**，具体取决于 SD 卡性能。[唤醒说明](docs/card-installation.md#快速问答)
+- Improved reliability when loading extensions from SD after standby. If opening `Z72SMAIN.BIN` or `Z72MAIN.BIN` fails, or a read fails and the file closes successfully, the loader retries each file up to 10 times at 50 ms intervals. CFexpress and XQD behavior is unchanged. Verified on a Z 7II. After wake-up, allow **1–10 seconds** for the card reader to initialize, depending on SD card performance. [Wake-up guidance](docs/card-installation.md#quick-qa)
+
+- 主核独立内存扩大到 48 MiB，其中 47 MiB 由主模块镜像、BSS 和 SDK 工作缓冲共用，最后 1 MiB 用于读卡暂存。新增地址通过实机读写、地址镜像、拍照、录像和休眠唤醒诊断。副核独立区继续使用 15 MiB，原厂内存池容量沿用 r5。已安装 r5 的机身直接更新同一套四个 BIN。 [安装说明](docs/card-installation.md)
+- The main processor now has a 48 MiB dedicated window. The main image, BSS and SDK work buffers share 47 MiB, with the final 1 MiB reserved for card read staging. The added addresses passed on-camera read/write, aliasing, stills, video, and standby-wake checks. The secondary window remains 15 MiB and retains the r5 factory pool sizes. Cameras already on r5 can update all four BIN files together. [Installation guide](docs/card-installation.md#english)
+
+- 菜单和卡载资源、JPEG 编码备份、像素变化拍摄与机内合成、LUT 处理和视频录制优先使用主核独立内存，减少对原厂通用池和堆的占用。Open Gate 为待机截图预留 6 MiB。预拍继续使用原厂影像池。已通过 Z 7II 实机验证。 [内存分配说明](docs/card-installation.md#快速问答)
+- Menus, card assets, JPEG pixel backups, pixel shift shooting and merging, LUT processing and video recording now use the main processor’s dedicated memory first. This reduces demand on the factory General and Heap pools. Open Gate leaves 6 MiB available for standby screenshots. Pre-capture still uses the factory image pool. Verified on a Z 7II. [Memory allocation](docs/card-installation.md#english)
+
+### 增强人脸识别 / Enhanced face detection
+
+- 合入 [nie-yuki 的 PR #70](https://github.com/JKWTCN/z7ii-extensions/pull/70)，扩展近景和远景人脸的检测范围。原厂检出单张脸但缺少眼点时，副 E6 空闲就负责补眼，忙于整帧搜索时由主 E6 并行处理。人物小幅移动后，扩展会复核并校正眼点位置，保留原厂已有的眼点。[设置与实机记录](docs/enhanced-face-detection.md#v0460)
+- [PR #70 by nie-yuki](https://github.com/JKWTCN/z7ii-extensions/pull/70) expands the range of face sizes the detector can recognize. When Nikon finds one face with a missing eye point, the companion EXPEED 6 checks the face crop if available. The main processor can do this in parallel with a full-frame search on the companion. The module checks for small movements and adjusts supplemental points while preserving Nikon’s existing eye points. [Setup and camera results](docs/enhanced-face-detection.md#english)
+
+### 照片对焦快捷键 / Photo AF shortcuts
+
+- 照片 f2 新增「切换 AF-S/AF-C」，支持全部 13 个可分配按下动作的机身按键。自动区域 AF 下，将副选择器中央设为「选择中央对焦点」，按一下可调出白色跟踪框或将已移开的白框移回中央。再次按下保留白框，按减号键退出。两项均已通过 Z 7II 实机验证。 [设置与实机截图](docs/f2-custom-controls.md#对焦模式切换与白框回中)
+- Photo f2 adds **Toggle AF-S/AF-C** for all 13 assignable buttons. In Auto-area AF, assign **Select center focus point** to the sub-selector center to show or recenter the white tracking frame. Pressing again keeps the frame visible. Press **W (Q)** to exit. Both features were verified on a Z 7II. [Setup and screenshot](docs/f2-custom-controls.md#af-saf-c-toggle-and-tracking-frame)
+
+### 视频自定义控制、对焦与截图 / Movie controls, AF and screen capture
+
+- 视频 g2 采用左侧机身预览和右侧两列按键布局，12 个按键可独立分配固定 AF 区域、循环切换 AF 区域模式、方向键或屏幕截图。视频和照片 f2 分开保存，录像键仍用于启停录像。 [g2 实机截图](docs/g2-custom-controls.md) · [AF 区域快捷切换](docs/af-area-shortcut.md#movie-g2)
+- Movie g2 now shows the camera diagram beside a two-column grid. Assign a fixed AF area, an AF-area cycle, a direction or screen capture to any of 12 controls independently of photo f2. The movie-record button still starts and stops recording. [Movie g2](docs/g2-custom-controls.md#english) · [AF-area shortcuts](docs/af-area-shortcut.md#movie-g2)
+
+- 视频 g2 新增「循环切换对焦模式」。全部 12 个按键（含扩展键）均可单独勾选 AF-S、AF-C、AF-F，单按循环切换。自动区域 AF 下，将副选择器中央设为「选择中央对焦点」可调出白框或让白框回中，再按保留白框，按减号键退出。修复了 Fn2 等按键的分配列表滚动到「按下＋指令拨盘」时无法继续移动的问题。已通过 Z 7II 实机验证。 [Fn2 实机截图与设置](docs/g2-custom-controls.md#focus-cycle)
+- Movie g2 adds **Cycle focus mode**. Each of the 12 buttons, including the extra controls, can cycle through its own selection of AF-S, AF-C and AF-F. In Auto-area AF, assign **Select center focus point** to the sub-selector center to show or recenter the white frame. Press **W (Q)** to exit. Scrolling now continues past the command-dial heading in the Fn2 and other assignment lists. Verified on a Z 7II. [Setup and screenshots](docs/g2-custom-controls.md#cycle-focus-mode)
+
+- 视频拍摄菜单新增「自定义宽区域 AF」和「宽区域主体切换」。视频 C1／C2 单独设置大小和识别主体。待机和录制时，自动区域、宽区域 L、C1／C2 支持多主体和双眼框。开启切换后，用方向键选择区内主体，外框保持原位。 [C1／C2 设置](docs/custom-wide-area-af.md) · [取景截图](docs/subject-af-multiple-boxes.md#movie-af)
+- Set the size and subject of movie C1/C2 separately. Auto-area, Wide-area L and C1/C2 can show multiple subjects and both eyes in standby and during recording. Enable **Wide-area subject switching** to change subjects without moving the area. [Custom areas](docs/custom-wide-area-af.md#english) · [Live view examples](docs/subject-af-multiple-boxes.md#movie-af)
+
+- 视频 g2 支持待机和菜单截图。常规视频和 Open Gate 待机截图可保留宽区域外框、主体框和眼框。截图工作缓冲统一使用主核独立内存，已在 Z 7 II 上确认截图不会再花屏卡死。 [设置与外框对照](docs/screen-capture.md#movie-capture)
+- Capture movie standby and menus with g2. Standard and Open Gate standby captures include the wide-area outline, subject boxes and eye boxes. Capture buffers now use private memory on the main processor. A Z 7 II test confirmed that capture completed without display corruption or a freeze. [Screen capture](docs/screen-capture.md#english)
+
+### 自定义 DISP 页面 / Custom DISP pages
+
+- 照片和视频各自为后屏和取景器提供 5 个可编辑的 DISP 页面。左侧预览布局，右侧可触摸滚动、逐项勾选。焦距、简易曝光补偿、后屏电量百分比、水平仪和曝光图表均可按页设置。修复视频取景网格可能回到 4×4 的问题。 [操作与实机截图](docs/custom-disp.md)
+- Photo and movie modes now each offer five editable DISP pages per display. Preview the layout on the left and scroll or tap individual items on the right. Each page controls focal length, compensation, monitor battery percentage, horizon and graph settings. Fixed movie live view reverting to a 4×4 grid. [Guide and screenshots](docs/custom-disp.md#english)
+
+- 优化照片取景时后屏与取景器的眼感切换。复用各自的 DISP 布局，减少电量百分比和曝光补偿读数引起的重复刷新，修复取景器网格在切屏时闪烁或消失的问题。 [切屏说明](docs/custom-disp.md#照片取景时切换后屏和取景器)
+- Photo live view now reuses each display’s DISP layout when the eye sensor switches between the monitor and viewfinder. This reduces redraws of the monitor battery percentage and exposure compensation readout. The viewfinder grid no longer flickers or disappears during switching. [Display switching](docs/custom-disp.md#switching-between-the-monitor-and-viewfinder-in-photo-mode)
+
+- 横拍时，后屏的简易曝光补偿值优先显示在光圈与 ISO 之间。底栏位置被占用时，数值回到 **i** 按钮左侧。 [实机截图](docs/custom-disp.md#simple-exposure-comp-display)
+- In landscape view, the monitor now shows exposure compensation between aperture and ISO. If that space is occupied, the readout moves to the left of the **i** button. [On-camera screenshot](docs/custom-disp.md#simple-exposure-comp-display)
+
+### 菜单显示 / Menu display
+
+- 修复在照片 i 菜单中切换 AF 区域模式后，主体选择行左右箭头旁可能残留白点的问题。 [照片 AF 区域模式](docs/photo-af-area.md)
+- Fixed white dots that could remain beside the arrows in the subject row after switching AF-area modes in the photo i menu. [Photo AF-area mode](docs/photo-af-area.md#english)
+
+- 修复镜头控制环不可分配时，照片 f2 自定义控制总览中 L-Fn 与播放键图标之间可能出现白线的问题。 [照片 f2 按钮自定义](docs/f2-custom-controls.md)
+- Fixed a white line that could appear between the L-Fn and playback icons in the photo f2 overview when the lens control ring was unavailable for assignment. [Photo f2 custom controls](docs/f2-custom-controls.md#english)
+
+- 修复简繁体中文菜单中，选中三字风格后返回「3D LUT」时「基础照片风格」右侧显示 `--` 的问题。现在显示名称的前两个字，子菜单仍显示全名。 [照片 3D LUT](docs/3d-lut.md#v0460)
+- In Simplified and Traditional Chinese, the **3D LUT** menu now shows the first two characters of three-character **Base Picture Control** names in place of `--`. The selection list still shows full names. [Photo 3D LUTs](docs/3d-lut.md#v0460)
+
+### Open Gate 视频 / Open Gate video
+
+- 修复 Open Gate（1372P）使用人物侦测时，后屏识别框偏到眼睛下方的问题。 [Open Gate 视频](docs/movie-open-gate.md#v0460)
+- Fixed eye-detection boxes appearing below the eyes on the rear monitor in Open Gate (1372P) mode. [Open Gate video](docs/movie-open-gate.md#v0460)
+
 ## v0.45.0
 
 ### 卡载模块 / Card modules

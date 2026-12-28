@@ -45,6 +45,15 @@ uint32_t z72_xpan_slave_crop_area(void) { return area; }
 int z72_stamp_slave_snapshot(struct stamp_style *out) { return stamp(out); }
 #else
 #include "inline_call.h"
+#include "work_buffer.h"
+/* The private memory of the module. Pool 9 stands for it. */
+int z72_buffer_acquire(struct z72_buffer *buffer,z72_u32 bytes,z72_u32 flags)
+{
+    if (buffer->data || buffer->owner) return 0;
+    buffer->data=((unsigned char *(*)(z72_u32,z72_u32))0x1034fe31u)(bytes,flags==Z72_LOCAL_ONLY ? 9u : 0);
+    return buffer->data!=0;
+}
+void z72_buffer_release(struct z72_buffer *buffer) { ((void (*)(void *))0x1034fe7fu)(buffer->data); buffer->data=0; }
 uint32_t z72_xpan_capture_area(void);
 uint32_t full_master_grain_settings(void);
 uint32_t full_master_grain_settings(void) { return grain_settings; }
@@ -575,7 +584,7 @@ class Previews:
         photo = self.photo(sizes=(SMALL,))
         photo.alloc_fails = True
         self.assertUntouched(photo.take())
-        self.assertEqual(photo.asked, [(2 * 160 * 121, 0), (2 * 160 * 121, 1)])
+        self.assertEqual(photo.asked, [(2 * 160 * 121, pool) for pool in ((9,) if photo.p is MAIN else (0, 1))])
 
     def test_encoder_failure(self):
         photo = self.photo(sizes=(SMALL,))

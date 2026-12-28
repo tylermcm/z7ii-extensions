@@ -76,7 +76,7 @@ struct z72_feature {
     int (*consume_shutter)(z72_u32 callback); /* Physical edge claimed before observers and native dispatch. */
     void (*observe_shutter)(z72_u32 callback); /* Native shutter input task, before dispatch. */
     void (*before_display_packet)(enum z72_display_channel channel,void *message);
-    void (*observe_display_frame)(z72_u32 route,z72_u32 frame); /* Borrowed until native dispatch. */
+    void (*observe_display_frame)(z72_u32 route,z72_u32 frame); /* Borrowed for this callback only. */
     int (*consume_secondary_packet)(const void *message); /* Only a feature-owned request. */
     void (*after_secondary_packet)(z72_u32 command,z72_u32 result);
     void (*before_card_peer)(z72_u32 event,z72_u32 packet); /* Card task, before native dispatch/ACK. */
@@ -112,6 +112,8 @@ struct z72_feature {
     const struct z72_photo_capture_events *photo_events;
     void (*route_card_peer)(z72_u32 event,z72_u32 packet,z72_card_peer_handler native);
     const struct z72_menu_input_client *menu_input;
+    int (*queue_live_draw)(void);          /* Add a dirty widget to the stock photo draw. */
+    int (*finish_live_draw)(int drawn);    /* Release temporary painters before the next draw. */
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */

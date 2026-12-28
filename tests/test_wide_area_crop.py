@@ -17,6 +17,7 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_SP, UC_CPU_ARM_CORTEX_A1
 FRAME, SOURCES, SLOTS = 0x118da648, (0x118da694, 0x118db2ac), (0xb1866db0, 0xb1866db8)
 LIVE, CACHE, PROFILE, MODE, LOCK = 0xb23cd674, 0xb23cce18, 0xb1866d57, 0xb1866d5d, 0xb1866d68
 MOVIE, BOXES, REQUEST = 0xb25519b8, 0xb1fa3bc0, 0xb1fa3dc8
+MOVIE_PROPS = {0x168c: 1, 0xc29: 1, 0xc2a: 4, 0xc3b: 1}  # Movie live view with people detection in the large area.
 AREA, WIDE_SUBJECT, FOCUS = 0x56c, 0x58a, 0x56b
 WIDTH, HEIGHT, PROFILES, MODES = 8256, 5504, 9, 12
 VIEWS = {1: (0, 0, 1024, 682), 4: (0, 43, 1024, 725)}  # rear screen, viewfinder
@@ -36,7 +37,7 @@ void test_update(void) { update(); }
 int test_choose(u32 preset,u32 size) { if (preset<3) configuration=with_preset(preset-1u,size,1); else small_subject=1; return preset<3 ? select_preset(preset) :
     select_subject(Z72_AF_WIDE_S,1); }
 int test_leave(void) { return leave(); }
-u32 test_pending(void) { return (u32)(geometry_pending|crop_pending); }
+u32 test_pending(void) { return (u32)(geometry_pending|(crop!=tele_zoom_crop())); }
 ''',
     'stubs': '''#include "../plugins/custom_wide_af/wide.h"
 #include "../plugins/digital_teleconverter/live_zoom.h"
@@ -58,11 +59,13 @@ int extension_settings_select(struct extension_settings_file *f) { (void)f; retu
 void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,u32 v) { (void)l; (void)k; (void)v; }
 enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,u32 c) { (void)s; (void)c; return Z72_INLINE_READY; }
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup wide_menu;
-const struct z72_feature_setup wide_menu={0};
+extern __attribute__((visibility("hidden"))) const struct z72_feature_setup wide_movie_menu;
+const struct z72_feature_setup wide_menu={0},wide_movie_menu={0};
 ''',
 }
 EXPORTS = ('test_draw', 'test_large_bitmaps', 'test_update', 'test_choose', 'test_leave', 'test_pending', 'factor', 'zoomed', 'plan',
-           'wide_geometry_set', 'wide_geometry_clear', 'wide_geometry_ready', 'wide_af_live_scale', 'wide_geometry_small_cropped')
+           'wide_geometry_set', 'wide_geometry_clear', 'wide_geometry_ready', 'wide_af_live_scale', 'wide_geometry_small_cropped',
+           'wide_movie_save', 'wide_movie_select', 'wide_movie_active')
 
 
 def row(width, height, columns, rows, pitch_x, pitch_y):
@@ -339,6 +342,34 @@ class WideAreaCrop(unittest.TestCase):
         cam.poke(MOVIE, 0)
         cam.call('test_update')
         self.assertEqual(cam.area()[4], 2244 // 2)
+
+    def test_movie_presets_never_get_the_crop_of_a_photo(self):
+        """Also when the preset is chosen before the first pass in movie mode, and while AF is busy."""
+        for passes in (0, 1):
+            for busy in (False, True):
+                cam = Camera()
+                cam.props.update(MOVIE_PROPS)
+                self.assertEqual(cam.call('wide_movie_save', 0, 10 | 10 << 8, 1), 1)
+                cam.tele(X20)
+                cam.poke(MOVIE, 1)
+                for _ in range(passes):
+                    cam.call('test_update')
+                if busy:
+                    cam.free = False
+                    self.assertEqual(cam.call('wide_movie_select', 1), 0)
+                    cam.free = True
+                self.assertEqual((cam.call('wide_movie_select', 1), cam.call('wide_movie_active')), (1, 1))
+                self.assertEqual((cam.area()[4:6], cam.live()[3 * PROFILES]), ((2244 // 2, 1503 // 2), cam.stock[0][3 * PROFILES]))
+                self.assertEqual(cam.call('wide_af_live_scale'), 10 | 10 << 8)
+                cam.call('test_update')
+                self.assertEqual(cam.area()[4], 2244 // 2)
+                cam.poke(MOVIE, 0)
+                self.assertEqual(cam.call('wide_af_live_scale'), 0)  # Not for a photo.
+                cam.call('test_update')
+                self.assertEqual((cam.call('wide_movie_active'), cam.area()[4], cam.call('test_pending')), (0, 2244 // 2, 0))
+                self.assertEqual(cam.live()[3 * PROFILES][4], cam.stock[0][3 * PROFILES][4] // 2)
+                cam.tele(OFF)
+                self.assertEqual(cam.live(), cam.stock[0])
 
     def test_busy_autofocus_is_tried_again_and_the_box_waits_for_it(self):
         cam = Camera()

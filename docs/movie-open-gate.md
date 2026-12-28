@@ -62,6 +62,11 @@ Movies without Nikon preview data show a gray **OG 3:2** thumbnail. The recorded
 
 ## 版本更新 / Version history
 
+### v0.46.0
+
+- 修复 Open Gate（1372P）使用人物侦测时，后屏识别框显示在眼睛下方的问题。修正仅作用于待机和录像时的后屏取景，不改变测距位置或录制画面。已通过 Z 7 II 实机验证。
+- Fixed eye-detection boxes appearing below the eyes on the rear monitor in Open Gate (1372P) mode. The correction applies to the overlay in standby and during recording. It leaves autofocus measurements and recorded footage unchanged. Verified on a Z 7 II.
+
 ### v0.44.0
 
 - 修复 Open Gate 待机和录像中按快门拍照时的花屏，以及待机拍照后退回同帧率 1080p 的问题。拍照后保留所选的 1372P 档位。照片为 1920×1080（16:9），录像保持 2058×1372（3:2）。已通过 Z 7 II 实机验证。

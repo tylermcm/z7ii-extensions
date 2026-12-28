@@ -20,7 +20,7 @@ enum {
     AF_I_STOCK=9, AF_I_STOCK_SLOTS=16,
     AF_I_CHOICES=AF_I_STOCK+Z72_AF_ROWS-Z72_AF_NATIVE,
     AF_I_PITCH=120, AF_I_ROW=112, AF_I_HEIGHT=60,
-    AF_I_LEFT=0xe6, AF_I_RIGHT=0xe4, AF_I_OFF=0xd1,
+    AF_I_LEFT=0xe6, AF_I_RIGHT=0xe4, AF_I_OFF=0xd1, AF_I_DASHES=0xd7,
     AF_I_FOCUS=0x248, AF_I_OTHER=0x202, AF_I_FRAME=0x2f7, AF_I_BACKGROUND=0x2f4,
     AF_I_OK=0x1b, AF_I_TOUCH=0x50, AF_I_LAYOUT=0x1c,
     AF_I_MAIN_EVENTS=31, AF_I_SETTINGS_EVENTS=36
@@ -125,7 +125,7 @@ static z72_u32 af_i_icon(z72_u32 row,z72_u32 column)
     if (index>=count) return 0;
     if (row) {
         z72_u32 i=picker.subjects[index];
-        if (i==AF_OFF) return picker.areas[picker.area]==Z72_AF_TRACKING ? 0xd7 : AF_I_OFF;
+        if (i==AF_OFF) return picker.areas[picker.area]==Z72_AF_TRACKING ? AF_I_DASHES : AF_I_OFF;
         return subject_keys[i];
     }
     z72_u32 id=picker.areas[index];
@@ -181,7 +181,7 @@ static z72_u32 af_i_tile_draw(z72_u32 widget,z72_u32 canvas)
     WORD(widget+0x38)=color==AF_I_BACKGROUND;
     WORD(widget+0x40)=color;
     z72_u32 icon=WORD(widget+8);
-    if (icon!=0xd7 && WORD(widget+0x28) && WORD(widget+0x44) && !WORD(widget+0xc)) {
+    if (icon!=AF_I_DASHES && WORD(widget+0x28) && WORD(widget+0x44) && !WORD(widget+0xc)) {
         for (z72_u32 i=0;i<AF_OFF;++i) {
             if (icon!=subject_keys[i]) continue;
             /* Type 6 paints just the native background, without the AF frame. */
@@ -208,7 +208,7 @@ static void af_i_paint(struct af_i_page *view)
         z72_u32 frame=CALL(0x10635cefu,z72_u32,z72_u32,z72_u32)(view->outlines[i][0],scene);
         if (!widget || !frame) continue;
         z72_u32 icon=af_i_icon(row,column);
-        view->icons[i][2]=icon ? icon : AF_I_OFF;
+        view->icons[i][2]=icon ? icon : AF_I_DASHES;
         z72_u32 index=af_i_first(row)+column-1;
         int choice=icon && column && column<AF_STRIDE-1;
         int cursor=choice && index==(row ? picker.subject : picker.area);
@@ -461,7 +461,9 @@ static void af_i_build(z72_u32 variant)
         z72_u32 column=i%AF_STRIDE,row=i/AF_STRIDE;
         z72_u32 icon=af_i_icon(row,column);
         out->icons[i][0]=i;
-        out->icons[i][2]=icon ? icon : AF_I_OFF;
+        /* A hidden arrow can be painted before visibility is applied. Its
+         * 54 px clear rect fits the 36 px dashes, but not the 72 px OFF. */
+        out->icons[i][2]=icon ? icon : AF_I_DASHES;
         af_i_copy(out->tiles[i],first_tile,sizeof(out->tiles[i]));
         af_i_copy(out->tile_specs[i],first_spec,sizeof(out->tile_specs[i]));
         af_i_copy(out->outlines[i],(const void *)first_tile[4],sizeof(out->outlines[i]));

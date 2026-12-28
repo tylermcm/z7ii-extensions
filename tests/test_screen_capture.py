@@ -23,12 +23,13 @@ WIDTH, HEIGHT, UNIT = 720, 480, 4096
 WRAPPER = r'''#include "../plugins/screenshots/viewport.c"
 static struct shot_frame info;
 static struct zoom_plan plan;
+static struct shot_display display;  /* Photo mode. */
 u32 zoomed;  /* Display that is enlarged. */
 const struct zoom_plan *tele_zoom_boxes(u32 output) { return zoomed && output==zoomed ? &plan : 0; }
 int screenshots_can_write(int gui_only) { (void)gui_only; return 1; }
 void test_plan(u32 output,u32 scale,int x,int y) { zoomed=output; plan.scale=scale; plan.x=x; plan.y=y; }
 u32 test_frame(u32 route,u32 frame) { return (u32)screenshots_frame_info(route,frame,&info); }
-u32 test_compose(unsigned char *out,const unsigned char *planes) { return (u32)compose_live(out,planes,&info); }
+u32 test_compose(unsigned char *out,const unsigned char *planes) { return (u32)compose_live(out,planes,&info,&display); }
 '''
 # Whole frame, its place, and for each factor: size and corner of the part the
 # display shows, its place, numerator and denominator. From a camera log.

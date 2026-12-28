@@ -2,6 +2,7 @@
 #include "card_read.h"
 #include "lens_exif.h"
 #include "nef_file.h"
+#include "work_buffer.h"
 
 enum {
     JX_MAKE=0xa433, JX_MODEL=0xa434, JX_ASCII=2,
@@ -174,12 +175,10 @@ enum lens_exif_result lens_exif_rewrite_jpeg(const char *path,int (*stop)(void))
     enum lens_exif_result result=LENS_EXIF_LAYOUT;
     z72_u32 base,bytes;
     if (jx_find_exif(file,&base,&bytes)) {
-        void *owner;
-        /* nx_read owns whole cache lines around the APP1 payload. */
-        unsigned char *tiff=nx_alloc((bytes+63u)&~63u,&owner);
-        if (tiff) {
-            result=jx_prepare(file,&plan,tiff,base,bytes);
-            Z72_CARD_CALL(0x1034fe7fu,void,void *)(owner);
+        struct z72_buffer tiff={0};
+        if (z72_buffer_acquire(&tiff,bytes,Z72_LOCAL_ONLY)) {
+            result=jx_prepare(file,&plan,tiff.data,base,bytes);
+            z72_buffer_release(&tiff);
         } else result=LENS_EXIF_MEMORY;
     }
     if (!card_close(file) && result==LENS_EXIF_WRITTEN) return LENS_EXIF_OPEN;

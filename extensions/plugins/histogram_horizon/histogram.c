@@ -3,6 +3,8 @@
 #include "display_state.h"
 #include "histogram.h"
 #include "lcd_presets.h"
+#include "live_frame.h"
+#include "live_draw.h"
 
 typedef z72_u32 u32;
 typedef unsigned char u8;
@@ -27,6 +29,11 @@ static u32 last_extra_update_end;
 static u32 stock_lcd_hidden,paint_orientation;
 static _Alignas(64) u32 histogram_samples[256];
 static volatile u32 paint_visible;
+static struct {
+    u32 output,page,scale,object,tick,mode;
+    int overlays;
+} sample;
+static u32 paint_object;
 
 static u32 histogram_painter(u32 object,u32 next,u32 c,u32 d)
 {
@@ -82,8 +89,9 @@ static u32 average(u32 total,u32 count)
     return quotient;
 }
 
-static void update_histogram(u32 page,int custom)
+static void sample_histogram(u32 page,int overlays,u32 mode)
 {
+    if (WORD(SHOOTING_MODE)!=mode || BYTE(DISPLAY_SNAPSHOT+0x40)!=mode) return;
     if (BYTE(DISPLAY_SNAPSHOT+0x19e)!=page) return;
     if (BYTE(LAST_DISPLAY_SNAPSHOT+0x19e)!=page) return;
     if (BYTE(DISPLAY_SNAPSHOT+0x1a6) || BYTE(0xb1821b18) || BYTE(0xb202e294))
@@ -92,7 +100,7 @@ static void update_histogram(u32 page,int custom)
     if (!CALL(0x1052336b,u32,void)()) return;
     if (CALL(0x10630d23,u32,void)()==1) return;
     if (CALL(0x1061dd6d,u32,u32)(12)) return;
-    u32 output=z72_active_photo_output();
+    u32 output=z72_active_live_output();
     if (!output) return;
     if (z72_display_work_pending()) return;
 
@@ -104,7 +112,8 @@ static void update_histogram(u32 page,int custom)
 
     _Alignas(4) u8 readiness[0x468];
     CALL(0x106b8dcf,void,void *)(readiness);
-    if (readiness[0x28] || readiness[0x29]) return;
+    if (readiness[0x28] || readiness[0x29] || z72_output_switching()) return;
+
     if (!CALL(0x1063d397,u32,u32 *)(histogram_samples)) return;
 
     u32 peak=0,total=0,count=0;
@@ -114,15 +123,55 @@ static void update_histogram(u32 page,int custom)
         if (bin) { total+=bin; ++count; }
     }
     if (!count) return;
-    if (z72_active_photo_output()!=output || z72_display_work_pending()) return;
+    if (WORD(SHOOTING_MODE)!=mode || z72_active_live_output()!=output || z72_display_work_pending()) return;
     u32 scale=average(total,count)<<2;
     if (peak<scale) scale=peak;
+    sample.mode=mode;
+    sample.output=output;
+    sample.page=page;
+    sample.scale=scale;
+    sample.object=object;
+    sample.overlays=overlays;
+    sample.tick=CALL(0x1062e59du,u32,void)();
+}
+
+static int live_view_page(void);
+
+static void hide_histogram(void)
+{
+    BYTE(HISTOGRAM_STATE+0x10)=0;
+    BYTE(HISTOGRAM_CONTROL)=1;
+    BYTE(HISTOGRAM_CONTROL+1)=0;
+    layout_histogram();
+}
+
+/* Sampling may block for a sensor frame. Only carry completed bins into
+ * the next GUI pass, and never carry them across a page or output change. */
+static int queue_histogram(void)
+{
+    if (!sample.output || gui_depth!=1 || paint_object) return 0;
+    u32 output=sample.output,page=sample.page,object=sample.object;
+    if (output_before!=output || WORD(SHOOTING_MODE)!=sample.mode || BYTE(DISPLAY_SNAPSHOT+0x40)!=sample.mode ||
+        z72_active_live_output()!=output || z72_output_switching() ||
+        !live_view_page() || BYTE(DISPLAY_SNAPSHOT+0x19e)!=page ||
+        BYTE(LAST_DISPLAY_SNAPSHOT+0x19e)!=page || z72_lcd_preset_overlays()!=sample.overlays ||
+        WORD(HISTOGRAM_CONTROL+0x24)!=object || BYTE(0xb202e294u) ||
+        CALL(0x1062e59du,u32,void)()-sample.tick>EXTRA_UPDATE_INTERVAL) {
+        sample.output=0;
+        return 0;
+    }
+    if (BYTE(HISTOGRAM_CONTROL+1) ||
+        !histogram_masks_match() || z72_display_work_pending() ||
+        !CALL(0x1052336bu,u32,void)() || CALL(0x104a9825,u32,void)() ||
+        CALL(0x10630d23,u32,void)()==1 || CALL(0x1061dd6d,u32,u32)(12)) return 0;
+
+    sample.output=0;
     for (u32 i=0;i<256;++i) WORD(HISTOGRAM_BINS+4*i)=histogram_samples[i];
-    WORD(HISTOGRAM_STATE+0x34)=scale;
+    WORD(HISTOGRAM_STATE+0x34)=sample.scale;
     BYTE(HISTOGRAM_STATE+0x10)=1;
 
-    /* This runs on the GUI task after the stock display pass. The masks only
-     * need to be extended during placement of this one widget. */
+    /* Extend only the active page during placement of this widget. */
+    int custom=sample.overlays!=Z72_LCD_NATIVE;
     u32 mask_base=HISTOGRAM_MASKS+(output==Z72_EVF_OUTPUT ? 8u : 0u);
     BYTE(HISTOGRAM_CONTROL)=1;
     BYTE(HISTOGRAM_CONTROL+1)=1;
@@ -133,35 +182,36 @@ static void update_histogram(u32 page,int custom)
     if (custom) {
         for (u32 bank=0;bank<3;++bank) WORD(mask_base+12*bank)=0x444u;
     } else set_histogram_masks(0x444u);
-    if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return;
+    if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return 0;
     const u32 painter=WORD(object+0x4c);
     if (BYTE(HISTOGRAM_CONTROL+1)==1 && (painter==DEFAULT_DRAW || painter==HISTOGRAM_DRAW)) {
         CALL(0x10526171,void,void)();
-        if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return;
+        if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return 0;
         if (WORD(object+0x4c)==HISTOGRAM_DRAW) {
             paint_visible=0;
             paint_orientation=histogram_lcd_orientation();
+            paint_object=object;
             CALL(0x10739a7d,u32,u32,u32)(object,(u32)histogram_painter);
-            u32 drawn=CALL(0x1052273f,u32,void)();
-            paint_orientation=0;
-            /* The native submit consumes dirty callbacks synchronously.
-             * Restore the ordinary painter before another page can use it. */
-            if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return;
-            CALL(0x10739a7d,u32,u32,u32)(object,DEFAULT_DRAW);
-            if (drawn && paint_visible && BYTE(DISPLAY_SNAPSHOT+0x19e)==page &&
-                z72_active_photo_output()==output && !CALL(0x106355a1,u32,void)()) {
-                /* The stock present routine routes the current output. */
-                CALL(0x105218bb,void,void)();
-                return;
-            }
-            CALL(0x1063618b,u32,u32,u32)(object,1);
+            return 1;
         }
     }
+    hide_histogram();
+    return 0;
+}
 
-    BYTE(HISTOGRAM_STATE+0x10)=0;
-    BYTE(HISTOGRAM_CONTROL)=1;
-    BYTE(HISTOGRAM_CONTROL+1)=0;
-    layout_histogram();
+static int finish_histogram(int drawn)
+{
+    u32 object=paint_object;
+    if (!object || gui_depth!=1) return 0;
+    paint_object=0;
+    paint_orientation=0;
+    if (WORD(HISTOGRAM_CONTROL+0x24)!=object) return 0;
+    CALL(0x10739a7d,u32,u32,u32)(object,DEFAULT_DRAW);
+    if (drawn && paint_visible && BYTE(DISPLAY_SNAPSHOT+0x19e)==sample.page &&
+        WORD(SHOOTING_MODE)==sample.mode && z72_active_live_output()==output_before && !z72_output_switching()) return 1;
+    CALL(0x1063618b,u32,u32,u32)(object,1);
+    hide_histogram();
+    return 0;
 }
 
 static int live_view_page(void)
@@ -179,9 +229,11 @@ enum waveform_view histogram_waveform_view(void)
     if (histogram_mode()!=EXPOSURE_WAVEFORM || !live_view_page()) return WAVEFORM_HIDDEN;
     u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
     u32 mode=WORD(SHOOTING_MODE);
-    /* Video standby and recording share the stock DISP histogram page. */
-    if (mode) return mode==1 && page==2 ? WAVEFORM_MOVIE : WAVEFORM_HIDDEN;
     int overlays=z72_lcd_preset_overlays();
+    if (mode) {
+        int combined=page==3 && overlays!=Z72_LCD_NATIVE && (overlays&Z72_LCD_HISTOGRAM);
+        return mode==1 && (page==2 || combined) ? WAVEFORM_MOVIE : WAVEFORM_HIDDEN;
+    }
     int visible=overlays==Z72_LCD_NATIVE ? page==2 || page==3 :
                 (overlays&Z72_LCD_HISTOGRAM) && (page==0 || page==3);
     return visible ? WAVEFORM_PHOTO : WAVEFORM_HIDDEN;
@@ -191,7 +243,9 @@ static void before_live(void)
 {
     if (++gui_depth!=1) return;
     tick_before=WORD(DISPLAY_UPDATE_TICK);
-    output_before=WORD(Z72_ACTIVE_OUTPUT_BITS);
+    output_before=z72_output_switching() ? 0 : WORD(Z72_ACTIVE_OUTPUT_BITS);
+    if (sample.output!=output_before || WORD(SHOOTING_MODE)) sample.output=0;
+    if (!output_before) return;
     int live=!WORD(SHOOTING_MODE) && live_view_page();
     u32 orientation=live ? histogram_lcd_orientation() : 0;
     u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
@@ -209,9 +263,11 @@ static void before_live(void)
 
 static void update_if_due(void)
 {
-    if (WORD(SHOOTING_MODE) || !live_view_page()) return;
-    const u32 page=BYTE(DISPLAY_SNAPSHOT+0x19e);
+    if (!live_view_page() || z72_lcd_first_frame_pending()) return;
+    const u32 mode=WORD(SHOOTING_MODE),page=BYTE(DISPLAY_SNAPSHOT+0x19e);
     int overlays=z72_lcd_preset_overlays();
+    /* Movies use Nikon's page 2 unless the horizon must also be drawn. */
+    if (mode && (mode!=1 || page!=3 || overlays==Z72_LCD_NATIVE)) return;
     u32 orientation=histogram_lcd_orientation();
     int rotated_stock=stock_lcd_hidden && orientation && page==2 && overlays==Z72_LCD_NATIVE;
     if (!rotated_stock &&
@@ -219,7 +275,7 @@ static void update_if_due(void)
     const u32 after=WORD(DISPLAY_UPDATE_TICK);
     if ((!after || after==tick_before) && CALL(0x1061e41d,u32,void)()) return;
     const u32 now=CALL(0x1062e59d,u32,void)();
-    if (output_before!=WORD(Z72_ACTIVE_OUTPUT_BITS)) {
+    if (!output_before || output_before!=WORD(Z72_ACTIVE_OUTPUT_BITS) || z72_output_switching()) {
         last_extra_update_end=now;
         return;
     }
@@ -227,8 +283,19 @@ static void update_if_due(void)
     if (rotated_stock) {
         if (!BYTE(HISTOGRAM_CONTROL+1) && !z72_display_work_pending() &&
             histogram_draw_rotated(orientation) && histogram_lcd_orientation()==orientation &&
-            !CALL(0x106355a1u,u32,void)()) CALL(0x105218bbu,void,void)();
-    } else update_histogram(page,overlays!=Z72_LCD_NATIVE);
+            !z72_output_switching() && !z72_display_work_pending()) CALL(0x105218bbu,void,void)();
+    } else {
+        sample_histogram(page,overlays,mode);
+        /* Movies do not enter the photo batch. Consume the sample in
+         * this GUI pass, as in the release movie path. */
+        if (mode && sample.output) {
+            if (queue_histogram()) {
+                int drawn=CALL(0x1052273fu,u32,void)();
+                if (finish_histogram(drawn) && !z72_display_work_pending()) z72_overlay_present();
+            }
+            sample.output=0;
+        }
+    }
     /* Measure from completion, including the render wait. */
     last_extra_update_end=CALL(0x1062e59d,u32,void)();
 }
@@ -238,6 +305,16 @@ static void after_live(void)
     if (gui_depth==1) {
         if (stock_lcd_hidden)
             for (u32 bank=0;bank<3;++bank) WORD(HISTOGRAM_MASKS+12*bank)=0x444u;
+        /* If the native pass skipped drawing, consume this sample once
+         * through the old path instead of starving a stationary display. */
+        if (sample.output) {
+            if (!BYTE(HISTOGRAM_CONTROL) && queue_histogram()) {
+                int drawn=!z72_display_work_pending() && !z72_output_switching() &&
+                    CALL(0x1052273fu,u32,void)();
+                if (finish_histogram(drawn) && !z72_display_work_pending()) z72_overlay_present();
+            }
+            sample.output=0;
+        }
         update_if_due();
         stock_lcd_hidden=0;
     }
@@ -246,12 +323,13 @@ static void after_live(void)
 
 static int ready(void)
 {
+    z72_lcd_bind_waveform(waveform_install);
     return WORD(0xb202f728u)==0xb1821b1cu &&
            WORD(0x1094aaa4u)==0xb181f8acu && WORD(0xb181f8d8u)==HISTOGRAM_CONTROL;
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_histogram_horizon={
-    .setup=&histogram_menu,.load_settings=histogram_load_settings,
     .prepare_hooks=ready,.update_live=before_live,.after_live=after_live,
+    .queue_live_draw=queue_histogram,.finish_live_draw=finish_histogram,
     .observe_display_frame=waveform_observe_frame,
 };
