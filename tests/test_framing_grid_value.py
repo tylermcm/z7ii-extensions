@@ -32,6 +32,14 @@ STOCK_D13 = (0x707, 0x101, 0x707, 1, 0x1801, 0, D13_CONTROL)
 GUIDES = {11: 'SUL', 10: 'SUR', 9: 'SLL', 8: 'SLR', 12: 'Tr\\', 13: 'Tr/', 14: 'Dyn'}
 
 FIXTURE = r'''#include "features.h"
+#include "inline_call.h"
+#include "live_draw.h"
+#include "diagnostics.h"
+/* The viewfinder grid hooks of v0.46.0 need Nikon's code and stay out here. */
+enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; (void)t; return Z72_INLINE_BUSY; }
+enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; (void)t; return Z72_INLINE_BUSY; }
+int z72_live_photo_ready(void) { return 0; }
+void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v) { (void)l; (void)k; (void)v; }
 #include "extension_settings.h"
 #include "guides.h"
 #include "stock_value.h"

@@ -3,6 +3,8 @@
 #include "photo_af.h"
 #include "extension_settings.h"
 #include "icons.h"
+#include "movie.h"
+#include "movie_af.h"
 #include "../digital_teleconverter/live_zoom.h"
 
 enum { WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJECT_HIGH_SHIFT=30,
@@ -12,9 +14,10 @@ enum { WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJE
            ((WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(2u<<SUBJECT_SHIFT))<<PRESET_BITS) };
 static u32 configuration=DEFAULT_PRESETS,active,pending_boot,live_size;
 static u32 small_subject;
-static u32 crop; /* Of the teleconverter, for the next time the size is applied. */
-/* A crop that waits for a busy AF is not a reason to refuse another area. */
-static int changing,geometry_pending,crop_pending;
+static u32 movie_configuration=DEFAULT_PRESETS,movie_active;
+static struct extension_settings_file movie_file=Z72_EXTENSION_SETTINGS("MOVWIDE",0x3144574du,0);
+static u32 crop; /* Of the teleconverter, as applied. Movies have none. */
+static int changing,geometry_pending;
 static const struct wide_subject_provider *providers[WIDE_SUBJECT_COUNT-WIDE_SUBJECT_BIRDS];
 static const struct wide_subject_provider *active_provider;
 
@@ -169,10 +172,11 @@ static int save_selection(u32 preset,u32 value)
  * corresponding banks have been published. A busy AF lock is retried on GUI. */
 static int apply_size(u32 size)
 {
-    const u32 shape=size ? size : WIDE_DEFAULT_SIZE;
-    const int failed=size || crop ? wide_geometry_set(shape&255u,shape>>8,crop) : wide_geometry_clear();
+    /* Always the latest: a movie preset must not get the crop of a photo. */
+    const u32 shape=size ? size : WIDE_DEFAULT_SIZE,now=tele_zoom_crop();
+    const int failed=size || now ? wide_geometry_set(shape&255u,shape>>8,now) : wide_geometry_clear();
     if (failed) return 0;
-    crop_pending=0;
+    crop=now;
     __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
                      (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0),__ATOMIC_RELEASE);
     return 1;
@@ -180,12 +184,77 @@ static int apply_size(u32 size)
 
 u32 wide_af_live_scale(void)
 {
-    return WORD(0xb25519b8u) ? 0 : __atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
+    u32 size=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
+    return !!WORD(0xb25519b8u)==!!__atomic_load_n(&movie_active,__ATOMIC_ACQUIRE) ? size : 0;
 }
+
+u32 wide_movie_size(unsigned index)
+{
+    u32 bits=movie_configuration>>(index*PRESET_BITS);
+    return (bits&63u)|(((bits>>WIDTH_BITS)&63u)<<8);
+}
+
+u32 wide_movie_subject(unsigned index) { return unpack_subject(movie_configuration,index); }
+u32 wide_movie_active(void) { return __atomic_load_n(&movie_active,__ATOMIC_ACQUIRE); }
+
+static int movie_valid(u32 word)
+{
+    return valid(word) && !selected_preset(word) && unpack_subject(word,0)<3 && unpack_subject(word,1)<3;
+}
+
+static void movie_load(void)
+{
+    movie_file.valid=movie_valid;
+    int saved=extension_settings_select(&movie_file);
+    if (saved>=0) movie_configuration=(u32)saved;
+}
+
+int wide_movie_save(unsigned index,u32 size,u32 subject)
+{
+    if (index>=2 || subject>2) return 0;
+    u32 shift=index*PRESET_BITS;
+    u32 next=(movie_configuration&~(PRESET_MASK<<shift))|(pack(size,subject)<<shift);
+    if (next==movie_configuration) return 1;
+    if (!movie_valid(next) || !extension_settings_save(&movie_file,next)) return 0;
+    movie_configuration=next;
+    if (wide_movie_active()==index+1) geometry_pending=1;
+    return 1;
+}
+
+int wide_movie_select(unsigned preset)
+{
+    if (preset>2 || changing || active || (preset && (!WORD(0xb25519b8u) || property(0x168c)!=1 ||
+        property(MOVIE_AF_AREA)!=WIDE_L || property(MOVIE_AF_WIDE)!=wide_movie_subject(preset-1)))) return 0;
+    if (!preset && !wide_movie_active()) return 1;
+    if (!apply_size(preset ? wide_movie_size(preset-1) : 0)) return 0;
+    __atomic_store_n(&movie_active,preset,__ATOMIC_RELEASE);
+    geometry_pending=0;
+    return 1;
+}
+
+static void movie_update(void)
+{
+    if (WORD(0xb25519b8u) && active && !changing) {
+        pending_boot=active;
+        deactivate();
+    }
+    if (WORD(0xb25519b8u) && !active && !wide_movie_active() && geometry_pending)
+        geometry_pending=!apply_size(0);
+    u32 preset=wide_movie_active();
+    if (!preset) return;
+    if (!WORD(0xb25519b8u) || property(0x168c)!=1 || !movie_af_focus_supported(property(MOVIE_AF_FOCUS)) ||
+        property(MOVIE_AF_AREA)!=WIDE_L || property(MOVIE_AF_WIDE)!=wide_movie_subject(preset-1))
+        wide_movie_select(0);
+    else if (geometry_pending) wide_movie_select(preset);
+}
+
+const struct z72_feature z72_movie_wide={
+    .setup=&wide_movie_menu,.load_settings=movie_load,.before_live_idle=movie_update
+};
 
 static int activate(u32 preset,u32 size,u32 subject,u32 next,int persist)
 {
-    if (changing || !available() || !prepare_subject(subject)) return 0;
+    if (changing || wide_movie_active() || !available() || !prepare_subject(subject)) return 0;
     u32 old_area=property(AREA_PROP),old_subject=property(SUBJECT_PROP);
     changing=1;
     int ok=apply_size(size);
@@ -275,18 +344,16 @@ static void update(void)
 {
     wide_display_update();
     if (changing) return;
+    movie_update();
+    if (wide_movie_active()) return;
     int movie=(active || pending_boot) && z72_photo_af_suspended();
     if (active && (movie || !matches(active))) {
         if (movie) pending_boot=active;
         deactivate();
         if (!movie) save_selection(0,configuration&~SELECTION_MASK);
     }
-    const u32 now=tele_zoom_crop();
-    if (now!=crop) {
-        crop=now;
-        crop_pending=1;
-    }
-    if ((geometry_pending || crop_pending) && apply_size(active ? wide_size(active-1) : 0)) geometry_pending=0;
+    /* A crop that waits for a busy AF is not a reason to refuse another area. */
+    if ((geometry_pending || tele_zoom_crop()!=crop) && apply_size(active ? wide_size(active-1) : 0)) geometry_pending=0;
     if (!pending_boot || movie || !z72_photo_af_live_ready()) return;
     if (z72_photo_af_selected_target()) return;
     activate(pending_boot,wide_size(pending_boot-1),wide_subject(pending_boot-1),configuration,0);

@@ -2,6 +2,10 @@
 
 ## 中文
 
+**视频 C1／C2（v0.46.0）**。在「视频拍摄菜单 → 自定义宽区域 AF」分别编辑两个预设的宽高和识别主体（人物、动物或关闭）。在[视频 g2](g2-custom-controls.md) 中把预设分配给按键，或勾选到该键的循环列表中。视频预设保存到 `MOVWIDE.CFG`。开启[宽区域主体切换](subject-af-multiple-boxes.md#movie-af)后，可用方向键选择区内主体。
+
+### 照片 C1／C2
+
 1. 在照片拍摄菜单底部的「静音拍摄」之后打开「自定义宽区域 AF」，选择「宽区域 AF（C1）」或「宽区域 AF（C2）」。
 2. 进入「对焦区域大小」，用左右键调宽度、上下键调高度。宽度和高度可各自调到取景画面的全宽、全高。预览框会即时更新，按 MENU 保存并返回。
 3. 在「主体识别」中选择「人物」「动物」或「关闭」。C1 默认识别人，C2 默认识别动物。「关闭」停用主体识别，并保留宽区域自动对焦。照片 AF-S 或 AF-C 下也可选择[鸟类](bird-af.md)、[飞机](aircraft-af.md)、[车辆](vehicle-af.md)或[外接识别](usb-external-af.md)。
@@ -21,6 +25,10 @@
 如果放大后仍有彩线，请在关机前选择「设定菜单 → 导出日志」。将同一目录下最新的 `Z72DGnnn.LOG` 发给维护者，并注明使用的是 C1 还是 C2、区域宽高、主体识别设置，以及彩线出现在哪个显示端（后屏或电子取景器）和哪个操作之后。[日志字段说明](firmware-version.md#导出日志--export-log)
 
 ## English
+
+**Movie C1/C2 (v0.46.0)**. In **Movie Shooting Menu → Custom wide-area AF**, set each preset’s width, height and subject detection (People, Animals or Off). Assign it directly or include it in a cycle in [movie g2](g2-custom-controls.md#english). Movie presets use `MOVWIDE.CFG`. Enable [Wide-area subject switching](subject-af-multiple-boxes.md#movie-af) to select a subject inside the area.
+
+### Photo C1/C2
 
 1. At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Custom wide-area AF** and select **Wide-area AF (C1)** or **Wide-area AF (C2)**.
 2. Open **Focus area size**. Use Left or Right to change the width and Up or Down to change the height. Each dimension can extend to the corresponding edges of the live-view image. The preview updates as you adjust it. Press MENU to save and return.

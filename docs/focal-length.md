@@ -1,20 +1,18 @@
 # Focal length display / 焦距显示
 
-Show the current focal length in photo live view with an electronically reporting lens, including lenses whose zoom ring is turned manually. The value comes from the camera's live lens properties; taking a photo or reading an EXIF file is not required.
+Show the current focal length in photo or movie live view with an electronically reporting lens, including lenses whose zoom ring is turned manually. The value comes from the camera's live lens properties; taking a photo or reading an EXIF file is not required.
 
-照片取景支持显示电子镜头报告的当前焦距，包括手动转动变焦环的普通变焦镜头。直接读取机身的实时镜头属性，无需先拍照或读取 EXIF 文件。
+照片和视频取景支持显示电子镜头报告的当前焦距，包括手动转动变焦环的普通变焦镜头。直接读取机身的实时镜头属性，无需先拍照或读取 EXIF 文件。
 
-**Setup Menu → Focal length display** switches the feature on or off for photo and movie modes. The switch is saved in `EXTENSIONS/FOCALDEV.CFG` on the module card.
+Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) in the Setup Menu. Choose the monitor or viewfinder and toggle **Focal length** on the desired page. For Nikon’s cycle, set it in **Native display options**.
 
-「设定菜单 → 焦距显示」可统一开关照片和视频中的焦距显示，设置保存在加载卡的 `EXTENSIONS/FOCALDEV.CFG`。
+在设定菜单打开[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择后屏或取景器。进入所需页面勾选「焦距显示」。使用原厂循环时，在「原厂页面设置」中勾选。
 
 - Retains the native focal-length text widget, font, and `24mm` / `24.5mm` formatting. LCD text follows Auto rotate info; the viewfinder uses its native landscape layout.
-- On custom photo DISP pages, enable **Detailed shooting info** to include the focal length. Display 2 hides this group by default.
 - Native DISP pages retain their original focal-text visibility policy. Power-zoom lenses retain the native update path; this feature does not enable the W/T control bar.
 - Missing, noncommunicating, or invalid lens data is hidden. The extension does not change the image or its EXIF metadata.
 
 - 沿用原厂焦距文字控件、字体及 `24mm`／`24.5mm` 格式。LCD 文字遵循「自动旋转信息显示」，取景器使用原厂横向布局。
-- 在自定义照片 DISP 页面中开启「详细拍摄信息」可显示焦距。显示 2 默认关闭该组。
 - 原厂 DISP 页面保留焦距文字的原有可见性规则。电动变焦镜头继续走原厂更新流程，不会额外开启 W/T 控制条。
 - 无镜头、无电子通信或焦距无效时隐藏，不改变照片及 EXIF 信息。
 

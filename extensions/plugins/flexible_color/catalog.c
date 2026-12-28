@@ -3,6 +3,7 @@
 #include "flexible_cloud.h"
 #include "np3_calibration.h"
 #include "card_read.h"
+#include "work_buffer.h"
 #include "extension_settings.h"
 #include "host_version.h"
 #include "np3_sd_scan.h"
@@ -16,7 +17,7 @@ u32 cloud_profile_count,cloud_catalog_pending;
 static unsigned char *cloud_file_data;
 static char lut_directory[]="?:\\LUT\\";
 static struct z72_np3_calibration_file *cloud_calibration;
-static void *cloud_calibration_owner;
+static struct z72_buffer catalog_buffer,calibration_buffer,style_buffer;
 
 enum { CLOUD_SELECTION_WORDS=31, CLOUD_LUT_SELECTED=0x3154554cu, CLOUD_ISP_MAGIC=0x31505349u,
        CLOUD_ISP_BYTES=16+sizeof(struct z72_style_fixed) };
@@ -88,55 +89,53 @@ static void cloud_read_calibration(char drive)
     if(!card_open(file,path)) return;
 
     u32 bytes=file[6];
-    void *owner=0;
     struct z72_np3_calibration_file *data=0;
     int read=0;
     if(!file[7] && bytes<=UINT32_MAX-127u && z72_cal_size_valid(bytes)) {
         /* Include the EOF probe and alignment padding for the native read. */
         u32 capacity=(bytes+64u)&~63u;
-        owner=FN(0x1034fe31u,void *,u32,u32)(capacity+63u,0);
-        if(owner) {
-            data=(void *)(((u32)owner+63u)&~63u);
+        if(z72_buffer_acquire(&calibration_buffer,capacity,Z72_LOCAL_ONLY)) {
+            data=(void *)calibration_buffer.data;
             read=card_read(file,data,capacity,bytes,1);
         }
     }
-    if(card_close(file) && read && z72_cal_count(data,bytes)) {
-        cloud_calibration_owner=owner;
-        cloud_calibration=data;
-    } else if(owner) {
-        FN(0x1034fe7fu,void,void *)(owner);
-    }
+    if(card_close(file) && read && z72_cal_count(data,bytes)) cloud_calibration=data;
+    else z72_buffer_release(&calibration_buffer);
 }
 
-void *cloud_allocate_storage(void)
+int cloud_allocate_storage(void)
 {
-    /* Use the same native heap and 64-byte alignment as the SD loader. */
     struct cloud_storage {
         _Alignas(64) unsigned char file_data[CLOUD_NP3_CAPACITY];
-        struct cloud_style_storage style;
         struct cloud_catalog_storage catalog;
     };
-    void *owner=FN(0x1034fe31u,void *,u32,u32)(sizeof(struct cloud_storage)+63u,0);
-    if(!owner) return 0;
-    struct cloud_storage *storage=(void *)(((u32)owner+63u)&~63u);
+    if(!z72_buffer_acquire(&catalog_buffer,sizeof(struct cloud_storage),Z72_LOCAL_ONLY)) return 0;
+    /* The stock publisher receives transaction.root and the RGB/CPXS
+     * pointers directly. Keep these tables in the z72_style_ram range. */
+    if(!z72_buffer_acquire(&style_buffer,sizeof(*cloud_style),Z72_NATIVE_ONLY) ||
+       !z72_style_ram((uintptr_t)style_buffer.data,sizeof(*cloud_style))) {
+        z72_buffer_release(&style_buffer);
+        z72_buffer_release(&catalog_buffer);
+        return 0;
+    }
+    struct cloud_storage *storage=(void *)catalog_buffer.data;
+    cloud_style=(void *)style_buffer.data;
     /* Entries are filled by the scanner. Only the cache flags and table
      * state need initialization before the first native callback. */
     for(u32 i=0;i<CLOUD_BOOT_INDEX;++i) storage->catalog.style_prepared[i]=0;
-    unsigned char *states=(void *)storage->style.states;
-    for(u32 i=0;i<sizeof(storage->style.states);++i) states[i]=0;
+    unsigned char *states=(void *)cloud_style->states;
+    for(u32 i=0;i<sizeof(cloud_style->states);++i) states[i]=0;
     cloud_file_data=storage->file_data;
-    cloud_style=&storage->style;
     cloud_catalog=&storage->catalog;
     cloud_filenames=storage->catalog.filenames;
-    return owner;
+    return 1;
 }
 
-void cloud_discard_storage(void *owner)
+void cloud_discard_storage(void)
 {
-    FN(0x1034fe7fu,void,void *)(owner);
-    if(cloud_calibration_owner)
-        FN(0x1034fe7fu,void,void *)(cloud_calibration_owner);
-    cloud_calibration_owner=0;
+    z72_buffer_release(&calibration_buffer);
+    z72_buffer_release(&style_buffer);
+    z72_buffer_release(&catalog_buffer);
     cloud_style=0;
     cloud_catalog=0;
     cloud_file_data=0;

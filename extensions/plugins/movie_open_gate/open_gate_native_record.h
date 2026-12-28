@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "movie_raster.h"
+#include "movie_frame_buffer.h"
 
 static void og_record_raster_rect(__typeof__(raster) *rect,u32 source,u32 dest,u32 rows,
                                   u32 src_pitch,u32 dst_pitch,u32 width)
@@ -16,7 +17,7 @@ static void og_record_raster_rect(__typeof__(raster) *rect,u32 source,u32 dest,u
 #include "open_gate_raster_pair.h"
 
 enum {
-    OG_RECORD_HEAP_LIMIT=10u,
+    OG_RECORD_WORK_SLOTS=10u, OG_RECORD_SHOT_RESERVE=6u<<20,
     OG_RECORD_SLOTS=18u,
     OG_RECORD_MIN_SLOTS=2u, OG_RECORD_NO_SLOT=OG_RECORD_SLOTS,
     OG_RECORD_QUEUE=0xb1f58e04u,
@@ -27,9 +28,12 @@ enum {
     OG_RECORD_LANE=0xb1d41f08u, OG_RECORD_TASK_SLOT=0xb1f58dfcu,
     OG_RECORD_TASK_NATIVE=0x10485e77u, OG_RECORD_ARGS=0xb1f58e50u, OG_RECORD_GROUP=3u
 };
-static struct {u32 owner,y,uses,pending,repeated;} og_record_frames[OG_RECORD_SLOTS];
+static struct {
+    struct z72_buffer storage;
+    u32 lease,y,uses,pending,repeated;
+} og_record_frames[OG_RECORD_SLOTS];
 static u32 og_record_count,og_record_timeout,og_record_busy,og_record_latest;
-static u32 og_record_retired_owner;
+static u32 og_record_retired_slot;
 static u32 og_record_last_request,og_record_notice_slot,og_record_mode,og_record_mode_changed;
 static u32 og_record_drain_pending;
 /* A preview job borrows one already-copied recorder input until its read ends. */
@@ -41,29 +45,24 @@ enum {
     OG_NATIVE_POOL_BASE=0xcc700000u, OG_NATIVE_POOL_END=0xdbb1d000u,
     OG_NATIVE_POOL_UNIT=0x34c800u, OG_NATIVE_RAW_HEADROOM=0x056ac000u
 };
-static u32 og_record_pool_first=OG_RECORD_SLOTS,og_record_retired_pool;
+static u32 og_record_pool_first=OG_RECORD_SLOTS;
 
-static void og_record_free_owner(u32 owner,u32 native_pool)
+static void og_record_free_slot(u32 slot)
 {
-    if (native_pool) {
-        CALL(0x10298c61u,void,u32,u32)(owner,OG_NATIVE_POOL);
-        return;
-    }
-    CALL(0x1034fe7fu,void,u32)(owner);
+    if (og_record_frames[slot].lease) {
+        CALL(0x10298c61u,void,u32,u32)(og_record_frames[slot].lease,OG_NATIVE_POOL);
+        og_record_frames[slot].lease=0;
+    } else z72_buffer_release(&og_record_frames[slot].storage);
 }
 
 static void og_record_discard(void)
 {
     const u32 pending=load(&og_record_timeout);
     for (u32 i=0;i<og_record_count;++i) {
-        u32 native_pool=0u;
-        native_pool=i>=og_record_pool_first;
-        if (i+1u==pending) {
-            og_record_retired_owner=og_record_frames[i].owner;
-            og_record_retired_pool=native_pool;
-            continue;
-        }
-        og_record_free_owner(og_record_frames[i].owner,native_pool);
+        /* Retain the original handle until Raster returns. Re-arm is
+         * blocked by og_record_timeout, so this slot cannot be reused. */
+        if (i+1u==pending) og_record_retired_slot=pending;
+        else og_record_free_slot(i);
     }
     og_record_count=0;
     og_record_pool_first=OG_RECORD_SLOTS;
@@ -80,12 +79,9 @@ static int og_record_reap_copy(void)
         if (og_raster_pair_pending) return 0;
     } else
     if (!raster_wait(1u)) return 0;
-    if (og_record_retired_owner) {
-        u32 native_pool=0u;
-        native_pool=og_record_retired_pool;
-        og_record_retired_pool=0u;
-        og_record_free_owner(og_record_retired_owner,native_pool);
-        og_record_retired_owner=0u;
+    if (og_record_retired_slot) {
+        og_record_free_slot(og_record_retired_slot-1u);
+        og_record_retired_slot=0;
     }
     __atomic_fetch_add(&og_record_trace[OG_REC_COPY_RECOVERED],1u,__ATOMIC_RELAXED);
     store(&og_record_timeout,0u);
@@ -108,7 +104,7 @@ static void og_record_release_native_slots(void)
      * worker may still hold a private destination. */
     if (!load(&og_record_timeout) && load(&og_full_pin)<=first) {
         while (og_record_count>first)
-            og_record_free_owner(og_record_frames[--og_record_count].owner,1u);
+            og_record_free_slot(--og_record_count);
         if (og_record_latest>=first) og_record_latest=0u;
         og_record_pool_first=OG_RECORD_SLOTS;
         store(&og_record_pool_retiring,0u);
@@ -153,11 +149,11 @@ static u32 og_record_take_native_slot(u32 slot)
             capacity>=NATIVE_2K_SLOT && capacity<=OG_NATIVE_POOL_END-address &&
             z72_raw_identity_span(address,NATIVE_2K_SLOT) &&
             CALL(0x10298d15u,u32,u32,u32)(OG_NATIVE_POOL,OG_NATIVE_RAW_HEADROOM)) {
-            og_record_frames[slot].owner=lease;
+            og_record_frames[slot].lease=lease;
             return address;
         }
     }
-    og_record_free_owner(lease,1u);
+    CALL(0x10298c61u,void,u32,u32)(lease,OG_NATIVE_POOL);
     return 0u;
 }
 
@@ -180,10 +176,12 @@ static void og_record_prepare_native_slots(void)
 
 static int og_record_prepare(void)
 {
-    while (og_record_count<OG_RECORD_HEAP_LIMIT) {
+    while (og_record_count<OG_RECORD_WORK_SLOTS) {
         const u32 i=og_record_count;
-        const u32 y=live_alloc(NATIVE_2K_SLOT,512u,&og_record_frames[i].owner);
-        if (!y) break;
+        /* These slots survive in standby alongside movie screenshots. */
+        struct z72_buffer *storage=&og_record_frames[i].storage;
+        if (!z72_movie_frame_acquire(storage,NATIVE_2K_SLOT,OG_RECORD_SHOT_RESERVE)) break;
+        const u32 y=(u32)storage->data;
         og_record_frames[i].y=y;
         og_record_neutral(y);
         ++og_record_count;

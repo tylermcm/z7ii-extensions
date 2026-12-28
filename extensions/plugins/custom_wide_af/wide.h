@@ -17,7 +17,9 @@ enum { WIDE_SIZE_BITS=0xffff, WIDE_CROP_SHIFT=16, WIDE_CROP_MASK=3, WIDE_CROP_SM
 enum { TEXT_ROOT,TEXT_C1,TEXT_C2,TEXT_SUBJECT,TEXT_PEOPLE,TEXT_ANIMALS,TEXT_OFF,
        TEXT_SIZE,TEXT_DONE,TEXT_COUNT };
 
-extern const struct z72_feature_setup wide_menu;
+extern const struct z72_feature_setup wide_menu,wide_movie_menu;
+u32 wide_movie_size(unsigned index);
+int wide_movie_save(unsigned index,u32 size,u32 subject);
 int wide_af_scaled_extent(int stock,int steps,int extent);
 int wide_af_fit_start(int start,int low,int high);
 /* With a teleconverter crop (ZOOM_*), the focus area covers the same part of

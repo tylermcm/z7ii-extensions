@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include "work_buffer.h"
+
 /* C 1.70: 1038E8B6 publishes four timestamped descriptors under this mutex.
  * 1038DBE0 hands completed buffers to 10484C3A, trimming 192 bytes per ms. */
 enum { PCM_RING=0xb21e26f0u, PCM_MUTEX=0xb1864708u, MOVIE_AUDIO_FORMAT=0xb1f59931u,
@@ -7,7 +9,7 @@ enum { PCM_RING=0xb21e26f0u, PCM_MUTEX=0xb1864708u, MOVIE_AUDIO_FORMAT=0xb1f5993
 enum { RAW_PCM_BYTES=4u*PCM_LIMIT+192000u };
 static unsigned char *pcm_data;
 static u32 *media_page;
-static void *raw_media_owner;
+static struct z72_buffer raw_media;
 static struct {
     u32 active,anchor,lead,frames,blocks,last_slot,last_tick,last_bytes,error;
     u32 last_address;

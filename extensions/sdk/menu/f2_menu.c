@@ -17,7 +17,7 @@ enum { AF_MENU_BUTTONS=Z72_F2_BUTTONS, AF_NATIVE_BUTTONS=Z72_F2_NATIVE_BUTTONS,
        FIRST_ROW_ID=0x3400u, FACTORY_ROW_ID=FIRST_ROW_ID-Z72_F2_EXTRA_BUTTONS, UNASSIGNED=0xd7u,
        STOCK_ROW_ID=0x3600u,
        F2_ROOT=0xb2bbb7d4u, F2_ROOT_ID=0x196u, F2_ROOT_NATIVE_ROWS=9,
-       F2_ROOT_ROWS=F2_ROOT_NATIVE_ROWS+Z72_F2_EXTRA_BUTTONS,
+       F2_RING_ROW=F2_ROOT_NATIVE_ROWS-1, F2_ROOT_ROWS=F2_ROOT_NATIVE_ROWS+Z72_F2_EXTRA_BUTTONS,
        F2_ROOT_WIDGETS=0x116db358u, F2_ROOT_WIDGET_COUNT=9, F2_WIDGET_WORDS=8,
        F2_TITLE_WIDGET=0x86a, F2_DESCRIPTION_WIDGET=0x86b, F2_TEXT_RIGHT=374,
        F2_TEXT_TOP=60, F2_TEXT_HEIGHT=52, F2_TEXT_UNITS=64, F2_MIN_FONT_SIZE=14,
@@ -60,6 +60,11 @@ static u32 overview_row(u32 button)
 static int available(const struct z72_f2_action *action,u32 button)
 {
     return !action->buttons || (action->buttons&(1u<<button));
+}
+
+const struct z72_f2_extra_controls *z72_f2_extra_buttons(void)
+{
+    return extra;
 }
 
 void z72_f2_extend(const struct z72_f2_extra_controls *controls)
@@ -223,12 +228,16 @@ int z72_f2_has_assignment(u32 button)
     return active_action(button,&target)!=0;
 }
 
+static u32 af_menu_status_widget(u32 widgets,u32 row)
+{
+    if (!widgets || !CALL(0x1063464fu,u32,u32,u32,u32)(widgets,row,0)) return 0;
+    return CALL(0x1063466du,u32,u32,u32,u32)(widgets,row,0);
+}
+
 static void af_menu_set_status(u32 widgets,u32 row,u32 value)
 {
-    if (widgets && CALL(0x1063464fu,u32,u32,u32,u32)(widgets,row,0)) {
-        u32 widget=CALL(0x1063466du,u32,u32,u32,u32)(widgets,row,0);
-        if (widget) CALL(0x106361cdu,void,u32,u32)(widget,value);
-    }
+    u32 widget=af_menu_status_widget(widgets,row);
+    if (widget) CALL(0x106361cdu,void,u32,u32)(widget,value);
 }
 
 static void refresh_values(u32 button)
@@ -394,6 +403,21 @@ static void af_install_text_draw(const u32 *page,u32 id,u32 hook,u32 *native_dra
     *native_draw=draw;
     __asm__ volatile("dmb sy" ::: "memory");
     WORD(widget+0x4c)=hook;
+}
+
+/* G2 sets both labels on focus. Only the text fitting is shared with f2. */
+static u32 g2_description_native_draw;
+static u32 g2_description_draw(u32 widget,u32 predicate)
+{
+    static unsigned short wrapped[F2_TEXT_UNITS+1];
+    af_fit_grid_text(widget,wrapped);
+    return CALL(g2_description_native_draw,u32,u32,u32)(widget,predicate);
+}
+
+void z72_g2_grid_text(const u32 *page)
+{
+    af_install_text_draw(page,F2_TITLE_WIDGET,(u32)af_title_draw,&af_title_native_draw);
+    af_install_text_draw(page,F2_DESCRIPTION_WIDGET,(u32)g2_description_draw,&g2_description_native_draw);
 }
 
 static void af_menu_summary(const u32 *page)
@@ -631,7 +655,7 @@ static void af_grid_restore_layout(void)
 
 static int af_grid_row_available(u32 row)
 {
-    return row<F2_ROOT_ROWS && (row!=F2_ROOT_NATIVE_ROWS-1 || WORD(0xb182507cu)!=1);
+    return row<F2_ROOT_ROWS && (row!=F2_RING_ROW || WORD(0xb182507cu)!=1);
 }
 
 static void af_grid_draw_patch(u32 widget,const struct z72_f2_picture_patch *patch)
@@ -642,13 +666,13 @@ static void af_grid_draw_patch(u32 widget,const struct z72_f2_picture_patch *pat
     CALL(0x1075428du,void,u32,const unsigned short *,u32,u32)(widget,rect,0,0);
 }
 
-static u32 af_grid_draw_rear(u32 widget,u32 predicate)
+static u32 draw_rear(u32 widget,u32 predicate,u32 page,u32 first)
 {
     u32 dirty=WORD(widget+0x44) && WORD(widget+0x28);
     u32 result=CALL(F2_BODY_DRAW,u32,u32,u32)(widget,predicate);
-    if (!dirty || WORD(widget+8)!=F2_REAR || WORD(F2_ROOT+0x28)!=(u32)root_header ||
-        WORD(widget+0x48)!=WORD(F2_ROOT+0xc)) return result;
-    u32 key=HALF(F2_ROOT+0x16)+HALF(F2_ROOT+0x18)-F2_ROOT_NATIVE_ROWS;
+    if (!dirty || WORD(widget+8)!=F2_REAR || WORD(widget+0x48)!=WORD(page+0xc) ||
+        (page==F2_ROOT && WORD(page+0x28)!=(u32)root_header)) return result;
+    u32 key=HALF(page+0x16)+HALF(page+0x18)-first;
     if (key>=Z72_F2_EXTRA_BUTTONS) return result;
 
     /* A hidden overlapping widget still clears its rectangle in the stock
@@ -659,20 +683,35 @@ static u32 af_grid_draw_rear(u32 widget,u32 predicate)
     return result;
 }
 
-static void af_grid_picture(const u32 *page,u32 row)
+static u32 af_grid_draw_rear(u32 widget,u32 predicate)
+{
+    return draw_rear(widget,predicate,F2_ROOT,F2_ROOT_NATIVE_ROWS);
+}
+
+static u32 g2_grid_draw_rear(u32 widget,u32 predicate)
+{
+    return draw_rear(widget,predicate,Z72_G2_ROOT,Z72_G2_CONTROLS);
+}
+
+void z72_control_grid_picture(const u32 *page,u32 row,u32 label)
 {
     u32 window=page[3];
     u32 body=CALL(0x10635cefu,u32,u32,u32)(F2_BODY,window);
-    if (row>=F2_ROOT_NATIVE_ROWS) {
-        u32 key=row-F2_ROOT_NATIVE_ROWS;
+    int movie=(u32)page==Z72_G2_ROOT;
+    u32 first=movie ? Z72_G2_CONTROLS : F2_ROOT_NATIVE_ROWS;
+    if (row>=first) {
+        u32 key=row-first;
         u32 title=CALL(0x10635cefu,u32,u32,u32)(F2_TITLE_WIDGET,window);
-        u32 description=CALL(0x10635cefu,u32,u32,u32)(F2_DESCRIPTION_WIDGET,window);
         CALL(0x106361cdu,void,u32,u32)(title,extra->title[key]);
-        CALL(0x106361cdu,void,u32,u32)(description,af_description_label(page));
         CALL(0x106361cdu,void,u32,u32)(body,F2_REAR);
     }
+    if (label) {
+        u32 description=CALL(0x10635cefu,u32,u32,u32)(F2_DESCRIPTION_WIDGET,window);
+        CALL(0x106361cdu,void,u32,u32)(description,label);
+    }
     if (body) {
-        WORD(body+0x4c)=row>=F2_ROOT_NATIVE_ROWS ? (u32)af_grid_draw_rear : F2_BODY_DRAW;
+        u32 rear=movie ? (u32)g2_grid_draw_rear : (u32)af_grid_draw_rear;
+        WORD(body+0x4c)=row>=first ? rear : F2_BODY_DRAW;
         WORD(body+0x44)=1;
         WORD(window+0x44)=1;
     }
@@ -685,7 +724,23 @@ static void af_grid_focus(const u32 *page,u32 row)
         CALL(0x106c1fb3u,void,const u32 *,int)(page,0);
         af_grid_restore_layout();
     }
-    af_grid_picture(page,row);
+    z72_control_grid_picture(page,row,row>=F2_ROOT_NATIVE_ROWS ? af_description_label(page) : 0);
+}
+
+void z72_control_grid_keys(const u32 *page,u32 first)
+{
+    const u32 *header=(const u32 *)page[10];
+    const u32 (*rows)[7]=(const void *)header[3];
+    for (u32 i=0;i<Z72_F2_EXTRA_BUTTONS;++i) {
+        u32 index=first+i;
+        u32 widget=CALL(0x10634623u,u32,u32,u32,u32)(page[9],1,index);
+        CALL(0x10637277u,void,u32)(widget);
+        WORD(widget+0xc)=0;
+        CALL(0x10636321u,void,u32)(widget);
+        CALL(0x106395b5u,void,const u32 *,const u32 *,u32,u32)(page,rows[index],widget,index);
+        CALL(0x106361cdu,void,u32,u32)(widget,extra->button_icon[i]);
+    }
+    CALL(0x10637dc7u,void,const u32 *,u32)(page,0);
 }
 
 static void af_grid_root_init(const u32 *page)
@@ -699,18 +754,11 @@ static void af_grid_root_init(const u32 *page)
     CALL(0x106c227bu,void,const u32 *)(page);
     af_grid_restore_layout();
     if (!af_grid_row_available(row)) row=0;
-    for (u32 i=0;i<Z72_F2_EXTRA_BUTTONS;++i) {
-        u32 index=F2_ROOT_NATIVE_ROWS+i;
-        u32 widget=CALL(0x10634623u,u32,u32,u32,u32)(page[9],1,index);
-        CALL(0x10637277u,void,u32)(widget);
-        WORD(widget+0xc)=0;
-        CALL(0x10636321u,void,u32)(widget);
-        CALL(0x106395b5u,void,const u32 *,const u32 *,u32,u32)(page,root_rows[index],widget,index);
-        CALL(0x106361cdu,void,u32,u32)(widget,extra->button_icon[i]);
-    }
-    CALL(0x10637dc7u,void,const u32 *,u32)(page,0);
-    if (!af_grid_row_available(F2_ROOT_NATIVE_ROWS-1)) {
-        u32 ring=CALL(0x10634623u,u32,u32,u32,u32)(page[9],1,F2_ROOT_NATIVE_ROWS-1);
+    z72_control_grid_keys(page,F2_ROOT_NATIVE_ROWS);
+    if (!af_grid_row_available(F2_RING_ROW)) {
+        u32 ring=CALL(0x10634623u,u32,u32,u32,u32)(page[9],1,F2_RING_ROW);
+        u32 status=af_menu_status_widget(page[9],F2_RING_ROW);
+        if (status) CALL(0x106361b7u,void,u32,u32)(status,0);
         CALL(0x106361b7u,void,u32,u32)(ring,0);
     }
     af_grid_focus(page,row);
@@ -759,26 +807,43 @@ static u32 af_extra_open(u32 a,u32 b,u32 c,u32 d)
     return 0;
 }
 
-static void af_prepare_grid(void)
+/* F2 and G2 share the same immutable tile coordinates. Their headers,
+ * focus, event maps and left-side widget descriptors are independent. */
+void z72_control_grid_layout(u32 layout_out[4],u32 out[][8],u32 source,u32 count)
 {
-    const u32 *stock=(const u32 *)0xb1850b4cu;
-    const u32 *layout=(const u32 *)stock[1];
-    const u32 (*widgets)[F2_WIDGET_WORDS]=(const void *)stock[2];
-    for (u32 i=0;i<6;++i) root_header[i]=stock[i];
+    const u32 *layout=(const u32 *)WORD(0xb1850b4cu+4);
+    const u32 (*widgets)[F2_WIDGET_WORDS]=(const void *)source;
     /* Keep the native line centers at y=86 and 138. Each fixed rectangle
      * clears both lines even when the next selection needs only one. */
     for (u32 i=0;i<F2_ROOT_WIDGET_COUNT;++i) {
-        for (u32 j=0;j<F2_WIDGET_WORDS;++j) root_widgets[i][j]=widgets[i][j];
+        for (u32 j=0;j<F2_WIDGET_WORDS;++j) out[i][j]=widgets[i][j];
         u32 id=widgets[i][7]>>16;
         if (id==F2_TITLE_WIDGET || id==F2_DESCRIPTION_WIDGET) {
             u32 y=F2_TEXT_TOP+(id==F2_DESCRIPTION_WIDGET ? F2_TEXT_HEIGHT : 0);
-            root_widgets[i][4]=(widgets[i][4]&0xffffu)|(y<<16);
-            root_widgets[i][5]=F2_TEXT_RIGHT|((y+F2_TEXT_HEIGHT)<<16);
+            out[i][4]=(widgets[i][4]&0xffffu)|(y<<16);
+            out[i][5]=F2_TEXT_RIGHT|((y+F2_TEXT_HEIGHT)<<16);
         }
     }
+    layout_out[0]=count;
+    for (u32 i=0;i<3;++i) layout_out[i+1]=(u32)root_rects[i];
+    for (u32 row=0;row<F2_ROOT_ROWS;++row) {
+        /* Keep the native two-column widths and button artwork. The last
+         * tile ends above the bottom of the 720 x 480 canvas. */
+        u32 y=68+43*(row/2);
+        for (u32 i=0;i<3;++i) {
+            const u32 *rect=(const u32 *)layout[i+1]+2*(row%2);
+            root_rects[i][row][0]=(rect[0]&0xffffu)|((y+(i!=0))<<16);
+            root_rects[i][row][1]=(rect[1]&0xffffu)|((y+40-(i!=0))<<16);
+        }
+    }
+}
+
+static void af_prepare_grid(void)
+{
+    const u32 *stock=(const u32 *)0xb1850b4cu;
+    for (u32 i=0;i<6;++i) root_header[i]=stock[i];
+    z72_control_grid_layout(root_layout,root_widgets,stock[2],F2_ROOT_ROWS);
     root_header[2]=(u32)root_widgets;
-    root_layout[0]=F2_ROOT_ROWS;
-    for (u32 i=0;i<3;++i) root_layout[i+1]=(u32)root_rects[i];
     af_grid_restore_layout();
     root_header[3]=(u32)root_rows;
     root_header[4]=(u32)root_maps;
@@ -788,19 +853,14 @@ static void af_prepare_grid(void)
         const u32 *native=(const u32 *)WORD(stock[4]+4*source);
         u32 *item=root_rows[row];
         for (u32 i=0;i<7;++i) item[i]=WORD(stock[3]+28*source+4*i);
+        /* 106c24be skips the ring on eight-button layouts. Icon zero is a
+         * 72 px tall hourglass that extends into L-Fn before the row hides. */
+        if (row==F2_RING_ROW) item[5]=UNASSIGNED;
         if (added_button) {
             u32 key=row-F2_ROOT_NATIVE_ROWS;
             item[0]=extra->title[key];
             item[5]=extra->factory_icon[key];
             item[6]=FACTORY_ROW_ID+key;
-        }
-        /* Keep the native two-column widths and button artwork. The last
-         * tile ends above the bottom of the 720 x 480 canvas. */
-        u32 y=68+43*(row/2);
-        for (u32 i=0;i<3;++i) {
-            const u32 *rect=(const u32 *)layout[i+1]+2*(row%2);
-            root_rects[i][row][0]=(rect[0]&0xffffu)|((y+(i!=0))<<16);
-            root_rects[i][row][1]=(rect[1]&0xffffu)|((y+40-(i!=0))<<16);
         }
         for (u32 i=0;i<AF_MENU_EVENTS-1;++i) {
             u32 *entry=root_events[row][i];

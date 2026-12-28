@@ -42,6 +42,41 @@ static int og_full_lcd(void)
         (WORD(0x20144408u)&0x1f1fu)==0x101u;
 }
 
+/* The movie AF window still starts on the first readout row. The LCD
+ * preview moves that row from the centered 576-line inset to row zero.
+ * 0x106dccbc adds the request origin to every box before clipping. */
+static u32 og_full_af_draw(u32 rects,u32 output,u32 size,u32 request,const u32 *clip)
+{
+    const u32 canvas[2]={0u,(OG_FULL_H<<16)|OG_FULL_W};
+    const u32 origin=request+0x24cu;
+    u32 (*const draw)(u32,u32,u32,u32,const u32 *)=CALL(0x106b84bbu,u32,u32,u32,u32,u32,const u32 *);
+    if (!load(&wide_input) || output!=1u || request!=0xb1fa34e8u ||
+        BYTE(request+4u)<5u || BYTE(request+4u)>9u || BYTE(request+0x1d0u) ||
+        WORD(origin) || WORD(origin+4u)!=canvas[1] || !og_full_lcd() ||
+        (WORD(OG_FULL_BG_SIZE)&0x3fffffffu)!=canvas[1] ||
+        !((load(&og_standby_ready) && og_standby_selected()) || raw_capture_active()))
+        return draw(rects,output,size,request,clip);
+
+    /* The display task holds its lock. Restore the shared request before
+     * the same packet can be drawn on HDMI or the EVF. */
+    const u32 shift=((OG_FULL_H-576u)/2u)<<16;
+    WORD(origin)=canvas[0]-shift;
+    WORD(origin+4u)=canvas[1]-shift;
+    const u32 result=draw(rects,output,size,request,canvas);
+    WORD(origin)=canvas[0];
+    WORD(origin+4u)=canvas[1];
+    return result;
+}
+
+static void install_og_af_draw(void)
+{
+    static const struct z72_inline_site site={
+        .site=0x1057ffa0u,.original=0xfa8bf138u,.continuation=0x0028f894u,.island=0x100ffbb0u
+    };
+    if (load(&og_af_draw_hook)!=Z72_INLINE_READY)
+        store(&og_af_draw_hook,z72_inline_call_install(&site,(u32)og_full_af_draw));
+}
+
 static int og_full_body_slot(u32 y,u32 uv)
 {
     const u32 handle=WORD(0xb26b4cd4u), index=handle&0xffffu;

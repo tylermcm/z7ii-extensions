@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "portrait.h"
+#include "work_buffer.h"
 
 enum {
     NOTIFICATION_ROOT=0xb1fa710cu, NOTIFICATION_WIDGET_PAINT=0x1048416bu,
@@ -289,14 +290,14 @@ static u32 hint_text(const volatile unsigned short *desc)
     return stock_hint(b.y,b.y+b.h);
 }
 
-/* Decode through the same native bitmap reader and allocator as the stock symbol callback. */
+/* The native bitmap reader accepts a caller-owned, 128-byte aligned output. */
 struct symbol_info {
     u32 width,height,depth,format,attributes[3],palette,bytes,stride,source[3];
 };
 
-static u32 decode_symbol(u32 asset,u32 length,struct symbol_info *info)
+static int decode_symbol(u32 asset,u32 length,struct symbol_info *info,struct z72_buffer *bitmap)
 {
-    u32 reader[3]={0}, allocation=0;
+    u32 reader[3]={0};
     CALL(0x103d5919u,void,u32)(FONT_BITMAP_LOCK);
     CALL(0x106b76fdu,void,u32 *)(reader);
     if (reader[0]) {
@@ -304,20 +305,18 @@ static u32 decode_symbol(u32 asset,u32 length,struct symbol_info *info)
         if (info->width && info->width<=LCD_H && info->height && info->height<=LCD_H &&
             info->stride && info->bytes && info->bytes<=128*1024 &&
             info->stride<=info->bytes && (unsigned long long)info->stride*info->height<=info->bytes) {
-            allocation=CALL(0x106b7395u,u32,u32)(info->bytes+127);
+            z72_buffer_acquire_local(bitmap,info->bytes,128u,0);
         }
-        if (allocation) {
-            u32 output[2]={(allocation+127)&~127u,info->bytes};
-            if (!CALL(0x106b7521u,u32,u32 *,struct symbol_info *,const u32 *)(reader,info,output)) {
-                CALL(0x1034fe7fu,void,u32)(allocation);
-                allocation=0;
-            }
+        if (bitmap->data) {
+            u32 output[2]={(u32)bitmap->data,info->bytes};
+            if (!CALL(0x106b7521u,u32,u32 *,struct symbol_info *,const u32 *)(reader,info,output))
+                z72_buffer_release(bitmap);
         } else {
             CALL(0x1054d799u,void,u32 *,u32 *,u32 *)(reader,reader+1,reader+2);
         }
     }
     CALL(0x103d58fbu,void,u32)(FONT_BITMAP_LOCK);
-    return allocation;
+    return bitmap->data!=0;
 }
 
 static u32 draw_menu_symbol(const u32 *glyph,u32 capacity,u32 *attributes,u32 descriptor)
@@ -338,8 +337,8 @@ static u32 draw_menu_symbol(const u32 *glyph,u32 capacity,u32 *attributes,u32 de
     if (CALL(0x10673cb5u,u32,u32,int *)(context,metrics)) return 0;
     struct symbol_info info;
     CALL(0x10361035u,void,void *,u32)(&info,sizeof(info));
-    u32 allocation=decode_symbol(asset,length,&info);
-    if (!allocation) return 0;
+    struct z72_buffer bitmap={0};
+    if (!decode_symbol(asset,length,&info,&bitmap)) return 0;
 
     const int *matrix=(const int *)glyph[2];
     int w=(int)info.width, h=(int)info.height;
@@ -369,7 +368,7 @@ static u32 draw_menu_symbol(const u32 *glyph,u32 capacity,u32 *attributes,u32 de
             u32 image[23];
             CALL(0x10361035u,void,void *,u32)(image,sizeof(image));
             image[1]=formats[kind[3]];
-            image[2]=(allocation+127)&~127u;
+            image[2]=(u32)bitmap.data;
             image[5]=(u32)w | ((u32)h<<16);
             image[6]=(u32)dest.x | ((u32)dest.y<<16);
             image[7]=(u32)(dest.x+dest.w) | ((u32)(dest.y+dest.h)<<16);
@@ -383,7 +382,7 @@ static u32 draw_menu_symbol(const u32 *glyph,u32 capacity,u32 *attributes,u32 de
             CALL(0x10673ecfu,u32,u32,u32)(context,image[8]);
         }
     }
-    CALL(0x1034fe7fu,void,u32)(allocation);
+    z72_buffer_release(&bitmap);
     return 0;
 }
 

@@ -1,19 +1,14 @@
 # Exposure graph and virtual horizon / 曝光图表与水平仪
 
-## v0.33.0 曝光图表 / Exposure graph
+## v0.46.0 曝光图表 / Exposure graph
 
-在「设定菜单 → 曝光图表」选择「直方图」或「波形图」。默认是直方图。父菜单右侧显示 `--`，子菜单打开时定位到当前选项。设置保存到实际加载模块的卡上的 `EXTENSIONS/EXPOSURE.CFG`，照片与视频共用。
+在[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)中选择后屏或取景器。进入所需页面，选中「曝光图表」并按 **OK**，可依次切换关闭、直方图和波形图。可在同一页开启水平仪。使用原厂循环时，在「原厂页面设置」中选择图表类型。
 
-- **照片取景**使用 DISP 切到直方图页或水平仪页。启用自定义 DISP 时，后屏仍按每页的「直方图」开关显示所选图表。
-- **视频取景**在待机时用 DISP 切到原厂直方图页。开录和停录后，该页继续显示所选图表。
+波形图的横轴对应画面从左到右，纵轴对应从暗到亮。照片取景、视频待机和录制均支持波形图。下图为照片取景示例。
 
-波形图的横轴对应画面从左到右，纵轴对应从暗到亮。波形读取取景画面的亮度。
+Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) and select the monitor or viewfinder. On the desired page, select **Exposure graph** and press **OK** to cycle through Off, Histogram and Waveform. The same page can also show the virtual horizon. For Nikon’s cycle, use **Native display options**.
 
-In **Setup Menu → Exposure graph**, choose **Histogram** or **Waveform**. Histogram is the default. The menu row shows `--`, and the submenu opens on the current selection. Photo and movie modes share the setting stored in `EXTENSIONS/EXPOSURE.CFG` on the card that loaded the module.
-
-In photo mode, press DISP to reach the histogram or virtual horizon page, or enable Histogram on a Custom DISP page. In movie mode, use the native histogram page. The selected graph is available in standby and during recording.
-
-2026-12-10，Z 7 II 实机确认照片取景、视频待机和录制时均可正常显示所选图表，菜单右侧显示 `--`。下图为照片取景时的波形图，画面同时启用了加亮显示。
+The waveform shows image position from left to right and brightness from bottom to top. It works in photo live view, movie standby and recording.
 
 ![Z 7 II 照片取景后屏右下角显示亮度波形图，画面同时显示加亮条纹](images/z7ii-exposure-waveform.png)
 
@@ -25,7 +20,7 @@ In photo mode, press DISP to select the virtual horizon page on the rear screen 
 
 When [Custom DISP pages](custom-disp.md) is enabled for a display, its active preset controls the histogram and virtual horizon. The viewfinder uses its native DISP cycle by default.
 
-后屏与取景器分别遵循各自的[自定义 DISP 页面](custom-disp.md)预设中的「直方图」和「水平仪」开关。取景器默认使用原厂 DISP 循环。
+后屏与取景器分别遵循各自的[自定义 DISP 页面](custom-disp.md)预设中的「曝光图表」和「水平仪」选项。取景器默认使用原厂 DISP 循环。
 
 The module limits the histogram refresh rate and skips extra draws while a display switch is pending or the renderer is busy.
 

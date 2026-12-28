@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "sound.h"
-#include <stdint.h>
+#include "work_buffer.h"
 #include "card_read.h"
 #include "shutter_input.h"
 
@@ -30,7 +30,7 @@ enum {
 enum sound_source { SOUND_PHOTO_NOTICE, SOUND_CONFIRMED_PHOTO, SOUND_PREVIEW };
 
 /* Publish immutable PCM only after the whole file has been validated. */
-static const short *clips[SOUND_CLIP_COUNT];
+static struct z72_buffer clips[SOUND_CLIP_COUNT];
 static _Alignas(64) short playback_pcm[MAX_FRAMES*2];
 static z72_u32 clip_bytes[SOUND_CLIP_COUNT],job_queued,pcm_playing,restart_clip,burst_state;
 static enum sound_source restart_source;
@@ -49,13 +49,7 @@ static z72_u32 le32(const unsigned char *p)
     return le16(p)|(le16(p+2)<<16);
 }
 
-static void *audio_alloc(u32 bytes)
-{
-    void *owner=NATIVE(0x1034fe31u,void *,u32,u32)(bytes,0);
-    return owner ? owner : NATIVE(0x1034fe31u,void *,u32,u32)(bytes,1);
-}
-
-static z72_u32 decode_wav(const unsigned char *wav,z72_u32 size,const short **clip)
+static z72_u32 decode_wav(const unsigned char *wav,z72_u32 size,struct z72_buffer *clip)
 {
     if (size<44 || size>MAX_WAV || le32(wav)!=0x46464952u ||
         le32(wav+4)!=size-8 || le32(wav+8)!=0x45564157u) return 0;
@@ -82,33 +76,28 @@ static z72_u32 decode_wav(const unsigned char *wav,z72_u32 size,const short **cl
     if (!samples || !channels || !bytes || (bytes&(channels*2-1)) ||
         bytes>MAX_FRAMES*channels*2) return 0;
     z72_u32 frames=channels==2 ? bytes/4u : bytes/2u;
-    short *pcm=audio_alloc(frames*4u);
-    if (!pcm) return 0;
+    if (!z72_buffer_acquire(clip,frames*4u,Z72_LOCAL_ONLY)) return 0;
+    short *pcm=(void *)clip->data;
     for (z72_u32 i=0;i<frames;++i) {
         pcm[2u*i]=(short)le16(samples);
         pcm[2u*i+1u]=channels==2 ? (short)le16(samples+2) : pcm[2u*i];
         samples+=channels*2u;
     }
-    *clip=pcm;
     return frames*4u;
 }
 
-static z72_u32 read_sound(const char *path,const short **clip,struct sound_preload_timing *timing)
+static z72_u32 read_sound(const char *path,struct z72_buffer *clip,struct sound_preload_timing *timing)
 {
     z72_u32 file[10];
     z72_u32 start=timing ? NATIVE(0x1062e59du,z72_u32,void)() : 0;
     z72_u32 size=0;
-    void *owner=0;
-    unsigned char *wav=0;
+    struct z72_buffer wav={0};
     if (card_open(file,path)) {
         z72_u32 bytes=file[6];
         if (!file[7] && bytes>=44 && bytes<=MAX_WAV) {
             z72_u32 capacity=(bytes+64u)&~63u; /* Include the EOF sentinel. */
-            owner=audio_alloc(capacity+63u);
-            if (owner) {
-                wav=(void *)(((uintptr_t)owner+63u)&~(uintptr_t)63u);
-                if (card_read(file,wav,capacity,bytes,1)) size=bytes;
-            }
+            if (z72_buffer_acquire(&wav,capacity,Z72_LOCAL_ONLY) &&
+                card_read(file,wav.data,capacity,bytes,1)) size=bytes;
         }
         if (!card_close(file)) size=0;
     }
@@ -116,8 +105,8 @@ static z72_u32 read_sound(const char *path,const short **clip,struct sound_prelo
         ++timing->attempts;
         timing->read_ms+=NATIVE(0x1062e59du,z72_u32,void)()-start;
     }
-    z72_u32 decoded=size ? decode_wav(wav,size,clip) : 0;
-    if (owner) NATIVE(0x1034fe7fu,void,void *)(owner);
+    z72_u32 decoded=size ? decode_wav(wav.data,size,clip) : 0;
+    z72_buffer_release(&wav);
     return decoded;
 }
 
@@ -184,7 +173,7 @@ static void prepare_pcm(z72_u32 clip,z72_u32 volume)
     if (prepared_clip==clip && prepared_volume==volume) return;
     /* Q8 gain keeps all five levels distinct without clipping full-scale WAVs. */
     static const int gains[SOUND_VOLUME_MAX]={64,102,154,205,256};
-    const short *source=clips[clip-1];
+    const short *source=(const void *)clips[clip-1].data;
     z72_u32 bytes=clip_bytes[clip-1];
     int gain=gains[volume-1];
     for (z72_u32 i=0;i<bytes/2;++i) playback_pcm[i]=(short)((source[i]*gain)/256);

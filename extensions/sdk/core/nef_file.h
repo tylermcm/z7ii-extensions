@@ -10,7 +10,6 @@ enum { NX_RAW_WIDTH=8288, NX_RAW_HEIGHT=5520, NX_IMAGE_WIDTH=8256, NX_IMAGE_HEIG
        NX_IMAGE_LEFT=16, NX_IMAGE_TOP=8, NX_ROW_BYTES=(NX_RAW_WIDTH*14/8+15)&~15 };
 
 /* Each caller owns its aligned NX_SCAN_BYTES directory buffer. */
-void *nx_alloc(z72_u32 bytes,void **owner);
 int pixel_nef_path(z72_u32 id,char path[96]);
 int nx_open(z72_u32 *file,const char *path);
 int nx_close(z72_u32 *file);

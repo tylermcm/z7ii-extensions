@@ -1,5 +1,16 @@
 # AF-area shortcuts / AF 区域快捷切换
 
+<a id="movie-g2"></a>
+## 视频 g2 / Movie g2 · v0.46.0
+
+在[视频 g2 自定义控制](g2-custom-controls.md)中为按键指定固定区域，或选择「循环切换 AF 区域模式」。每个按键单独勾选，选择「完成」保存。单按前进一项，松开后保留选择。录像键仍用于启停录像。
+
+视频有 10 个可选项，包括单点、宽区域 S、宽区域 L 和自动区域各自的普通／人物／动物选项，以及 C1、C2。在「视频拍摄菜单 → 自定义宽区域 AF」中分别设置视频 C1／C2 的大小和识别主体。照片 f2 使用自己的预设和循环列表。
+
+In [movie g2](g2-custom-controls.md#english), assign a fixed area or **Cycle AF-area mode** and choose **Done** to save each button’s list. The ten choices are Single-point, Wide-area S, three variants each of Wide-area L and Auto-area (standard, people, animals), C1 and C2. Edit movie C1/C2 separately in **Movie Shooting Menu → Custom wide-area AF**.
+
+## 照片 f2 / Photo f2
+
 In the **Custom Setting Menu → f2 Custom controls**, select Fn1, Fn2, AF-ON, the sub-selector center, movie-record in photo mode, playback, release mode, delete, any multi-selector direction or OK. The **Press** section has two area shortcuts.
 
 - **AF-area mode** assigns one fixed area. Press the button once to select it.
@@ -45,13 +56,13 @@ The **Wide-area AF (S)** shortcut selects standard S. To enable detection in S, 
 - The assignment row shows `--` until configured. A fixed area shows its icon, while a cycle shows a checkmark. The Custom controls overview shows the corresponding icon and name.
 - The scrolling assignment list preserves the original functions, submenus, and help actions. Choose **None**, or **Default function** for an added button, to clear the shortcut. Assigning another function also replaces it. Leaving the area submenu without confirming preserves the previous choice.
 - A shortcut selects an area; it does not start autofocus. Reassigning AF-ON therefore replaces its normal AF-ON action. To switch and focus only while a button is held, use [Hold: AF area + AF-ON](#hold-for-another-area-and-af-on--按住切换区域并对焦).
-- The shortcut applies to photo live view on LCD and EVF. Menus, playback, the information display, magnified view, and movie mode retain their native button handling. Native AF availability rules still apply, including the focus-mode restrictions for pinpoint and dynamic-area AF.
+- The shortcut applies to photo live view on LCD and EVF. Photo shortcuts are inactive in menus, playback, the information display and magnified view. Movie mode uses its own g2 assignments. Native AF availability rules still apply, including the focus-mode restrictions for pinpoint and dynamic-area AF.
 
 - 各按键默认均**未分配**，可分别指定不同区域。
 - 未分配时列表右侧显示 `--`。固定区域显示所选区域的图标，循环切换显示勾选标记。自定义控制总览显示对应图标和名称。
 - 列表保留原厂功能、子菜单和帮助入口，右侧滚动条提示列表位置。选择「无」或新增按键的「原厂功能」可取消快捷功能。重新分配其他原厂功能后，新分配生效。进入区域子页后直接返回不会更改设置。
 - 此功能只切换区域，不启动自动对焦；把 AF-ON 改为此功能后，该键不再执行原来的 AF-ON 动作。如需仅在按住时切换并对焦，请使用[按住 AF 区域 + AF-ON](#hold-for-another-area-and-af-on--按住切换区域并对焦)。
-- 适用于照片 LCD 和取景器取景。菜单、回放、参数信息页、放大取景及视频保留原厂按键行为。继续遵守原厂 AF 区域可用性规则，包括微点及动态区域与对焦模式之间的限制。
+- 适用于照片 LCD 和取景器取景。菜单、回放、参数信息页及放大取景不触发照片区域快捷键。视频使用独立的 g2 分配。继续遵守原厂 AF 区域可用性规则，包括微点及动态区域与对焦模式之间的限制。
 
 On the module card, `EXTENSIONS/AFAREA.CFG` stores the original five button assignments, `EXTENSIONS/AFKEYS.CFG` stores the playback, release mode, and delete assignments, and `EXTENSIONS/AFNAV.CFG` stores the multi-selector and OK assignments added in v0.38.0. The stored area ID also selects its subject variant. C1 and C2 use their own saved subjects.
 

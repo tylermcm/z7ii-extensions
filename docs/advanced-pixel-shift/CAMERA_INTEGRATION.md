@@ -63,7 +63,7 @@ Two rows were added to the merge **Output format** page, after the four legacy f
   With little texture or much noise it stays silent.
 - Robustness checks, each with its own result label (all formats unless noted):
   - **memory pre-flight** (advanced formats): before any card access, the smallest arena
-    must fit pool 0 or pool 1 (see "Memory"), else `MERGE_MEMORY_ERROR`, "Not enough memory". The
+    must fit in main private memory alongside the input buffers (see "Memory"), else `MERGE_MEMORY_ERROR`, "Not enough memory". The
     legacy formats also map their `MERGE_MEMORY_ERROR` to this label;
   - **mismatched series**: `merge_prepare` reads ISO, exposure time, aperture, focal length
     and lens model from the Exif IFD of every frame and refuses the set with
@@ -206,7 +206,7 @@ them: `merge_sources`, `merge_read_lossless`, `merge_codes`, `merge_huffman`, `m
    if the smallest arena cannot fit, `MERGE_MEMORY_ERROR` with no file opened.
 1. `merge_prepare` (legacy) has already run: layout, colour, metadata, per-frame position and
    the series check. `merge_output_paths` (legacy) has already run too.
-2. Glue buffer from `nx_alloc`: input (`MERGE_INPUT_BYTES`), lossless checkpoints, DNG header
+2. The master reserves private memory for input (`MERGE_INPUT_BYTES`), lossless checkpoints, DNG header
    scratch (`ps_dng_header_bytes`, about 1.7–2.4 KB).
 3. Arena: see "Memory" below. If none fits: `MERGE_MEMORY_ERROR`, nothing written.
 4. `ps_job_prepare`, then `ps_align`. This runs **before** the output file is created, so a
@@ -355,7 +355,29 @@ The glue adds:
 - 12.4 KB per lossless frame of checkpoints;
 - the DNG header.
 
-### What the camera has
+### Pixel merge working memory (R10)
+
+The master worker takes its temporary buffers from the [SDK allocator](../../extensions/sdk/core/work_buffer.h) with `Z72_LOCAL_ONLY`. The 48 MiB loader reserves the last 1 MiB for card staging. The usable space below that boundary depends on the resident image, BSS, loaded assets and other active buffers.
+
+- Standard TIF, NEFX, JPEG and DNG use private storage for the working band, decoded RAW rows, input, format buffers and lens correction. Packed input uses the remaining space for read-ahead. When space is tight, the worker reduces the number of cached bands or reads synchronously.
+- Before opening a source NEF, advanced DNG briefly reserves space for the input and worst-case lossless checkpoints together with the smallest arena, then releases both. Once it knows the actual input layout and DNG header size, it allocates the input block and tries bands of 64, 32, 16 and 8 rows. It retries without motion pairs if necessary.
+- The second E6 allocates its own arena. If it cannot open a stream, the master releases each rejected arena and returns the transfer scratch before trying local processing. An allocation failure before alignment leaves the destination untouched.
+- Only the two optional return buffers for direct writes by the second E6 need native memory. [The address check](../../extensions/plugins/pixel_merge/post_window.h) requires a mapped span within `0xB2C00000–0xB5EFFFFF`. If the return buffers are unavailable, the master reads the result from the peer. If the peer does not acknowledge shutdown, the buffers remain reserved until power-off.
+
+In the existing `[pixel_merge]` log, `workspace_pool=4` identifies the private arena or working band. `format_pool=4` indicates a separate private JPEG or NEFX buffer. A value of 0 means no allocation was reported, and 3 indicates a failed allocation. The host harness uses `HARNESS_PRIVATE_BYTES` to limit private work buffers.
+
+#### R10 camera results
+
+Both four-frame jobs returned success and reopened their saved files on card B. Both reported zero fallback bands and zero pipeline retries.
+
+| Log | Output | Time | Bytes | Workspace / format pool | Rows processed by the second E6 |
+| --- | --- | ---: | ---: | --- | ---: |
+| `Z72DG000.LOG` | JPEG, `PS018943.JPG` | 30.729 s | 1,795,306 | 4 / 4 | 5,504 |
+| `Z72DG001.LOG` | DNG advanced: adaptive, `PS008943.DNG` | 253.868 s | 272,648,068 | 4 / 0 | 2,752 |
+
+The adaptive DNG used one private arena and no separate format buffer. The two processors alternated 32-row bands. The second E6 supplied 86 bands, half of the 5,504 output rows. The tester visually checked both saved images on the Z 7II test run and confirmed normal output. These two runs do not cover larger series or cancellation followed by a retry.
+
+### Historical native heap measurements
 - **Not measured on hardware.** No upstream document gives the free heap in playback/menu
   state. `DESIGN.md` notes that the heap is not queried by the merge and that the legacy
   merge peaks at about 11 MB.
@@ -379,39 +401,6 @@ The glue adds:
   - they keep 0x80000 (512 KiB) to 0x200000 (2 MiB) of headroom.
 - `movie_raw_nef_stream.h` sizes two slots of at least 6 MiB each from pool 0, so pool 0 can
   exceed 12 MB in movie mode. Nothing shows the same in the merge menu.
-
-### What the glue does
-- For band heights 64 (core auto), 32, 16 and 8, in that order, first with `motion_pairs = 1`
-  and then, if none fits, again with `motion_pairs = 0`:
-  1. compute `ps_job_memory`;
-  2. check pool 0, then pool 1, with the query above: the largest block must hold the request,
-     and the free bytes must exceed it by 2 MiB (`ADV_POOL_RESERVE`, the movie_slow_shutter
-     value);
-  3. if both hold, allocate there with `0x1034fe31(bytes, pool)`, the allocator behind
-     `nx_alloc` (pool 0) that `movie_slow_shutter_frames.h` and `movie_raw/record.c` also use
-     for pool 1.
-- The first band height that both passes the check and allocates is used.
-- If the query itself is unavailable (`id <= 0` or a nonzero return), the pool 0
-  allocation alone decides; pool 1 is then not tried.
-- Pool 0 is always tried first, so wherever the arena fitted pool 0 before, the band height
-  and the output are unchanged. The glue buffers (input, checkpoints, DNG header) stay in
-  pool 0.
-- If no band height fits, the merge fails cleanly with `MERGE_MEMORY_ERROR` before anything
-  is written.
-- Pre-flight (`adv_preflight`, before any NEF is opened): `ps_job_memory` depends only on the
-  frame geometry, which is fixed, so the smallest arena of the ladder (without motion pairs)
-  is known up front. It passes when pool 0 holds the arena in its largest block and, in
-  its free bytes, the arena plus the glue input buffer and lossless checkpoints for an
-  all-lossless series (the DNG header, a few KiB, is left to the later checks) plus
-  `ADV_POOL_RESERVE`; or when pool 0 holds the glue that way and pool 1 the arena. That is
-  the same condition the ladder applies after the glue allocation, so the pre-flight only
-  refuses sets the ladder would refuse later, after reading every NEF header (harness:
-  adaptive ×4 refused at 10 MiB both ways, merged at 12 MiB with 8-row bands; with the
-  emulator's pools, about 9.37 MB in pool 0 and 22,233,024 bytes in pool 1, merged in pool 1
-  with 16-row bands, same pixels; pool 0 alone refused).
-- Smallest arenas, at band 8: 6.8 MB (fast ×1) and 10.8 MB (adaptive ×2 without motion
-  pairs; 10.7 MB in the first core version). The legacy merge already runs with about
-  11 MB.
 
 ### Cost of smaller bands
 - Each band re-reads a halo of about 20 raw rows per frame, plus the displacement spread.

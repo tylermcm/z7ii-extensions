@@ -10,6 +10,8 @@ typedef z72_u32 u32;
 /* The subject worker accepts snapshots up to 125 ms old and its tracking
  * handoff rejects results older than 650 ms. Leave room for that handoff. */
 enum { PEER_WAIT_MS=500, PEER_POLL_MS=5, PEER_WAKE_ATTEMPTS=3 };
+enum { PEER_JOB=1, PEER_EYE_JOB=2, EYE_WAIT_MS=32 };
+struct z72_subject_af_work;
 enum peer_result { PEER_LOCAL,PEER_MISS,PEER_HIT,PEER_TIMEOUT,PEER_CANCELLED };
 static struct z72_subject_af_mailbox *mailbox;
 static int host_r5,peer_wake_supported;
@@ -81,7 +83,7 @@ static struct z72_subject_af_work bird_work;
 const struct z72_subject_af_work *z72_subject_af_bird_work(void) { return &bird_work; }
 static struct z72_subject_af_peer_eye bird_eye;
 const struct z72_subject_af_peer_eye *z72_subject_af_bird_eye(void) { return &bird_eye; }
-/* Only the portrait worker submits people requests and consumes this snapshot. */
+/* Only the full-frame worker owns this snapshot. Eye replies are caller-owned. */
 static struct z72_subject_af_work people_work;
 const struct z72_subject_af_work *z72_subject_af_people_work(void) { return &people_work; }
 #endif
@@ -113,18 +115,21 @@ static struct z72_subject_af_mailbox *connect_peer(void)
 
 static enum peer_result peer_detect(enum z72_subject_af_model model,const unsigned char *frame,
                                    const struct z72_subject_af_roi *roi,u32 epoch,u32 source_tick,int (*current)(u32),
-                                   struct z72_subject_af_hit *hit,struct af_peer_sample *sample)
+                                   struct z72_subject_af_hit *hit,struct af_peer_sample *sample,
+                                   struct z72_subject_af_work *eyes)
 {
     if (!mailbox) mailbox=connect_peer();
     if (!mailbox || (peer_version==Z72_SUBJECT_AF_PEER_BIRD_V1 && model!=Z72_SUBJECT_AF_BIRD) ||
         (peer_version<Z72_SUBJECT_AF_PEER_PEOPLE_V3 && model==Z72_SUBJECT_AF_PEOPLE) ||
-        (peer_version<Z72_SUBJECT_AF_PEER_PET_V4 && model==Z72_SUBJECT_AF_PET))
+        (peer_version<Z72_SUBJECT_AF_PEER_PET_V4 && model==Z72_SUBJECT_AF_PET) ||
+        (eyes && peer_version<Z72_SUBJECT_AF_PEER_EYES_V5))
         return PEER_LOCAL;
 
     volatile struct z72_subject_af_peer_reply *reply=&mailbox->reply;
     z72_slave_peer_invalidate(reply,sizeof(*reply));
     /* A timed-out or cancelled request can still own the remote pixels. */
     if (reply->sequence!=sequence) {
+        if (eyes) return PEER_LOCAL;
         if (peer_wake_supported) z72_slave_peer_notify();
 #ifdef Z72_BIRD_S4
         /* Don't run a second full-frame network on the GUI SoC while the
@@ -136,8 +141,12 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
     if (!++sequence) ++sequence;
     u32 start=z72_subject_af_tick();
     u32 perf_start=sample ? af_perf_us() : 0;
-    CALL(0x10360f44u,void,void *,const void *,u32)(mailbox->pixels,frame,sizeof(mailbox->pixels));
-    z72_slave_peer_clean(mailbox->pixels,sizeof(mailbox->pixels));
+    u32 bytes=sizeof(mailbox->pixels);
+#ifdef Z72_BIRD_S4
+    if (eyes) bytes=sizeof(struct z72_people_eye_input);
+#endif
+    CALL(0x10360f44u,void,void *,const void *,u32)(mailbox->pixels,frame,bytes);
+    z72_slave_peer_clean(mailbox->pixels,bytes);
     mailbox->request.roi=*roi;
     mailbox->request.model=model;
     mailbox->request.epoch=epoch;
@@ -150,7 +159,8 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
     for (;;) {
         z72_slave_peer_invalidate(reply,sizeof(*reply));
         if (!current(epoch)) return PEER_CANCELLED;
-        if (z72_subject_af_tick()-start>=PEER_WAIT_MS) return PEER_TIMEOUT;
+        u32 elapsed=z72_subject_af_tick()-start;
+        if (elapsed>=PEER_WAIT_MS) return PEER_TIMEOUT;
         if (reply->sequence==sequence) {
             __asm__ volatile("dmb sy" ::: "memory");
             if (sample) {
@@ -163,6 +173,10 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
                 bird_work=reply->work;
                 bird_eye=reply->eye;
             }
+            if (eyes) {
+                *eyes=reply->work;
+                return reply->found ? PEER_HIT : PEER_MISS;
+            }
             if (model==Z72_SUBJECT_AF_PEOPLE) people_work=reply->work;
             if (model==Z72_SUBJECT_AF_PET) { struct z72_subject_af_work pw=reply->work; pet_diag_record(&pw); }
 #endif
@@ -170,11 +184,18 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
             *hit=reply->hit;
             return PEER_HIT;
         }
+        /* Do not queue an eye crop behind a stalled service. The outstanding
+         * sequence still owns the remote buffer while the main E6 runs S2. */
+        if (eyes && elapsed>=EYE_WAIT_MS) return PEER_TIMEOUT;
         if (wake_attempts) {
             --wake_attempts;
             if (z72_slave_peer_notify()) wake_attempts=0;
         }
-        CALL(0x103dc539u,void,u32)(PEER_POLL_MS);
+        /* R1 portrait inference averaged 44 ms. Poll more closely only
+         * around completion, leaving the other models on their old cadence. */
+        u32 delay=model==Z72_SUBJECT_AF_PEOPLE && elapsed>=25u && elapsed<65u ? 1u : PEER_POLL_MS;
+        if (eyes) delay=2u;
+        CALL(0x103dc539u,void,u32)(delay);
     }
 }
 
@@ -186,11 +207,32 @@ static enum peer_result try_peer(enum z72_subject_af_model model,const unsigned 
     if (model==Z72_SUBJECT_AF_PEOPLE) people_work.tag=0;
 #endif
     if (!current(epoch)) return PEER_CANCELLED;
-    if (__atomic_exchange_n(&peer_busy,1,__ATOMIC_ACQUIRE)) return PEER_LOCAL;
-    enum peer_result result=peer_detect(model,frame,roi,epoch,source_tick,current,hit,sample);
+    u32 owner=0;
+    if (!__atomic_compare_exchange_n(&peer_busy,&owner,PEER_JOB,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))
+        return owner==PEER_EYE_JOB && model==Z72_SUBJECT_AF_PEOPLE ? PEER_CANCELLED : PEER_LOCAL;
+    enum peer_result result=peer_detect(model,frame,roi,epoch,source_tick,current,hit,sample,0);
     __atomic_store_n(&peer_busy,0,__ATOMIC_RELEASE);
     return result;
 }
+
+#ifdef Z72_BIRD_S4
+enum z72_eye_route z72_people_eye_try(const struct z72_people_eye_input *input,
+                                    const struct z72_subject_af_roi *roi,u32 epoch,
+                                    int (*current)(u32),struct z72_subject_af_work *eyes)
+{
+    if (!current(epoch)) return Z72_EYE_CANCELLED;
+    u32 owner=0;
+    if (!__atomic_compare_exchange_n(&peer_busy,&owner,PEER_EYE_JOB,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))
+        return Z72_EYE_LOCAL;
+    enum peer_result result=peer_detect(Z72_SUBJECT_AF_PEOPLE,(const unsigned char *)input,roi,epoch,
+                                        Z72_PEOPLE_EYES_REQUEST,current,0,0,eyes);
+    __atomic_store_n(&peer_busy,0,__ATOMIC_RELEASE);
+    if (result==PEER_CANCELLED) return Z72_EYE_CANCELLED;
+    if (result==PEER_LOCAL || result==PEER_TIMEOUT || eyes->tag!=Z72_PEOPLE_EYES_REQUEST)
+        return Z72_EYE_LOCAL;
+    return Z72_EYE_PEER;
+}
+#endif
 
 int z72_subject_af_peer_infer_with_data(enum z72_subject_af_model model,const unsigned char *frame,
                                       const struct z72_subject_af_roi *roi,u32 epoch,u32 request_data,

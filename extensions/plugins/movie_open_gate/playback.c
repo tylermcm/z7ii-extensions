@@ -60,19 +60,15 @@ __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
     const int preview=caller==0x1066e2fbu || caller==0x1066dcf1u || caller==0x1055f1a3u,photo=photo_caller(caller);
-    if (cached!=1u || !playback_ready() || (!preview && !photo)) {
-        z72_xpan_log_metadata(caller,file,cached,0);
-        return cached;
-    }
-    const u32 info=CALL(0x105294b1u,u32,u32)(entry),size=WORD(info+0xcu);
-    z72_xpan_log_metadata(caller,file,cached,size);
+    if (cached!=1u || !playback_ready() || (!preview && !photo)) return cached;
+    const u32 info=CALL(0x105294b1u,u32,u32)(entry);
     if (photo && z72_xpan_stale_metadata(file,(const u32 *)info)) {
         /* As Pre-Capture does: invalidate it with the native function. The caller then
          * reads it from the card, as after a restart. */
         CALL(0x10567fffu,void,u32)(entry);
         return 0;
     }
-    if (!preview || BYTE(info+0x16u)!=0x80u || size) return cached;
+    if (!preview || BYTE(info+0x16u)!=0x80u || WORD(info+0xcu)) return cached;
     const u32 type=CALL(0x1055df29u,u32,u32)(file);
     if ((type!=4u && type!=5u) || !retry_cached_file(file)) return cached;
     /* The caller reloads the metadata through its original file-task path. */

@@ -1,124 +1,118 @@
-# Custom DISP pages / 自定义 DISP 页面
+# 自定义 DISP 页面 / Custom DISP pages
 
-v0.44.0 将拍摄信息拆分为基本与详细两组，上游已在 Z 7 II 实机验证；此分支的合并版本尚未实机验证。 v0.44.0 separates basic and detailed shooting info. Upstream verified it on a Z 7 II; this fork's merged version has not been camera-tested yet.
+v0.46.0 · 已在 Z 7II 实机验证。照片和视频各有独立的后屏和取景器配置。每套配置可编辑 **5 个页面**，并分别记住上次使用的页面。左侧预览随右侧选择更新。
 
+[English](#english) · [实机截图 / Screenshots](#实机截图--on-camera-screenshots) · [配置文件 / Files](#remembering-the-selected-page--记住当前页面)
 
-In photo mode, **Custom Settings → d19 Custom monitor shooting display** covers the rear LCD and **d20 Custom viewfinder shooting display** the electronic viewfinder (EVF), next to each other as on the Z 8 and Z 9. Each keeps its own enabled pages, component choices and remembered selection. The monitor row lists **Display 1-5** (Nikon's names), then Exposure graph and Focal length display; the viewfinder row lists **Display 1-4**. DISP skips disabled pages, and each output keeps at least one page enabled. The menus support English, Simplified Chinese and Traditional Chinese.
+## 设置与保存
 
-照片模式下，「自定义设定 → d19 自定义 LCD 拍摄显示」对应后屏，「d20 自定义 EVF 拍摄显示」对应电子取景器，两项相邻，与 Z 8 和 Z 9 相同。后屏和取景器分别保存页面开关、各页组件和当前页。后屏列出「显示 1」至「显示 5」（尼康名称），其后为曝光图表和焦距显示；取景器列出「显示 1」至「显示 4」。DISP 跳过禁用页面，每个显示设备至少保留一页。菜单支持简体中文、繁体中文和英文。
+1. 打开 **自定义设定菜单 → d18 自定义照片 DISP** 或 **d19 自定义视频 DISP**，再选 **后屏 (LCD)** 或 **取景器 (EVF)**。预览上方显示当前设备、拍摄模式和 `CUSTOM ON/OFF`。
+2. 向下滚过「显示 5」，勾选「自定义页面」。首次使用时默认关闭，四套配置均使用原厂页面。关闭后使用原厂 DISP 循环，可在「原厂页面设置」中单独配置焦距、简易曝光补偿、后屏电量百分比、水平仪样式和曝光图表。
+3. 在页面列表按 **OK** 勾选参与循环的页面，至少保留一页。照片后屏另有原厂「参数信息页」，也可只保留这一页。按 **右键** 进入所选页面，按 **OK** 或 **右键** 更改组件。
+4. **按两次 MENU 保存组件修改**。第一次在组件页完成编辑，第二次在页面列表保存整套配置。若只改了页面勾选，在列表按一次 MENU 即可。左键或返回箭头取消当前层的改动。保存失败时可留在页面重试。
 
-This fork differs from upstream v0.44.0 here: there is no **Custom pages** switch and no **Reset preset** row, and both rows are in Custom Settings instead of the Setup Menu.
+在后屏右侧列表上下拖动，松手后列表会减速。可从勾选框起滑，滑动不会切换选项。惯性滚动时轻点一次停住，再点勾选框才会切换。轻点名称可选中该行，再点已选名称可进入页面或更改组件。这里无需开启「优雅动画」。
 
-此分支与上游 v0.44.0 的区别：没有「自定义页面」总开关，也没有「恢复预设」，两项都在「自定义设定」中，不在设定菜单中。
+### 照片取景时切换后屏和取景器
 
-| Page / 页面 | Default / 默认 |
-| --- | --- |
-| Display 1 / 显示 1 | The camera's own indicators-on screen / 原厂指示显示页 |
-| Display 2 / 显示 2 | The camera's own simplified screen / 原厂简化显示页 |
-| Display 3 / 显示 3 | The camera's own histogram screen / 原厂直方图页 |
-| Display 4 / 显示 4 | The camera's own virtual horizon screen / 原厂水平仪页 |
-| Display 5 / 显示 5 | Rear monitor only: the native information display, in the cycle / 仅后屏：原厂参数信息页，加入循环 |
-
-A Display still at its default is drawn by the camera itself, so an untouched camera is the stock camera. The module takes over an output's DISP cycle only while one of its Displays is changed or unchecked. Select **Display 1** through **Display 4** to edit a page. **Page enabled** includes it in the DISP cycle. Set **Basic shooting info**, **Detailed shooting info**, **Virtual horizon**, **Histogram**, **Framing grid** and **Photo highlights** directly on the page.
-
-保持默认的显示页由相机原厂绘制，未修改时与原厂相同。只有修改或取消某个显示页后，模块才接管该显示设备的 DISP 循环。选择「显示 1」至「显示 4」编辑页面。「页面启用」控制该页是否加入 DISP 循环。每页可直接设置「基本拍摄信息」「详细拍摄信息」「水平仪」「直方图」「取景网格」和「照片加亮」。
-
-Nikon's **Custom Settings → Reset custom settings** returns every Display of both outputs to its default. A record saved by earlier versions with Custom pages off loads as the defaults; one with Custom pages on keeps its four pages as Display 1-4. This also applies to pages saved with upstream's module, which may differ from the defaults above.
-
-尼康「自定义设定 → 重设自定义设定」会恢复后屏和取景器所有显示页的默认值。旧版本保存的记录若「自定义页面」为关闭，则按默认值载入；若为开启，则保留四个页面作为「显示 1」至「显示 4」。用上游模块保存的页面同样如此，可能与上表的默认值不同。
-
-**Display 5** has its own switch and can be the only enabled monitor page. Its contents and orientation remain native.
-
-「显示 5」有独立开关，也可作为后屏唯一启用的页面，内容和方向沿用原厂界面。
-
-Presets with the virtual horizon enabled use the type selected under **Custom Settings → d14 Virtual horizon type**. [Virtual horizon type](virtual-horizon.md#english)
-
-启用「水平仪」的预设使用「设定菜单 → 水平仪样式」中选择的样式。 [水平仪样式](virtual-horizon.md)
-
-Use **Setup Menu → Battery percentage display** to control battery percentage for photo and movie live view. The global switch defaults to off and operates independently of the DISP presets. [Battery percentage display](battery-percent.md)
-
-在「设定菜单 → 电量百分比显示」可统一控制照片和视频取景的电量显示。此全局开关默认关闭，独立于 DISP 预设。 [电量百分比显示](battery-percent.md)
-
-The global battery percentage setting also applies to movie LCD standby and recording. Custom DISP presets apply only in photo mode.
-
-全局电量百分比开关也适用于视频 LCD 的待机和录制。自定义 DISP 预设仅适用于照片模式。
-
-## Simple exposure comp display
-
-Choose **Simple exposure comp display → On** in the **Photo Shooting Menu**, the **Movie Shooting Menu**, or both. The two switches default to **Off**. Each applies to both the monitor and viewfinder.
-
-在「照片拍摄菜单」或「视频拍摄菜单」中选择「简易曝光补偿显示 → 开启」。两个开关相互独立，默认均关闭，各自同时适用于后屏和取景器。
-
-Turning the photo switch **Off** restores Nikon’s original right-hand multi-bar scale at nonzero compensation. Turning the movie switch **Off** restores Nikon’s movie display, which shows only the ± icon at nonzero compensation after you release the button.
-
-关闭照片开关后，曝光补偿不为零时恢复右侧的原厂多格标尺。关闭视频开关后恢复原厂视频显示，补偿不为零时松开按钮仅保留 ± 图标。
-
-The value beside the ± icon updates as you turn the dial, for example `+0.3Ev` or `-0.7Ev`. At zero, the icon and `0.0Ev` stay visible after you release the button. Look to the left of the **i** button on the landscape LCD, below the status icons in portrait, or above the ISO row in the viewfinder.
-
-± 图标旁的数值随拨盘实时更新，例如 `+0.3Ev`、`-0.7Ev`。归零并松开按钮后，仍显示图标和 `0.0Ev`。横拍时两者位于后屏 **i** 按钮左侧，竖拍时位于状态图标下方，在取景器中位于 ISO 所在行的上方。
-
-- **Photo** — On the native detailed page, the number replaces the compensation scale. Manual metering and bracketing keep their scale. On custom pages, **Basic shooting info** controls the icon and value together.
-- **Movie** — The value appears in standby and during recording. Audio meters keep their usual display. In M with fixed ISO, compensation shifts the meter reference only. With Auto ISO, the camera can adjust ISO to apply compensation. [Nikon Z 7II reference manual](https://onlinemanual.nikonimglib.com/z7II_z6II/en/06_shooting_controls_03.html)
-
-- **照片** — 原厂详细显示页用数值代替右侧曝光补偿标尺。手动测光和包围曝光仍使用标尺。自定义页面的「基本拍摄信息」同时控制图标和数值。
-- **视频** — 待机和录制时均可显示补偿值，音频电平显示保持不变。M 模式下固定 ISO 时，曝光补偿仅改变测光基准。开启自动 ISO 后，相机会根据补偿值调整 ISO。
+使用眼感切换时，后屏和取景器会回到各自上次选中的 DISP 页面。即使取景器使用原厂页面，移开眼睛后也能直接复用后屏的自定义布局。切换时会保留后屏的电量百分比控件，简易曝光补偿读数和取景网格按当前页显示。无需更改现有设置。
 
 ## Shooting information / 拍摄信息
 
-Each page has two independent switches. To keep the bottom row with metering and the remaining shot count, enable **Basic shooting info** and disable **Detailed shooting info**. Display 2 starts from this combination when you change it.
+快门速度、光圈、ISO、拍摄模式、释放模式（视频中为视频信息）、对焦信息、其他信息、[焦距](focal-length.md)和简易曝光补偿可逐项选择。想要简洁的曝光信息页，可以只勾选快门速度、光圈和 ISO。按住 ISO 键仍可临时查看感光度。对焦框和原厂警告沿用机身规则。
 
-每页有两个独立开关。要保留含测光模式及剩余可拍摄张数的底栏，请开启「基本拍摄信息」并关闭「详细拍摄信息」。修改显示 2 时以此组合为起点。
-
-| Group / 信息组 | Display / 显示内容 |
+| 组件 / Item | 选择 / Choices |
 | --- | --- |
-| Basic shooting info / 基本拍摄信息 | Shooting mode (P/A/S/M), metering, shutter speed, aperture, ISO, remaining shot count with brackets and related exposure indicators / 拍摄模式、测光、快门速度、光圈、ISO、带括号的剩余可拍摄张数及相关曝光指示 |
-| Detailed shooting info / 详细拍摄信息 | Focus mode, AF-area mode, release mode, Active D-Lighting, white balance, image settings, shutter type, vibration reduction and focal length when enabled / 对焦模式、AF 区域模式、释放模式、动态 D-Lighting、白平衡、图像设置、快门类型、减震及已启用的焦距显示 |
+| [水平仪 / Virtual horizon](virtual-horizon.md) | 关闭、A、B、C · Off, A, B, C |
+| [曝光图表 / Exposure graph](histogram-horizon.md) | 关闭、直方图、波形图，可与水平仪同显 · Off, histogram or waveform, with or without the horizon |
+| [取景网格 / Framing grid](framing-grid.md) | 关闭、跟随取景网格设置、2×2、3×3、4×4、6×6、黄金分割 · Off, follow Framing grid display, 2×2, 3×3, 4×4, 6×6 or golden ratio |
+| [电池电量 / Battery percentage](battery-percent.md) | 仅后屏 · Monitor only |
+| [照片加亮 / Photo highlights](photo-highlights.md) | 照片专用，沿用已有图案及阈值 · Photo only, using the saved pattern and threshold |
+| 音频电平 / Audio levels | 视频待机及录制 · Movie standby and recording |
 
-With **Virtual horizon** and **Detailed shooting info** enabled together, the white balance symbol follows the regular display update on both the monitor and viewfinder.
+选定具体网格样式后，即使 d12 关闭，该页也可显示网格。选「跟随 d12」时使用机身的网格设置。列表底部的「恢复预设」只重置该页的组件，保留它是否加入循环的选择。
 
-同时开启「水平仪」和「详细拍摄信息」时，后屏及取景器的白平衡图标与其他拍摄信息同步刷新。
+「显示 1」到「显示 5」的预设分别侧重完整信息、曝光参数、水平仪与直方图、曝光图表和简洁取景。视频的前四页默认显示音频电平，照片的第四页默认启用照片加亮。升级后以保留的设置为准。
 
-Shooting mode stays in the basic group on both displays, even where it appears at the top left. The camera decides which icons apply to the current lens and shooting settings. Holding ISO can temporarily reveal the ISO setting. **Setup Menu → Focal length display** still controls whether the lens can report a visible focal length.
+## Simple exposure comp display
 
-拍摄模式在后屏和取景器上都属于基本组，即使图标位于左上角。机身根据镜头和拍摄设置决定显示哪些图标。按住 ISO 按钮可临时显示 ISO 设定。焦距显示仍需开启「设定菜单 → 焦距显示」。
+「简易曝光补偿显示」在 ± 图标旁显示当前曝光补偿值，转动拨盘时同步更新。补偿归零后仍显示 `0.0`。照片原厂详细页开启此项后，数值取代曝光补偿标尺，手动测光和包围曝光仍使用标尺。视频待机和录制均支持显示补偿值。关闭此项后恢复原厂显示规则。
 
-**Existing presets.** Display 1–4 use the saved Standard, Minimal, Composition and Exposure slots in that order. Any enabled shutter, aperture, ISO or shooting-mode switch enables the basic group. Any enabled release, focus, other information or focal-length switch enables the detailed group. Loading a preset leaves the saved file intact. Changing a group sets or clears all its former switches together.
+后屏横拍时，曝光补偿值和 ± 图标优先显示在底栏的光圈与 ISO 之间。下图中，`F2.8` 右侧的 `0.0` 就是当前曝光补偿值。若其他图标占用这段位置，补偿值会移到 **i** 按钮左侧。
 
-**旧预设。** 显示 1 至 4 依次沿用标准、极简、构图、曝光的保存位置。原快门速度、光圈、ISO 或拍摄模式任一项开启即启用基本组。原释放模式、对焦信息、其他信息或焦距显示任一项开启即启用详细组。读取时保留原文件，切换某组时会同时更改该组的所有原有开关。
+![Z 7II 后屏实拍取景，曝光补偿 0.0 和 ± 图标位于 F2.8 与 ISO 800 之间](images/custom-disp/Z72S0234.png)
 
-In **Framing grid**, choose Off, Follow the camera's framing grid setting, 2×2, 3×3, 4×4, 6×6, or Golden ratio for each preset. The menu shows that setting's number in this build, such as Follow d13. The right column shows the saved choice. Choosing a specific style displays a grid for that preset even when that setting is off. A grid enabled in an older configuration follows it. Highlight pattern and threshold come from Photo shooting highlights.
+竖拍时可在状态图标下方查看。取景器中，数值位于 ISO 所在行的上方。
 
-每套预设的「取景网格」都可选择关闭、使用相机的取景网格设定、2×2、3×3、4×4、6×6 或黄金分割，右栏显示当前选择。菜单中显示该设定在本版本中的编号，例如「使用 D13」。选定具体样式后，即使该设定关闭，该预设也会显示网格。旧配置的网格开启对应该设定。照片加亮图案及阈值取自「照片拍摄加亮显示」。
+The number beside ± tracks exposure compensation as you turn the dial and remains visible at `0.0`. On the native detailed photo page it replaces the compensation scale. Manual metering and bracketing retain their scales. The readout also works in movie standby and recording. Turn it off to restore Nikon’s compensation display.
 
-The AF frame layer, unidentified controls, and native warnings retain their original behavior.
+In landscape view on the monitor, the compensation value and ± icon appear between aperture and ISO. The screenshot shows `0.0` just to the right of `F2.8`. If another icon occupies this space, the readout moves to the left of the **i** button.
 
-对焦框层、未识别控件和原厂警告沿用原有规则。
+## English
 
-Rear LCD presets follow Auto rotate info. Switching displays restores the previous output's native masks and page, then applies the new output's enabled preset once the eye sensor transition has settled. The two visibility banks used in normal and AF operation follow the selected information groups. Histogram placement temporarily extends the active output's masks. Photo presets do not apply in movie mode, menus, playback or magnified live view.
+In v0.46.0 each combination of photo or movie mode and monitor or viewfinder has its own five pages. The editor and movie grid were verified on a Z 7II.
 
-后屏取景预设遵循「自动旋转信息显示」。切换时先恢复原显示设备的掩码及页号，待眼感应器切换完成后再应用新设备上启用的预设。普通取景和对焦操作所用的两组显示掩码遵循信息组选项。直方图布局临时扩展当前设备的掩码。照片预设不应用于视频、菜单、回放及放大取景。
+1. Open **Custom Settings → d18 Custom photo DISP** or **d19 Custom movie DISP**, then select **Monitor (LCD)** or **Viewfinder (EVF)**. Check the mode and display above the preview.
+2. Scroll past Display 5 to **Custom pages**. It starts off on all four displays, so you get Nikon’s page cycle until you turn it on. An asterisk on d18 or d19 shows that something differs from this default, and **Reset custom settings** restores it. **Native display options** controls focal length, exposure compensation, monitor battery percentage, horizon style and graph type for that cycle.
+3. Press **OK** to include or exclude a page. Keep at least one enabled. The photo monitor also supports Nikon’s Information display. Press **Right** to edit the selected page. Choose shutter speed, aperture, ISO, shooting mode, release mode or movie information, focus information, other information, focal length and compensation individually. The [table above](#shooting-information--拍摄信息) lists the overlays.
+4. Press **MENU** once to finish editing a page and again in the page list to save. If you only changed which pages are enabled, press **MENU** once in the list. **Left** or the back arrow cancels changes at the current level. **Reset preset** restores a page’s items without changing its place in the cycle.
 
-The label **水平仪／水平儀** uses a small supplemental glyph set to avoid missing-character boxes.
+Display 1 starts with full information. Display 2 emphasizes exposure settings, Display 3 pairs the horizon with a histogram, Display 4 emphasizes the exposure graph and Display 5 starts clear. Movie pages 1–4 include audio levels by default. Photo Display 4 includes highlights. Upgrading retains existing choices.
 
-「水平仪／水平儀」使用小型补充字库，避免缺字方框。
+Swipe in the right column to scroll, even over a checkbox. Tap once to stop a moving list, then tap a checkbox to toggle it. Tap a name to select it and tap the selected name to edit. The preview at left updates as you make changes. See the [on-camera screenshots](#实机截图--on-camera-screenshots) below.
+
+### Switching between the monitor and viewfinder in photo mode
+
+When the eye sensor switches displays, each display returns to its last selected DISP page. Even if you use Nikon’s standard viewfinder pages, moving your eye away brings back your custom monitor layout without rebuilding it. The camera keeps the monitor’s battery percentage indicator ready and shows exposure compensation and grid lines according to the active page. No setup changes are needed.
 
 ## Remembering the selected page / 记住当前页面
 
-Each display remembers its own photo DISP page. When you switch displays, the selected page and its components return. After a power cycle, the module restores each display’s last saved page. If that page is disabled, it moves to the next enabled page in the cycle.
+配置保存在加载 `Z72APP.BIN` 的卡上，目录为 `EXTENSIONS`（短文件名为 `Z72EXT`）。停留至少 0.4 秒后，模块在空闲时记住当前页。视频录制期间延后写入页号。若上次使用的页面已禁用，自动跳到下一启用页。
 
-后屏和取景器分别记住各自的 DISP 页面。切换显示设备时会恢复对应的页面及其组件。关机再开机时，模块会恢复各自上次保存的页面。如果该页已禁用，便按循环顺序显示下一个启用页。
+Settings live under `EXTENSIONS` (or `Z72EXT` for short filenames) on the card that loaded `Z72APP.BIN`. The module saves the selected page after at least 0.4 seconds at idle and defers this write while recording. If that page is disabled, DISP moves to the next enabled page.
 
-The module reads the settings directory on the card that loaded `Z72APP.BIN` (`EXTENSIONS`, or `Z72EXT` for short filenames). The monitor keeps `DISPDEV.CFG` and `DISPPAGE.CFG`. The EVF uses `EVFDISP.CFG` and `EVFPAGE.CFG`. In each pair the first file holds the layout and switches. The second stores the last selection after at least 0.4 seconds of idle time.
+| 配置 / Profile | 布局 / Layout | 当前页 / Selection |
+| --- | --- | --- |
+| 照片后屏 / Photo LCD | `DISPDEV.CFG` | `DISPPAGE.CFG` |
+| 照片取景器 / Photo EVF | `EVFDISP.CFG` | `EVFPAGE.CFG` |
+| 视频后屏 / Movie LCD | `VDISP.CFG` | `VDPAGE.CFG` |
+| 视频取景器 / Movie EVF | `VEVFDISP.CFG` | `VEVFPAGE.CFG` |
 
-模块在加载 `Z72APP.BIN` 的卡上读取 `EXTENSIONS` 目录（短文件名时为 `Z72EXT`）。后屏沿用 `DISPDEV.CFG` 和 `DISPPAGE.CFG`，取景器使用 `EVFDISP.CFG` 和 `EVFPAGE.CFG`。前者保存组件和开关，后者在停止切页至少 0.4 秒后于空闲时保存页号。
+升级前请备份设置目录。旧配置保留前四页及参数信息页的选择，显示 5 默认不加入旧循环。原有焦距、电量、曝光补偿、水平仪和图表设置用于迁移。保存后使用新格式，回退旧版时请一并恢复设置备份。
 
-The two exposure compensation display switches share `EVDISP.CFG`. Changing them leaves the DISP presets intact.
+Back up the settings folder before upgrading. Existing profiles retain the first four pages and the information-page selection. Display 5 starts outside the old cycle. The editor imports previous focal length, battery, compensation, horizon and graph settings. Saving writes the new format. Restore your backup if you revert to an older module.
 
-照片和视频的「简易曝光补偿显示」开关保存在 `EVDISP.CFG` 中，修改时不影响 DISP 预设。
+## 实机截图 / On-camera screenshots
+
+以下截图来自 Z 7II 的编辑器。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
+
+These Z 7II screenshots show the editor with sample readings. The check marks reflect the settings on this camera.
+
+### 照片 / Photo
+
+| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
+| --- | --- |
+| ![设定菜单选中自定义照片 DISP](images/custom-disp/Z72S0248.png) | ![照片后屏和取景器分别显示 ON](images/custom-disp/Z72S0249.png) |
+
+| 页面与预览 · Pages and preview | 逐项编辑 · Page items |
+| --- | --- |
+| ![照片 LCD 显示 1，预览包含电量百分比、照片加亮和直方图](images/custom-disp/Z72S0250.png) | ![照片 LCD 组件列表，选中快门速度](images/custom-disp/Z72S0251.png) |
+| ![照片 EVF 显示 1，使用原厂电池图标](images/custom-disp/Z72S0252.png) | ![照片 EVF 组件列表，包含释放模式 CH](images/custom-disp/Z72S0253.png) |
+
+### 视频 / Movie
+
+| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
+| --- | --- |
+| ![设定菜单选中自定义视频 DISP](images/custom-disp/Z72S0254.png) | ![视频后屏和取景器分别显示 ON](images/custom-disp/Z72S0255.png) |
+
+| 页面与预览 · Pages and preview | 逐项编辑 · Page items |
+| --- | --- |
+| ![视频 LCD 显示 1，预览包含音频电平、波形图和 3×3 网格](images/custom-disp/Z72S0256.png) | ![视频 LCD 组件列表，包含视频信息 4K](images/custom-disp/Z72S0257.png) |
+| ![视频 EVF 显示 1，预览包含音频电平与波形图](images/custom-disp/Z72S0258.png) | ![视频 EVF 组件列表，选中快门速度](images/custom-disp/Z72S0259.png) |
 
 ## Verification / 验证
 
-### Monitor and viewfinder pages / 后屏和取景器页面
+### v0.44.0 信息分组历史 / Earlier shooting information groups
 
 The user confirmed that the grouped shooting information works. QEMU checks covered the two menus, resetting Display 2, switching from monitor to viewfinder and back, and loading a saved Minimal preset. With Basic alone, both displays showed metering and the remaining shot count. Display 3 showed the virtual horizon on the monitor.
 
@@ -165,6 +159,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 本地检查执行原厂可见性及按键指令，覆盖 153 个原有显示组合、240 个细分信息组合、两组 LCD 掩码、参数页往返及退出恢复；菜单和配置检查覆盖 48 次选择、旧记录、v8 保存、恢复预设和最后一页保护。原厂列表检查覆盖末项选择、滚动条范围、显示及两页间移动。语言检查覆盖 36 个语言表、864 条标签及 165 个字形轮廓。
 
 ## 版本更新 / Version history
+
+### v0.46.0
+
+- 照片和视频各自为后屏和取景器提供 5 个可编辑的 DISP 页面。左侧预览布局，右侧可触摸滚动、逐项勾选。焦距、简易曝光补偿、后屏电量百分比、水平仪和曝光图表均可按页设置。修复视频取景网格可能回到 4×4 的问题。
+- Photo and movie modes now each offer five editable DISP pages per display. Preview the layout on the left and scroll or tap individual items on the right. Each page controls focal length, compensation, monitor battery percentage, horizon and graph settings. Fixed movie live view reverting to a 4×4 grid.
 
 ### v0.45.0
 

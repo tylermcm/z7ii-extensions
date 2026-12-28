@@ -10,15 +10,11 @@
 static const struct z72_placement placements[]={
     P(iso_double_click,F,Z72_ANCHOR_END,0),
     P(portrait_display,SETUP,0x724,0),
-    P(custom_disp,D,Z72_ANCHOR_END,2), /* monitor, then viewfinder, as on the Z 8/Z 9 */
-    P(custom_evf,D,Z72_ANCHOR_END,3),
-    P(focal_length,DISP,Z72_ANCHOR_END,1),
-    P(histogram_horizon,DISP,Z72_ANCHOR_END,0),
-    P(new_horizon,D,0x707,0), /* after d12 Framing grid display (Nikon: after Grid type) */
+    P(custom_disp,D,Z72_ANCHOR_END,2), /* each opens monitor and viewfinder pages */
+    P(custom_movie_disp,D,Z72_ANCHOR_END,3),
     P(wifi_settings,SETUP,0x75b,2),
     P(ftp_upload,SETUP,0x75b,0),
     P(browser_gallery,SETUP,0x75b,1),
-    P(battery_percent,SETUP,0x3fe,0),
     P(control_panel_battery,SETUP,0x3fe,1),
     P(firmware_info,SETUP,Z72_ANCHOR_END,0),
     P(diagnostics,SETUP,Z72_ANCHOR_END,1),

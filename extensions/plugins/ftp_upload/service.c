@@ -109,15 +109,13 @@ static void copy_field(char *out,const char *in)
     while ((*out++=*in++)) {}
 }
 
-static z72_u32 ftp_large_send_address;
-static void *ftp_large_raw;
+static struct z72_buffer ftp_large;
 static u32 ftp_large_state,ftp_large_link,ftp_large_attempt;
 
 static z72_u32 ftp_prepare_large_send(z72_u32 total)
 {
-    if (total<FTP_LARGE_SEND_BYTES || ftp_large_send_address) return ftp_large_send_address;
-    ftp_large_send_address=tcp_allocate_send_buffer(2,&ftp_large_raw);
-    return ftp_large_send_address;
+    if (total>=FTP_LARGE_SEND_BYTES && !ftp_large.data) tcp_allocate_send_buffer(&ftp_large);
+    return (z72_u32)ftp_large.data;
 }
 
 static z72_u32 ftp_wifi_link(void)
@@ -131,21 +129,19 @@ static z72_u32 ftp_wifi_link(void)
 static void ftp_large_update(z72_u32 retry_now)
 {
     int enabled=(ftp_options()&FTP_LARGE)!=0;
-    if (!FTP_RES || (!ftp_large_raw && !enabled && !ftp_large_link)) return;
+    if (!FTP_RES || (!ftp_large.data && !enabled && !ftp_large_link)) return;
     invalidate(FTP_RES,sizeof(*FTP_RES));
     z72_u32 link=enabled ? ftp_wifi_link() : 0;
     if (link==ftp_large_link && ftp_load(&ftp_large_state)!=FTP_BUFFER_RELEASING) {
-        if (!link || ftp_large_raw) return;
+        if (!link || ftp_large.data) return;
         if (!retry_now && ftp_main_tick()-ftp_large_attempt<2000u) return;
     }
-    if (ftp_large_raw) {
+    if (ftp_large.data) {
         if (FTP_RES->large_in_use) {
             ftp_store(&ftp_large_state,FTP_BUFFER_RELEASING);
             return;
         }
-        tcp_free_send_buffer(ftp_large_raw,ftp_large_send_address);
-        ftp_large_raw=0;
-        ftp_large_send_address=0;
+        tcp_free_send_buffer(&ftp_large);
     }
     ftp_large_link=link;
     z72_u32 state=FTP_BUFFER_OFF;
@@ -334,7 +330,7 @@ static void ftp_upload_file(const char *path,z72_u32 profile,z72_u32 wait_for_ne
             ftp_large_update(1);
             FTP_REQ->large_send_address=(ftp_options()&FTP_LARGE) &&
                 ftp_load(&ftp_large_state)==FTP_BUFFER_READY && ftp_wifi_link()==ftp_large_link ?
-                ftp_large_send_address : 0;
+                (z72_u32)ftp_large.data : 0;
             static z72_u32 generation;
             if (!++generation) ++generation;
             ftp_store(&ftp_local,FTP_LOCAL_BUSY);

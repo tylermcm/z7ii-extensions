@@ -53,6 +53,12 @@ struct z72_f2_extra_controls {
     z72_u32 (*route)(z72_u32 packet,z72_u32 a,z72_u32 b,z72_u32 c,const struct z72_f2_directions *directions);
     void (*observe)(z72_u32 packet);
 };
+enum { Z72_G2_ROOT=0xb2bbc174u, Z72_G2_CONTROLS=6 };
+void z72_control_grid_layout(z72_u32 layout[4],z72_u32 widgets[][8],z72_u32 source,z72_u32 count);
+void z72_control_grid_keys(const z72_u32 *page,z72_u32 first);
+void z72_control_grid_picture(const z72_u32 *page,z72_u32 row,z72_u32 label);
+void z72_g2_grid_text(const z72_u32 *page);
+const struct z72_f2_extra_controls *z72_f2_extra_buttons(void);
 void z72_f2_extend(const struct z72_f2_extra_controls *controls);
 void z72_f2_observe_input(z72_u32 packet);
 z72_u32 z72_f2_route_input(z72_u32 packet,z72_u32 a,z72_u32 b,z72_u32 c);

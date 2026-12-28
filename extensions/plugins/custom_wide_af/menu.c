@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
+#include "movie.h"
 #include "setup_switch.h"
 #include "photo_af.h"
 
@@ -64,6 +65,10 @@ static z72_u32 wide_row_id(z72_u32 view,z72_u32 row)
     return WIDE_ROW_ID+view*4+row;
 }
 
+static int movie_editor;
+static u32 editor_size(void) { return movie_editor ? wide_movie_size(wide_editing) : wide_size(wide_editing); }
+static u32 editor_subject(void) { return movie_editor ? wide_movie_subject(wide_editing) : wide_subject(wide_editing); }
+
 static void wide_page_init(const z72_u32 *page)
 {
     z72_u32 row=0,choice=wide_view==WIDE_SUBJECT_VIEW;
@@ -84,7 +89,7 @@ static void wide_page_init(const z72_u32 *page)
     if (wide_view==WIDE_PRESET) row=wide_preset_row;
     if (wide_view==WIDE_SUBJECT_VIEW)
         for (z72_u32 i=0;i<wide_subject_count;++i)
-            if (wide_subject_values[i]==wide_subject(wide_editing)) row=i;
+            if (wide_subject_values[i]==editor_subject()) row=i;
     z72_u32 id=wide_row_id(wide_view,row);
     if (CALL(0x1063bf77u,z72_u32,void)()!=1)
         CALL(0x10638983u,void,const z72_u32 *,z72_u32)(page,id);
@@ -99,7 +104,7 @@ static u32 wide_show(u32 view)
 {
     u32 previous=wide_view;
     wide_views[WIDE_PRESET].title[0]=first_label+TEXT_C1+wide_editing;
-    u32 subject=wide_subject(wide_editing);
+    u32 subject=editor_subject();
     const struct wide_subject_provider *provider=wide_subject_provider(subject);
     wide_views[WIDE_PRESET].rows[1][5]=subject<3 ? z72_photo_af_icon(5u+subject) :
         (provider ? provider->icon : 0xd7u);
@@ -113,11 +118,24 @@ static z72_u32 wide_open(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 {
     (void)a; (void)b; (void)c; (void)d;
     if (WORD(ROTATION_PAGE+0x24)) return 1;
+    movie_editor=0;
+    if (wide_subject_count>3) wide_views[WIDE_SUBJECT_VIEW].header[5]=(8u<<16)|wide_subject_count;
     wide_editing=0;
     wide_view=WIDE_ROOT;
     return open_page(wide_views[WIDE_ROOT].header,wide_callbacks);
 }
 
+
+static u32 wide_movie_open(u32 a,u32 b,u32 c,u32 d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    if (WORD(ROTATION_PAGE+0x24)) return 1;
+    movie_editor=1;
+    if (wide_subject_count>3) wide_views[WIDE_SUBJECT_VIEW].header[5]=(8u<<16)|3u;
+    wide_editing=0;
+    wide_view=WIDE_ROOT;
+    return open_page(wide_views[WIDE_ROOT].header,wide_callbacks);
+}
 
 static z72_u32 wide_back(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 {
@@ -134,12 +152,14 @@ static z72_u32 wide_pick(z72_u32 row)
     }
     if (wide_view==WIDE_PRESET) {
         wide_preset_row=row;
-        if (!row) wide_size_draft=wide_size(wide_editing);
+        if (!row) wide_size_draft=editor_size();
         return wide_show(row ? WIDE_SUBJECT_VIEW : WIDE_SIZE);
     }
-    u32 size=wide_view==WIDE_SIZE ? wide_size_draft : wide_size(wide_editing);
-    u32 subject=wide_view==WIDE_SIZE ? wide_subject(wide_editing) : wide_subject_values[row];
-    if (!wide_save_preset(wide_editing,size,subject)) return 1;
+    u32 size=wide_view==WIDE_SIZE ? wide_size_draft : editor_size();
+    u32 subject=wide_view==WIDE_SIZE ? editor_subject() : wide_subject_values[row];
+    int saved=movie_editor ? wide_movie_save(wide_editing,size,subject) :
+        wide_save_preset(wide_editing,size,subject);
+    if (!saved) return 1;
     return wide_show(WIDE_PRESET);
 }
 
@@ -297,4 +317,15 @@ static u32 status(void) { return 0xd7u; }
 
 const struct z72_feature_setup wide_menu={
     .group=Z72_PHOTO_GROUP,.label_count=TEXT_COUNT,.label=text,.open=wide_open,.value=status,.bind_page=prepare
+};
+
+/* The photo menu binds the common editor once during startup. */
+static struct z72_menu_page movie_bind(u32 label,z72_open_setup_choice opener)
+{
+    (void)label; (void)opener;
+    return (struct z72_menu_page){wide_views[WIDE_ROOT].header,wide_callbacks};
+}
+
+const struct z72_feature_setup wide_movie_menu={
+    .group=Z72_MOVIE_BOTTOM_GROUP,.label_count=1,.label=text,.open=wide_movie_open,.value=status,.bind_page=movie_bind
 };

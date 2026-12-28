@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Mine firmware-aligned 48x48 ROIs and train/QAT Stage 2 (14-layer rectangular head + dual-eye refiner)."""
+"""Mine firmware-aligned 48x48 ROIs and train/QAT Stage 2 (18-layer 16/24/48 decoupled dual-head refiner)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import time
 
+import cv2
 import numpy as np
 import torch
 from torch.nn import functional as F
@@ -47,7 +48,7 @@ def _sample_pos_roi(frame_u8: np.ndarray, recs: np.ndarray, rng: np.random.Gener
     if augment:
         cx = 0.5 * (x0 + x1) + rng.uniform(-0.15, 0.15) * bw
         cy = 0.5 * (y0 + y1) + rng.uniform(-0.15, 0.15) * bh
-        side = float(np.clip(base_side * rng.uniform(0.85, 1.25), 20.0, 224.0))
+        side = float(np.clip(base_side * rng.uniform(0.82, 1.32), 20.0, 256.0))
     else:
         cx, cy, side = 0.5 * (x0 + x1), 0.5 * (y0 + y1), base_side
     roi, left, top, s = crop_roi_48_int(gained, cx, cy, int(round(side)))
@@ -62,14 +63,26 @@ def _sample_pos_roi(frame_u8: np.ndarray, recs: np.ndarray, rng: np.random.Gener
             roi = roi[:, ::-1].copy()
             rx0, rx1 = ROI_SIZE - rx1, ROI_SIZE - rx0
             rlx, rly, rlv, rrx, rry, rrv = ROI_SIZE - rrx, rry, rrv, ROI_SIZE - rlx, rly, rlv
-        roi = np.clip(roi.astype(np.float32) * rng.uniform(0.8, 1.2) + rng.uniform(-12.0, 12.0), 0, 255).astype(np.uint8)
+        if rng.random() < 0.14:
+            ds = int(rng.integers(18, 35))
+            roi = cv2.resize(cv2.resize(roi, (ds, ds), interpolation=cv2.INTER_AREA), (ROI_SIZE, ROI_SIZE), interpolation=cv2.INTER_LINEAR)
+        if rng.random() < 0.20:
+            div = float(rng.uniform(3.5, 8.5))
+            q = np.floor(roi.astype(np.float32) / div + 0.5)
+            roi = np.clip(q * min(5.0, div) + rng.normal(0.0, float(rng.uniform(2.0, 6.5)), size=roi.shape).astype(np.float32) + 0.5, 0, 255).astype(np.uint8)
+        else:
+            roi = np.clip(roi.astype(np.float32) * rng.uniform(0.75, 1.28) + rng.uniform(-16.0, 16.0), 0, 255).astype(np.uint8)
     return roi, np.array([rx0, ry0, rx1, ry1, rlx, rly, rlv, rrx, rry, rrv, has_eye], dtype=np.float32)
 
 
 def _mine_neg_rois(stage1_path: Path, neg_frames, n_mine: int, device: torch.device, rng: np.random.Generator) -> np.ndarray:
     ck = torch.load(stage1_path, map_location="cpu", weights_only=False)
     sd = ck["model"] if isinstance(ck, dict) and "model" in ck else ck
-    m1 = PeopleStage1S4(s4_ch=16, p3_ch=24, p6_ch=96, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=not any("rbr_3x3" in k for k in sd)).eval()
+    m1 = PeopleStage1S4(
+        s4_ch=16, p3_ch=28, p4_ch=36, p6_ch=96,
+        use_p4_ctx=True, use_s4_dw=True, use_p3_smooth=True, dual_head=True,
+        deploy=not any("rbr_3x3" in k for k in sd),
+    ).eval()
     m1.load_state_dict(sd, strict=True)
     r1 = FixedPeopleStage1Runner(m1, device)
     idx = rng.choice(len(neg_frames), size=min(len(neg_frames), max(n_mine * 2, 2000)), replace=False)
@@ -77,7 +90,6 @@ def _mine_neg_rois(stage1_path: Path, neg_frames, n_mine: int, device: torch.dev
     o3, o4 = r1.infer_frames(gained, batch_size=128)
     cands = []
     for j in range(len(idx)):
-        # Pick top candidate across both P3 (48x32) and P4 (24x16) and both head/face channels.
         best = (-10**9, 192.0, 128.0, 48)
         for o_map, gw, stride, ext_base in ((o3[j], 48, 8, EXTENT_BASE_P3), (o4[j], 24, 16, EXTENT_BASE_P4)):
             for ch_off, is_head in ((0, True), (5, False)):
@@ -90,7 +102,14 @@ def _mine_neg_rois(stage1_path: Path, neg_frames, n_mine: int, device: torch.dev
                     best = (sv, cx, cy, box_to_side_int(w, h, is_head=is_head))
         cands.append((best[0], j, best[1], best[2], best[3]))
     cands.sort(key=lambda t: -t[0])
-    chosen = cands[:n_mine]
+    # Mix 55% highest-scoring hard negatives with 45% random proposals to avoid overfitting.
+    n_hard = min(len(cands), int(round(n_mine * 0.55)))
+    chosen = list(cands[:n_hard])
+    rem = cands[n_hard:]
+    n_rand = min(len(rem), n_mine - len(chosen))
+    if n_rand > 0:
+        r_idx = rng.choice(len(rem), size=n_rand, replace=False)
+        chosen.extend(rem[int(k)] for k in r_idx)
     rois = np.empty((len(chosen), ROI_SIZE, ROI_SIZE), dtype=np.uint8)
     for k, (_, j, cx, cy, side) in enumerate(chosen):
         roi, _, _, _ = crop_roi_48_int(gained[j], cx, cy, side)
@@ -112,18 +131,18 @@ def _stage2_loss(out: torch.Tensor, tgts: np.ndarray, is_neg: np.ndarray, device
     lv_t = np.zeros((b_n, S2_GRID, S2_GRID), dtype=np.float32)
     rv_t = np.zeros((b_n, S2_GRID, S2_GRID), dtype=np.float32)
     eye_sup = np.zeros(b_n, dtype=np.bool_)
+    is_rear = np.zeros(b_n, dtype=np.bool_)
     yy, xx = np.mgrid[0:S2_GRID, 0:S2_GRID]
 
     for i in range(b_n):
         if is_neg[i]:
-            eye_sup[i] = True
             continue
         x0, y0, x1, y1, lx, ly, lv, rx, ry, rv, has_eye = tgts[i]
         bw, bh = max(2.0, x1 - x0), max(2.0, y1 - y0)
         cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
         if 0 <= cx < ROI_SIZE and 0 <= cy < ROI_SIZE:
             gx, gy = int(np.clip(cx / 2.0, 0, S2_GRID - 1)), int(np.clip(cy / 2.0, 0, S2_GRID - 1))
-            o_hm[i] = np.exp(-0.5 * (((xx - gx) / 1.5) ** 2 + ((yy - gy) / 1.5) ** 2))
+            o_hm[i] = np.exp(-0.5 * (((xx - gx) / 1.4) ** 2 + ((yy - gy) / 1.4) ** 2))
             o_hm[i, gy, gx] = 1.0
             o_m[i, gy, gx] = 1.0
             o_reg[i, :, gy, gx] = [
@@ -140,18 +159,23 @@ def _stage2_loss(out: torch.Tensor, tgts: np.ndarray, is_neg: np.ndarray, device
                 l_hm[i, gy, gx] = 1.0
                 l_m[i, gy, gx] = 1.0
                 lv_t[i, gy, gx] = 1.0
-                l_reg[i, :, gy, gx] = [np.clip((lx - gx * 2.0) / 2.0, 0.02, 0.98), np.clip((ly - gy * 2.0) / 2.0, 0.02, 0.98)]
+                # Wide [-0.5, +1.5] cell offset matching firmware (people_ts_sig_q7 >> 1) - 16.
+                l_reg[i, :, gy, gx] = [np.clip((lx / 2.0 - gx + 0.5) / 2.0, 0.02, 0.98), np.clip((ly / 2.0 - gy + 0.5) / 2.0, 0.02, 0.98)]
             if rv > 0.5:
                 gx, gy = int(np.clip(rx / 2.0, 0, S2_GRID - 1)), int(np.clip(ry / 2.0, 0, S2_GRID - 1))
                 r_hm[i] = np.exp(-0.5 * (((xx - gx) / 1.0) ** 2 + ((yy - gy) / 1.0) ** 2))
                 r_hm[i, gy, gx] = 1.0
                 r_m[i, gy, gx] = 1.0
                 rv_t[i, gy, gx] = 1.0
-                r_reg[i, :, gy, gx] = [np.clip((rx - gx * 2.0) / 2.0, 0.02, 0.98), np.clip((ry - gy * 2.0) / 2.0, 0.02, 0.98)]
+                r_reg[i, :, gy, gx] = [np.clip((rx / 2.0 - gx + 0.5) / 2.0, 0.02, 0.98), np.clip((ry / 2.0 - gy + 0.5) / 2.0, 0.02, 0.98)]
+            if lv < 0.5 and rv < 0.5:
+                is_rear[i] = True
 
     ts = [torch.from_numpy(a).to(device) for a in (o_hm, l_hm, r_hm, o_reg, l_reg, r_reg, o_m, l_m, r_m, lv_t, rv_t)]
     o_hmt, l_hmt, r_hmt, o_rt, l_rt, r_rt, o_mt, l_mt, r_mt, lvt, rvt = ts
     eye_sup_t = torch.from_numpy(eye_sup).to(device)
+    neg_t = torch.from_numpy(is_neg).to(device)
+    rear_t = torch.from_numpy(is_rear).to(device)
 
     def _foc(lg, hm):
         lg = lg.clamp(-12.0, 12.0)
@@ -160,13 +184,24 @@ def _stage2_loss(out: torch.Tensor, tgts: np.ndarray, is_neg: np.ndarray, device
         return (-((1.0 - p).pow(2) * F.logsigmoid(lg) * pos.float()).sum() - (p.pow(2) * F.logsigmoid(-lg) * (1.0 - hm).pow(4) * (~pos).float()).sum()) / pos.float().sum().clamp_min(1.0)
 
     loss = _foc(out[:, 0], o_hmt)
+    if neg_t.any():
+        neg_pk = out[neg_t, 0].clamp(-12.0, 12.0).flatten(1).topk(3, dim=1).values
+        loss = loss + 0.35 * F.softplus(neg_pk + 1.6).mean()
+        top_tail = neg_pk[:, 0].topk(min(4, int(neg_pk.shape[0])), dim=0).values
+        loss = loss + 0.14 * F.softplus(top_tail + 0.2).mean()
     if eye_sup_t.any():
-        # Supervise eye heatmaps and visibility only on eye-annotated faces and negatives (not unannotated CrowdHuman heads).
+        # Supervise eye heatmaps and visibility strictly on eye-annotated positives (exact zero grad on unannotated heads).
         loss = loss + _foc(out[eye_sup_t, 5], l_hmt[eye_sup_t]) + _foc(out[eye_sup_t, 8], r_hmt[eye_sup_t])
         loss = loss + 0.04 * (
             F.binary_cross_entropy_with_logits(out[eye_sup_t, 11].clamp(-12, 12), lvt[eye_sup_t])
             + F.binary_cross_entropy_with_logits(out[eye_sup_t, 12].clamp(-12, 12), rvt[eye_sup_t])
         )
+    if rear_t.any():
+        pk_l = out[rear_t, 5].detach().flatten(1).argmax(dim=1)
+        pk_r = out[rear_t, 8].detach().flatten(1).argmax(dim=1)
+        vl_pk = out[rear_t, 11].flatten(1).gather(1, pk_l[:, None]).squeeze(1)
+        vr_pk = out[rear_t, 12].flatten(1).gather(1, pk_r[:, None]).squeeze(1)
+        loss = loss + 0.12 * 0.5 * (F.softplus(vl_pk + 1.5).mean() + F.softplus(vr_pk + 1.5).mean())
     if l_mt.sum() > 0:
         loss = loss + 0.5 * (F.binary_cross_entropy_with_logits(out[:, 11].clamp(-12, 12), torch.ones_like(lvt), reduction="none") * l_mt).sum() / l_mt.sum().clamp_min(1.0)
     if r_mt.sum() > 0:
@@ -176,23 +211,23 @@ def _stage2_loss(out: torch.Tensor, tgts: np.ndarray, is_neg: np.ndarray, device
         loss = loss + (F.smooth_l1_loss(po, o_rt, reduction="none").sum(dim=1) * o_mt).sum() / o_mt.sum().clamp_min(1.0)
     if l_mt.sum() > 0:
         pl = torch.stack([torch.sigmoid(out[:, 6]), torch.sigmoid(out[:, 7])], dim=1)
-        loss = loss + (F.smooth_l1_loss(pl, l_rt, reduction="none").sum(dim=1) * l_mt).sum() / l_mt.sum().clamp_min(1.0)
+        loss = loss + 1.5 * (F.smooth_l1_loss(pl, l_rt, reduction="none").sum(dim=1) * l_mt).sum() / l_mt.sum().clamp_min(1.0)
     if r_mt.sum() > 0:
         pr = torch.stack([torch.sigmoid(out[:, 9]), torch.sigmoid(out[:, 10])], dim=1)
-        loss = loss + (F.smooth_l1_loss(pr, r_rt, reduction="none").sum(dim=1) * r_mt).sum() / r_mt.sum().clamp_min(1.0)
+        loss = loss + 1.5 * (F.smooth_l1_loss(pr, r_rt, reduction="none").sum(dim=1) * r_mt).sum() / r_mt.sum().clamp_min(1.0)
     return loss
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Mine 48x48 ROIs and train Stage 2 People head+dual-eye refiner.")
+    ap = argparse.ArgumentParser(description="Mine 48x48 ROIs and train Stage 2 People decoupled dual-head refiner.")
     ap.add_argument("--data-dir", type=Path, required=True)
     ap.add_argument("--stage1", type=Path, required=True, help="Trained Stage 1 checkpoint (.pt).")
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--epochs", type=int, default=36)
-    ap.add_argument("--steps", type=int, default=260)
+    ap.add_argument("--epochs", type=int, default=48)
+    ap.add_argument("--steps", type=int, default=340)
     ap.add_argument("--batch", type=int, default=128)
-    ap.add_argument("--lr", type=float, default=1.5e-3)
-    ap.add_argument("--qat-epochs", type=int, default=6)
+    ap.add_argument("--lr", type=float, default=2.5e-3)
+    ap.add_argument("--qat-epochs", type=int, default=8)
     ap.add_argument("--qat-lr", type=float, default=4e-5)
     ap.add_argument("--seed", type=int, default=3002)
     args = ap.parse_args()
@@ -232,13 +267,13 @@ def main() -> None:
         sn = on[:, 0].max((1, 2))
         return float((sp >= int(np.quantile(sn, 0.95))).mean())
 
-    model = PeopleStage2Rect().to(device)
+    model = PeopleStage2Rect(p1_ch=16, p2_ch=24, p3_ch=48, use_p2_ctx=True).to(device)
     ema = copy.deepcopy(model).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=2e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * args.steps, eta_min=args.lr * 0.05)
 
     def _batch():
-        n_pos = args.batch // 2
+        n_pos = int(round(args.batch * 0.62))
         rois = np.empty((args.batch, ROI_SIZE, ROI_SIZE), dtype=np.uint8)
         tgts = np.zeros((args.batch, 11), dtype=np.float32)
         isn = np.zeros(args.batch, dtype=np.bool_)
@@ -246,7 +281,13 @@ def main() -> None:
             pi = int(rng.integers(len(pos_fr)))
             rois[i], tgts[i] = _sample_pos_roi(np.asarray(pos_fr[pi], np.uint8), pos_csr.get(pi), rng)
         for i in range(n_pos, args.batch):
-            rois[i] = neg_rois[int(rng.integers(len(neg_rois)))]
+            nr = neg_rois[int(rng.integers(len(neg_rois)))].copy()
+            if rng.random() < 0.5:
+                nr = nr[:, ::-1].copy()
+            if rng.random() < 0.08:
+                ds = int(rng.integers(18, 35))
+                nr = cv2.resize(cv2.resize(nr, (ds, ds), interpolation=cv2.INTER_AREA), (ROI_SIZE, ROI_SIZE), interpolation=cv2.INTER_LINEAR)
+            rois[i] = nr
             isn[i] = True
         return rois, tgts, isn
 
@@ -261,13 +302,13 @@ def main() -> None:
             rois, tgts, isn = _batch()
             x = _rois_to_unshuffle_gpu(rois, device)
             opt.zero_grad(set_to_none=True)
-            loss = _stage2_loss(model(x), tgts, isn, device) + 0.05 * shift_safe_folded_weight_reg(model, 12.5)
+            loss = _stage2_loss(model(x), tgts, isn, device) + 0.05 * shift_safe_folded_weight_reg(model, 11.5)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 4.0)
             opt.step()
             sched.step()
             step += 1
-            update_ema(ema, model, min(0.996, 1.0 - 1.0 / (step + 10.0)))
+            update_ema(ema, model, min(0.995, 1.0 - 1.0 / (step + 10.0)))
             lsum += float(loss.item())
         if ep % 4 == 0 or ep == args.epochs:
             runner = FixedPeopleStage2Runner(ema, device)
@@ -280,7 +321,7 @@ def main() -> None:
                     torch.save(copy.deepcopy(ema.state_dict()), best_path)
 
     if args.qat_epochs > 0 and best_path.exists():
-        qm = PeopleStage2Rect().to(device).eval()
+        qm = PeopleStage2Rect(p1_ch=16, p2_ch=24, p3_ch=48, use_p2_ctx=True).to(device).eval()
         qm.load_state_dict(torch.load(best_path, map_location="cpu", weights_only=True))
         qm.enable_qat(True)
         q_ema = copy.deepcopy(qm).to(device).eval()
@@ -292,12 +333,12 @@ def main() -> None:
                 rois, tgts, isn = _batch()
                 x = _rois_to_unshuffle_gpu(rois, device)
                 opt_q.zero_grad(set_to_none=True)
-                loss = _stage2_loss(qm(x), tgts, isn, device) + 0.05 * shift_safe_folded_weight_reg(qm, 12.5)
+                loss = _stage2_loss(qm(x), tgts, isn, device) + 0.05 * shift_safe_folded_weight_reg(qm, 11.5)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(qm.parameters(), 2.0)
                 opt_q.step()
                 q_step += 1
-                update_ema(q_ema, qm, min(0.99, 1.0 - 1.0 / (q_step + 10.0)))
+                update_ema(q_ema, qm, min(0.985, 1.0 - 1.0 / (q_step + 10.0)))
             for tag, cand in (("raw", qm), ("ema", q_ema)):
                 runner = FixedPeopleStage2Runner(cand, device)
                 aud = runner.audit

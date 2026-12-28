@@ -24,25 +24,6 @@ enum {
     LIVE_WORK_BYTES=3u*LIVE_WORK_STRIDE+LIVE_METADATA_BYTES,
     LIVE_NAL_LIMIT=256u
 };
-static u32 live_alloc(u32 bytes,u32 alignment,u32 *owner)
-{
-    const u32 capacity=bytes+alignment-1u;
-    for (u32 pool=0;pool<2u;++pool) {
-        const u32 id=WORD(0xb1f7cbacu+20u*pool);
-        u32 info[4];
-        if ((int)id<=0 || CALL(0x10104788u,int,u32,u32 *)(id,info) || info[1] ||
-            info[3]<capacity || info[2]<capacity+0x200000u) continue;
-        const u32 raw=CALL(0x1034fe31u,u32,u32,u32)(capacity,pool);
-        if (!raw) continue;
-        const u32 address=(raw+alignment-1u)&~(alignment-1u);
-        if (address>=raw && address<=0xffffffffu-bytes && z72_raw_identity_span(address,bytes)) {
-            *owner=raw;
-            return address;
-        }
-        CALL(0x1034fe7fu,void,u32)(raw);
-    }
-    return 0;
-}
 
 static _Alignas(64) u8 live_config_code[0x230], live_config_tail[0x15c];
 static u32 live_codec_active, live_layout_before[4];

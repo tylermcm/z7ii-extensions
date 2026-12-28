@@ -62,8 +62,8 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [主体识别 AF 防遮挡](docs/subject-af-shield.md)                   | 照片 AF-S、AF-C 核对主体内部的测距点，减少树枝等前景干扰，默认关闭                                   |
 | [飞机 AF](docs/aircraft-af.md)                                    | 照片 AF-S／AF-C 飞机识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                              |
 | [车辆 AF](docs/vehicle-af.md)                                     | 照片 AF-S／AF-C 车辆识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                              |
-| [多主体识别框与宽区域主体切换](docs/subject-af-multiple-boxes.md) | 照片自动区域、宽区域 L、C1／C2 显示多主体和双眼框，宽区域可用方向键或 f2 分配切换主体                |
-| [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 分别调整两个照片 AF 区域的宽度、高度和识别主体 |
+| [多主体识别框与宽区域主体切换](docs/subject-af-multiple-boxes.md) | 照片和视频的自动区域、宽区域 L、C1／C2 可显示多主体和双眼框，宽区域可用方向键切换主体 |
+| [自定义宽区域 AF（C1/C2）](docs/custom-wide-area-af.md) | 照片和视频分别设置 C1、C2 的宽度、高度和识别主体 |
 | [主体跟踪](docs/subject-tracking.md)                              | 照片 AF-C 下直接用半按快门或 AF-ON 开始跟踪，重启自动恢复瞄准框                                      |
 | [遮挡后找回主体](docs/focus-improvements.md)                      | 主体短暂遮挡后辅助找回，照片拍摄菜单提供开关，默认关闭                                               |
 | [AF-C 合焦反馈](docs/afc-focus-feedback.md)                       | 照片 AF-C 合焦时对焦框变绿。蜂鸣音可按 AF-S 或 AF-C 筛选，AF-C 默认每次半按快门或按住 AF-ON 只响一次 |
@@ -98,16 +98,16 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [数码增距](docs/digital-teleconverter.md)           | 1.4x 与 2.0x 中央裁切，可用 Fn 键一按切换。JPEG 直接裁切，NEF 保存可撤销的裁切框，需要 `1.70-r5` 和配对的主、副模块 |
 | [星光视图](docs/starlight-view.md)                  | 在照片实时取景中提亮暗部，方便暗光构图                                                                                                        |
 | [照片拍摄加亮显示](docs/photo-highlights.md)        | LCD 与取景器的独立照片斑马纹，支持两种图案和八档阈值                                                                                          |
-| [曝光图表与水平仪](docs/histogram-horizon.md)       | 照片取景和视频待机、录制可选直方图或亮度波形图。照片水平仪页支持图表同显                                                                      |
-| [水平仪样式](docs/virtual-horizon.md)               | 设定菜单可选中央 Type A、边缘标尺 Type B 和原厂 Type C，右侧显示当前样式                                                                      |
+| [曝光图表与水平仪](docs/histogram-horizon.md) | 照片和视频均可按页选择直方图或亮度波形图，并与水平仪同显 |
+| [水平仪样式](docs/virtual-horizon.md) | 在自定义 DISP 中按页选择中央 A、边缘标尺 B 或原厂 C 样式 |
 | [取景网格](docs/framing-grid.md)                    | 关闭、2×2、3×3、4×4、黄金分割，支持保存设置                                                                                                |
 | [竖拍界面](docs/portrait-ui.md)                     | 照片和视频 i 菜单在后屏和取景器中随相机方向转正，后屏拍摄信息、音频电平和直方图也会旋转                                                       |
-| [自定义 DISP 页面](docs/custom-disp.md) | 后屏和取景器各有四个可自定义的照片页面，可分别开关基本和详细拍摄信息。后屏还支持原厂参数信息页。 |
-| [简易曝光补偿显示](docs/custom-disp.md#simple-exposure-comp-display) | 在 ± 图标旁显示曝光补偿值，归零时仍显示 `0.0Ev`。照片和视频拍摄菜单可分别开启，默认均关闭，沿用原厂显示。 |
-| [焦距显示](docs/focal-length.md) | 手动变焦镜头的实时焦距（需电子通信），自定义照片页面中归入详细拍摄信息 |
+| [自定义 DISP 页面](docs/custom-disp.md) | 照片和视频的后屏与取景器各有 5 个页面。左侧预览，右侧触摸滚动并逐项勾选，照片后屏另有参数信息页。 |
+| [简易曝光补偿显示](docs/custom-disp.md#simple-exposure-comp-display) | 在自定义 DISP 中按页开启，± 图标旁显示当前曝光补偿值，归零时仍显示 `0.0`。 |
+| [焦距显示](docs/focal-length.md) | 按页显示镜头报告的实时焦距，适用于具备电子通信能力的手动变焦镜头。 |
 | [手动对焦距离](docs/focus-distance.md)              | 跟随原厂距离条显示米数或 `∞`，支持 MF、AF-S、AF-C 转环和后屏竖拍                                                                           |
 | [非 CPU 镜头合焦辅助](docs/non-cpu-focus-assist.md) | 后屏和 EVF 显示框内清晰度，电子测距默认开启，可在中央附近提示前焦或后焦，合焦时显示绿框。支持尼康和反向旋向、f2 长按切换及可常显的 N/R 提示。 |
-| [电量百分比显示](docs/battery-percent.md)           | 照片及视频 LCD 电池框内透明底百分比，全局开关默认关闭                                                                                         |
+| [电量百分比显示](docs/battery-percent.md) | 照片和视频可分别按页控制后屏电池图标内的电量百分比。 |
 | [控制面板电量显示](docs/control-panel-battery.md)   | 使用 `1.70-r5` 宿主时，在肩屏电池图标旁显示电量百分比数字，默认关闭                                                                         |
 | [照片拍摄状态图标](docs/photo-capture-status.md)    | 在取景中显示像素变化拍摄、预拍摄和陷阱对焦状态                                                                                                |
 
@@ -127,12 +127,14 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | 功能                                                     | 说明                                                                                |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [照片 f2 按钮自定义](docs/f2-custom-controls.md)          | 方向键、OK、播放键、释放模式键和删除键可独立分配功能，机身图随焦点高亮              |
-| [AF 区域快捷切换](docs/af-area-shortcut.md) | 13 个照片按键均可指定一个 AF 区域或循环切换多个区域，每颗按键单独选择要循环的区域 |
+| [照片对焦快捷键](docs/f2-custom-controls.md#对焦模式切换与白框回中) | 13 个按键可分配 AF-S／AF-C 一键切换。自动区域 AF 下，按摇杆中央可调出白框或让白框回中 |
+| [视频 g2 自定义控制](docs/g2-custom-controls.md) | 可为 12 个按键分别选择要循环切换的对焦模式（AF-S、AF-C、AF-F）。自动区域 AF 下可用摇杆调出跟踪框或让白框回中。视频分配与照片 f2 分开保存。 |
+| [AF 区域快捷切换](docs/af-area-shortcut.md) | 为照片 f2 或视频 g2 按键指定固定区域或独立的区域循环列表 |
 | [按住 AF 区域 + AF-ON](docs/af-area-shortcut.md#hold-for-another-area-and-af-on--按住切换区域并对焦) | 按住按键时使用另一个 AF 区域并对焦，松开后恢复。尚未经过实机验证 |
 | 双击 ISO 快捷切换                                        | 在设定菜单开启后，350 毫秒内双击 ISO 键可切换自动和手动 ISO                         |
 | [我的菜单](docs/my-menu.md)                               | 在原厂「我的菜单」中收藏、删除和排序扩展项，收藏和顺序保存在模块加载卡              |
 | [U1、U2、U3 扩展设置](docs/user-settings.md)              | 通过原厂菜单按档保存和重设照片与视频扩展设置                                        |
-| [屏幕截图](docs/screen-capture.md)                        | 在 f2 分配按键，单按保存菜单、实时取景或回放画面，可选 JPEG、BMP 或同时保存两种格式 |
+| [屏幕截图](docs/screen-capture.md) | 用 f2 截取照片取景、菜单和回放，用 g2 截取视频待机和菜单，支持 Open Gate、JPEG 和 BMP |
 | [菜单惯性滚动](docs/menu-scroll.md)                       | 在设定菜单开启「优雅动画」后，竖向列表可连续滑动，轻触即可停下。默认关闭                         |
 | [菜单帮助与数值显示](docs/menu-help.md)                   | 照片拍摄和设定菜单提供机内 `?` 帮助，部分设置以原厂样式的图片显示当前值             |
 | [菜单本地化](docs/menu-localization.md)                   | 扩展设置支持简体中文、繁体中文和英文标签                                            |

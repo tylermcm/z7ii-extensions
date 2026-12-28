@@ -415,3 +415,17 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
   guessed.
 - Checked with the compiled ARM tests in `tests/test_menu_placement.py`. Not yet
   camera-tested.
+
+## Upstream v0.46.0 merge (2026-12-28)
+
+- Upstream now edits every DISP page in one editor with a preview, for photo and
+  movie and for both displays. The separate rows for virtual horizon, exposure
+  graph, focal length, battery percentage and exposure compensation are gone, and
+  so are this fork's own DISP pages.
+- The d group is: d3 Pre-capture, d13 Framing grid display, d16 Photo highlights,
+  d17 Composition reference, **d18 Custom photo DISP** and **d19 Custom movie DISP**.
+- Kept on top of the new editor: 6x6 per page, the real code of the row that a page
+  follows (D13), the asterisk for a changed display, and Reset custom settings.
+- Custom pages starts switched off on all displays. A record of the former fork with
+  its default pages also counts as Nikon's own screens; changed pages are kept.
+- Checked with the compiled ARM tests in `tests/`. Not yet camera-tested.

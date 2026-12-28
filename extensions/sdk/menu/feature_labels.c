@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "feature_labels.h"
+#include "work_buffer.h"
 #include "features.h"
 #include "menu_font.h"
 #include "native_code_images.h"
@@ -106,8 +107,15 @@ int z72_feature_labels_install(void)
         if (!z72_menu_fonts_ready()) return 0;
         bytes=font_offset+font_bytes;
     }
-    struct menu_text_tables *tables=((void *(*)(u32,u32))0x1034fe31u)(bytes,0);
-    if (!tables) return 0;
+    /* Roots keep this buffer for the lifetime of the menu service. */
+    static struct z72_buffer storage;
+#ifdef Z72_STANDALONE_MENU
+    /* Standalone trials run outside the private card loader window. */
+    if (!z72_buffer_acquire(&storage,bytes,Z72_NATIVE_ONLY)) return 0;
+#else
+    if (!z72_buffer_acquire(&storage,bytes,Z72_LOCAL_ONLY)) return 0;
+#endif
+    struct menu_text_tables *tables=(void *)storage.data;
     void *(*copy)(void *,const void *,u32)=(void *)0x10360facu;
     unsigned char *style=(unsigned char *)tables->storage+offset_bytes;
     unsigned char *text=(unsigned char *)tables+table_bytes;

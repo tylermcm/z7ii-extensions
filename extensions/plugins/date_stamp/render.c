@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "stamp.h"
 #include "../../sdk/abi/slave_peer.h"
+#include "../../sdk/core/jpeg_backup.h"
 #include "../photo_xpan/jpeg_crop.h"
 
 typedef uint32_t u32;
@@ -9,12 +10,10 @@ typedef unsigned char byte;
 
 #ifdef Z72_STAMP_SLAVE
 enum { CONTEXT_START=0xc1000000u, CONTEXT_END=0xc8200000u,
-       PLANE_START=0xc8000000u, PAGE_TABLE=0xc18e4000u,JPEG_MODE=0x10135ac1u,
-       BACKUP_ALLOC=0x10069db9u,BACKUP_FREE=0x10069e07u };
+       PLANE_START=0xc8000000u, PAGE_TABLE=0xc18e4000u,JPEG_MODE=0x10135ac1u };
 #else
 enum { CONTEXT_START=0xb1800000u, CONTEXT_END=0xb5f00000u,
-       PLANE_START=0xb6000000u, PAGE_TABLE=0xb2b74000u,JPEG_MODE=0x103ad5c1u,
-       BACKUP_ALLOC=0x1034fe31u,BACKUP_FREE=0x1034fe7fu };
+       PLANE_START=0xb6000000u, PAGE_TABLE=0xb2b74000u,JPEG_MODE=0x103ad5c1u };
 #endif
 
 enum { COLS=8, ROWS=12, TEXT_MAX=28, BACKUP_BYTES=512*1024,
@@ -29,19 +28,6 @@ struct stamp_plan {
 static u32 backup_plane_bytes(const struct stamp_plan *plan)
 {
     return (plan->right-plan->left)*(plan->bottom-plan->top);
-}
-
-/* The backup is CPU-only and lives through one synchronous encode. */
-static byte *backup_alloc(u32 plane_bytes)
-{
-    byte *(*alloc)(u32,u32)=(void *)BACKUP_ALLOC;
-    byte *data=alloc(2u*plane_bytes,0);
-    return data ? data : alloc(2u*plane_bytes,1);
-}
-
-static void backup_free(byte *data)
-{
-    ((void (*)(void *))BACKUP_FREE)(data);
 }
 
 void z72_stamp_publish(struct stamp_channel *channel,const struct stamp_style *style,int remote)
@@ -325,7 +311,8 @@ static u32 stamp_encode(u32 request,const struct stamp_jpeg *job,u32 *used,int p
     if (!plan_stamp(&p,&image.shape,&job->style,data+0x2864,data[0x2855],preview) ||
         __atomic_exchange_n(used,1,__ATOMIC_ACQUIRE)) return encode(request);
     u32 bytes=backup_plane_bytes(&p);
-    byte *backup=backup_alloc(bytes);
+    z72_jpeg_backup storage={0};
+    byte *backup=z72_jpeg_backup_acquire(&storage,2u*bytes);
     if (!backup) {
         __atomic_store_n(used,0,__ATOMIC_RELEASE);
         return encode(request);
@@ -333,7 +320,7 @@ static u32 stamp_encode(u32 request,const struct stamp_jpeg *job,u32 *used,int p
     transfer(&image,&p,&job->style,backup,backup+bytes,0);
     u32 result=encode(request);
     transfer(&image,&p,&job->style,backup,backup+bytes,1);
-    backup_free(backup);
+    z72_jpeg_backup_release(&storage);
     __atomic_store_n(used,0,__ATOMIC_RELEASE);
     return result;
 }
@@ -392,7 +379,8 @@ uint32_t z72_stamp_encode_previews(u32 request,u32 (*native)(u32),const struct s
         used+=bytes;
         ++count;
     }
-    byte *backup=used ? backup_alloc(used) : 0;
+    z72_jpeg_backup storage={0};
+    byte *backup=used ? z72_jpeg_backup_acquire(&storage,2u*used) : 0;
     if (!backup) {
         __atomic_store_n(&preview_busy,0,__ATOMIC_RELEASE);
         return native(request);
@@ -408,7 +396,7 @@ uint32_t z72_stamp_encode_previews(u32 request,u32 (*native)(u32),const struct s
         transfer(&patch->image,&patch->plan,style,backup+patch->offset,
                  backup+used+patch->offset,1);
     }
-    backup_free(backup);
+    z72_jpeg_backup_release(&storage);
     __atomic_store_n(&preview_busy,0,__ATOMIC_RELEASE);
     return result;
 }

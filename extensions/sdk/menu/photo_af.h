@@ -53,6 +53,7 @@ z72_u32 z72_photo_af_selected_target(void);
 z72_u32 z72_photo_af_sync_icon(void);
 int z72_photo_af_hud_ready(void);
 void z72_photo_af_hud_before(void);
+int z72_photo_af_hud_queue(void);
 void z72_photo_af_hud_after(void);
 void z72_photo_af_dial_update(void);
 int z72_photo_af_leave_extensions(void);
