@@ -3,8 +3,7 @@
 #include "nef.h"
 #include "card_read.h"
 #include "photo_capture_state.h"
-
-#define CALL PIXEL_CALL
+#include "work_buffer.h"
 
 #include "pixel_shift_nef_note.h"
 
@@ -163,10 +162,10 @@ unsigned pixel_nef_tag(z72_u32 id,z72_u32 group,unsigned frame,unsigned shots)
     z72_u32 total=bytes+NX_EXTRA,offset=end+(end&1u);
     int compat=shots==8 || shots==32;
     struct nx_reference ref={patch,8,{bytes,where},{total,offset}};
-    void *owner;
-    unsigned char *note=patch ? nx_alloc(total+64+(compat ? 2*NX_SCAN_BYTES : 0),&owner) : 0;
+    struct z72_buffer storage={0};
     unsigned result=patch ? NX_MEMORY : NX_LAYOUT;
-    if (note) {
+    if (patch && z72_buffer_acquire(&storage,total+64+(compat ? 2*NX_SCAN_BYTES : 0),Z72_LOCAL_ONLY)) {
+        unsigned char *note=storage.data;
         result=NX_LAYOUT;
         if (nx_read(file,where,note,bytes) && nx_expand_note(note,bytes,group,frame,shots,packed_raw) &&
             (!compat || nx_compat_directories(file,root,note,offset,&total,&ref))) {
@@ -176,7 +175,7 @@ unsigned pixel_nef_tag(z72_u32 id,z72_u32 group,unsigned frame,unsigned shots)
             nx_scan[0]=0;
             if (result==NX_APPEND && (end==offset || nx_write(file,end,nx_scan,1)) && nx_write(file,offset,note,total)) result=0;
         }
-        CALL(0x1034fe7fu,void,void *)(owner);
+        z72_buffer_release(&storage);
     }
     /* Close before changing the EXIF reference so an interrupted append
      * leaves the original MakerNote usable. Confirm the physical extent. */

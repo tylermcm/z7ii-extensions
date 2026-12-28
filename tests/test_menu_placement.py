@@ -32,13 +32,14 @@ GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
 LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
          'z72_open_gate_playback',  # v0.35.0
          'z72_burst_playback', 'z72_film_simulation', 'z72_soft_glow',
-         'z72_release_mode', 'z72_shoulder_countdown', 'z72_custom_evf',
+         'z72_release_mode', 'z72_shoulder_countdown',
          'z72_lcd_playback', 'z72_lcd_menus', 'z72_focus_distance',
          'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
          'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
          'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll',  # up to v0.44.0
-         'z72_skin_softening', 'z72_photo_ev_display', 'z72_movie_ev_display',
-         'z72_android_mta_send', 'z72_self_timer_lamp', 'z72_dynamic_area_af')  # v0.45.0
+         'z72_skin_softening',
+         'z72_android_mta_send', 'z72_self_timer_lamp', 'z72_dynamic_area_af',  # v0.45.0
+         'z72_custom_movie_disp', 'z72_ev_display', 'z72_af_toggle', 'z72_movie_af', 'z72_movie_wide')  # v0.46.0
 HELP_FEATURE = 22  # declares root-row help (label offset 1)
 EMPTY_HELP = 23    # the same, with an empty help text: no ? on that row
 HIDDEN_FEATURE = 19  # its row can be hidden for a whole boot
@@ -196,11 +197,12 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         n = self.call('z72_placement_count', host)
         return dict((r>>16, r&0xffff) for r in [self.call('test_call', 1, host, j, 0) for j in range(n)])
     def move(self, feature, host, anchor, order=0):
-        for i in range(POLICY):
-            if self.read(self.table+i*16)[0]==feature:
-                self.write(self.table+i*16, feature, host, anchor, order)
-                return
-        self.fail('No policy entry')
+        # Some features of the fixture have no entry of their own (any more). They
+        # take one from a later feature, which has no row in the fixture.
+        entries = [self.read(self.table+i*16)[0] for i in range(POLICY)]
+        rows = {f for members in GROUPS.values() for f in members}
+        i = entries.index(feature) if feature in entries else next(i for i, f in enumerate(entries) if f not in rows)
+        self.write(self.table+i*16, feature, host, anchor, order)
 
     def test_upstream_positions_and_ids(self):
         self.init()

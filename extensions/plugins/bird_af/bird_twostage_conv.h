@@ -112,18 +112,18 @@ static inline void bird_ts_dw_border_px(const int16_t *src, int16_t *output, uns
 
 /* 3x3 depthwise conv (even channels <= 48, stride 1 or 2, ReLU=1).
  * Pre-increment interior sliding window avoids past-the-end pointer UB and Thumb-2 register spills. */
-static inline void bird_ts_conv_dw(const int16_t *src, int16_t *dst, unsigned width, unsigned height,
-                                    const struct bird_ts_layer *layer)
+static inline void bird_ts_conv_dw_rows(const int16_t *src, int16_t *dst, unsigned width, unsigned height,
+                                         const struct bird_ts_layer *layer, unsigned first, unsigned end)
 {
     static _Alignas(4) const int16_t zero[48] = {0};
     unsigned in = layer->in, step = layer->stride, shift = layer->weight_shift;
-    unsigned ow = width >> (step - 1u), oh = height >> (step - 1u);
+    unsigned ow = width >> (step - 1u);
     int round = 1 << (shift - 1u);
     const int16_t *weights = layer->weights;
     const int32_t *bias = layer->bias;
     unsigned row_s = width * in;
 
-    for (unsigned y = 0; y < oh; ++y) {
+    for (unsigned y = first; y < end; ++y) {
         unsigned sy = y * step;
         int16_t *dst_row = dst + y * ow * in;
         if (sy == 0u || sy + 1u >= height) {
@@ -220,6 +220,12 @@ static inline void bird_ts_conv_dw(const int16_t *src, int16_t *dst, unsigned wi
         for (unsigned x = x_end; x < ow; ++x)
             bird_ts_dw_border_px(src, dst_row + x * in, width, height, sy, x * step, in, shift, round, weights, bias, zero);
     }
+}
+
+static inline void bird_ts_conv_dw(const int16_t *src, int16_t *dst, unsigned width, unsigned height,
+                                    const struct bird_ts_layer *layer)
+{
+    bird_ts_conv_dw_rows(src, dst, width, height, layer, 0, height >> (layer->stride - 1u));
 }
 
 static inline void bird_ts_add_sat(int16_t *dst, const int16_t *src, unsigned n_elems)

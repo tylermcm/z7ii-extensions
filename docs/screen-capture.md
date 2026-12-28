@@ -1,5 +1,18 @@
 # 屏幕截图
 
+<a id="movie-capture"></a>
+## 视频待机和菜单截图 · v0.46.0
+
+在[视频 g2 自定义控制](g2-custom-controls.md)中将「屏幕截图」分配给 Fn1、Fn2、AF-ON 或辅助选择器中央，可截取视频待机画面和菜单。其他可分配按键在待机时可截图，进入菜单后保留原厂操作。录像中和视频回放时不截图。开始录像或切换拍摄模式会取消尚未保存的截图。
+
+待机截图支持常规视频和 Open Gate，保留画面比例、主体框、双眼框以及宽区域 L、C1／C2 的外框。下图来自不同场景，左图是旧版漏框现象，右图显示修复后的外框。
+
+| 修复前 · 1080p 30 | 修复后 · 2160p 30 |
+| --- | --- |
+| ![旧版宽区域 L 待机截图只有主体框和眼框，缺少外框](images/movie-af/wide-l-1080p-before.png) | ![宽区域 L 的红色外框、眼框和候选框同时保留](images/movie-af/wide-l-2160p.png) |
+
+## 照片 f2 与输出格式
+
 在照片模式进入「自定义设定菜单 → f2 自定义控制」，选择 Fn1、Fn2、AF-ON、辅助选择器中央或录像键，在「按下」中选择「屏幕截图」。按 OK 保存后会返回 f2 总览。首次使用时没有分配按键。选择「无」或重新分配该按键可取消截图绑定。
 
 ![f2 自定义控制总览中，Fn1 已分配为屏幕截图 / Fn1 assigned to Screen capture in the f2 overview](images/z7ii-screen-capture-fn1.png)
@@ -17,13 +30,15 @@
 - JPEG 使用原厂照片编号，保存到 `DCIM`，可以在机内回放和放大。背屏截图的 JPEG 主图为 2160 × 1440。
 - BMP 保留 720 × 480 的背屏分辨率。exFAT 保存到 `EXTENSIONS/SHOTS/`，FAT32 保存到 `Z72EXT/SHOTS/`。文件从 `Z72S0001.BMP` 开始编号，已有文件会被跳过。
 
-格式和按键分别保存在同卡配置目录中的 `SHOTFMT.CFG` 和 `SHOTKEY.CFG`。
+照片和视频共用 `SHOTFMT.CFG` 中的格式设置。按键分配分别保存在同卡配置目录中的 `SHOTKEY.CFG`（照片）和 `G2AF.CFG`（视频）。
 
 若截图失败，可在「设定菜单 → 导出日志」导出卡上的 `Z72DGnnn.LOG`，其中的 `[screenshots]` 段记录截图状态和最近一次写卡结果。
 
 截图功能源自 tylermcm 的贡献。 [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13)
 
 ## English
+
+For movie standby and menu captures, assign **Screen capture** to Fn1, Fn2, AF-ON or the sub-selector center in [g2 Custom controls](g2-custom-controls.md#english). Other assignable buttons capture in standby and keep their normal menu actions. Recording and movie playback suspend capture. Standby captures support Open Gate, subject and eye boxes, and the outer frame of Wide-area L and C1/C2. The [comparison](#movie-capture) shows the missing frame in an earlier build and the corrected result.
 
 In photo mode, open **Custom Settings Menu → f2 Custom controls**. Choose Fn1, Fn2, AF-ON, the sub-selector center, or the movie-record button, then select **Screen capture** under **Press**. Press **OK** to save and return to the f2 overview. The feature starts with no button assigned. Select **None** or assign another function to remove the binding.
 
@@ -36,13 +51,18 @@ Both formats go to the card that loaded `Z72APP.BIN`.
 - JPEG uses the native photo numbering in `DCIM` and can be viewed and zoomed in camera. Rear-monitor JPEGs have a 2160 × 1440 main image.
 - BMP keeps the 720 × 480 rear-monitor resolution. The folder is `EXTENSIONS/SHOTS/` on exFAT or `Z72EXT/SHOTS/` on FAT32. Numbering starts at `Z72S0001.BMP` and skips existing files.
 
-Format and button assignments are stored in `SHOTFMT.CFG` and `SHOTKEY.CFG` in the settings folder on the same card.
+Both modes use `SHOTFMT.CFG` for the format. Photo assignments use `SHOTKEY.CFG` and movie assignments use `G2AF.CFG` on the same card.
 
 If capture fails, use **Setup Menu → Export log**. The `[screenshots]` section of `Z72DGnnn.LOG` records the capture status and most recent write result.
 
 Based on tylermcm’s contribution. [PR #13](https://github.com/JKWTCN/z7ii-extensions/pull/13)
 
 ## 版本更新 / Version history
+
+### v0.46.0
+
+- 新增视频 g2 待机和菜单截图。截图工作缓冲全部使用主核独立内存。Z 7 II 实机验证通过，截图不再花屏卡死。
+- Added g2 capture for movie standby and menus. All capture buffers now use private memory on the main processor. On-camera testing confirmed that capture completed without display corruption or a freeze.
 
 ### v0.43.0
 

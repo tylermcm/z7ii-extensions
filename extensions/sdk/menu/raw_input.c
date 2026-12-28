@@ -8,7 +8,7 @@ static const struct z72_inline_site packet_site={
     .site=0x1038b698u,.original=0xfef1f7ffu,.continuation=0x07a84c52u,.island=0x100fff00u
 };
 static u32 installed;
-static void (*remap)(u32);
+static void (*remap)(u32),(*movie_remap)(u32);
 
 static void input_stage(void)
 {
@@ -18,6 +18,8 @@ static void input_stage(void)
         if (feature->observe_raw_input) feature->observe_raw_input(INPUT_PACKET);
     }
     void (*map)(u32)=__atomic_load_n(&remap,__ATOMIC_ACQUIRE);
+    if (map) map(INPUT_PACKET);
+    map=__atomic_load_n(&movie_remap,__ATOMIC_ACQUIRE);
     if (map) map(INPUT_PACKET);
 }
 
@@ -32,4 +34,9 @@ enum z72_inline_result z72_raw_input_install(void)
 void z72_raw_input_route(void (*map)(u32))
 {
     __atomic_store_n(&remap,map,__ATOMIC_RELEASE);
+}
+
+void z72_raw_input_movie_route(void (*map)(u32))
+{
+    __atomic_store_n(&movie_remap,map,__ATOMIC_RELEASE);
 }

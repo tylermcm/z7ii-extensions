@@ -40,6 +40,14 @@ ORDER = ['vgGetError', 'vgFlush', 'vgFinish', 'vgSetf', 'vgSeti', 'vgSetfv', 'vg
 CONTEXT_FN, COMPLETE, SIZE_FN = 0x106449af, 0x105a8b17, 0x10635147
 
 FIXTURE = r'''#include "features.h"
+#include "inline_call.h"
+#include "live_draw.h"
+#include "diagnostics.h"
+/* The viewfinder grid hooks of v0.46.0 need Nikon's code and stay out here. */
+enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; (void)t; return Z72_INLINE_BUSY; }
+enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; (void)t; return Z72_INLINE_BUSY; }
+int z72_live_photo_ready(void) { return 0; }
+void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v) { (void)l; (void)k; (void)v; }
 #include "extension_settings.h"
 #include "graphics.h"
 #include "guides.h"
@@ -353,7 +361,7 @@ class FramingGuideTests(unittest.TestCase):
     def test_guide_returns_after_a_silent_erase_also_below_the_dark_frame(self):
         canvas, shade, line = 0xbd200000, 0x81010101, 0xc0808080
         self.uc.mem_map(0xbd200000, 0x200000)
-        self.uc.mem_map(0xb2000000, 0x100000)
+        for address in (0xb1d00000, 0xb2000000, 0xb2500000): self.uc.mem_map(address, 0x100000)
         self.op(3); self.op(0, 8)
         self.lcd = True                                  # both sizes and the canvas are known
         self.write(0xb181d384, canvas)

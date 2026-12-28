@@ -20,8 +20,8 @@ _Static_assert(GALLERY_PAGE*(GALLERY_NAME_BYTES+64u)+64u<GALLERY_CHUNK,"Gallery 
 static z72_u32 gallery_task_control[8];
 static _Alignas(4) unsigned char gallery_descriptor[28];
 static int gallery_worker_supported,gallery_worker_started;
-static void *gallery_send_owner;
-static z72_u32 gallery_send_address,gallery_send_serial;
+static struct z72_buffer gallery_send;
+static z72_u32 gallery_send_serial;
 
 static void gallery_delay(z72_u32 ms)
 {
@@ -56,7 +56,7 @@ static z72_u32 gallery_save_reference(z72_u32 slot,z72_u32 serial,z72_u32 epoch)
 
 static void gallery_release_buffer(void)
 {
-    if (!gallery_send_owner) return;
+    if (!gallery_send.data) return;
     invalidate(GALLERY_STATE,64);
     if ((GALLERY_CONTROL->epoch&1u) && GALLERY_STATE->network) return;
     invalidate(GALLERY_REQUEST,64);
@@ -66,9 +66,7 @@ static void gallery_release_buffer(void)
         GALLERY_REQUEST->cancelled!=gallery_send_serial) return;
     invalidate(GALLERY_STATE,64);
     if (GALLERY_STATE->large_in_use) return;
-    tcp_free_send_buffer(gallery_send_owner,gallery_send_address);
-    gallery_send_owner=0;
-    gallery_send_address=0;
+    tcp_free_send_buffer(&gallery_send);
 }
 
 static char *copy_text(char *out,const char *in)
@@ -264,9 +262,8 @@ static void gallery_worker(void *argument)
                             image.length>=TCP_LARGE_SEND_BYTES;
                         if ((route==GALLERY_JPG || route==GALLERY_NEF) &&
                             !(flags&GALLERY_META) && large) {
-                            if (!gallery_send_owner)
-                                gallery_send_address=tcp_allocate_send_buffer(2,&gallery_send_owner);
-                            send_address=gallery_send_address;
+                            if (!gallery_send.data) tcp_allocate_send_buffer(&gallery_send);
+                            send_address=(z72_u32)gallery_send.data;
                             if (send_address) gallery_send_serial=serial;
                         }
                         char archive[DCIM_PATH_BYTES];

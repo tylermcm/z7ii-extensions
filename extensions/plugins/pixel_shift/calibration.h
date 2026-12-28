@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "calibration_fit.h"
 #include "card_read.h"
+#include "work_buffer.h"
 
 enum {
     PIXEL_CAL_FRAMES=PIXEL_MAX_SHOTS+1, PIXEL_CAL_ROUNDS=4,
@@ -162,12 +163,6 @@ static struct pixel_offset pixel_cal_nominal(unsigned grid,unsigned shots)
     struct pixel_offset nominal=pixel_nominal_offset(&plan);
     return (struct pixel_offset){nominal.x*(PIXEL_CAL_SHIFT_ONE/PIXEL_SHIFT_ONE),
                                  nominal.y*(PIXEL_CAL_SHIFT_ONE/PIXEL_SHIFT_ONE)};
-}
-
-static void *pixel_cal_alloc(z72_u32 bytes,void **owner)
-{
-    *owner=CALL(0x1034fe31u,void *,z72_u32,z72_u32)(bytes+63u,0);
-    return *owner ? (void *)(((z72_u32)*owner+63u)&~63u) : 0;
 }
 
 static unsigned pixel_ratio(unsigned numerator,unsigned denominator)
@@ -430,13 +425,14 @@ static int pixel_cal_measure(struct pixel_cal_round *round)
     _Static_assert(FIT_OFFSET%_Alignof(struct pixel_probe_fit)==0,"Calibration fit buffer alignment");
     _Static_assert((FIT_OFFSET+FIT_BYTES)%_Alignof(struct pixel_cal_round)==0,"Calibration round buffer alignment");
     unsigned ref_bytes=REF_BYTES<<(shots==32);
-    void *owner;
-    struct pixel_cal_probe *reference=pixel_cal_alloc(FIT_OFFSET-REF_BYTES+ref_bytes+FIT_BYTES+sizeof(*round),&owner);
-    if (!reference) {
+    struct z72_buffer storage={0};
+    unsigned bytes=FIT_OFFSET-REF_BYTES+ref_bytes+FIT_BYTES+sizeof(*round);
+    if (!z72_buffer_acquire(&storage,bytes,Z72_LOCAL_ONLY)) {
         round->prepare_status=PIXEL_MEMORY_ERROR;
         return 0;
     }
-    unsigned short *raw=(unsigned short *)((unsigned char *)reference+ref_bytes);
+    struct pixel_cal_probe *reference=(void *)storage.data;
+    unsigned short *raw=(unsigned short *)(storage.data+ref_bytes);
     unsigned char *input=(unsigned char *)raw+RAW_BYTES;
     struct pixel_probe_fit *fit=(struct pixel_probe_fit *)(input+PIXEL_CAL_INPUT_BYTES);
     struct pixel_cal_round *alternative=(struct pixel_cal_round *)((unsigned char *)fit+FIT_BYTES);
@@ -453,7 +449,7 @@ static int pixel_cal_measure(struct pixel_cal_round *round)
             else if (other>usable) *round=*alternative;
         }
     }
-    CALL(0x1034fe7fu,void,void *)(owner);
+    z72_buffer_release(&storage);
     return round->drift_valid && round->raw_valid==(1ull<<(shots+1))-1u;
 }
 

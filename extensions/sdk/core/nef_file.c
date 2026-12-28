@@ -5,14 +5,6 @@
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 enum { NX_OK=0x043a0080u };
 
-void *nx_alloc(z72_u32 bytes,void **owner)
-{
-    /* The native aligned allocator writes its header even on exhaustion. */
-    *owner=CALL(0x1034fe31u,void *,z72_u32,z72_u32)(bytes+63u,0);
-    if (!*owner) return 0;
-    return (void *)(((__UINTPTR_TYPE__)*owner+63u)&~(__UINTPTR_TYPE__)63u);
-}
-
 int pixel_nef_path(z72_u32 id,char path[96])
 {
     /* The same reference, path and release calls used by native playback. */

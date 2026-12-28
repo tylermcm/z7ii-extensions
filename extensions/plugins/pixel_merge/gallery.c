@@ -8,19 +8,46 @@ static _Alignas(64) unsigned char nx_scan[NX_SCAN_BYTES];
 
 void merge_gallery_reset(struct merge_gallery *gallery)
 {
-    /* Allocate the previews only when used to stay within the module image limit. */
-    if (!gallery->pixels)
-        gallery->pixels=nx_alloc(MERGE_GALLERY_TILES*sizeof(*gallery->pixels),
-                                     &gallery->pixels_owner);
-    struct merge_gallery_page *page=gallery->first.next;
-    while (page) {
-        struct merge_gallery_page *next=page->next;
-        CALL(0x1034fe7fu,void,void *)(page);
-        page=next;
+    /* The drawing callback borrows these pixels across menu transitions. */
+    if (!gallery->pixels && z72_buffer_acquire(&gallery->thumbnails,
+            MERGE_GALLERY_TILES*sizeof(*gallery->pixels),Z72_LOCAL_ONLY))
+        gallery->pixels=(void *)gallery->thumbnails.data;
+    z72_buffer_release(&gallery->history[gallery->active]);
+    gallery->capacity=gallery->page=gallery->last_page=gallery->count=0;
+}
+
+static struct merge_gallery_cursor *page_starts(struct merge_gallery *gallery)
+{
+    return (void *)gallery->history[gallery->active].data;
+}
+
+/* Keep one slot for all visited pages. Alternate stable handles only while growing. */
+int merge_gallery_step(struct merge_gallery *gallery,int step)
+{
+    if (step<0) {
+        if (!gallery->page) return 0;
+        --gallery->page;
+        return 1;
     }
-    gallery->first=(struct merge_gallery_page){{{DCIM_SD,DCIM_FOLDER_START},0},0,0};
-    gallery->page=&gallery->first;
-    gallery->count=0;
+    if (gallery->page==gallery->last_page) {
+        if (gallery->count!=MERGE_GALLERY_TILES) return 0;
+        if (gallery->page==gallery->capacity) {
+            unsigned capacity=gallery->capacity ? 2*gallery->capacity : 32;
+            struct z72_buffer *next=&gallery->history[gallery->active^1u];
+            if (!z72_buffer_acquire(next,capacity*sizeof(gallery->next),Z72_LOCAL_ONLY)) return 0;
+            if (gallery->capacity) {
+                CALL(0x10360facu,void *,void *,const void *,z72_u32)(
+                    next->data,page_starts(gallery),gallery->capacity*sizeof(gallery->next));
+                z72_buffer_release(&gallery->history[gallery->active]);
+            }
+            gallery->active^=1u;
+            gallery->capacity=capacity;
+        }
+        page_starts(gallery)[gallery->page]=gallery->next;
+        ++gallery->last_page;
+    }
+    ++gallery->page;
+    return 1;
 }
 
 static z72_u32 merge_gallery_previous_id(struct merge_gallery_cursor *cursor)
@@ -129,7 +156,8 @@ void merge_gallery_scan(struct merge_gallery *gallery,int (*stop_requested)(void
 {
     unsigned count=0,expected=0,checked=0,columns=0;
     z72_u32 key=0;
-    struct merge_gallery_cursor cursor=gallery->page->start;
+    struct merge_gallery_cursor cursor={{DCIM_SD,DCIM_FOLDER_START},0};
+    if (gallery->page) cursor=page_starts(gallery)[gallery->page-1];
     while (count<MERGE_GALLERY_TILES && !stop_requested()) {
         z72_u32 id=merge_gallery_previous_id(&cursor);
         if (!id) break;

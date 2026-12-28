@@ -4,23 +4,21 @@ Show the camera-reported battery percentage inside the battery outline on the re
 
 照片模式及视频待机、录制期间，后屏 LCD 均支持在电池框内显示机身报告的真实电量百分比。数字以小字号居中，替换原厂电量填充条，背景透明，可透出取景画面。读数来自原厂「电池信息」使用的同一电量快照，不按图标格数估算。
 
-- **Setup Menu → Battery percentage display** is a global switch. It is **off by default**. The row shows ON/OFF and opens an Enable/Disable choice.
-- The choice is independent of the four presets and the Custom pages master switch. It does not add a page to the DISP cycle. Turning it off restores the native battery icon.
+Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) in the Custom Settings Menu (d18, d19), select **Monitor (LCD)** and enable **Battery percentage** on each desired page. For Nikon’s cycle, use **Native display options**. The percentage stays visible when recording starts.
+
 - The percentage follows the native icon's visibility and the existing Auto rotate info layout. Native battery redraws, including focus-related redraws, refresh the percentage in the same pass. Old digits are cleared before painting; there is no solid background.
 - Battery data is sampled once per second and refreshed when the grip slot indicator changes. With a battery grip attached, the rear LCD shows the percentage of the battery supplying power and keeps the native A or B label. If that slot has no valid reading, the camera shows the native battery icon.
-- Photo and movie modes share the same global switch. Starting a recording keeps the percentage visible instead of restoring the native charge bars.
 - The native information display, menus, playback, and viewfinder retain their existing battery presentation.
 
-- 在「设定菜单 → 电量百分比显示」打开全局开关，**默认关闭**。右侧显示 ON／OFF，点开选择启用／禁用。
-- 此项独立于四套预设和「自定义页面」总开关，不参与 DISP 页面循环；关闭后恢复原厂电量图标。
+在自定义设定菜单（d18、d19）打开[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择「后屏 (LCD)」，在所需页面勾选「电池电量 (%)」。使用原厂循环时，在「原厂页面设置」中开启。视频开始录制后仍可显示百分比。
+
 - 随原厂电池图标显示或隐藏，并支持现有「自动旋转信息显示」布局。对焦等操作触发原厂电池重绘时，百分比在同一轮绘制中刷新。先清除旧数字再重画，保持透明底。
 - 平时每秒读取一次电量，手柄槽位标记改变时立即重读。安装电池手柄后，后屏显示当前供电槽的百分比，并保留原厂 A／B 标记。当前槽没有有效读数时显示原厂电池图标。
-- 照片和视频共用同一全局开关；开始录制后仍保持百分比，不再恢复原厂电量填充条。
 - 原厂参数信息页、菜单、回放及取景器保留各自的电量显示方式。
 
-The setting is saved in `EXTENSIONS/BATTDEV.CFG` on the module card. Labels are available in English, Simplified Chinese, and Traditional Chinese; a small supplemental font supplies missing Chinese glyphs.
+The editor previews the percentage as `87%`. Live view shows the current reading.
 
-设置独立保存在加载卡的 `EXTENSIONS/BATTDEV.CFG`。菜单支持简体中文、繁体中文和英文，缺少的中文字形由模块的小型补充字库提供。
+编辑器以 `87%` 为示例，实际取景显示当前电量。
 
 ## Verification / 验证
 

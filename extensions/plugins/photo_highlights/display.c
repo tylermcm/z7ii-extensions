@@ -2,6 +2,7 @@
 #include "highlights.h"
 #include "frame_producers.h"
 #include "lcd_presets.h"
+#include "live_frame.h"
 
 #define WORD(a) (*(volatile z72_u32 *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -80,7 +81,7 @@ int zebra_packet_cancel(const void *message)
     if (message!=zebra_evf_message) return 0;
     z72_u32 output=zebra_command_output(zebra_evf_message[4]);
     if (zebra_photo_output()==output && !zebra_photo_context(WORD(0xb25519b8u)) &&
-        matches(output,live_settings())) return 0;
+        matches(output,live_settings()) && (output!=1 || !z72_lcd_first_frame_pending())) return 0;
     __atomic_store_n(&zebra_evf_pending,0,__ATOMIC_RELEASE);
     return 1;
 }
@@ -99,6 +100,7 @@ static void zebra_evf_request(void)
         zebra_photo_context(mode)) {
         zebra_evf_key=0; return;
     }
+    if (output==1 && z72_lcd_first_frame_pending()) return;
     z72_u32 key=(output<<8)+(pattern<<4)+threshold;
     if (key!=zebra_evf_key) { zebra_evf_key=key; ++zebra_evf_generation; }
     z72_u32 state=WORD(0xb1808580u);
@@ -139,7 +141,8 @@ static int frame_enabled(z72_u32 output,z72_u32 state)
 {
     z72_u32 value=live_settings();
     return (value&3u) && matches(output,value) && ram(state,0x8cu) &&
-        WORD(state+0x28)==1 && BYTE(state+0x88)==(output==4 ? 2u : 0u);
+        WORD(state+0x28)==1 && BYTE(state+0x88)==(output==4 ? 2u : 0u) &&
+        (output!=1 || !z72_lcd_first_frame_pending());
 }
 
 static int stream_ready(z72_u32 state)
@@ -265,6 +268,7 @@ void zebra_packet_complete(z72_u32 command,z72_u32 result)
     if (!output || output!=zebra_photo_output()) return;
     z72_u32 local=command-(output==4 ? 0x2000u : 0u);
     if (local!=0x42060007u && local!=0x42060004u && local!=0x42060005u) return;
+    if (output==1 && z72_lcd_first_frame_pending()) return;
     z72_u32 mode=WORD(0xb25519b8u);
     if (zebra_photo_context(mode)) return;
     z72_u32 state=WORD(0xb1808580u);
@@ -344,7 +348,7 @@ static int zebra_packet_apply(volatile z72_u32 *data,z72_u32 mode,z72_u32 comman
     z72_u32 output=zebra_command_output(command);
     if (!output || output!=zebra_photo_output()) return 0;
     z72_u32 context=zebra_photo_context(mode);
-    if (context) return 0;
+    if (context || (output==1 && z72_lcd_first_frame_pending())) return 0;
 
     __atomic_store_n(&objects[output==4],0,__ATOMIC_RELEASE);
     if (pattern>2 || threshold>7) return 0;

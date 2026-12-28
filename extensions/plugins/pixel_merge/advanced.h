@@ -17,12 +17,8 @@
  *              0x105beb5b, delete 0x105beb81).
  *   ps_hal     merge_tick (ms) for ticks, stop_requested for cancel, the worker's progress
  *              callback, merge_sleep(1) to yield.
- *   arena      0x1034fe31(bytes, pool): pool 0, else pool 1, as movie_slow_shutter_frames.h
- *              and movie_raw/record.c allocate their large buffers. The module's own image
- *              and BSS (about 6.6 MB of the full build) live in the 16 MiB pool 0, which
- *              leaves less than the smallest adaptive arena there (EMULATION_Z7II.md, boot
- *              test). The band height is chosen from a ladder so that ps_job_memory fits
- *              what the pool reports, leaving headroom.
+ *   arena      Main private RAM. The peer allocates its own arena. Try smaller
+ *              bands and then fewer motion pairs when either side is short.
  *
  * No float, no runtime '/' or '%': ratios use merge_ratio (shift-subtract, output.c).
  */
@@ -34,7 +30,6 @@ enum {
     ADV_CHECKPOINTS=MERGE_CHECKPOINTS,
     ADV_READ_ROWS=MERGE_ROWS+MERGE_HALO,     /* packed rows per read: fits MERGE_INPUT_BYTES */
     ADV_SLEEP_ROWS=128,                      /* decoded rows between merge_sleep(1)          */
-    ADV_POOL_RESERVE=0x200000u,              /* headroom left in pool 0, as movie_slow_shutter */
     ADV_WHITE=PS_Z7II_WHITE                  /* measured clip level, core/ps_core.h          */
 };
 _Static_assert(ADV_READ_ROWS*MERGE_ROW_BYTES<=MERGE_INPUT_BYTES,"Packed rows fit the input buffer");
@@ -298,29 +293,6 @@ static void adv_progress(void *ctx,unsigned permille)
     adv->progress(percent);
 }
 
-/* Pool room, using the same query as movie_slow_shutter_frames.h and movie_raw/record.c:
- * WORD(0xb1f7cbac + 20 * pool) is the pool id, 0x10104788(id,info) returns 0 on success with
- * info[1] nonzero when unusable, info[2] free bytes and info[3] the largest block. `block`
- * must fit the largest block and `total` (block plus other buffers) the free bytes, with
- * ADV_POOL_RESERVE left over. When the query is unavailable, pool 0 returns 1 (the
- * allocation decides, as before) and pool 1 returns 0 (not tried). */
-enum { ADV_POOLS=2 };
-static int adv_pool_fits(unsigned pool,z72_u32 block,z72_u32 total)
-{
-    const z72_u32 id=WORD(0xb1f7cbacu+20u*pool);
-    z72_u32 info[4];
-    if ((int)id<=0 || CALL(0x10104788u,int,z72_u32,z72_u32 *)(id,info)) return !pool;
-    return !info[1] && info[3]>=block && info[2]>=total && info[2]-total>=ADV_POOL_RESERVE;
-}
-
-/* nx_alloc for a given pool: 64-byte aligned, the owner is freed with 0x1034fe7f. */
-static unsigned char *adv_alloc(z72_u32 bytes,unsigned pool,void **owner)
-{
-    *owner=CALL(0x1034fe31u,void *,z72_u32,z72_u32)(bytes+63u,pool);
-    if (!*owner) return 0;
-    return (unsigned char *)(((__UINTPTR_TYPE__)*owner+63u)&~(__UINTPTR_TYPE__)63u);
-}
-
 /* Frame geometry only: all that ps_job_memory reads (the reference frame's raw size and
  * active area), so the arena size is known before any NEF is opened. */
 static void adv_geometry_info(unsigned count)
@@ -338,12 +310,9 @@ static void adv_geometry_info(unsigned count)
     }
 }
 
-/* Memory pre-flight, run before any card access (merge_write_image): the smallest arena
- * merge_write_advanced can try (every ladder band, without motion pairs) and the glue
- * buffers for an all-lossless series (input buffer and decoder checkpoints; the DNG header,
- * a few KiB, is left to the later checks) must fit, both in pool 0 or the glue in pool 0
- * and the arena in pool 1, each pool with ADV_POOL_RESERVE to spare. Returns nonzero when
- * the merge cannot run; merge_write_advanced still checks every allocation. */
+/* Try the smallest arena alongside the input and lossless checkpoints.
+ * This does not touch card data or commit memory across merge_prepare.
+ * The exact header size and lossless count are known only after that read. */
 static int adv_preflight(unsigned count,unsigned format)
 {
     const unsigned scale=count>=16 ? 2u : 1u;
@@ -358,8 +327,12 @@ static int adv_preflight(unsigned count,unsigned format)
     }
     if (!least || least>0x7fffffffu) return 1;
     const z72_u32 glue=MERGE_INPUT_BYTES+count*ADV_CHECKPOINTS*(z72_u32)sizeof(struct merge_lossless);
-    const z72_u32 block=(z72_u32)least+63u;
-    return !(adv_pool_fits(0,block,block+glue) || (adv_pool_fits(0,glue,glue) && adv_pool_fits(1,block,block)));
+    struct z72_buffer input={0},arena={0};
+    int fits=z72_buffer_acquire(&input,glue,Z72_LOCAL_ONLY) &&
+             z72_buffer_acquire(&arena,(z72_u32)least,Z72_LOCAL_ONLY);
+    z72_buffer_release(&arena);
+    z72_buffer_release(&input);
+    return !fits;
 }
 
 static const char *adv_value_text(const struct merge_metadata_value *value)
@@ -557,9 +530,9 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
     const z72_u32 checkpoint_bytes=lossless ? count*ADV_CHECKPOINTS*sizeof(struct merge_lossless) : 0;
     const z72_u32 input_offset=0,checkpoint_offset=MERGE_INPUT_BYTES;
     const z72_u32 header_offset=(checkpoint_offset+checkpoint_bytes+63u)&~63u;
-    void *glue_owner;
-    unsigned char *glue=nx_alloc(header_offset+header_bytes,&glue_owner);
-    if (!glue) return MERGE_MEMORY_ERROR;
+    struct z72_buffer input={0},work={0},scratch={0};
+    if (!z72_buffer_acquire(&input,header_offset+header_bytes,Z72_LOCAL_ONLY)) return MERGE_MEMORY_ERROR;
+    unsigned char *glue=input.data;
     adv.input=glue+input_offset;
     adv.checkpoints=lossless ? (struct merge_lossless *)(glue+checkpoint_offset) : 0;
     for (unsigned i=0;i<count;++i) {
@@ -569,7 +542,6 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
     }
     merge_huffman(&merge_codes);
 
-    void *arena_owner=0,*peer_owner=0;
     unsigned char *arena_base=0;
     size_t arena_bytes=0;
     ps_arena arena;
@@ -594,10 +566,9 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
 #ifdef Z72_PIXEL_MERGE_PEER
     uint32_t packed_frames=0;
     if (!status && allow_stream && merge_stream_available()) {
-        if (adv_pool_fits(1,ADV_PEER_SCRATCH+63u,ADV_PEER_SCRATCH+63u))
-            adv.peer_scratch=(void *)adv_alloc(ADV_PEER_SCRATCH,1,&peer_owner);
-        if (!adv.peer_scratch) adv.peer_scratch=nx_alloc(ADV_PEER_SCRATCH,&peer_owner);
-        dual=adv.peer_scratch!=0;
+        /* merge_stream_service copies to the peer. Only the master sees scratch. */
+        dual=z72_buffer_acquire(&scratch,ADV_PEER_SCRATCH,Z72_LOCAL_ONLY);
+        adv.peer_scratch=(void *)scratch.data;
         for (unsigned i=0;i<count;++i) {
             if (merge_sources[i].packed) packed_frames|=1u<<i;
             adv.initial[i]=merge_sources[i].compressed;
@@ -609,6 +580,7 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
     /* Find a band size and motion plan that fit both arenas. If the peer
      * cannot reserve one, retry the existing master arena ladder. */
     for (int stream=(int)dual;stream>=0 && !arena_base && !status;--stream) {
+        if (!stream) z72_buffer_release(&scratch);
         for (unsigned pass=0;pass<2 && !arena_base && !status;++pass) {
             adv_params.motion_pairs=(unsigned char)!pass;
             for (unsigned i=0;i<sizeof(adv_band_ladder)/sizeof(*adv_band_ladder) && !arena_base && !status;++i) {
@@ -616,10 +588,7 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
                 adv_params.band_rows=adv_band_ladder[i];
                 size_t need=ps_job_memory(&adv_params,count,adv_info);
                 if (!need || need>0x7fffffffu) continue;
-                for (unsigned pool=0;pool<ADV_POOLS && !arena_base;++pool) {
-                    if (!adv_pool_fits(pool,(z72_u32)need+63u,(z72_u32)need+63u)) continue;
-                    arena_base=adv_alloc((z72_u32)need,pool,&arena_owner);
-                }
+                arena_base=merge_alloc(&work,(z72_u32)need,&merge_workspace_pool);
                 if (!arena_base) continue;
 #ifdef Z72_PIXEL_MERGE_PEER
                 if (stream) {
@@ -628,7 +597,7 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
                         adv_job.band_step=2;
                     else {
                         adv_job.align_mask=0;
-                        CALL(0x1034fe7fu,void,void *)(arena_owner);
+                        z72_buffer_release(&work);
                         arena_base=0;
                         continue;
                     }
@@ -639,8 +608,8 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
         }
     }
     if (!arena_base) {
-        if (peer_owner) CALL(0x1034fe7fu,void,void *)(peer_owner);
-        CALL(0x1034fe7fu,void,void *)(glue_owner);
+        z72_buffer_release(&scratch);
+        z72_buffer_release(&input);
         return status ? status : MERGE_MEMORY_ERROR;
     }
     ps_arena_init(&arena,arena_base,arena_bytes);
@@ -718,9 +687,9 @@ static unsigned merge_write_advanced_mode(unsigned count,unsigned format,const s
     }
 #endif
     merge_close_sources(count);
-    if (peer_owner) CALL(0x1034fe7fu,void,void *)(peer_owner);
-    CALL(0x1034fe7fu,void,void *)(arena_owner);
-    CALL(0x1034fe7fu,void,void *)(glue_owner);
+    z72_buffer_release(&scratch);
+    z72_buffer_release(&work);
+    z72_buffer_release(&input);
 
     if (adv.file>=0) {
         if (!status) progress(98);

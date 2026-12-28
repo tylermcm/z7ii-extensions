@@ -91,9 +91,9 @@ v0.45.0 使用 Gen4 V8 两阶段统一模型。推理源码、权重和旧版训
 
 ## 人物 / People
 
-使用 CrowdHuman 训练独立人头模型，使用 WIDER FACE 训练独立人脸和眼点模型，眼点需要 RetinaFace 关键点。脚本内包含裁切、翻转和曝光增强。这里的输出用于独立模型的离线比较。发布版使用另行训练并经低照度校准的联合头脸 FPN。
+v0.46.0 采用 [PR #70](https://github.com/JKWTCN/z7ii-extensions/pull/70) 的双尺度头脸检测器和独立的框、眼点预测分支。请按[两阶段训练与导出说明](../tools/people_twostage/README.md)生成两份配套权重。下面的独立模型命令仅用于历史对照。
 
-Train standalone heads with CrowdHuman and standalone faces and eyes with WIDER FACE. Eye training needs RetinaFace landmarks. The scripts include crop, mirror, and exposure augmentation. These outputs are for standalone offline comparisons. The release uses a separately trained joint head-and-face FPN with low-light calibration.
+For v0.46.0, use the [two-stage training and export guide](../tools/people_twostage/README.md) to generate matching weights for the dual-scale detector and its separate box and eye heads. The standalone commands below reproduce earlier comparison models.
 
 ```powershell
 $data = 'path/to/datasets'

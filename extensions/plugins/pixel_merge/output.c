@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "pixel_merge.h"
+#include "work_buffer.h"
 #include "nef_file.h"
 #include "card_read.h"
 #include "pixel_grid.h"
@@ -688,44 +689,33 @@ static unsigned merge_commit_output(const char *temp,const char *final)
     return 0;
 }
 
-#include "advanced.h"
+/* Preserve the old log values (1 General, 2 Heap, 3 failed). */
+enum { MERGE_POOL_NONE=0, MERGE_POOL_FAILED=3, MERGE_POOL_PRIVATE=4 };
 
-enum { MERGE_POOL_NONE, MERGE_POOL0, MERGE_POOL1, MERGE_POOL_FAILED };
-
-static void *merge_legacy_alloc(unsigned bytes,unsigned preferred,void **owner,unsigned *pool_status)
+static void *merge_alloc(struct z72_buffer *buffer,unsigned bytes,unsigned *pool_status)
 {
-    const unsigned request=bytes+63u;
-    for (unsigned attempt=0;attempt<2;++attempt) {
-        unsigned pool=preferred^attempt;
-        if (pool && !adv_pool_fits(pool,request,request)) continue;
-        void *region=adv_alloc(bytes,pool,owner);
-        if (region) {
-            __atomic_store_n(pool_status,pool ? MERGE_POOL1 : MERGE_POOL0,__ATOMIC_RELAXED);
-            return region;
-        }
-    }
-    __atomic_store_n(pool_status,MERGE_POOL_FAILED,__ATOMIC_RELAXED);
-    return 0;
+    int ok=z72_buffer_acquire(buffer,bytes,Z72_LOCAL_ONLY);
+    __atomic_store_n(pool_status,ok ? MERGE_POOL_PRIVATE : MERGE_POOL_FAILED,__ATOMIC_RELAXED);
+    return ok ? buffer->data : 0;
 }
+
+#include "advanced.h"
 
 enum { MERGE_PEER_RETRY=MERGE_SERIES_ERROR+1 };
 
 /* Read several consecutive bands per NEF without keeping more files open: a 16-shot set
  * would otherwise open every file again for each band. Refills are staggered over the
- * frames, so that no single band waits for all of them. Uses only spare space in pool 1,
- * subject to the same reserve as the advanced formats. Packed sets only. */
+ * frames, so that no single band waits for all of them. Use only private space
+ * left after the required allocations. Packed sets only. */
 enum { MERGE_CACHE_BANDS=8, MERGE_CACHE_BYTES=MERGE_ROWS*MERGE_ROW_BYTES };
 static struct {
-    unsigned char *data;
-    void *owner;
+    struct z72_buffer storage;
     unsigned slots,slot,bands,y,next[PIXEL_MAX_SHOTS];
 } merge_cache;
 
 static void merge_cache_open(unsigned count,int overlap)
 {
     _Static_assert(MERGE_CACHE_BYTES%64==0,"Cache-aligned read targets");
-    merge_cache.data=0;
-    merge_cache.owner=0;
     for (unsigned i=0;i<count;++i) if (!merge_sources[i].packed) return;
     for (unsigned bands=MERGE_CACHE_BANDS;bands>1;bands>>=1) {
         /* Reserve the current slot while the other core consumes it. If
@@ -733,9 +723,7 @@ static void merge_cache_open(unsigned count,int overlap)
          * A two-slot cache keeps the original synchronous reader. */
         for (unsigned slots=bands+overlap;slots>=bands;--slots) {
             unsigned bytes=count*slots*MERGE_CACHE_BYTES;
-            if (!adv_pool_fits(1,bytes+63u,bytes+63u)) continue;
-            merge_cache.data=adv_alloc(bytes,1,&merge_cache.owner);
-            if (!merge_cache.data) continue;
+            if (!z72_buffer_acquire(&merge_cache.storage,bytes,Z72_LOCAL_ONLY)) continue;
             merge_cache.slots=slots;
             merge_cache.bands=slots-(overlap && slots>2);
             merge_times.cache_rows=merge_cache.bands*MERGE_ROWS;
@@ -746,9 +734,7 @@ static void merge_cache_open(unsigned count,int overlap)
 
 static void merge_cache_close(void)
 {
-    if (merge_cache.owner) CALL(0x1034fe7fu,void,void *)(merge_cache.owner);
-    merge_cache.data=0;
-    merge_cache.owner=0;
+    z72_buffer_release(&merge_cache.storage);
 }
 
 static unsigned merge_cache_fill(unsigned y,unsigned count,int (*stop_requested)(void))
@@ -764,7 +750,7 @@ static unsigned merge_cache_fill(unsigned y,unsigned count,int (*stop_requested)
         if (!y && ++phase==merge_cache.bands) phase=0;
         if (rows>MERGE_HEIGHT-y) rows=MERGE_HEIGHT-y;
         struct merge_source *source=&merge_sources[f];
-        unsigned char *base=merge_cache.data+f*merge_cache.slots*MERGE_CACHE_BYTES;
+        unsigned char *base=merge_cache.storage.data+f*merge_cache.slots*MERGE_CACHE_BYTES;
         if (!merge_read_packed(source,base,merge_first_row(&source->alignment)+y,rows,
                                merge_cache.slot,merge_cache.slots)) return MERGE_FILE_ERROR;
         merge_cache.next[f]=y+rows;
@@ -774,8 +760,8 @@ static unsigned merge_cache_fill(unsigned y,unsigned count,int (*stop_requested)
 
 static const unsigned char *merge_cache_rows(unsigned frame,unsigned y)
 {
-    if (!merge_cache.data || y!=merge_cache.y) return 0;
-    return merge_cache.data+(frame*merge_cache.slots+merge_cache.slot)*MERGE_CACHE_BYTES;
+    if (!merge_cache.storage.data || y!=merge_cache.y) return 0;
+    return merge_cache.storage.data+(frame*merge_cache.slots+merge_cache.slot)*MERGE_CACHE_BYTES;
 }
 
 /* Both cycles of an 8/32-shot set stay on the same core. The faster
@@ -929,15 +915,16 @@ static unsigned merge_accumulate_with_peer(unsigned short *band,unsigned short *
 #ifdef Z72_PIXEL_MERGE_PEER
 /* Reading a strip back from the slave takes several times longer than the slave needs to send
  * it, because each load waits for the link. Give the slave two buffers of this processor's
- * pool. Returns 0 if the peer stopped answering. */
+ * native RAM. Only this range passes merge_window_address and is visible to
+ * the slave. Returns 0 if the peer stopped answering. */
 static int merge_inbox_lost;
 
 static int merge_inbox_open(struct merge_post_peer *post,unsigned format,unsigned bytes)
 {
     const unsigned total=2u*(bytes+MERGE_POST_TAIL_BYTES);
-    if (format==MERGE_JPEG || merge_inbox_lost || !adv_pool_fits(1,total+63u,total+63u)) return 1;
-    unsigned char *inbox=adv_alloc(total,1,&post->inbox_owner);
-    return !inbox || merge_post_link(post,inbox,bytes);
+    if (format==MERGE_JPEG || merge_inbox_lost ||
+        !z72_buffer_acquire(&post->inbox_storage,total,Z72_NATIVE_ONLY)) return 1;
+    return merge_post_link(post,post->inbox_storage.data,bytes);
 }
 
 static void merge_inbox_close(struct merge_post_peer *post)
@@ -945,8 +932,7 @@ static void merge_inbox_close(struct merge_post_peer *post)
     /* If the slave does not confirm that it has stopped, the buffers stay reserved until the
      * camera is switched off: freeing them could let it overwrite somebody else's memory. */
     if (!merge_post_close(post)) merge_inbox_lost=1;
-    else if (post->inbox_owner) CALL(0x1034fe7fu,void,void *)(post->inbox_owner);
-    post->inbox_owner=0;
+    else z72_buffer_release(&post->inbox_storage);
 }
 #endif
 
@@ -975,8 +961,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
         format<MERGE_TIFF || format>=MERGE_FORMAT_END) return MERGE_LAYOUT_ERROR;
     if (stop_requested()) return MERGE_CANCELLED;
     const int advanced=format==MERGE_DNG_FAST || format==MERGE_DNG_ADAPTIVE;
-    /* Before any card access: refuse at once when pool 0 cannot hold even the smallest
-     * advanced arena (advanced.h adv_preflight). */
+    /* Check the smallest advanced arena before any card access. */
     if (advanced && adv_preflight(count,format)) return MERGE_MEMORY_ERROR;
 
     struct merge_color color;
@@ -1012,11 +997,11 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     if (keep)
         for (unsigned i=0;i<count;++i)
             if (!merge_sources[i].packed) readahead+=MERGE_READ_CHUNK;
-    void *owner;
-    unsigned short *band=merge_legacy_alloc(workspace+readahead,0,&owner,&merge_workspace_pool);
+    struct z72_buffer work={0};
+    unsigned short *band=merge_alloc(&work,workspace+readahead,&merge_workspace_pool);
     if (!band && readahead) {
         keep=0;
-        band=merge_legacy_alloc(workspace,0,&owner,&merge_workspace_pool);
+        band=merge_alloc(&work,workspace,&merge_workspace_pool);
     }
     if (!band) return MERGE_MEMORY_ERROR;
     unsigned short *raw=(unsigned short *)((unsigned char *)band+band_bytes);
@@ -1027,16 +1012,15 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     enum { NEFX_PREVIEW_ALLOCATION=(NEFX_PREVIEW_BYTES+63u)&~63u };
     struct merge_nefx nefx={0};
     struct merge_jpeg *jpeg=0;
-    void *format_owner=0;
-    /* Reserve output buffers before the optional CA buffer. Prefer the
-     * second pool for these buffers to leave the main pool available for CA. */
+    struct z72_buffer output={0};
+    /* Reserve output buffers before the optional CA buffer. */
     unsigned format_bytes=0;
     if (format==MERGE_NEFX) format_bytes=NEFX_PREVIEW_ALLOCATION;
     if (format==MERGE_JPEG) format_bytes=sizeof(*jpeg)+MERGE_JPEG_ROWS*MERGE_WIDTH*scale*3;
     if (format_bytes) {
-        void *buffer=merge_legacy_alloc(format_bytes,1,&format_owner,&merge_format_pool);
+        void *buffer=merge_alloc(&output,format_bytes,&merge_format_pool);
         if (!buffer) {
-            CALL(0x1034fe7fu,void,void *)(owner);
+            z72_buffer_release(&work);
             return MERGE_MEMORY_ERROR;
         }
         if (format==MERGE_NEFX) nefx.preview=buffer;
@@ -1044,10 +1028,10 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     }
 
     struct merge_ca ca={0};
-    void *ca_owner=0;
+    struct z72_buffer correction={0};
     struct merge_offset position={0,0};
     if (merge_sources[0].position_valid) position=merge_sources[0].position;
-    *ca_status=merge_ca_init(&ca,&profile,position,scale,&ca_owner);
+    *ca_status=merge_ca_init(&ca,&profile,position,scale,&correction);
     struct merge_post_peer post={0};
 #ifdef Z72_PIXEL_MERGE_PEER
     if (allow_post && !stop_requested()) {
@@ -1116,15 +1100,13 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
                 merge_post_submit(&post,MERGE_POST_INIT,0);
                 if (!merge_post_wait(&post)) status=MERGE_POST_RETRY;
                 else {
-                    if (ca_owner) {
+                    if (correction.data) {
                         drain=ca.margin;
-                        CALL(0x1034fe7fu,void,void *)(ca_owner);
-                        ca_owner=0;
+                        z72_buffer_release(&correction);
                         ca.rows=0;
                     }
                     if (jpeg) {
-                        CALL(0x1034fe7fu,void,void *)(format_owner);
-                        format_owner=0;
+                        z72_buffer_release(&output);
                         jpeg=0;
                     }
                 }
@@ -1135,10 +1117,10 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
             /* The cached path also works during a local retry. Keep the
              * legacy split for lossless images and small pools. */
             if (!status) merge_cache_open(count,assist!=0);
-            if (!status && merge_cache.data && assist)
+            if (!status && merge_cache.storage.data && assist)
                 __atomic_store_n(&assist->state,PS_IDLE,__ATOMIC_RELEASE);
 #ifdef Z72_PIXEL_MERGE_PEER
-            if (!status && !post.buffer && !merge_cache.data && !stop_requested())
+            if (!status && !post.buffer && !merge_cache.storage.data && !stop_requested())
                 merge_legacy_peer_open(&peer,stop_requested);
             unsigned lossless=0;
             for (unsigned f=0;f<count;++f) lossless+=!merge_sources[f].packed;
@@ -1150,7 +1132,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
                     status=MERGE_CANCELLED;
                     break;
                 }
-                if (merge_cache.data && y<MERGE_HEIGHT) {
+                if (merge_cache.storage.data && y<MERGE_HEIGHT) {
                     status=merge_cache_fill(y,count,stop_requested);
                     if (status) break;
                 }
@@ -1171,7 +1153,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
 #endif
                 unsigned rows=0;
                 if (y<MERGE_HEIGHT) {
-                    if (merge_cache.data)
+                    if (merge_cache.storage.data)
                         status=merge_cached_band(band,y,count,scale,assist,stop_requested);
                     else
 #ifdef Z72_PIXEL_MERGE_PEER
@@ -1262,9 +1244,9 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
 #ifdef Z72_PIXEL_MERGE_PEER
     merge_inbox_close(&post);
 #endif
-    if (format_owner) CALL(0x1034fe7fu,void,void *)(format_owner);
-    if (ca_owner) CALL(0x1034fe7fu,void,void *)(ca_owner);
-    CALL(0x1034fe7fu,void,void *)(owner);
+    z72_buffer_release(&output);
+    z72_buffer_release(&correction);
+    z72_buffer_release(&work);
     return status;
 }
 

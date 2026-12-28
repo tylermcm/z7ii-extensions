@@ -27,11 +27,13 @@
 
 在同一次选择中，刚选的主体可随 S、L 和自动区域一起切换。[C1 和 C2](custom-wide-area-af.md) 各自保存主体和尺寸。在这里为 C1 或 C2 更换主体并确认，预设尺寸保持不变。宽区域 S 的识别设置单独存放在加载卡[配置目录](quick-start.md#配置目录)的 `WIDES.CFG`，C1/C2 继续使用 `WIDEAF.CFG`。
 
-微点、单点和动态区域的主体行固定为 **OFF**，对象跟踪显示 **--**。此时左右键仍可切换区域。
+微点、单点和动态区域的主体行固定为 **OFF**，对象跟踪显示 **--**。此时下排隐藏左右箭头，左右键仍可切换区域。v0.46.0 修复了切回支持主体识别的区域后，箭头旁可能残留白点的问题。
 
 | 单点 AF · OFF | 对象跟踪 · `--` |
 | --- | --- |
 | ![单点 AF 下主体识别固定为 OFF](images/photo-af-area/single-point-off.png) | ![对象跟踪的主体行显示两条短横线](images/photo-af-area/subject-tracking.png) |
+
+自动区域 AF 下，可将副选择器中央设为「选择中央对焦点」，用摇杆调出白色跟踪框或让白框回中。按减号键退出。 [照片 f2 设置](f2-custom-controls.md#对焦模式切换与白框回中)
 
 ### 动态区域 S 和 M 怎么选
 
@@ -73,11 +75,13 @@ For a smaller vehicle detection area, select **Wide-area AF (S)**, press Down, c
 
 The subject you choose carries across S, L and Auto-area while browsing. [C1 and C2](custom-wide-area-af.md#english) each retain their own subject and dimensions. Confirming a new subject for either preset preserves its dimensions. Wide-area S uses `WIDES.CFG` in the module card’s [settings folder](quick-start.md#settings-folder). C1 and C2 continue to use `WIDEAF.CFG`.
 
-Pinpoint, Single-point and Dynamic-area lock the subject row to **OFF**. Subject tracking shows **--**. Left and Right still change the area in these modes.
+Pinpoint, Single-point and Dynamic-area lock the subject row to **OFF**. Subject tracking shows **--**. The subject row hides its arrows in these modes, and Left and Right still change the area. v0.46.0 fixes white dots that could remain beside the arrows when switching back to an area that supports subject detection.
 
 | Single-point AF · OFF | Subject tracking · Dashes |
 | --- | --- |
 | ![Single-point AF with subject detection locked to OFF](images/photo-af-area/single-point-areas.png) | ![Two dashes in the subject row for subject tracking](images/photo-af-area/subject-tracking.png) |
+
+In Auto-area AF, assign **Select center focus point** to the sub-selector center to show or recenter the white tracking frame. Press **W (Q)** to exit. [Photo f2 setup](f2-custom-controls.md#af-saf-c-toggle-and-tracking-frame)
 
 ### Dynamic-area S and M
 

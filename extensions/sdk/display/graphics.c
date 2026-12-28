@@ -7,8 +7,8 @@ typedef z72_u32 u32;
 enum { GRAPHICS_TASK=0xb1d413a8u, GRAPHICS_NATIVE=0x1054ba99u,
        FONT_CONTEXT=0xb1808c1cu, FONT_TABLE=0x120687d4u, TEXT_COMPLETE=0x106b5be3u };
 
-static int has_draw;
-static u32 content_count;
+static u32 draw_count,content_count;
+static u32 (*draw[Z72_FEATURE_COUNT])(volatile u32 *);
 static u32 (*content[Z72_FEATURE_COUNT])(volatile u32 *);
 static u32 (*lcd_layout)(volatile u32 *);
 static int (*lcd_backdrop_clear)(const short rect[4]);
@@ -67,10 +67,9 @@ int z72_graphics_draw_content_after(u32 (*handler)(volatile u32 *),volatile u32 
 
 static void dispatch(volatile u32 *message)
 {
-    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature *feature=z72_feature_registry[i];
-        if (feature->handle_draw && feature->handle_draw(message)) return;
-    }
+    /* Preserve registry order and first-consumer semantics on every packet. */
+    for (u32 i=0;i<draw_count;++i)
+        if (draw[i](message)) return;
     if (!lcd_layout || !lcd_layout(message)) z72_graphics_draw_content(message);
 }
 
@@ -78,20 +77,20 @@ int z72_graphics_prepare(void)
 {
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_feature *feature=z72_feature_registry[i];
-        has_draw |= feature->handle_draw!=0;
+        if (feature->handle_draw) draw[draw_count++]=feature->handle_draw;
         if (feature->draw_content) content[content_count++]=feature->draw_content;
         if (feature->layout_draw) {
             if (lcd_layout) return 0;
             lcd_layout=feature->layout_draw;
         }
     }
-    return (!has_draw && !content_count && !lcd_layout) ||
+    return (!draw_count && !content_count && !lcd_layout) ||
         (WORD(GRAPHICS_TASK+4)==0x103d3d79u && WORD(GRAPHICS_TASK+0x24)==GRAPHICS_NATIVE);
 }
 
 void z72_graphics_publish(void)
 {
-    if (has_draw || content_count || lcd_layout)
+    if (draw_count || content_count || lcd_layout)
         __atomic_store_n(&WORD(GRAPHICS_TASK+0x24),(u32)dispatch,__ATOMIC_RELEASE);
 }
 

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "ca_rows.h"
+#include "work_buffer.h"
 
 struct merge_ca_profile { int coefficients[2][3]; unsigned present; };
 
@@ -52,7 +53,7 @@ static int merge_ca_factor(const int coeff[3],unsigned radius2)
 }
 
 static unsigned merge_ca_init(struct merge_ca *state,const struct merge_ca_profile *profile,
-                              struct merge_offset position,unsigned scale,void **owner)
+                              struct merge_offset position,unsigned scale,struct z72_buffer *storage)
 {
     state->rows=0;
     if (!profile->present) return MERGE_CA_NO_PROFILE;
@@ -82,8 +83,9 @@ static unsigned merge_ca_init(struct merge_ca *state,const struct merge_ca_profi
     state->head=state->input_rows=state->output_rows=0;
 
     unsigned lookup_bytes=MERGE_CA_RADIUS_SIZE*sizeof(*state->factors)+state->width*sizeof(*state->radius_x);
-    state->factors=nx_alloc(lookup_bytes+state->capacity*state->stride*sizeof(*state->rows),owner);
-    if (!state->factors) return MERGE_CA_NO_MEMORY;
+    unsigned bytes=lookup_bytes+state->capacity*state->stride*sizeof(*state->rows);
+    if (!z72_buffer_acquire(storage,bytes,Z72_LOCAL_ONLY)) return MERGE_CA_NO_MEMORY;
+    state->factors=(void *)storage->data;
     state->radius_x=(unsigned short *)(state->factors+MERGE_CA_RADIUS_SIZE);
     state->rows=state->radius_x+state->width;
     for (unsigned i=0;i<MERGE_CA_RADIUS_SIZE;++i) {

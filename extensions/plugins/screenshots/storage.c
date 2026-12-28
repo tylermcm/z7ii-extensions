@@ -93,9 +93,8 @@ int screenshots_save(unsigned char *data,u32 width,u32 height,int gui_only)
     u32 stage=SAVE_NONE,status=0;
     while (offset<bytes && screenshots_can_write(gui_only)) {
         u32 count=bytes-offset,actual=0;
-        if (count>65536) count=65536;
-        struct { u32 kind; const void *data; u32 capacity; } request={1,data+offset,count};
-        publish(data+offset,count);
+        if (count>SHOT_WRITE_BYTES) count=SHOT_WRITE_BYTES;
+        struct { u32 kind; const void *data; u32 capacity; } request={1,screenshots_stage(data+offset,count),count};
         status=Z72_CARD_CALL(0x105bea79u,u32,int,void *,u32,u32 *)(handle,&request,count,&actual);
         if (status || actual!=count) {
             stage=status ? SAVE_WRITE : SAVE_SHORT_WRITE;

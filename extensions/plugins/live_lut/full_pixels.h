@@ -2,6 +2,9 @@
 #ifndef Z72_FULL_PIXELS_H
 #define Z72_FULL_PIXELS_H
 #include "lut_peer.h"
+#ifndef Z72_SUBJECT_AF_SLAVE
+#include "work_buffer.h"
+#endif
 /* Y3D3 has eight 10-byte blocks per chroma pair. The three low
  * halfwords share one extension byte (2, 3 and 3 high bits). */
 typedef uint16_t __attribute__((may_alias)) full_pair;
@@ -103,16 +106,12 @@ enum { DIRECT_BYTES=256*256*256*4, PARTIAL_BYTES=64*64*256*4 };
 static uint32_t *expanded;
 static unsigned cache_edge=CACHE_EDGE;
 
-/* Run once per processor after the compressed buffer has been secured.
- * RTOS ref_mpl returns exinf, waiters, free bytes and largest extent.
- * Keep the allocation through power-off, reusing it across LUT changes. */
+/* Keep the column cache for subsequent LUT changes. The separate 64 MiB
+ * direct lookup uses an image-pool lease while active (direct64.h). */
 static void reserve_columns(void)
 {
 #ifdef Z72_SUBJECT_AF_SLAVE
     const unsigned pools=0xc167b6b8u,ref=0x100361ecu,alloc=0x10069db9u;
-#else
-    const unsigned pools=0xb1f7cbacu,ref=0x10104788u,alloc=0x1034fe31u;
-#endif
     uint32_t available[2]={0},largest[2]={0};
     for(unsigned i=0;i<2;++i) {
         const volatile uint32_t *pool=(const void *)(uintptr_t)(pools+20*i);
@@ -120,11 +119,7 @@ static void reserve_columns(void)
         if((int)pool[0]<=0 || ((int (*)(uint32_t,uint32_t *))(uintptr_t)ref)(pool[0],info) ||
            info[3]>info[2] || info[2]>pool[1]) continue;
         largest[i]=info[3];
-        /* Keep the original headroom for other master tasks. */
         unsigned keep=4u<<20;
-#ifndef Z72_SUBJECT_AF_SLAVE
-        if(i==1) keep+=WIDE_LIMIT+127;
-#endif
         if(!info[1] && info[2]>keep) available[i]=info[2]-keep;
     }
     for(unsigned bytes=DIRECT_BYTES;bytes>=PARTIAL_BYTES;bytes>>=4) {
@@ -138,6 +133,13 @@ static void reserve_columns(void)
             return;
         }
     }
+#else
+    static struct z72_buffer columns;
+    if(z72_buffer_acquire(&columns,PARTIAL_BYTES+64*64*8*4,Z72_LOCAL_ONLY)) {
+        expanded=(void *)columns.data;
+        cache_edge=64;
+    }
+#endif
 }
 
 enum { STRIDE=256+8 };

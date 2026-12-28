@@ -16,6 +16,7 @@
 #include "menu.h"
 #include "movie_raw_source.h"
 #include "movie_raw_dma.h"
+#include "movie_frame_buffer.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -81,7 +82,7 @@ enum { MIXED_VERSION=12u,MIXED_DROPPED=3u };
 _Static_assert(__builtin_offsetof(struct packet,reserved[7])==60u,"ZRV11 frame encoding offset");
 _Static_assert(__builtin_offsetof(struct packet,pixels)==64,"ZRV packet header size");
 _Static_assert(sizeof(struct packet)%64u==0,"RAW heap packets must occupy whole cache lines");
-static void *frame_owners[QUEUE_SIZE];
+static struct z72_buffer frame_storage[QUEUE_SIZE];
 static struct packet *frame_slots[QUEUE_SIZE];
 static u32 frame_capacity;
 static _Alignas(64) u32 header[]={
@@ -104,7 +105,7 @@ struct worker_task { u32 control[8], descriptor[7]; int started; };
 static struct worker_task capture_task, card_task;
 static struct worker_task prefetch_task;
 static int start_worker(struct worker_task *task,void (*entry)(void *),u32 core_mask);
-static void *prefetched_owner;
+static struct z72_buffer prefetch_storage;
 static u32 prefetched_address;
 #define STAGED_NEF_LIVE 0
 static u32 state, stop_requested, card_error, produced, consumed, tail_token;
@@ -385,17 +386,13 @@ enum { PREFETCH_AWAIT_REAL_TAIL=0x101u };
 
 static void reserve_prefetch_buffer(void)
 {
-    const u32 id=WORD(0xb1f7cbacu),bytes=clip_pixel_bytes();
-    u32 info[4];
+    const u32 bytes=clip_pixel_bytes();
     const u32 used=64u+bytes,span=(used+WRITE_ALIGNMENT-1u)&~(WRITE_ALIGNMENT-1u);
-    const u32 request=span+WRITE_ALIGNMENT-1u;
-    if ((int)id<=0 || CALL(0x10104788u,int,u32,u32 *)(id,info) || info[1] ||
-        info[3]<request || info[2]<request+0x80000u) return;
-    void *owner=CALL(0x1034fe31u,void *,u32,u32)(request,0u);
-    if (!owner) return;
-    const u32 page=((u32)owner+WRITE_ALIGNMENT-1u)&~(WRITE_ALIGNMENT-1u),addr=page+64u;
-    if (!z72_raw_identity_span(page,span) || !start_worker(&prefetch_task,prefetch_worker,1u)) {
-        CALL(0x1034fe7fu,void,void *)(owner);
+    if (!z72_buffer_acquire_local(&prefetch_storage,span,WRITE_ALIGNMENT,0) &&
+        !z72_movie_frame_native(&prefetch_storage,span,WRITE_ALIGNMENT,0u,0x80000u)) return;
+    const u32 page=(u32)prefetch_storage.data,addr=page+64u;
+    if (!start_worker(&prefetch_task,prefetch_worker,1u)) {
+        z72_buffer_release(&prefetch_storage);
         return;
     }
     invalidate_dma_pixels(addr,bytes);
@@ -403,7 +400,6 @@ static void reserve_prefetch_buffer(void)
      * padding in the final partial cache line before the first transfer. */
     CALL(0x10361035u,void,void *,u32)((void *)(page+used),span-used);
     clean_bytes((void *)(page+used),span-used);
-    prefetched_owner=owner;
     publish(&prefetched_address,addr);
     prefetch_start();
 }
@@ -1182,7 +1178,7 @@ static int nef_restart_clip(void)
     const u32 encoder=BYTE(RECORDER_PHASE);
     if (!RECORD_ONLY() || load(&stop_requested) || BYTE(MOVIE_PHASE)!=1u ||
         (encoder!=1u && encoder!=2u) || load(&mov_sink_state)!=MOV_SINK_ACTIVE ||
-        z72_mode!=&z72_uhd || !nef_owner || frame_capacity!=2u || !raw_format_supported() || !z72_raw_profile_matches()) return 0;
+        z72_mode!=&z72_uhd || !nef_storage.data || frame_capacity!=2u || !raw_format_supported() || !z72_raw_profile_matches()) return 0;
     if (!z72_movie_hook_replace(RAW_IRQ_SLOT,RAW_IRQ_NATIVE,(u32)raw_irq)) return 0;
     begin_clip_session(1);
     return 1;
@@ -1248,22 +1244,15 @@ static void close_clip(const char *label,int pair_next)
     }
     if (pair_next && nef_restart_clip()) return;
     /* OPENING has no producer. FINISHED has handed all packets to the writer. */
-    if (prefetched_owner) {
-        publish(&prefetched_address,0);
-        CALL(0x1034fe7fu,void,void *)(prefetched_owner);
-        prefetched_owner=0;
-    }
-    if (nef_owner) {
-        CALL(0x1034fe7fu,void,void *)(nef_owner);
-        nef_owner=0;
-        nef_scratch=0;
-    }
+    publish(&prefetched_address,0);
+    z72_buffer_release(&prefetch_storage);
+    z72_buffer_release(&nef_storage);
+    nef_scratch=0;
+    const u32 buffers=frame_capacity;
     while (frame_capacity) {
         --frame_capacity;
-        if (frame_owners[frame_capacity])
-            CALL(0x1034fe7fu,void,void *)(frame_owners[frame_capacity]);
+        z72_buffer_release(&frame_storage[frame_capacity]);
         frame_slots[frame_capacity]=0;
-        frame_owners[frame_capacity]=0;
     }
     (void)pair_next;
     z72_movie_hook_replace(RAW_IRQ_SLOT,(u32)raw_irq,RAW_IRQ_NATIVE);
@@ -1283,18 +1272,15 @@ static void close_clip(const char *label,int pair_next)
         RAW_TRACE(file_operation,log.segment_files.operation);
         RAW_TRACE(file_result,log.segment_files.result);
         RAW_TRACE(frame_buffer_request,log.requested);
-        RAW_TRACE(frame_buffers,log.allocated_slots[0]+log.allocated_slots[1]);
+        RAW_TRACE(frame_buffers,buffers);
         RAW_TRACE(general_largest_block,log.largest_block[0]);
         RAW_TRACE(heap_largest_block,log.largest_block[1]);
         RAW_TRACE(result,label);
         RAW_TRACE(finished_request,load(&raw_trace.rec_requests));
     }
-    if (raw_media_owner) {
-        CALL(0x1034fe7fu,void,void *)(raw_media_owner);
-        raw_media_owner=0;
-        pcm_data=0;
-        media_page=0;
-    }
+    pcm_data=0;
+    media_page=0;
+    z72_buffer_release(&raw_media);
     publish(&state,IDLE);
 }
 
@@ -1374,7 +1360,7 @@ static void writer_step(void)
         }
         z72_mode=BYTE(CAPTURE_TYPE)==z72_uhd.type ? &z72_uhd : &z72_hd;
         z72_clip_fps_num=z72_source_fps_num();
-        if (nef_owner && z72_mode!=&z72_uhd) {
+        if (nef_storage.data && z72_mode!=&z72_uhd) {
             prepare_error="RAW: mode changed between segments";
             finish(NATIVE_STOP);
             return;
@@ -1417,7 +1403,7 @@ static void writer_step(void)
         log.compression.choice=compression;
         const u32 alignment=PCM_STREAM_MODE ? WRITE_ALIGNMENT : 64u;
         if (z72_mode==&z72_uhd
-            && !nef_owner
+            && !nef_storage.data
             && !NEF_SLOT_ENCODE && !nef_allocate()) {
             prepare_error="RAW: no NEF hardware buffer";
             finish(WRITE_FAILED);
@@ -1432,7 +1418,6 @@ static void writer_step(void)
                        z72_mode==&z72_uhd || hd_nef ? nef_slot_payload_limit+64u+2u*WRITE_ALIGNMENT+NEF_SLOT_GUARD : packet_span();
         const u32 request=span+alignment-1u;
         log.requested=request;
-        if (nef_owner && frame_capacity) log.allocated_slots[0]=frame_capacity;
         const u32 pool_count=
             z72_mode==&z72_uhd && !NEF_SLOT_ENCODE ? 1u :
             2u;
@@ -1443,42 +1428,39 @@ static void writer_step(void)
                                compression==RAW_COMPRESSION_MIXED &&
                                !RECORD_ONLY() && (log.route.settings&4u) &&
                                log.route.descriptor_valid==1u && log.route.descriptor_slot==0u;
-        /* Secure two full-size compressed destinations first. If the RAW
-         * reserve cannot be allocated, keep using ordinary output slots. */
-        for (u32 pass=0;pass<pool_count;++pass) {
-            const u32 pool=private_pool ? 1u-pass : pass;
-            if (private_pool && !pool && frame_capacity>=2u) reserve_prefetch_buffer();
-            while (frame_capacity<slot_limit) {
-                u32 info[4];
-                u32 id=WORD(0xb1f7cbacu+pool*20u);
-                if ((int)id<=0 || CALL(0x10104788u,int,u32,u32 *)(id,info)) break;
-                if (!log.allocated_slots[pool]) {
-                    log.free_bytes[pool]=info[2];
-                    log.largest_block[pool]=info[3];
+        /* In mixed 4K mode reserve two destinations before the optional
+         * prefetch. A third destination may still fit in a different pool. */
+        while (frame_capacity<slot_limit) {
+            if (private_pool && frame_capacity==2u) reserve_prefetch_buffer();
+            struct z72_buffer *storage=&frame_storage[frame_capacity];
+            if (!z72_buffer_acquire_local(storage,span,alignment,0)) {
+                const u32 reserve=z72_mode==&z72_uhd ? 0x80000u : 0x200000u;
+                for (u32 pass=0;pass<pool_count;++pass) {
+                    const u32 pool=private_pool ? 1u-pass : pass;
+                    if (!log.allocated_slots[pool]) {
+                        u32 info[4],id=WORD(0xb1f7cbacu+pool*20u);
+                        if ((int)id>0 && !CALL(0x10104788u,int,u32,u32 *)(id,info)) {
+                            log.free_bytes[pool]=info[2];
+                            log.largest_block[pool]=info[3];
+                        }
+                    }
+                    if (z72_movie_frame_native(storage,span,alignment,pool,reserve)) {
+                        ++log.allocated_slots[pool];
+                        break;
+                    }
                 }
-                /* Keep headroom for ordinary services when adding optional slots. */
-                u32 reserve=0x200000u;
-                if (z72_mode==&z72_uhd) reserve=0x80000u;
-                if (info[1] || info[3]<request || (frame_capacity && info[2]<request+reserve)) break;
-                void *owner=CALL(0x1034fe31u,void *,u32,u32)(request,pool);
-                if (!owner) break;
-                u32 address=((u32)owner+alignment-1u)&~(alignment-1u);
-                if (!z72_raw_identity_span(address,span)) {
-                    CALL(0x1034fe7fu,void,void *)(owner);
-                    break;
-                }
-                frame_owners[frame_capacity]=owner;
-                frame_slots[frame_capacity++]=(struct packet *)address;
-                ++log.allocated_slots[pool];
-                invalidate_dma_pixels(address,span);
-                /* Packed DMA rewrites only the raster. Initialize its page padding once,
-                 * before handing the slot to the producer. */
-                if (z72_mode==&z72_hd || packed_uhd) {
-                    const u32 used=(packed_uhd ? WRITE_ALIGNMENT : 0u)+64u+clip_pixel_bytes();
-                    void *pad=(void *)(address+used);
-                    CALL(0x10361035u,void,void *,u32)(pad,span-used);
-                    clean_bytes(pad,span-used);
-                }
+                if (!storage->data) break;
+            }
+            const u32 address=(u32)storage->data;
+            frame_slots[frame_capacity++]=(struct packet *)address;
+            invalidate_dma_pixels(address,span);
+            /* Packed DMA rewrites only the raster. Initialize its page padding once,
+             * before handing the slot to the producer. */
+            if (z72_mode==&z72_hd || packed_uhd) {
+                const u32 used=(packed_uhd ? WRITE_ALIGNMENT : 0u)+64u+clip_pixel_bytes();
+                void *pad=(void *)(address+used);
+                CALL(0x10361035u,void,void *,u32)(pad,span-used);
+                clean_bytes(pad,span-used);
             }
         }
         timing_header[11]=frame_capacity;
