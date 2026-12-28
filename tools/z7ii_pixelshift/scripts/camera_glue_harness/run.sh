@@ -20,7 +20,7 @@
 #      Exit 1 if any of these does not hold.
 #   5. robustness checks (ROBUST_CHECK=1, default), each must give its own status before
 #      anything is written:
-#      - memory pre-flight: HARNESS_POOL_FREE below the smallest arena -> MERGE_MEMORY_ERROR
+#      - memory pre-flight: HARNESS_PRIVATE_BYTES below the smallest arena -> MERGE_MEMORY_ERROR
 #        (0x10e) with no file opened ("opens=0"); with a large pool, and (FRAMES=4) with a
 #        pool that only fits 8-row bands, the merge must give the same pixel hash as step 2;
 #      - mismatched series: the last frame is a copy of NEF with one Exif field changed
@@ -29,7 +29,7 @@
 #      - unreadable frame (missing file) -> MERGE_FILE_ERROR (0x10c), written=0;
 #      - advanced output reports ca=4 (MERGE_CA_NOT_USED, plain "Saved" message).
 # Usage: run.sh NEF WORKDIR   (WORKDIR is created; nothing is written to the card or repo)
-# Env: FRAMES (default 4), HARNESS_POOL_FREE / HARNESS_POOL1_FREE (simulate pool 0 / 1 free bytes),
+# Env: FRAMES (default 4), HARNESS_PRIVATE_BYTES (main private budget, default 35 MiB),
 #      HARNESS_CANCEL_AT (cancel at this percent), HARNESS_HEADER_OUT (save the first written
 #      chunk, the DNG header, to this path), ALIGN_CHECK (0 = skip step 4), ROBUST_CHECK
 #      (0 = skip step 5), HARNESS_CC / HARNESS_CFLAGS (compiler and flags of the harness,
@@ -69,7 +69,7 @@ for alg in fast adaptive; do
   cam_line="$(HARNESS_HEADER_OUT="$W/camera_header.bin" "$W/harness" $alg "$FRAMES" "$NEF" 2>/dev/null | grep -E 'status|io:' | tr '\n' ' ')"
   echo "camera  $alg x$FRAMES: $cam_line"
   # HARNESS_CANCEL_AT and the pool settings ask for a merge that does not finish
-  if [ -z "${HARNESS_CANCEL_AT:-}${HARNESS_POOL_FREE:-}${HARNESS_POOL1_FREE:-}" ]; then
+  if [ -z "${HARNESS_CANCEL_AT:-}${HARNESS_PRIVATE_BYTES:-}" ]; then
     case "$cam_line" in *"status=0 "*) ;; *) echo "camera $alg: FAIL (merge failed)"; bad=1 ;; esac
   fi
   [ -n "${HARNESS_HEADER_OUT:-}" ] && cp "$W/camera_header.bin" "$HARNESS_HEADER_OUT"
@@ -100,27 +100,22 @@ if [ "${ROBUST_CHECK:-1}" = 1 ]; then
   # A pool smaller than any arena: refused before the first card access.
   for alg in fast adaptive; do
     check "robust $alg x$FRAMES, pool 4 MiB" "status=0x10e *opens=0 reads=0 *" \
-      "$(HARNESS_POOL_FREE=0x400000 run $alg "$FRAMES" "$NEF")"
+      "$(HARNESS_PRIVATE_BYTES=0x400000 run $alg "$FRAMES" "$NEF")"
   done
   base=$("$W/harness" adaptive "$FRAMES" "$NEF" 2>/dev/null | sed -n 's/.*pixel_fnv=\([0-9a-f]*\).*/\1/p')
   check "robust adaptive x$FRAMES, pool 1 GiB, hash $base" "status=0 ca=4 used=$FRAMES/$FRAMES *pixel_fnv=$base *" \
-    "$(HARNESS_POOL_FREE=0x40000000 run adaptive "$FRAMES" "$NEF")"
+    "$(HARNESS_PRIVATE_BYTES=0x40000000 run adaptive "$FRAMES" "$NEF")"
   if [ "$FRAMES" = 4 ]; then
-    # 10 MiB: below the smallest adaptive x4 arena (8-row bands) plus glue and the 2 MiB
-    # reserve, refused before any read. 12 MiB: passes the pre-flight and merges with
-    # 8-row bands, same pixels.
-    check "robust adaptive x4, pool 10 MiB" "status=0x10e *opens=0 reads=0 *" \
-      "$(HARNESS_POOL_FREE=0xa00000 run adaptive 4 "$NEF")"
-    check "robust adaptive x4, pool 12 MiB" "status=0 ca=4 used=4/4 *pixel_fnv=$base band_rows=8 *" \
-      "$(HARNESS_POOL_FREE=0xc00000 run adaptive 4 "$NEF")"
-    # Pools as measured in the emulated camera (EMULATION_Z7II.md, "Memory pools"): pool 0
-    # has 15,993,336 free bytes with a 320-byte probe module, so about 9,373,000 once the
-    # full module (6,619,848 bytes of image and BSS) is loaded: below the smallest arena.
-    # Pool 1 (22,233,024 bytes) takes it with 16-row bands, same pixels.
-    check "robust adaptive x4, pool 0 9.37 MB only" "status=0x10e *opens=0 reads=0 *" \
-      "$(HARNESS_POOL_FREE=9373000 run adaptive 4 "$NEF")"
-    check "robust adaptive x4, pool 0 9.37 MB + pool 1 22.2 MB" "status=0 ca=4 used=4/4 *pixel_fnv=$base band_rows=16 *pool1=1 *" \
-      "$(HARNESS_POOL_FREE=9373000 HARNESS_POOL1_FREE=22233024 run adaptive 4 "$NEF")"
+    # Main private RAM needs no native heap reserve. Tighten it to force
+    # smaller bands, then verify that spare native RAM cannot bypass the limit.
+    check "robust adaptive x4, private 8 MiB" "status=0x10e *opens=0 reads=0 *" \
+      "$(HARNESS_PRIVATE_BYTES=0x800000 run adaptive 4 "$NEF")"
+    check "robust adaptive x4, private 10 MiB" "status=0 ca=4 used=4/4 *pixel_fnv=$base band_rows=8 *" \
+      "$(HARNESS_PRIVATE_BYTES=0xa00000 run adaptive 4 "$NEF")"
+    check "robust adaptive x4, private 16 MiB" "status=0 ca=4 used=4/4 *pixel_fnv=$base band_rows=16 *pool1=0 *" \
+      "$(HARNESS_PRIVATE_BYTES=0x1000000 run adaptive 4 "$NEF")"
+    check "robust adaptive x4, no native fallback" "status=0x10e *pool1=0 *opens=0 reads=0 *" \
+      "$(HARNESS_PRIVATE_BYTES=0x800000 HARNESS_POOL_FREE=16777216 HARNESS_POOL1_FREE=22233024 run adaptive 4 "$NEF")"
   fi
   same=(); for _ in $(seq $((FRAMES - 2))); do same+=("$NEF"); done
   for field in iso exposure aperture focal lens; do

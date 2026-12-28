@@ -9,12 +9,9 @@ enum waveform_view { WAVEFORM_HIDDEN, WAVEFORM_PHOTO, WAVEFORM_MOVIE };
 enum { WAVEFORM_COLUMNS=64, WAVEFORM_LEVELS=32 };
 typedef unsigned char waveform_plot[WAVEFORM_LEVELS][WAVEFORM_COLUMNS];
 
-extern const struct z72_feature_setup histogram_menu;
-void histogram_load_settings(void);
-int histogram_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
 z72_u32 histogram_mode(void);
 enum waveform_view histogram_waveform_view(void);
-int waveform_install(void);
+__attribute__((visibility("hidden"))) int waveform_install(void);
 void waveform_observe_frame(z72_u32 route,z72_u32 frame);
 int waveform_painter_install(void);
 int waveform_copy(waveform_plot plot,z72_u32 output,z72_u32 orientation,enum waveform_view view);

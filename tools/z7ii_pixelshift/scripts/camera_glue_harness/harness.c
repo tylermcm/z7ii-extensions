@@ -178,6 +178,10 @@ int main(int argc,char **argv)
     z72_u32 ids[PIXEL_MAX_SHOTS]; for (unsigned i=0;i<frames;++i) ids[i]=i+1;
     unsigned ca=99,used=99; time_t t0=time(0);
     unsigned st=merge_write_image(ids,frames,stop,&ca,&used,format,progress,0);
+    if (harness_private_used) {
+        fprintf(stderr,"private work buffers retained: %zu bytes\n",harness_private_used);
+        return 1;
+    }
     printf("\nstatus=%#x ca=%u used=%u/%u header=%llu written=%llu pixel_fnv=%016llx band_rows=%u arena=%zu seconds=%ld deletes=%u pool1=%u\n",
            st,ca,used,frames,(unsigned long long)header_bytes_seen,(unsigned long long)written,(unsigned long long)fnv,
            adv_params.band_rows,ps_job_memory(&adv_params,frames,adv_info),(long)(time(0)-t0),deletes,pool1_allocs);

@@ -4,11 +4,13 @@
 
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
 
-v0.44.0 使用两阶段定点人物模型。原厂没有给出脸框时，第一阶段找人头和人脸，第二阶段在同一帧精修框并定位眼点。原厂已给出单张脸时，可用第二阶段补眼。提交前会核对当前区域、画面位置和结果时效，保留原厂已有的眼点。
+## v0.46.0 双处理器补眼
 
-使用 `1.70-r5` 时，按[安装说明](quick-start.md#复制模块)在同一卡根目录更新四个 BIN。缺少可用副核时，主 E6 可在后台执行推理。 [PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49)
+原厂尚未检出人脸时，副 E6 的两个核心分担全画面搜索。检测到人头或人脸后，模型在同一帧内细化位置并寻找眼点。移动中的候选会在当前画面复核，超过 180 ms 的结果会被丢弃。
 
-Z 7 II 实机日志记录 353 次人物补检，平均 51 ms、峰值 120 ms，其中副核返回 13 次有效候选。扩展写入 4 帧头框和 12 帧眼框。背身误眼、暗光与画面边缘的表现仍需单独观察。
+原厂只找到一张脸且缺少眼点时，扩展只处理脸部的 48 × 48 灰度图。副 E6 空闲时负责补眼，忙于整帧搜索时由主 E6 同时处理。相机刚找到人脸时，扩展可先用上一帧的候选补眼，前提是脸框位置、尺寸和画面纹理仍匹配。保留原厂已有的眼点，无需手动选择处理器。
+
+使用 `1.70-r5` 宿主时，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN`、`Z72SMAIN.BIN` 一起更新到同一张卡的根目录。请勿混用新旧文件。
 
 ## 按帧唤醒 / Wake on frame arrival
 
@@ -67,7 +69,7 @@ v0.40.0 更新了头脸联合模型的权重，沿用 16 通道 FPN。扩展根�
 
 ## 运行日志 / Camera log
 
-在设定菜单「自定义固件版本」下选择「导出日志」。v0.40.0 的 `[people_af]` 显示 `model=portrait_fpn16_full_dim_refit`。`head_runs` 统计联合检测次数，`peer_hits` 统计副 E6 返回的有效候选，`head_frames` 和 `eye_frames` 分别统计实际补交人物框和眼框的帧数。`single_frames` 统计原厂没有眼点时扩展补交单眼的帧数。`slave_dual_runs` 统计双核共同计算次数，`local_runs` 统计主 E6 回退次数。`detect_avg_ms`、`detect_max_ms` 和 `eye_avg_ms`、`eye_max_ms` 分别记录联合检测和人眼定位的平均与最大耗时。人眼耗时包含按需执行的镜像复核。
+通过「设定菜单 → 导出日志」查看 `[people_af]`。`worker` 和 `eye_worker` 分别表示整帧任务和独立补眼任务是否已启动。`head_runs`、`eye_runs` 记录整帧调用和完成的独立补眼次数，`detect_avg_ms`、`eye_avg_ms` 为相应的平均耗时。补眼耗时包含裁剪和跨核等待。`head_frames`、`eye_frames` 表示扩展实际写入候选的帧数，不能用于计算镜头合焦率。
 
 ## English
 
@@ -75,11 +77,13 @@ In the Photo Shooting Menu, open **Enhanced face detection** below **Custom wide
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
 
-v0.44.0 uses a two-stage fixed-point people model. When Nikon supplies no face box, the first stage looks for heads and faces. The second refines the box and locates eyes in the same frame. With a single Nikon face box, the second stage can supply missing eyes. The module checks the current area, position and result age before submitting a candidate and preserves Nikon's eye points.
+### Dual-processor eye detection in v0.46.0
 
-With host `1.70-r5`, follow the [installation guide](quick-start.md#copy-the-module) to update all four BIN files on the same card. If the companion is unavailable, the main EXPEED 6 can run inference in the background. [PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49)
+When Nikon finds no face, the two cores of the companion EXPEED 6 share the full-frame search. The detector refines a candidate head or face and locates eyes in the same frame. The module checks motion against the current image and discards results older than 180 ms.
 
-A Z 7 II log recorded 353 detection attempts averaging 51 ms and peaking at 120 ms, with 13 valid companion responses. The extension supplied head boxes in 4 frames and eye boxes in 12. Back-facing subjects, dim light and frame edges still need dedicated checks.
+When Nikon finds one face with a missing eye point, the module processes a 48 × 48 grayscale crop. The companion normally handles this step. While it searches a full frame, the main processor can work on the crop in parallel. A recent full-frame result can supply an eye point for a newly detected face only if its position, size and texture still match. Nikon's existing eye points take priority. Processor selection is automatic.
+
+With host `1.70-r5`, copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN` and `Z72SMAIN.BIN` from the same package to the root of one card. Keep all four files together when updating.
 
 ### Earlier models through v0.43.0
 
@@ -99,13 +103,25 @@ The [head detector comparison](#困难场景专项回放--difficult-scenes) uses
 
 On 528 single-eye crops, correct single-eye results increased from 30 to 74 and incorrect ones from 3 to 9. These replay results do not measure lens focus or tracking.
 
-Use **Export log** below **Custom firmware version** in the Setup Menu. In v0.40.0, the `[people_af]` section identifies the model as `portrait_fpn16_full_dim_refit`. It reports dual-core participation, local fallback, timings and submitted candidates. `single_frames` counts frames where the extension supplied a single eye when no stock eye was present. Eye timings include mirror confirmation when used.
+Choose **Setup Menu → Export log** and open `[people_af]`. The `worker` and `eye_worker` fields report which tasks started. The `head_runs` and `eye_runs` counters cover full-frame attempts and completed eye-only requests. The corresponding mean times are `detect_avg_ms` and `eye_avg_ms`. Eye-only timing includes cropping and communication. The `head_frames` and `eye_frames` counters record frames where the extension supplied candidates. Lens focus accuracy needs a separate check.
 
 ## 训练 / Training
 
-使用公开数据训练独立的人头、人脸和眼点候选。 Train standalone head, face, and eye candidates using public datasets. [训练指南 / Training guide](af-model-training.md)
+[两阶段人物模型训练与定点导出 / Two-stage training and fixed-point export](../tools/people_twostage/README.md) · [数据准备 / Dataset preparation](af-model-training.md)
 
 ## 版本更新 / Version history
+
+### v0.46.0
+
+合入 [nie-yuki 的 PR #70](https://github.com/JKWTCN/z7ii-extensions/pull/70)，扩大远近人脸的检测范围，并将框位置和眼点分开预测。新增双 E6 动态补眼和移动校正。一次 Z 7II 实机验收中，208 次独立补眼平均用时 18 ms，其中副 E6 完成 187 次，主 E6 完成 21 次。9 个成功补眼样本从采集到首次写回的中位时间为 33 ms。该次记录没有补写头框。
+
+Integrated [PR #70 by nie-yuki](https://github.com/JKWTCN/z7ii-extensions/pull/70) to cover a wider range of face sizes and predict boxes and eyes separately. Added automatic eye workload sharing and motion correction. In one Z 7II test, 208 completed eye-only requests averaged 18 ms. The companion handled 187 and the main processor handled 21. The nine distinct samples that supplied eye points had a median of 33 ms from capture to first submission. No supplemental head boxes were submitted in that run.
+
+### v0.44.0
+
+[PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49) 引入两阶段定点人物模型。一次实机记录中，353 次补检平均用时 51 ms，峰值 120 ms，扩展在 4 帧写入头框、12 帧写入眼框。
+
+[PR #49](https://github.com/JKWTCN/z7ii-extensions/pull/49) introduced the two-stage fixed-point detector. One camera run recorded 353 searches averaging 51 ms with a peak of 120 ms. The extension supplied head boxes in four frames and eye boxes in twelve.
 
 ### v0.41.0
 

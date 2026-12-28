@@ -13,10 +13,12 @@ else:
 
 EXTENSIONS = Path(__file__).resolve().parent
 SDK = EXTENSIONS / "sdk"
+MAIN_CARD_MEMORY = 47 << 20  # Image and BSS limit in host/host.c.
 SDK_INCLUDE_DIRS = (SDK / "abi", SDK / "core", SDK / "menu", SDK / "movie", SDK / "settings",
                     SDK / "playback", SDK / "display", SDK / "network", SDK / "storage")
 CORE = (
     "core/startup.c",
+    "core/work_buffer.c",
     "core/features.c",
     "core/card_peer.c",
     "core/photo_capture_hooks.c",
@@ -32,6 +34,7 @@ CORE = (
     "display/frame_producers.c",
     "display/focus_feedback.c",
     "display/live_frame.c",
+    "display/live_draw.c",
     "display/graphics.c",
     "display/lcd_orientation.c",
     "menu/playback_menu.c",
@@ -106,11 +109,9 @@ FEATURES = {
     "z72_shoulder_countdown": ("shoulder_countdown/countdown.c",),
     "z72_pixel_shift": ("pixel_shift/capture.c", "pixel_shift/menu.c", "pixel_shift/nef.c", "pixel_shift/settings.c"),
     "z72_pre_capture": ("pre_capture/capture.c", "pre_capture/menu.c"),
-    "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/settings.c"),
-    # The EVF Setup row shares the display editor and live hooks with z72_custom_disp.
-    "z72_custom_evf": (),
-    "z72_photo_ev_display": ("custom_disp/exposure.c", "custom_disp/exposure_menu.c"),
-    "z72_movie_ev_display": (),  # Shares the compensation widgets and switch page.
+    "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/preview.c", "custom_disp/settings.c"),
+    "z72_custom_movie_disp": (),  # Shares the photo DISP editor and live hooks.
+    "z72_ev_display": ("custom_disp/exposure.c", "custom_disp/exposure_menu.c"),
     "z72_lcd_playback": ("lcd_hold/display.c", "lcd_hold/menu.c"),
     "z72_lcd_menus": (),  # Shares the monitor selector and ON/OFF page with z72_lcd_playback.
     "z72_photo_highlights": ("photo_highlights/display.c", "photo_highlights/menu.c", "photo_highlights/settings.c"),
@@ -131,7 +132,11 @@ FEATURES = {
     "z72_afc_feedback": ("afc_feedback/feedback.c", "afc_feedback/menu.c"),
     "z72_subject_boxes": ("subject_boxes/display.c", "subject_boxes/settings.c"),
     "z72_af_area_shortcut": ("af_area_shortcut/input.c", "af_area_shortcut/menu.c", "af_area_shortcut/settings.c"),
+    "z72_af_toggle": ("af_toggle/toggle.c",),
     "z72_f2_controls": ("f2_controls/controls.c", "f2_controls/native_input.c", "f2_controls/native_menu.c"),
+    # G2 shares physical controls with f2, AF records with subject_boxes and geometry with custom_wide_af.
+    "z72_movie_af": ("subject_boxes/movie.c", "subject_boxes/g2.c"),
+    "z72_movie_wide": (),
     "z72_photo_xpan": ("photo_xpan/xpan.c", "photo_xpan/menu.c", "photo_xpan/jpeg.c",
                        "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c", "photo_xpan/preview_crop.c",
                        "photo_xpan/preview_enlarge.c"),
@@ -277,7 +282,7 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
                             f'const struct z72_feature *const z72_feature_registry[] = '
                             f'{{{entries}}};\n', encoding="ascii")
         return module.build(*sources, registry, sdk_dir=SDK, include_dirs=includes,
-                            defines=defines, check_sources=inline_hooks.check,
+                            defines=defines, check_sources=inline_hooks.check, max_memory=MAIN_CARD_MEMORY,
                             source_flags=((record_source, ("-mcpu=cortex-a7", "-O3")),))
 
 

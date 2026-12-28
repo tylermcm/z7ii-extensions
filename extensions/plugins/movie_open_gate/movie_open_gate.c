@@ -990,6 +990,7 @@ static int arm_expand(u32 choice)
     install_isp_calibration_hook();
     install_isp_aux_hooks();
     install_live_metadata_hook();
+    install_og_af_draw();
 
     og_record_reset_inputs();
     store(&recording_buffers_ready,1u);

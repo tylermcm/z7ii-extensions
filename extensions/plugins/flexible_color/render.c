@@ -806,15 +806,14 @@ static void cloud_init(void)
     while(!z72_color_photo_setup_ready())
         FN(0x103dc539u,void,u32)(50);
     if(!cloud_menu_ready() || cloud_pipeline_prepare()) return;
-    void *owner=cloud_allocate_storage();
-    if(!owner) return;
+    if(!cloud_allocate_storage()) return;
     u32 legacy_hook=(u32)cloud_legacy_curve_hook;
     cloud_legacy_curves_ready=cloud_install_hook(&cloud_legacy_curve_site,legacy_hook,0);
     cloud_confirmed=cloud_scan_profiles();
     if((!cloud_profile_count && !cloud_catalog_pending) || !cloud_install_publisher()) {
         if(cloud_legacy_curves_ready) z72_inline_call_restore(&cloud_legacy_curve_site,legacy_hook);
         cloud_legacy_curves_ready=0;
-        cloud_discard_storage(owner);
+        cloud_discard_storage();
         return;
     }
 

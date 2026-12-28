@@ -17,8 +17,9 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
 ROOT = Path(__file__).resolve().parents[1]
 SDK = ROOT / 'extensions/sdk'
 BASE, STACK, STOP = 0x20000000, 0x30000000, 0x31000000
-POOL, SLOTS, OBJECTS = 0xb2a00000, 0xb2a01000, 0xb2a10000
-FIRST_SLOT, ICON_SIZE = 1189, 36
+NATIVE_DRAW, ABORT = 0x1052273e, 0x10800000
+POOL, BOX, ICON_SIZE = 0xb2a00000, 0xb2a10000, 36
+LAYOUTS, ICONS, SPRITE_BYTES, FIRST_ID = 3, 3, 0x11c, 0x2f24
 LCD, EVF = 1, 4
 LCD_ROOT, EVF_ROOT = 0xb202ce28, 0xb202cfb8
 STOCK_CONTROL, STOCK_OBJECT = 0xb181e59c, 0xb2a08000
@@ -47,7 +48,10 @@ static const struct z72_feature a={.photo_status_icon=right_0},b={.photo_status_
     d={.photo_status_icon=right_2},e={.photo_status_left_icon=left_1},f={.photo_status_icon=right_3,.movie_status_icon=movie_icon};
 const struct z72_feature *const z72_feature_registry[]={&a,&b,&c,&d,&e,&f};
 z72_u32 z72_lcd_live_orientation(void) { return orientation; }
-enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; (void)t; return Z72_INLINE_BUSY; }
+static z72_u32 (*draw_hook)(z72_u32,z72_u32);
+enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; draw_hook=(z72_u32 (*)(z72_u32,z72_u32))t; return Z72_INLINE_READY; }
+/* The native scene pass, with our hook in place of its call that draws the widget list. */
+z72_u32 test_draw(z72_u32 root,z72_u32 abort_draw) { return (draw_hook ? draw_hook : (z72_u32 (*)(z72_u32,z72_u32))0x104847c3u)(root,abort_draw); }
 '''
 LAYOUT = r'''#include "../plugins/portrait_display/layout.c"
 u32 test_place(struct z72_lcd_box *box) { return relocate_live(box); }
@@ -74,7 +78,7 @@ class Camera:
                 subprocess.run(['clang', *flags, f'-I{folder}', '-iquote', str(ROOT / 'extensions/tools'), '-c', str(source), '-o', str(out)], check=True)
             elf = Path(folder, 'test.elf')
             subprocess.run(['ld.lld', '-Ttext', hex(BASE), '--gc-sections', '-e', 'z72_live_status_update', '-z', 'max-page-size=4096',
-                            *(f'--undefined={n}' for n in ('test_place', 'right', 'left', 'movie', 'orientation', 'z72_photo_status_invalidate')),
+                            *(f'--undefined={n}' for n in ('test_place', 'right', 'left', 'movie', 'orientation', 'z72_photo_status_invalidate', 'test_draw')),
                             *objects, '-o', str(elf)], check=True)
             data = elf.read_bytes()
         offset = struct.unpack_from('<I', data, 0x20)[0]
@@ -98,18 +102,20 @@ class Camera:
             uc.mem_map(start, length)
         for address, data in self.image:
             uc.mem_write(address, data)
-        self.objects, self.screens, self.redraws, self.submits = [], {LCD: {}, EVF: {}}, 0, 0
+        self.canvas, self.screens = {LCD: {}, EVF: {}}, {LCD: {}, EVF: {}}
+        self.redraws = self.submits = 0
         self.busy, self.page, self.random = 0, 1, random.Random(order)
+        self.aborts = lambda: False  # Whether the camera stops drawing after a widget.
         self.indicator = self.indicator_painted = False
+        self.objects = [self.symbols['sprites'] + SPRITE_BYTES * i for i in range(LAYOUTS * ICONS)]
         self.native = {
             0x106355a1: lambda r: self.busy, 0x1062e289: lambda r: 0, 0x10631947: lambda r: EVF, 0x1052336b: lambda r: 1,
-            0x1052273f: lambda r: 1, 0x10528e91: lambda r: 1, 0x1063c7d5: lambda r: self.page, 0x10635ceb: lambda r: 0,
-            0x10634623: self.create, 0x1065101b: lambda r: self.poke(r[0] + 0x4c, 0x10650bd1), 0x106361c9: self.change_icon,
-            0x106361b7: self.show, 0x105218bb: self.submit, 0x10554cf9: self.redraw}
+            0x10528e91: lambda r: 1, 0x1063c7d5: lambda r: self.page, 0x104847c3: lambda r: 1,
+            0x1065101b: lambda r: self.poke(r[0] + 0x4c, 0x10650bd1), 0x106361c9: self.change_icon, 0x106361b7: self.show,
+            0x10650bd1: self.paint, ABORT | 1: lambda r: self.aborts(), 0x105218bb: self.present, 0x10554cf9: self.redraw}
         uc.hook_add(UC_HOOK_CODE, self._native, begin=0x10000000, end=0x10ffffff)
         self.poke(0xb202ce20, POOL)
-        self.poke(POOL + 4, 1200)
-        self.poke(POOL + 8, SLOTS)
+        self.uc.mem_write(0xb181b498 + 4, struct.pack('<H', SPRITE_BYTES))
         self.poke(0xb202f728, 0xb1821b1c)
         self.output(LCD)
 
@@ -119,18 +125,19 @@ class Camera:
         self.uc.mem_write(0xb181da91, bytes([0 if output == LCD else 2]))
 
     def _native(self, uc, address, size, user):
+        if address == NATIVE_DRAW and NATIVE_DRAW | 1 not in self.native:
+            uc.reg_write(UC_ARM_REG_R0, self.root)
+            uc.reg_write(UC_ARM_REG_R0 + 1, ABORT | 1)
+            uc.reg_write(UC_ARM_REG_PC, self.symbols['test_draw'] | 1)
+            return
         regs = [uc.reg_read(UC_ARM_REG_R0 + i) for i in range(4)]
         uc.reg_write(UC_ARM_REG_R0, (self.native[address | 1](regs) or 0) & 0xffffffff)
         back = uc.reg_read(UC_ARM_REG_LR)
         uc.reg_write(UC_ARM_REG_CPSR, uc.reg_read(UC_ARM_REG_CPSR) | 0x20)
         uc.reg_write(UC_ARM_REG_PC, back)
 
-    def create(self, r):
-        assert r[1] == 0 and FIRST_SLOT <= r[2] < FIRST_SLOT + 9 and not self.peek(SLOTS + 4 * r[2]), r
-        made = OBJECTS + 0x140 * len(self.objects)
-        self.objects.append(made)
-        self.poke(SLOTS + 4 * r[2], made)
-        return made
+    @property
+    def root(self): return LCD_ROOT if self.shown == LCD else EVF_ROOT
 
     def show(self, r): self.poke(r[0] + 0x28, r[1]); self.poke(r[0] + 0x44, 1)
     def change_icon(self, r): self.poke(r[0] + 8, r[1]); self.poke(r[0] + 0x44, 1)
@@ -141,24 +148,28 @@ class Camera:
         assert (a, b) == (c, d) and (width, height) in (WIDE_SIZE, (ICON_SIZE, ICON_SIZE))
         return a & 0xffff, a >> 16, width, height
 
-    def submit(self, r=None):
-        """Each changed widget clears its own box, then draws if it is visible. The order is not known."""
+    def paint(self, r):
+        """A widget clears its own box, then draws if it is visible."""
+        made, output = r[0], self.shown
+        canvas, box, number = self.canvas[output], self.box(made), self.objects.index(made)
+        assert (self.peek(made), self.peek(made + 0x48), self.peek(made + 0xc)) == (FIRST_ID + number, self.root, 0)
+        for spot in [s for s in canvas if not apart((*s, *picture_size(canvas[s])), box)]:
+            del canvas[spot]
+        if output == EVF and not apart(box, PREVIEW_BOX):
+            self.indicator_painted = False
+        if self.peek(made + 0x28):
+            icon = self.peek(made + 8)
+            assert box[2:] == picture_size(icon), (box, icon)
+            canvas[box[:2]] = icon
+
+    def present(self, r=None):
         self.submits += 1
-        for made in self.random.sample(self.objects, len(self.objects)):
-            output = LCD if self.peek(made + 0x48) == LCD_ROOT else EVF
-            screen = self.screens[output]
-            if not self.peek(made + 0x44):
-                continue
-            box = self.box(made)
-            for spot in [s for s in screen if not apart((*s, *picture_size(screen[s])), box)]:
-                del screen[spot]
-            if output == EVF and not apart(box, PREVIEW_BOX):
-                self.indicator_painted = False
-            if self.peek(made + 0x28):
-                icon = self.peek(made + 8)
-                assert box[2:] == picture_size(icon), (box, icon)
-                screen[box[:2]] = icon
-            self.poke(made + 0x44, 0)
+        self.screens[self.shown] = dict(self.canvas[self.shown])
+
+    def native_pass(self):
+        """The camera draws its own widgets, and ours with them."""
+        if self.call('test_draw', self.root, ABORT | 1):
+            self.present()
 
     def redraw(self, r): self.redraws += 1; self.indicator_painted = self.indicator
 
@@ -197,6 +208,7 @@ class Camera:
         self.poke(PREVIEW_OBJECT + 0x48, EVF_ROOT)
         if visible != self.indicator:
             self.indicator = self.indicator_painted = visible
+            self.native_pass()
 
 
 def expected(place, right=(), left=0):
@@ -224,7 +236,7 @@ class Rows(unittest.TestCase):
                     self.assertEqual(cam.screens[output], expected(place, right, left), (place, right, left))
 
     def test_every_change_ends_with_the_right_picture(self):
-        """Random changes in any order of drawing, with a busy display in between."""
+        """Random changes, with a busy display and interrupted drawing in between."""
         for seed in range(40):
             cam, rng = Camera(seed), random.Random(seed)
             stock = preview = 0
@@ -240,16 +252,20 @@ class Rows(unittest.TestCase):
                     cam.preview(bool(preview))
                 cam.icons(right, left)
                 cam.busy = rng.choice((0, 0, 1))
-                cam.update(rng.choice((0, 1, 1, 2)))
-                cam.busy = 0
+                cam.aborts = lambda: rng.random() < 0.2
+                for _ in range(rng.choice((0, 1, 1, 2))):
+                    cam.update()
+                    if rng.random() < 0.5:
+                        cam.native_pass()
+                cam.busy, cam.aborts = 0, lambda: False
                 if rng.random() < 0.6:
                     cam.update(4)
                     place = 'aside' if stock else 'lcd'
                     if output == EVF:
                         place = 'evf with preview indicator' if cam.indicator else 'evf'
                     self.assertEqual(cam.screens[output], expected(place, right, left), (seed, step))
-                    self.assertEqual(cam.indicator_painted, cam.indicator, (seed, step))
-            self.assertLessEqual(len(cam.objects), 9)
+                    if output == EVF:
+                        self.assertEqual(cam.indicator_painted, cam.indicator, (seed, step))
 
     def test_switching_never_redraws_the_whole_overlay(self):
         for output in (LCD, EVF):
@@ -258,8 +274,10 @@ class Rows(unittest.TestCase):
                     cam = Camera()
                     cam.output(output)
                     cam.stock(stock)
-                    cam.icons(right)
+                    cam.icons(right, 21)  # The first icon installs our drawing.
                     cam.update(20)
+                    cam.icons(right)
+                    cam.update(5)
                     cam.redraws = 0
                     for left in (21, 22, 0, 22, 21, 0):
                         cam.submits = 0
@@ -306,7 +324,7 @@ class Rows(unittest.TestCase):
         cam.update()
         self.assertEqual(cam.screens[EVF], expected('evf', (), 21))  # Not drawn yet.
         cam.native[0x106361b7] = show
-        cam.submit()
+        cam.native_pass()
         cam.busy = 0
         cam.update(4)
         self.assertEqual(cam.screens[EVF], expected('evf with preview indicator', (), 21))
@@ -319,9 +337,9 @@ class Rows(unittest.TestCase):
         cam.icons((), 21)
         cam.update(12)
         cam.preview(True)
-        cam.native[0x1052273f] = lambda r: cam.submit()  # Painted, but the display wants something else.
+        cam.aborts = lambda: True  # Painted, but the display wants something else.
         cam.update(2)
-        cam.native[0x1052273f] = lambda r: 1
+        cam.aborts = lambda: False
         cam.update(4)
         self.assertEqual((cam.redraws, cam.screens[EVF]), (1, expected('evf with preview indicator', (), 21)))
         self.assertTrue(cam.indicator_painted)
@@ -343,7 +361,8 @@ class Rows(unittest.TestCase):
         cam.output(EVF)
         cam.icons((11,), 21)
         cam.update(12)
-        cam.screens[EVF].clear()  # DISP rebuilds the stock layer.
+        cam.canvas[EVF].clear()  # DISP rebuilds the stock layer.
+        cam.screens[EVF].clear()
         cam.page = 2
         cam.update()
         self.assertEqual(cam.screens[EVF], expected('evf', (11,), 21))
@@ -385,9 +404,9 @@ class Places(unittest.TestCase):
         cam = Camera()
 
         def move(box):
-            cam.poke(OBJECTS, *box)
-            self.assertNotEqual(cam.call('test_place', OBJECTS), 0, box)
-            return struct.unpack('<4i', cam.uc.mem_read(OBJECTS, 16))
+            cam.poke(BOX, *box)
+            self.assertNotEqual(cam.call('test_place', BOX), 0, box)
+            return struct.unpack('<4i', cam.uc.mem_read(BOX, 16))
         icon = move((*LEFT['lcd'], ICON_SIZE, ICON_SIZE))
         self.assertTrue(0 <= icon[0] and icon[0] + icon[2] <= 480 and 0 <= icon[1] and icon[1] + icon[3] <= 720)
         self.assertEqual(icon[2:], (ICON_SIZE, ICON_SIZE))

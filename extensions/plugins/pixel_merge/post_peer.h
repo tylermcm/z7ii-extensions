@@ -81,6 +81,7 @@ unsigned merge_post_slave_work(struct merge_post_buffer *buffer,unsigned bytes);
 int merge_post_has_helper(void);
 void merge_post_parallel_rows(void (*run)(void *,unsigned,unsigned),void *ctx,unsigned frame);
 #else
+#include "work_buffer.h"
 struct mg_peer_control;
 struct merge_post_peer {
     struct mg_peer_control *control;
@@ -92,7 +93,7 @@ struct merge_post_peer {
     int (*read)(unsigned,unsigned,void *,unsigned);
     int (*accept)(const struct merge_post_batch *,unsigned);
     unsigned char *inbox[2];
-    void *inbox_owner;
+    struct z72_buffer inbox_storage;
     uint32_t inbox_address[2];
     unsigned inbox_bytes,inbox_next,bank;
 };

@@ -13,7 +13,19 @@
 
 ### 快速问答
 
+**为什么从待机唤醒后暂时看不到扩展菜单？** 如果从 SD 卡加载模块，唤醒后请等待读卡模块完成初始化。通常需要 **1–10 秒**，具体取决于 SD 卡性能。稍后重新打开「设定菜单」，查看是否出现「自定义固件版本」。
+
+从 v0.46.0 起，SD 卡上的主、副模块文件在打开失败或读取失败且文件已成功关闭时，各自最多重试 10 次，间隔 50 毫秒。每个文件的重试等待最多 500 毫秒，读卡模块初始化和文件操作还需要额外时间。
+
 **每次更新都要刷机吗？** 已经安装 `1.70-r5` 时，更新卡上的四个 BIN 即可。
+
+**独立内存怎么分配？** v0.46.0 起，主模块镜像、BSS 和 [SDK 工作缓冲](../extensions/sdk/core/work_buffer.h)共用 `0xAC200000–0xAF0FFFFF`（47 MiB），读卡暂存使用 `0xAF100000–0xAF1FFFFF`（1 MiB）。副核模块使用 `0xC0100000–0xC0FFFFFF`（15 MiB）。主副核均沿用 r5 的原厂内存池容量。
+
+**哪些功能还会使用原厂内存？** 菜单、音效、构图参考图、截图、JPEG 像素备份、[机内合成](advanced-pixel-shift/CAMERA_INTEGRATION.md#memory)和视频工作缓冲优先使用主核独立区。48 MiB 包含程序和读卡暂存，实际可用空间还会随已加载的资源变化。
+
+- Open Gate、视频慢门和 RAW 视频的帧缓冲在独立区不足时可从原厂通用池或堆补足。Open Gate 的工作帧会给待机截图留出 6 MiB 空间。
+- 预拍沿用原厂影像池。Open Gate 录制时追加的帧和 64 MiB LUT 直查表也保留原有影像池分配方式。
+- 无线辅助程序、浏览器相册和 FTP 的大容量发送缓冲，以及机内合成的跨核回写缓冲，需要使用对应处理器都能访问的共享地址。
 
 **为什么没有显示扩展菜单，或者显示的还是旧版本？** 先检查四个 BIN 是否来自同一个版本、是否都在同一张卡的根目录。两张卡都可用且都有 `Z72APP.BIN` 时，相机会优先从 SD 卡加载。版本页的 `BIN: SD` 表示 SD 卡，`BIN: CFB` 表示 CFexpress／XQD 卡。
 
@@ -32,7 +44,19 @@
 
 ### Quick Q&A
 
+**Why are the extension menus missing just after wake-up?** If you load modules from SD, allow **1–10 seconds** after wake-up for the card reader to initialize. The time varies with SD card performance. Then reopen **Setup Menu** and look for **Custom firmware version**.
+
+Starting with v0.46.0, if opening either main or secondary module file on SD fails, or a read fails and the file closes successfully, the loader retries each file up to 10 times at 50 ms intervals. Retry delays total at most 500 ms per file, in addition to card reader initialization and file access time.
+
 **Do I need to flash the firmware for every update?** If `1.70-r5` is already installed, just update the four BIN files on the card.
+
+**How is dedicated memory allocated?** Starting with v0.46.0, the main image, BSS and [SDK work buffers](../extensions/sdk/core/work_buffer.h) share `0xAC200000–0xAF0FFFFF` (47 MiB), and card read staging uses `0xAF100000–0xAF1FFFFF` (1 MiB). The secondary module uses `0xC0100000–0xC0FFFFFF` (15 MiB). Both processors keep their r5 factory pool sizes.
+
+**Which features still use factory memory?** Menus, sound effects, composition guides, screenshots, JPEG pixel backups, [in-camera merging](advanced-pixel-shift/CAMERA_INTEGRATION.md#memory) and video work buffers use dedicated main memory first. The 48 MiB window includes program code and card staging. Available space also depends on the assets loaded.
+
+- Open Gate, slow shutter and RAW video can use the factory General or Heap pool for frames that do not fit. Open Gate leaves 6 MiB available for standby screenshots.
+- Pre-capture continues to use the factory image pool. Extra frames allocated during Open Gate recording and the 64 MiB direct lookup table also retain their original image pool allocations.
+- The wireless service, large TCP send buffers for the browser gallery and FTP, and direct write-back buffers for in-camera merging require shared addresses that both processors involved can access.
 
 **Why is the extension menu missing or the version still old?** Check that all four BIN files come from the same release and are in the root of the same card. When both cards are ready and contain `Z72APP.BIN`, the camera loads from SD first. On the version screen, `BIN: SD` means SD and `BIN: CFB` means CFexpress or XQD.
 

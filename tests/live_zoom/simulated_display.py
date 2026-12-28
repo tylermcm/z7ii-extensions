@@ -21,7 +21,7 @@ u32 test_scale(u32 o){const struct zoom_plan *p=tele_zoom_boxes(o); return p ? p
 u32 test_trial(u32 d,u32 i){return (u32)&state.trials[d][i];} u32 test_view(u32 d){return (u32)&state.views[d];} u32 test_words(void){return sizeof(struct zoom_trial)/4;} u32 test_view_words(void){return sizeof(struct zoom_view)/4;}
 u32 test_calls(u32 s,u32 i){return state.calls[s][i];} u32 test_why(u32 s){return state.why[s];} u32 test_refused(u32 d){return refused[d];} u32 test_changing(u32 v){const u32 old=changing; changing=v; return old;}
 ''',
-'live':'#include "../sdk/display/live_frame.c"\nu32 test_frame(u32 r,const void *p,u32 f){return frame_ready(r,p,f);}\n',
+'live':'#include "../sdk/display/live_frame.c"\nu32 test_frame(u32 r,u32 *p,u32 f){return frame_ready(r,p,f);}\n',
 'wide':'''#include "../plugins/custom_wide_af/display.c"
 u32 test_draw(u32 r,u32 q,u32 c,u32 d){enum{X=WIDE_DISPLAY_RENDERER}; return wide_display_draw(X,(const struct z72_af_display_rect *)r,(unsigned char *)q,c,d);}
 void test_bitmap_ready(u32 v){bitmap_hook=v;}
@@ -42,10 +42,12 @@ void test_mask(u32 w,u32 h,u32 area,struct rect *m){struct viewport v={0,packed(
 'stubs':'''#include "features.h"
 #include "extension_settings.h"
 #include "graphics.h"
+#include "live_draw.h"
 #include "../plugins/digital_teleconverter/live_zoom.h"
 z72_u32 choice,capture_area,live_source;
 void z72_diagnostics_text(struct z72_diagnostic_log *l,const char *k,const char *v){(void)l;(void)k;(void)v;}
 void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v){(void)l;(void)k;(void)v;}
+int z72_live_photo_ready(void){return 1;} void z72_live_draw_background(z72_u32 o,z72_u32 p){(void)o;(void)p;}
 z72_u32 tele_choice(void){return choice;} z72_u32 z72_xpan_capture_area(void){return capture_area;} z72_u32 z72_xpan_live_source(void){return live_source;}
 void z72_xpan_jpeg_update(void){}
 int extension_settings_select(struct extension_settings_file *s){(void)s;return -1;} int extension_settings_save(const struct extension_settings_file *s,z72_u32 v){(void)s;(void)v;return 1;}
