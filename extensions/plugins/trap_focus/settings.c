@@ -22,7 +22,7 @@ int trap_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
 {
     if (phase==Z72_RESET_COMMIT) return 1;
     if (phase==Z72_RESET_SNAPSHOT) { state[0]=trap_options(); return 1; }
-    if (phase==Z72_RESET_APPLY) return trap_save(TRAP_DEFAULT);
+    if (phase==Z72_RESET_APPLY) return trap_options()==TRAP_DEFAULT || trap_save(TRAP_DEFAULT);
     if (!extension_settings_save(&config,state[0])) return 0;
     __atomic_store_n(&settings,state[0],__ATOMIC_RELEASE);
     return 1;

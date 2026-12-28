@@ -31,7 +31,7 @@ static int reset(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
     if (phase==Z72_RESET_COMMIT) return 1;
     if (phase==Z72_RESET_SNAPSHOT) { state[0]=zebra_settings(); return 1; }
     const z72_u32 next=phase==Z72_RESET_RESTORE ? state[0] : ZEBRA_DEFAULT;
-    if (phase==Z72_RESET_APPLY) return zebra_save(0,1);
+    if (phase==Z72_RESET_APPLY) return zebra_settings()==next || zebra_save(0,1);
     if (!extension_settings_save(&file,next)) return 0;
     __atomic_store_n(&selected,next,__ATOMIC_RELEASE);
     return 1;

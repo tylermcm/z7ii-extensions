@@ -18,11 +18,13 @@
 
 ![English Auto rotate info label with the ON indicator](images/z7ii-localization-auto-rotate-en.jpg)
 
-## d12 Framing grid display / d12 取景网格显示
+## Framing grid display / 取景网格显示
 
-![Simplified Chinese Golden ratio option selected in d12](images/z7ii-localization-golden-ratio-zh-cn.jpg)
+The photos show Nikon’s code d12. This row is now d13. / 照片中为原厂编号 d12，现为 d13。
 
-![English Golden ratio option selected in d12](images/z7ii-localization-golden-ratio-en.jpg)
+![Simplified Chinese Golden ratio option selected in Framing grid display](images/z7ii-localization-golden-ratio-zh-cn.jpg)
+
+![English Golden ratio option selected in Framing grid display](images/z7ii-localization-golden-ratio-en.jpg)
 
 ## 版本更新 / Version history
 

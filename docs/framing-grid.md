@@ -22,9 +22,11 @@ In **Framing grid display** (Nikon’s d12, listed as d13 below the added Pre-ca
 
 [Custom photo DISP and Custom movie DISP](custom-disp.md#english) let you choose a grid for each monitor or viewfinder page. **Follow d13** uses the global setting above. Selecting a pattern overrides d13 for that page. A 3×3 movie grid shows two horizontal and two vertical lines when you exit the menu.
 
-## d12 menu / d12 五项菜单
+## Grid menu / 五项菜单
 
-![Off, 2×2, 3×3, 4×4, and Golden ratio in d12](images/z7ii-grid-five-option-menu-hardware-2026-11-10.jpg)
+The photo shows Nikon’s code d12, now d13. / 照片中为原厂编号 d12，现为 d13。
+
+![Off, 2×2, 3×3, 4×4, and Golden ratio in the grid menu](images/z7ii-grid-five-option-menu-hardware-2026-11-10.jpg)
 
 ## 2×2 grid / 2×2 网格
 

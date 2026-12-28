@@ -46,7 +46,7 @@
    - 菜单为 `SETUP`、`PHOTO`、`MOVIE`、`PLAYBACK`、`A`、`D` 或 `F`。
    - 锚点是上一行原厂项目的标签 ID。`0` 表示第一行之前，`Z72_ANCHOR_END` 表示最后一行之后，在自定义设定中指该组的首尾。
    - 多个扩展项使用同一锚点时，按顺序值从小到大排列。
-3. 自定义设定中的扩展项还应提供 `setup->changed`（非默认值时返回非零，用于星号）和 `reset_custom`（重设自定义设定时依次执行快照、应用、恢复和提交）。
+3. 自定义设定中的扩展项还应提供 `setup->changed`（非默认值时返回非零，用于星号）和 `reset_custom`（重设自定义设定时先快照，再应用；全部成功后提交，任一步失败则恢复）。
 4. `setup->visible` 返回零时，本次开机隐藏该行。
 5. 在 `tests/test_menu_placement.py` 的 `SHIPPED_*` 表中加入新行的位置，再运行该测试和 `tests/test_native_options.py`。新图片会占用下述图片表空间。
 
@@ -115,7 +115,7 @@ As with Nikon's items, an asterisk appears beside the code when an extension row
    - The host is `SETUP`, `PHOTO`, `MOVIE`, `PLAYBACK`, `A`, `D`, or `F`.
    - The anchor is the label ID of the Nikon row above. `0` means before the first row and `Z72_ANCHOR_END` after the last, counted within the group in Custom Settings.
    - Rows that share an anchor are sorted by order, lowest first.
-3. Rows in Custom Settings should also provide `setup->changed` (nonzero when the setting differs from its default, for the asterisk) and `reset_custom` (snapshot, apply, restore, and commit steps for Reset custom settings).
+3. Rows in Custom Settings should also provide `setup->changed` (nonzero when the setting differs from its default, for the asterisk) and `reset_custom` (for Reset custom settings: snapshot, then apply, then commit when every row succeeded or restore after a failure).
 4. When `setup->visible` returns zero, the row is hidden until the next power-on.
 5. Add the new row to the `SHIPPED_*` tables in `tests/test_menu_placement.py`, then run that test and `tests/test_native_options.py`. New pictures take places in the picture table described below.
 
