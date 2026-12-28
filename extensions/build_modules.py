@@ -138,7 +138,11 @@ FEATURES = {
     "z72_movie_af": ("subject_boxes/movie.c", "subject_boxes/g2.c"),
     "z72_movie_wide": (),
     "z72_photo_xpan": ("photo_xpan/xpan.c", "photo_xpan/menu.c", "photo_xpan/jpeg.c",
-                       "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c", "photo_xpan/preview_crop.c"),
+                       "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c", "photo_xpan/preview_crop.c",
+                       "photo_xpan/preview_enlarge.c"),
+    # Uses the crop, frame and file tags of z72_photo_xpan.
+    "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c",
+                                  "digital_teleconverter/last_factor.c", "digital_teleconverter/live_zoom.c"),
     # Uses the JPEG hooks shared by Film simulation, Flexible Color, and photo XPAN.
     "z72_date_stamp": ("date_stamp/menu.c", "date_stamp/style.c", "date_stamp/render.c",
                        "date_stamp/preview.c", "date_stamp/color_picker.c"),
@@ -324,7 +328,8 @@ def build_slave(*, defines=("Z72_BIRD_S4",)):
                            plugins / "live_lut/jpeg_preview.c")
             defines = (*defines, "Z72_ISP_SLAVE_SERVICE")
         if "z72_photo_xpan" in FEATURES:
-            isp_sources += (plugins / "photo_xpan/jpeg_slave.c", plugins / "photo_xpan/preview_crop.c")
+            isp_sources += (plugins / "photo_xpan/jpeg_slave.c", plugins / "photo_xpan/preview_crop.c",
+                            plugins / "photo_xpan/preview_enlarge.c")
             defines = (*defines, "Z72_PHOTO_XPAN")
         if "z72_date_stamp" in FEATURES:
             isp_sources += (plugins / "date_stamp/render.c",)

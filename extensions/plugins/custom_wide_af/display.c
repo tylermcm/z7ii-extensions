@@ -3,6 +3,7 @@
 #include "photo_af.h"
 #include "diagnostics.h"
 #include "inline_call.h"
+#include "../digital_teleconverter/live_zoom.h"
 
 /* C 1.70 focus overlay's primary drawing method. This runs after the AF
  * display task has built the stock rectangles, before emitting draw commands. */
@@ -102,49 +103,118 @@ static void wide_display_resize_axis(short *origin,short *size,int steps,int low
     *size=resized;
 }
 
+/* Move a box with the picture and keep what remains visible. One outside the
+ * view stays as a thin mark at its nearest edge, so the focus point never
+ * disappears. The scale and the start are in 1/ZOOM_UNIT. */
+static int zoom_axis(short *origin,short *size,int low,int high,u32 scale,int start)
+{
+    const int begin=(high-low)*start;
+    int first=low+(((*origin-low)*(int)scale+begin)>>12),last=low+(((*origin+*size-low)*(int)scale+begin)>>12);
+    const int inside=first>=low && last<=high;
+    if (first<low) first=low;
+    if (last>high) last=high;
+    if (first>high-4) first=high-4;
+    if (last<first+4) last=first+4;
+    *origin=first;
+    *size=last-first;
+    return inside;
+}
+_Static_assert(ZOOM_UNIT==1<<12,"Focus box scale");
+
+static int zoom_box(struct z72_af_display_rect *box,const short *viewport,const struct zoom_plan *zoom)
+{
+    const int inside=zoom_axis(&box->x,&box->width,viewport[0],viewport[2],zoom->scale,zoom->x);
+    return zoom_axis(&box->y,&box->height,viewport[1],viewport[3],zoom->scale,zoom->y) && inside;
+}
+
+/* The bitmap allocator pads the size. Keep the padded frame inside, too. */
+static void align_axis(short *origin,short *size,int low,int high,int pitch)
+{
+    int length=*size&~1,limit=(high-low)&-pitch;
+    if (length>limit) length=limit;
+    if (length<4) length=4;
+    *origin=wide_af_fit_start(*origin&~1,low,high-((length+pitch-1)&-pitch));
+    *size=length;
+}
+
+static int bitmap_fits(const struct z72_af_display_rect *box)
+{
+    const u32 pitch=(box->width+WIDE_DISPLAY_PITCH_X-1)&-WIDE_DISPLAY_PITCH_X;
+    const u32 capacity=__atomic_load_n(&bitmap_hook,__ATOMIC_ACQUIRE)==Z72_INLINE_READY ?
+        BANK_SLOTS*SLOT_BYTES : SLOT_BYTES;
+    if (pitch*box->height*PIXEL_BYTES<=capacity) return 1;
+    ++fallbacks;
+    return 0;
+}
+
 static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_rect *rect,
                                  unsigned char *request,z72_u32 count,z72_u32 display)
 {
+    enum { MOST_BOXES=42 };
+    /* One display task draws. This list is too large for its stack. */
+    static struct z72_af_display_rect zoomed[MOST_BOXES];
     wide_display_draw_fn draw=(wide_display_draw_fn)WIDE_DISPLAY_DRAW_NATIVE;
     enlarged_request=0;
     if (renderer!=WIDE_DISPLAY_RENDERER || (z72_u32)rect!=0xb1fa3bc0u ||
         (z72_u32)request!=WIDE_DISPLAY_REQUEST || (display!=1 && display!=4))
         return draw(renderer,rect,request,count,display);
 
+    const short *viewport=(const short *)(request+0x0a);
+    int left=viewport[0],top=viewport[1],right=viewport[2],bottom=viewport[3];
+    const int bitmap=(count==1 && request[0]==WIDE_DISPLAY_BITMAP) ||
+        (count==2 && request[0]==WIDE_DISPLAY_WITH_SUBJECT);
+    const struct zoom_plan *zoom=right-left>=64 && bottom-top>=64 ? tele_zoom_boxes(display) : 0;
     /* This is the sole owner of the LCD/EVF focus renderer. Dynamic AF
      * supplies the optional type-6 adjustment through its registered area. */
-    const short *viewport=(const short *)(request+0x0a);
+    struct z72_af_display_rect points[9];
     if (request[0]==DYNAMIC_DISPLAY && count>1 && count<=9) {
         const struct z72_photo_af_area *area=z72_photo_af_extension(Z72_AF_DYNAMIC_M);
-        if (area && area->assist_points) {
-            struct z72_af_display_rect points[9];
-            u32 n=area->assist_points(rect,count,viewport,points);
-            if (n) return draw(renderer,points,request,n,display);
+        u32 n=area && area->assist_points ? area->assist_points(rect,count,viewport,points) : 0;
+        if (n) {
+            rect=points;
+            count=n;
         }
-        return draw(renderer,rect,request,count,display);
     }
-    if (!((count==1 && request[0]==WIDE_DISPLAY_BITMAP) ||
-          (count==2 && request[0]==WIDE_DISPLAY_WITH_SUBJECT)))
-        return draw(renderer,rect,request,count,display);
+    if (!bitmap) {
+        if (!zoom || !count || count>MOST_BOXES) return draw(renderer,rect,request,count,display);
+        u32 kept=0;
+        for (u32 i=0;i<count;++i) {
+            zoomed[kept]=rect[i];
+            /* Only the focus point stays at the edge, not its assist points. */
+            if (zoom_box(&zoomed[kept],viewport,zoom) || !i || request[0]!=DYNAMIC_DISPLAY) ++kept;
+        }
+        return draw(renderer,zoomed,request,kept,display);
+    }
 
     z72_u32 scale=wide_af_live_scale();
     z72_u32 width_steps=scale&0xffu,height_steps=(scale>>8)&0xffu;
-    if (!scale || scale==WIDE_DEFAULT_SIZE ||
-        rect[0].width<4 || rect[0].height<4)
+    if (!scale || scale==WIDE_DEFAULT_SIZE) {
+        if (!zoom) return draw(renderer,rect,request,count,display);
+        width_steps=height_steps=WIDE_STOCK;
+    }
+    if (rect[0].width<4 || rect[0].height<4)
         return draw(renderer,rect,request,count,display);
 
+    struct z72_af_display_rect resized[2];
+    resized[0]=rect[0];
+    if (count==2) resized[1]=rect[1];
     if (scale==WIDE_SMALL_SIZE) {
-        struct z72_af_display_rect small[2];
-        small[0]=rect[0];
-        if (!wide_small_display_size(rect->width,rect->height,&small->width,&small->height))
-            return draw(renderer,rect,request,count,display);
-        small->x+=(rect->width-small->width)/2;
-        small->y+=(rect->height-small->height)/2;
-        if (count==2) small[1]=rect[1];
-        return draw(renderer,small,request,count,display);
+        short w,h;
+        if (wide_small_display_size(rect->width,rect->height,&w,&h)) {
+            resized[0]=(struct z72_af_display_rect){rect->x+(rect->width-w)/2,rect->y+(rect->height-h)/2,
+                                                    w,h,rect->attributes};
+        }
+        if (!zoom) return draw(renderer,resized,request,count,display);
+        width_steps=height_steps=WIDE_STOCK;
     }
-    int enlarged=width_steps>WIDE_STOCK || height_steps>WIDE_STOCK;
-    int left=viewport[0],top=viewport[1],right=viewport[2],bottom=viewport[3];
+    int enlarged=zoom!=0 || width_steps>WIDE_STOCK || height_steps>WIDE_STOCK;
+    if (zoom) {
+        /* The size on the whole picture first, as without the zoom. */
+        wide_display_resize_axis(&resized[0].x,&resized[0].width,width_steps,left,right,0);
+        wide_display_resize_axis(&resized[0].y,&resized[0].height,height_steps,top,bottom,0);
+        zoom_box(&resized[0],viewport,zoom);
+        if (count==2) zoom_box(&resized[1],viewport,zoom);
+    }
     if (enlarged) {
         /* Keep the native area bitmap and the native subject outline. The
          * bitmap allocator at 0x106dd296 rounds width to 16 and height to 2.
@@ -161,23 +231,19 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
         if (right-left<WIDE_DISPLAY_PITCH_X || bottom-top<4)
             return draw(renderer,rect,request,count,display);
     }
-    struct z72_af_display_rect resized[2];
-    resized[0]=rect[0];
-    wide_display_resize_axis(&resized[0].x,&resized[0].width,width_steps,left,right,
-                             enlarged ? WIDE_DISPLAY_PITCH_X : 0);
-    wide_display_resize_axis(&resized[0].y,&resized[0].height,height_steps,top,bottom,
-                             enlarged ? WIDE_DISPLAY_PITCH_Y : 0);
+    if (zoom) {
+        align_axis(&resized[0].x,&resized[0].width,left,right,WIDE_DISPLAY_PITCH_X);
+        align_axis(&resized[0].y,&resized[0].height,top,bottom,WIDE_DISPLAY_PITCH_Y);
+    } else {
+        wide_display_resize_axis(&resized[0].x,&resized[0].width,width_steps,left,right,
+                                 enlarged ? WIDE_DISPLAY_PITCH_X : 0);
+        wide_display_resize_axis(&resized[0].y,&resized[0].height,height_steps,top,bottom,
+                                 enlarged ? WIDE_DISPLAY_PITCH_Y : 0);
+    }
     if (enlarged) {
-        u32 pitch=(resized[0].width+WIDE_DISPLAY_PITCH_X-1)&-WIDE_DISPLAY_PITCH_X;
-        u32 capacity=__atomic_load_n(&bitmap_hook,__ATOMIC_ACQUIRE)==Z72_INLINE_READY ?
-            BANK_SLOTS*SLOT_BYTES : SLOT_BYTES;
-        if (pitch*resized[0].height*PIXEL_BYTES>capacity) {
-            ++fallbacks;
-            return draw(renderer,rect,request,count,display);
-        }
+        if (!bitmap_fits(&resized[0])) return draw(renderer,rect,request,count,display);
         enlarged_request=1;
     }
-    if (count==2) resized[1]=rect[1];
     return draw(renderer,resized,request,count,display);
 }
 

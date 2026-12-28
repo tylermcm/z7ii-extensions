@@ -53,7 +53,7 @@ static void refresh_parent(void)
         [Z72_VIEW_2_1]="2:1", [Z72_VIEW_239_100]="2.39:1"
     };
     if (Z72_SWITCH_WORD(0xb20287b8u+12u*AREA_VALUE_SLOT)) {
-        Z72_SWITCH_CALL(0x10636a07u,void,const char *,u32,u32)(values[z72_xpan_area()],AREA_VALUE_SLOT,2);
+        Z72_SWITCH_CALL(0x10636a07u,void,const char *,u32,u32)(values[z72_xpan_selection()],AREA_VALUE_SLOT,2);
         parent.rows[0][4]=0x1009u;
         parent.rows[0][5]=AREA_VALUE_SLOT;
     } else z72_value_image(parent.rows[0],Z72_VALUE_NONE);
@@ -156,7 +156,7 @@ static struct z72_menu_page prepare_parent(u32 text)
 
 static void init(const u32 *page)
 {
-    const u32 area=z72_xpan_area();
+    const u32 area=z72_xpan_selection();
     u32 row=0;
     while (row+1u<Z72_VIEW_COUNT && options[row]!=area) ++row;
     setup_switch_page_init(page,choice.title[0],FIRST_ROW+row);

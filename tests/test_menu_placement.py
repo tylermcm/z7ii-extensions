@@ -37,7 +37,7 @@ LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
          'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
          'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
          'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll',  # up to v0.44.0
-         'z72_skin_softening',
+         'z72_digital_teleconverter', 'z72_skin_softening',
          'z72_android_mta_send', 'z72_self_timer_lamp', 'z72_dynamic_area_af',  # v0.45.0
          'z72_custom_movie_disp', 'z72_ev_display', 'z72_af_toggle', 'z72_movie_af', 'z72_movie_wide')  # v0.46.0
 HELP_FEATURE = 22  # declares root-row help (label offset 1)

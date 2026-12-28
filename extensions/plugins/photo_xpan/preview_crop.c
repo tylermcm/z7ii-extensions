@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "preview_crop.h"
-#include "jpeg_crop.h"
+#include "preview_enlarge.h"
 #include "slave_peer.h"
 #include "../../sdk/core/jpeg_backup.h"
 
@@ -33,20 +33,31 @@ static u32 divide(u32 numerator,u32 denominator)
     return quotient;
 }
 
-static u32 capture_crop(u32 owner,struct z72_aspect_crop *crop)
+static u32 crop_area(void)
 {
 #ifdef Z72_ISP_SLAVE_SERVICE
-    const u32 area=z72_xpan_slave_crop_area();
+    return z72_xpan_slave_crop_area();
 #else
-    const u32 area=z72_xpan_capture_area();
+    return z72_xpan_capture_area();
 #endif
+}
+
+static const struct z72_crop_source *capture_crop(u32 owner,u32 area,struct z72_aspect_crop *crop)
+{
     if (!area || !context(owner,0x4f8)) return 0;
     u32 metadata=WORD(owner+0x4f4);
     if (!context(metadata,0x201)) return 0;
-    u8 native=*(const u8 *)(metadata+0x200);
-    if (native!=0 && native!=4) return 0;
-    u32 height=native==0 ? Z72_XPAN_FX_HEIGHT : Z72_XPAN_WIDE_HEIGHT;
-    return z72_aspect_crop(area,Z72_XPAN_SOURCE_WIDTH,height,crop) && (crop->left || crop->top) ? height : 0;
+    const struct z72_crop_source *source=z72_crop_image_area(*(const u8 *)(metadata+0x200));
+    return source && z72_aspect_crop(area,source->width,source->height,crop) && (crop->left || crop->top) ? source : 0;
+}
+
+/* The full JPEG is encoded first and leaves its dimensions here. One that is
+ * not Large keeps the whole picture. */
+static int full_jpeg_cropped(u32 output,const struct z72_crop_source *source,const struct z72_aspect_crop *crop)
+{
+    const u16 *full=(const void *)(output+0x38);
+    return !full[1] || (full[1]==crop->width && full[2]==crop->height) ||
+        (full[1]==source->width && full[2]==source->height);
 }
 
 static int plane_cache(u32 address,u32 bytes)
@@ -70,21 +81,26 @@ static void copy_row(void *destination,const void *source,u32 bytes)
     ((void (*)(void *,const void *,u32))COPY)(destination,source,bytes);
 }
 
-static struct z72_aspect_crop project(const struct z72_aspect_crop *crop,u32 height,
+static struct z72_aspect_crop project(const struct z72_aspect_crop *crop,const struct z72_crop_source *source,
                                       u32 width,u32 rows,u32 x_align,u32 y_align)
 {
-    u32 w=divide(width*crop->width+Z72_XPAN_SOURCE_WIDTH/2u,Z72_XPAN_SOURCE_WIDTH)&~(x_align-1u);
-    u32 h=divide(rows*crop->height+height/2u,height)&~(y_align-1u);
+    u32 w=divide(width*crop->width+source->width/2u,source->width)&~(x_align-1u);
+    u32 h=divide(rows*crop->height+source->height/2u,source->height)&~(y_align-1u);
     return (struct z72_aspect_crop){w,h,((width-w)/2u)&~1u,(rows-h)/2u};
 }
 
 struct thumb_crop { struct z72_aspect_crop input,output; };
 
-static struct thumb_crop thumb_geometry(const struct z72_aspect_crop *crop,u32 height)
+/* Nikon fits the source in the 160x120 canvas before this stage. */
+static u32 fitted_rows(u32 width,const struct z72_crop_source *source)
 {
-    /* Nikon fits the source in the 160x120 canvas before this stage. */
-    u32 active=divide(THUMB_WIDTH*height+Z72_XPAN_SOURCE_WIDTH,Z72_XPAN_SOURCE_WIDTH)&~1u;
-    struct z72_aspect_crop input=project(crop,height,THUMB_WIDTH,active,2,2);
+    return divide(width*source->height+source->width,source->width)&~1u;
+}
+
+static struct thumb_crop thumb_geometry(const struct z72_aspect_crop *crop,const struct z72_crop_source *source)
+{
+    u32 active=fitted_rows(THUMB_WIDTH,source);
+    struct z72_aspect_crop input=project(crop,source,THUMB_WIDTH,active,2,2);
     input.top+=(THUMB_HEIGHT-active)/2u;
     u32 w=THUMB_WIDTH,h=THUMB_HEIGHT;
     if (w*crop->height>h*crop->width)
@@ -129,24 +145,28 @@ static void restore(const struct plane *p,u32 width,u32 height)
     if (p->cached) z72_slave_peer_clean(p->pixels,p->pitch*height);
 }
 
-uint32_t z72_xpan_encode_preview(u32 address,u32 owner,u32 (*encode)(u32))
+uint32_t z72_xpan_encode_preview(u32 address,u32 owner,z72_jpeg_encoder encode,void *encoder)
 {
     struct z72_aspect_crop capture;
-    u32 height=capture_crop(owner,&capture);
-    if (!height || !context(address,0x30)) return encode(address);
+    const u32 area=crop_area();
+    const struct z72_crop_source *photo=capture_crop(owner,area,&capture);
+    if (!photo || !context(address,0x30)) return encode(address,encoder);
     u32 *request=(void *)address;
     u32 output=WORD(owner+0x41c),previews=WORD(owner+0x418);
     if ((request[3]&255u) || request[10] || !context(request[11],0x60) ||
-        !context(output,0x104) || !context(previews,0x68)) return encode(address);
+        !context(output,0x104) || !context(previews,0x68)) return encode(address,encoder);
 
+    const int enlarge=z72_crop_is_teleconverter(area);
     u32 destination=request[1],source=request[0],descriptor;
     switch (destination-output) {
     case 0x78: case 0xc8: descriptor=0x14; break;
     case 0x8c: case 0xdc: descriptor=0x30; break;
     case 0xa0: descriptor=0x4c; break;
-    default: return encode(address);
+    default: return encode(address,encoder);
     }
-    if (source!=previews+descriptor) return encode(address);
+    if (source!=previews+descriptor) return encode(address,encoder);
+    /* The previews of a NEF are at 0xc8 and 0xdc. */
+    if (enlarge && destination-output<0xc8 && !full_jpeg_cropped(output,photo,&capture)) return encode(address,encoder);
     struct z72_xpan_nv16 image=*(const struct z72_xpan_nv16 *)source;
     u16 *dimensions=(void *)destination;
     u32 w=image.width,h=image.height;
@@ -154,26 +174,35 @@ uint32_t z72_xpan_encode_preview(u32 address,u32 owner,u32 (*encode)(u32))
     if (image.format!=1 || image.offset || image.extra || !w || w>1920u || (w&1u) || !h || h>1280u ||
         (thumbnail && (w!=THUMB_WIDTH || h!=THUMB_HEIGHT)) ||
         dimensions[1]!=w || dimensions[2]!=h ||
-        image.pitch_y<w || image.pitch_uv<w || image.pitch_y>w+64u || image.pitch_uv>w+64u)
-        return encode(address);
+        image.pitch_y<w || image.pitch_uv<w || image.pitch_y>w+64u || image.pitch_uv>w+64u ||
+        (enlarge && ((w|image.pitch_y|image.pitch_uv)&3u)))
+        return encode(address,encoder);
 
-    struct z72_aspect_crop crop=project(&capture,height,w,h,4,8);
+    struct z72_aspect_crop crop=project(&capture,photo,w,h,4,8);
     u32 y_bytes=image.pitch_y*h,uv_bytes=image.pitch_uv*h;
     int y_cache=plane_cache(image.y,y_bytes),uv_cache=plane_cache(image.uv,uv_bytes);
     if (!crop.width || !crop.height || y_cache<0 || uv_cache<0 ||
-        (image.y<image.uv+uv_bytes && image.uv<image.y+y_bytes)) return encode(address);
+        (image.y<image.uv+uv_bytes && image.uv<image.y+y_bytes)) return encode(address,encoder);
 
     /* Keep the original planes for the second file in RAW+JPEG. Moving the
      * crop to their aligned origins also handles narrow crops at any even x. */
     z72_jpeg_backup storage={0};
-    u8 *backup=z72_jpeg_backup_acquire(&storage,2u*w*h);
-    if (!backup) return encode(address);
+    u8 *backup=z72_jpeg_backup_acquire(&storage,2u*w*(enlarge ? h+1u : h)); /* Two rows more to enlarge. */
+    if (!backup) return encode(address,encoder);
     struct plane y={(void *)image.y,backup,image.pitch_y,y_cache};
     struct plane uv={(void *)image.uv,backup+w*h,image.pitch_uv,uv_cache};
     snapshot(&y,w,h);
     snapshot(&uv,w,h);
-    if (thumbnail) {
-        const struct thumb_crop geometry=thumb_geometry(&capture,height);
+    if (enlarge) {
+        /* The picture between black bars, or all of a preview that only
+         * rounds the shape of the photo. */
+        const u32 fitted=fitted_rows(w,photo),rows=fitted+h/32u<h ? fitted : h,top=(h-rows)/2u;
+        const struct z72_enlarge_plane luma={y.pixels,y.backup,y.pitch,w,top,rows};
+        const struct z72_enlarge_plane chroma={uv.pixels,uv.backup,uv.pitch,w,top,rows};
+        z72_preview_enlarge(&luma,photo,&capture,1,backup+2u*w*h);
+        z72_preview_enlarge(&chroma,photo,&capture,2,backup+2u*w*h);
+    } else if (thumbnail) {
+        const struct thumb_crop geometry=thumb_geometry(&capture,photo);
         render_thumb(y.pixels,y.pitch,y.backup,&geometry,1,0,16);
         render_thumb(uv.pixels,uv.pitch,uv.backup,&geometry,2,1,128);
     } else {
@@ -189,7 +218,7 @@ uint32_t z72_xpan_encode_preview(u32 address,u32 owner,u32 (*encode)(u32))
     if (y.cached) z72_slave_peer_clean(y.pixels,y_bytes);
     if (uv.cached) z72_slave_peer_clean(uv.pixels,uv_bytes);
     __asm__ volatile("dsb sy" ::: "memory");
-    u32 result=encode(address);
+    u32 result=encode(address,encoder);
     request[0]=source;
     if (!thumbnail && result && WORD(request[11])==1u && WORD(destination+0xc)) {
         dimensions[1]=image.width;
@@ -218,8 +247,8 @@ static u32 rgb_preview(u32 request)
 {
     struct z72_aspect_crop capture;
     u32 owner=context(request,0x10) ? WORD(request+0xc) : 0;
-    u32 height=capture_crop(owner,&capture);
-    u32 output=height ? WORD(owner+0x41c) : 0;
+    const struct z72_crop_source *photo=capture_crop(owner,crop_area(),&capture);
+    u32 output=photo ? WORD(owner+0x41c) : 0;
     if (!context(output,0x104) || WORD(output+0x2c)) return native_rgb(request);
     u32 result=native_rgb(request);
     const u16 *rgb=(const void *)(output+0xf0);
@@ -233,7 +262,7 @@ static u32 rgb_preview(u32 request)
     if (!backup) return result;
     struct plane p={(void *)address,backup,RGB_PITCH,cached};
     snapshot(&p,RGB_PITCH,THUMB_HEIGHT);
-    const struct thumb_crop geometry=thumb_geometry(&capture,height);
+    const struct thumb_crop geometry=thumb_geometry(&capture,photo);
     render_thumb(p.pixels,p.pitch,backup,&geometry,3,0,0);
     if (cached) z72_slave_peer_clean(p.pixels,bytes);
     __asm__ volatile("dsb sy" ::: "memory");

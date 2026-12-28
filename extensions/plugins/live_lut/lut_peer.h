@@ -21,7 +21,7 @@ enum {
 
 enum { LUT_PEER_PROTOCOL=0x4c32375au,
 #ifdef Z72_SKIN_SOFTENING
-       LUT_PEER_VERSION=50, /* Skin softening channel. */
+       LUT_PEER_VERSION=53, /* Skin softening channel and teleconverter crops. Test builds used 51 and 52. */
 #elif defined(Z72_DATE_STAMP)
        LUT_PEER_VERSION=49, /* Production date stamp channel without trial counters. */
 #else
