@@ -63,8 +63,8 @@ extern __attribute__((visibility("hidden"))) u32 cloud_profile_count,cloud_catal
 extern __attribute__((visibility("hidden"))) u32 cloud_confirmed,cloud_restore_pending,cloud_restore_last_attempt;
 extern __attribute__((visibility("hidden"))) u32 cloud_legacy_curves_ready;
 
-void *cloud_allocate_storage(void);
-void cloud_discard_storage(void *owner);
+int cloud_allocate_storage(void);
+void cloud_discard_storage(void);
 u32 cloud_scan_profiles(void);
 u32 cloud_scan_catalog(void);
 u32 cloud_catalog_match(void);
@@ -102,7 +102,7 @@ u32 cloud_lut_strength(void);
 void cloud_set_lut_strength(u32 step);
 void cloud_ensure_catalog(void);
 
-enum { CLOUD_LUT_MENU_LABEL_COUNT=16 };
+enum { CLOUD_LUT_MENU_LABEL_COUNT=23 };
 extern const struct z72_feature_setup cloud_lut_menu;
 extern const struct z72_menu_font cloud_lut_font;
 void cloud_lut_load_settings(void);

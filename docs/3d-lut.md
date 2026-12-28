@@ -106,6 +106,8 @@ Z 7II、1.70-r5，FX JPEG L（8256 × 5504）。以下为发布前 Y3D2、Y3D3 �
 | 基础照片风格 | 选择 28 种原厂优化校准之一，或用列表末尾的「中性」沿用 v0.39.0–v0.39.3 的曲线。原厂的「自然」和扩展的「中性」是两个独立选项。 | 标准 |
 | 强度 | 0% 到 100%，每 10% 一档。0% 只保留基础照片风格，100% 应用完整 LUT。 | 100% |
 
+在简体或繁体中文菜单中，三字风格名在「基础照片风格」右侧只显示前两个字。例如，选中「牛仔布」并确认后，右侧显示「牛仔」。重新进入列表可查看完整名称。
+
 同一个 L 槽更换基础照片风格时，相机会保留已加载的 Y3D4 缓存，待新风格就绪后继续套色。「基础照片风格」与「强度」右侧的原厂滑块会随翻页移动。
 
 ![Z 7II 的 3D LUT 菜单，显示取景预览、基础照片风格和强度 / 3D LUT menu with all three settings](images/3d-lut/lut-settings.png)
@@ -218,6 +220,8 @@ The active L-slot number appears at the top of live view. In v0.39.4, open **Pho
 | Base Picture Control | Choose one of 28 built-in Nikon Picture Controls, or choose the extension’s Neutral curve at the bottom of the list for the v0.39.0–v0.39.3 rendering. | Standard |
 | Strength | Choose 0%–100% in 10% steps. At 0%, the JPEG uses the selected base alone. At 100%, it uses the full LUT effect. | 100% |
 
+In Simplified and Traditional Chinese, the **Base Picture Control** row shows only the first two characters of a three-character name. Open the list to see the full name.
+
 Changing the base on the same L slot retains the loaded Y3D4 table in memory and resumes grading when the new base is ready. The Base Picture Control and Strength lists have stock scrollbars that show the current page. [Camera screenshots](#预览和成片)
 
 The [settings folder](quick-start.md#settings-folder) on the module card stores these settings in `LUTVIEW.CFG`, `LUTBASE.CFG`, and `LUTSTR.CFG`. The existing Live preview setting carries over.
@@ -242,6 +246,11 @@ We thank the [Wonder Lantern Z30](https://github.com/WonderLantern/wonder-lanter
 - [Dual-channel DMA](../extensions/plugins/live_lut/jpeg_dma.h) moves luma and chroma while the JPEG task grades independent rows. Main E6 workers can process embedded previews early. The aligned direct lookup processes four pixels at a time in Thumb-2.
 
 ## 版本更新 / Version history
+
+### v0.46.0
+
+- 修复选择三字风格后返回「3D LUT」时右侧显示 `--` 的问题。简体中文的「星期天」「牛仔布」「棕褐色」分别显示为「星期」「牛仔」「棕褐」。繁体中文同样取前两个字。已通过 Z 7II 实机验证。
+- Fixed the `--` shown after selecting a three-character base name in Simplified or Traditional Chinese. The **3D LUT** menu now displays the first two characters. Verified on a Z 7II.
 
 ### v0.44.0
 

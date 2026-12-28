@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "reference.h"
-#include <stdint.h>
+#include "work_buffer.h"
 #include "card_read.h"
 #include "display_state.h"
 #include "graphics.h"
@@ -24,8 +24,7 @@ enum asset_action { RELOAD, SELECT_IMAGE, SELECT_OPACITY, RESTORE_OPTIONS };
 /* Only the menu and settings restore use staging. The graphics task
  * reads the displayed copy while holding the asset lock. */
 static _Alignas(64) struct composition_file composition_asset;
-static struct composition_file *staging;
-static void *staging_owner;
+static struct z72_buffer staging;
 enum { STAGING_BYTES=(sizeof(struct composition_file)+63u)&~63u };
 static u32 composition_image_ready,composition_requested,composition_asset_busy,composition_revision;
 static u32 composition_painted,composition_repaint,composition_redrawn;
@@ -67,29 +66,25 @@ const struct composition_file *composition_read(u32 slot)
 {
     u32 file[10];
     if (!z72_reference_open(file,slot)) return 0;
+    struct composition_file *image=(void *)staging.data;
     int ready=file[6]==REFERENCE_BYTES && !file[7] &&
-        card_read(file,staging,STAGING_BYTES,REFERENCE_BYTES,1);
-    return card_close(file) && ready && reference_header_valid(staging->header) ? staging : 0;
+        card_read(file,image,STAGING_BYTES,REFERENCE_BYTES,1);
+    return card_close(file) && ready && reference_header_valid(image->header) ? image : 0;
 }
 
 int composition_asset_acquire(void)
 {
     if (__atomic_exchange_n(&composition_asset_busy,1,__ATOMIC_ACQUIRE)) return 0;
-    staging_owner=CALL(0x1034fe31u,void *,u32,u32)(STAGING_BYTES+63u,0);
-    if (!staging_owner) staging_owner=CALL(0x1034fe31u,void *,u32,u32)(STAGING_BYTES+63u,1);
-    if (!staging_owner) {
+    if (!z72_buffer_acquire(&staging,STAGING_BYTES,Z72_LOCAL_ONLY)) {
         __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
         return 0;
     }
-    staging=(void *)(((uintptr_t)staging_owner+63u)&~(uintptr_t)63u);
     return 1;
 }
 
 void composition_asset_release(void)
 {
-    CALL(0x1034fe7fu,void,void *)(staging_owner);
-    staging_owner=0;
-    staging=0;
+    z72_buffer_release(&staging);
     __atomic_store_n(&composition_asset_busy,0,__ATOMIC_RELEASE);
 }
 

@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Two-stage pure-integer Q9 People AF models (Stage 1 21L S4 Dual + Stage 2 14L 48x48 Rect+Eyes)."""
+"""Two-stage pure-integer Q9 People AF models.
+
+Stage 1: 23-layer full-frame S4 (96x64x4) dual-scale wide-P4 detector with P4 residual context.
+Stage 2: 18-layer single-branch ConvNorm (16/24/48, NO RepDW) 48x48 refiner with P2 residual
+         context and decoupled depthwise box/objectness and eye/visibility task heads.
+"""
 
 from __future__ import annotations
 
@@ -42,7 +47,7 @@ def box_to_side_int(w: int, h: int, is_head: bool) -> int:
     """Firmware people_ts_box_to_side() matching people_twostage_infer.h."""
     mx = max(int(w), int(h))
     mult = 140 if is_head else 132
-    return int(np.clip((mx * mult + 50) // 100, 20, 224))
+    return int(np.clip((mx * mult + 50) // 100, 20, 256))
 
 
 def decode_s1_cell_box(cell_q9: np.ndarray, gx: int, gy: int, stride: int, ext_base: float):
@@ -105,6 +110,22 @@ def crop_roi_48_int(frame_u8: np.ndarray, center_x: float, center_y: float, side
     return frame_u8[np.ix_(top + off, left + off)], left, top, s
 
 
+def lin3x3_shift_q4_int(num: int, den: int) -> int:
+    """Bit-exact firmware people_ts_lin3x3_shift_q4() without hardware division."""
+    if den <= 0 or num == 0:
+        return 0
+    neg = num < 0
+    a = -num if neg else num
+    rem = (a << 5) + (den >> 1)
+    q = 0
+    for bit in (5, 4, 3, 2, 1, 0):
+        sh = den << bit
+        if rem >= sh:
+            rem -= sh
+            q |= 1 << bit
+    return -q if neg else q
+
+
 def _dw_single(ch: int, stride: int = 1) -> ConvNorm:
     return ConvNorm(ch, ch, kernel=3, stride=stride, groups=ch)
 
@@ -113,23 +134,55 @@ def _ds_single(cin: int, cout: int, stride: int = 1) -> nn.Sequential:
     return nn.Sequential(_dw_single(cin, stride), pw(cin, cout))
 
 
+class DSResBlock(nn.Module):
+    """RepDW(ch, s=1) -> PW(ch -> ch) + saturating residual."""
+
+    def __init__(self, ch: int, deploy: bool = False):
+        super().__init__()
+        self.qat = False
+        self.depth = rep_dw(ch, stride=1, deploy=deploy)
+        self.proj = pw(ch, ch)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return q9_add(x, self.proj(self.depth(x)), self.qat)
+
+
+class SingleDSResBlock(nn.Module):
+    """Single-branch DW(ch, s=1) -> PW(ch -> ch) + saturating residual (NO RepDW)."""
+
+    def __init__(self, ch: int):
+        super().__init__()
+        self.qat = False
+        self.depth = _dw_single(ch, stride=1)
+        self.proj = pw(ch, ch)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return q9_add(x, self.proj(self.depth(x)), self.qat)
+
+
 class PeopleStage1S4(nn.Module):
-    """21-layer full-frame S4 (96x64x4) dual-scale P3/P4 head+face detector."""
+    """23-layer full-frame S4 (96x64x4) dual-scale wide-P4 head+face detector with P4 context."""
 
     def __init__(
         self,
         s4_ch: int = 16,
-        p3_ch: int = 24,
+        p3_ch: int = 28,
+        p4_ch: int = 36,
         p6_ch: int = 96,
+        use_p4_ctx: bool = True,
         use_s4_dw: bool = True,
         use_p3_smooth: bool = True,
         dual_head: bool = True,
         deploy: bool = False,
     ):
         super().__init__()
+        assert s4_ch % 4 == 0 and p3_ch % 4 == 0 and p4_ch % 4 == 0 and p6_ch % 4 == 0
+        assert p4_ch <= 48
         self.s4_ch = s4_ch
         self.p3_ch = p3_ch
+        self.p4_ch = p4_ch
         self.p6_ch = p6_ch
+        self.use_p4_ctx = use_p4_ctx
         self.use_s4_dw = use_s4_dw
         self.use_p3_smooth = use_p3_smooth
         self.dual_head = dual_head
@@ -138,17 +191,18 @@ class PeopleStage1S4(nn.Module):
         self.stem = pw(4, s4_ch)
         self.s4_dw = rep_dw(s4_ch, stride=1, deploy=deploy) if use_s4_dw else None
         self.p3 = DSBlock(s4_ch, p3_ch, stride=2, deploy=deploy)
-        self.p4 = DSBlock(p3_ch, 32, stride=2, deploy=deploy)
-        self.p5_down = DSBlock(32, 48, stride=2, deploy=deploy)
+        self.p4 = DSBlock(p3_ch, p4_ch, stride=2, deploy=deploy)
+        self.p4_ctx = DSResBlock(p4_ch, deploy=deploy) if use_p4_ctx else None
+        self.p5_down = DSBlock(p4_ch, 48, stride=2, deploy=deploy)
         self.p5_ctx = ExpandedResidualBlock(48, 64, deploy=deploy)
         self.p6_dw = rep_dw(48, stride=2, deploy=deploy)
         self.p6_exp = pw(48, p6_ch)
         self.p6_mid = pw(p6_ch, p6_ch)
         self.p6_prj = pw(p6_ch, 48)
 
-        self.fpn_p5_to_p4 = pw(48, 32)
-        self.fpn_p4_smooth = rep_dw(32, stride=1, deploy=deploy)
-        self.fpn_p4_to_p3 = pw(32, p3_ch)
+        self.fpn_p5_to_p4 = pw(48, p4_ch)
+        self.fpn_p4_smooth = rep_dw(p4_ch, stride=1, deploy=deploy)
+        self.fpn_p4_to_p3 = pw(p4_ch, p3_ch)
         self.fpn_p3_smooth = rep_dw(p3_ch, stride=1, deploy=deploy) if use_p3_smooth else None
 
         self.head = nn.Conv2d(p3_ch, 12, kernel_size=1, bias=True)
@@ -157,7 +211,7 @@ class PeopleStage1S4(nn.Module):
         nn.init.constant_(self.head.bias[5], -4.6)
 
         if dual_head:
-            self.head_p4 = nn.Conv2d(32, 12, kernel_size=1, bias=True)
+            self.head_p4 = nn.Conv2d(p4_ch, 12, kernel_size=1, bias=True)
             nn.init.constant_(self.head_p4.bias, 0.0)
             nn.init.constant_(self.head_p4.bias[0], -4.6)
             nn.init.constant_(self.head_p4.bias[5], -4.6)
@@ -176,6 +230,8 @@ class PeopleStage1S4(nn.Module):
             s = self.s4_dw(s)
         p3 = self.p3(s)
         p4 = self.p4(p3)
+        if self.p4_ctx is not None:
+            p4 = self.p4_ctx(p4)
         p5 = self.p5_ctx(self.p5_down(p4))
         p6 = self.p6_prj(self.p6_mid(self.p6_exp(self.p6_dw(p5))))
         p5_f = q9_add(p5, up2(p6), self.qat)
@@ -193,33 +249,44 @@ class PeopleStage1S4(nn.Module):
 
 
 class PeopleStage2Rect(nn.Module):
-    """14-layer single-branch ConvNorm 48x48 rectangular head + dual-eye refiner (NO RepDW).
+    """18-layer single-branch ConvNorm 48x48 refiner with decoupled box/obj and eye/vis heads (NO RepDW).
 
     Input (B, 4, 24, 24) pixel-unshuffled Q9 ROI (4 * (p - 128) / 512).
-    Output (B, 13, 24, 24) (padded to 16ch on C export for 4-aligned smlad):
-      [0..4]   head/face verification + rectangular refined box (obj, dx, dy, log_w, log_h)
-      [5..7]   viewer-left eye  (score, dx, dy)
-      [8..10]  viewer-right eye (score, dx, dy)
-      [11..12] decoupled per-eye visibility (L_vis, R_vis)
+    Output (B, 13, 24, 24) concatenated from two decoupled task heads:
+      head_box [0..4] (padded to 8ch on C export): obj, dx, dy, log_w, log_h
+      head_eye [5..12] (exact 8ch on C export):    el_hm, el_dx, el_dy, er_hm, er_dx, er_dy, el_vis, er_vis
     """
 
-    def __init__(self):
+    def __init__(self, p1_ch: int = 16, p2_ch: int = 24, p3_ch: int = 48, use_p2_ctx: bool = True):
         super().__init__()
+        assert p1_ch % 4 == 0 and p2_ch % 4 == 0 and p3_ch % 4 == 0
+        assert max(p1_ch, p2_ch, p3_ch) <= 48
+        self.p1_ch = p1_ch
+        self.p2_ch = p2_ch
+        self.p3_ch = p3_ch
+        self.use_p2_ctx = use_p2_ctx
         self.qat = False
-        self.stem = pw(4, 12)
-        self.p1 = _ds_single(12, 12, stride=1)
-        self.p2 = _ds_single(12, 24, stride=2)
-        self.p3 = _ds_single(24, 48, stride=2)
-        self.p3_ctx = _ds_single(48, 48, stride=1)
-        self.fpn_32 = pw(48, 24)
-        self.fpn_2_dw = _dw_single(24, stride=1)
-        self.fpn_21 = pw(24, 12)
-        self.fpn_1_dw = _dw_single(12, stride=1)
-        self.head = nn.Conv2d(12, 13, kernel_size=1, bias=True)
-        nn.init.constant_(self.head.bias, 0.0)
-        nn.init.constant_(self.head.bias[0], -3.5)
-        nn.init.constant_(self.head.bias[5], -4.0)
-        nn.init.constant_(self.head.bias[8], -4.0)
+
+        self.stem = pw(4, p1_ch)
+        self.p1 = _ds_single(p1_ch, p1_ch, stride=1)
+        self.p2 = _ds_single(p1_ch, p2_ch, stride=2)
+        self.p2_ctx = SingleDSResBlock(p2_ch) if use_p2_ctx else None
+        self.p3 = _ds_single(p2_ch, p3_ch, stride=2)
+        self.p3_ctx = _ds_single(p3_ch, p3_ch, stride=1)
+        self.fpn_32 = pw(p3_ch, p2_ch)
+        self.fpn_2_dw = _dw_single(p2_ch, stride=1)
+        self.fpn_21 = pw(p2_ch, p1_ch)
+
+        self.fpn_1_box_dw = _dw_single(p1_ch, stride=1)
+        self.head_box = nn.Conv2d(p1_ch, 5, kernel_size=1, bias=True)
+        nn.init.constant_(self.head_box.bias, 0.0)
+        nn.init.constant_(self.head_box.bias[0], -3.5)
+
+        self.fpn_1_eye_dw = _dw_single(p1_ch, stride=1)
+        self.head_eye = nn.Conv2d(p1_ch, 8, kernel_size=1, bias=True)
+        nn.init.constant_(self.head_eye.bias, 0.0)
+        nn.init.constant_(self.head_eye.bias[0], -4.0)
+        nn.init.constant_(self.head_eye.bias[3], -4.0)
 
     def enable_qat(self, enabled: bool = True) -> None:
         self.qat = enabled
@@ -230,10 +297,20 @@ class PeopleStage2Rect(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         p1 = self.p1(self.stem(x))
         p2 = self.p2(p1)
+        if self.p2_ctx is not None:
+            p2 = self.p2_ctx(p2)
         p3 = self.p3_ctx(self.p3(p2))
         p2_f = self.fpn_2_dw(q9_add(p2, up2(self.fpn_32(p3)), self.qat))
-        p1_f = self.fpn_1_dw(q9_add(p1, up2(self.fpn_21(p2_f)), self.qat))
-        return quantized_conv(p1_f, self.head, None) if self.qat else self.head(p1_f)
+        p1_in = q9_add(p1, up2(self.fpn_21(p2_f)), self.qat)
+        fb = self.fpn_1_box_dw(p1_in)
+        fe = self.fpn_1_eye_dw(p1_in)
+        if self.qat:
+            ob = quantized_conv(fb, self.head_box, None)
+            oe = quantized_conv(fe, self.head_eye, None)
+        else:
+            ob = self.head_box(fb)
+            oe = self.head_eye(fe)
+        return torch.cat([ob, oe], dim=1)
 
 
 def deploy_people_stage1(model: PeopleStage1S4) -> PeopleStage1S4:
@@ -242,7 +319,9 @@ def deploy_people_stage1(model: PeopleStage1S4) -> PeopleStage1S4:
     dep = PeopleStage1S4(
         s4_ch=model.s4_ch,
         p3_ch=model.p3_ch,
+        p4_ch=model.p4_ch,
         p6_ch=model.p6_ch,
+        use_p4_ctx=model.use_p4_ctx,
         use_s4_dw=model.use_s4_dw,
         use_p3_smooth=model.use_p3_smooth,
         dual_head=model.dual_head,
@@ -265,15 +344,16 @@ def deploy_people_stage1(model: PeopleStage1S4) -> PeopleStage1S4:
 
 
 class FixedPeopleStage1Runner:
-    """Bit-exact folded integer runner for 21-layer PeopleStage1S4."""
+    """Bit-exact folded integer runner for 23-layer PeopleStage1S4."""
 
     def __init__(self, model: PeopleStage1S4, device: torch.device):
         self.device = device
+        self.use_p4_ctx = model.use_p4_ctx
         m = deploy_people_stage1(model)
         self.deployed = m
         self.audit = audit_model_fixed_point(m)
         assert self.audit["all_safe"], f"Stage 1 overflow audit failed: {self.audit}"
-        self.layers = {
+        L = {
             "stem": fold_cn("stem", m.stem, device),
             "s4_dw": fold_cn("s4_dw", m.s4_dw, device),
             "p3.0": fold_cn("p3.0", m.p3[0], device),
@@ -296,6 +376,10 @@ class FixedPeopleStage1Runner:
             "head_p4": fold_linear_conv("head_p4", m.head_p4, device),
             "head": fold_linear_conv("head", m.head, device),
         }
+        if self.use_p4_ctx:
+            L["p4_ctx.depth"] = fold_cn("p4_ctx.depth", m.p4_ctx.depth, device)
+            L["p4_ctx.proj"] = fold_cn("p4_ctx.proj", m.p4_ctx.proj, device)
+        self.layers = L
 
     @torch.no_grad()
     def infer_frames(self, frames_u8: np.ndarray, batch_size: int = 128):
@@ -309,6 +393,8 @@ class FixedPeopleStage1Runner:
             s = apply_folded(apply_folded(x, L["stem"]), L["s4_dw"])
             p3 = apply_folded(apply_folded(s, L["p3.0"]), L["p3.1"])
             p4 = apply_folded(apply_folded(p3, L["p4.0"]), L["p4.1"])
+            if self.use_p4_ctx:
+                p4 = add_sat_i64(p4, apply_folded(apply_folded(p4, L["p4_ctx.depth"]), L["p4_ctx.proj"]))
             p5_d = apply_folded(apply_folded(p4, L["p5_down.0"]), L["p5_down.1"])
             p5 = add_sat_i64(p5_d, apply_folded(apply_folded(apply_folded(p5_d, L["p5_ctx.depth"]), L["p5_ctx.expand"]), L["p5_ctx.project"]))
             p6 = apply_folded(apply_folded(apply_folded(apply_folded(p5, L["p6_dw"]), L["p6_exp"]), L["p6_mid"]), L["p6_prj"])
@@ -321,16 +407,17 @@ class FixedPeopleStage1Runner:
 
 
 class FixedPeopleStage2Runner:
-    """Bit-exact folded integer runner for 14-layer PeopleStage2Rect."""
+    """Bit-exact folded integer runner for 18-layer PeopleStage2Rect."""
 
     def __init__(self, model: PeopleStage2Rect, device: torch.device):
         self.device = device
+        self.use_p2_ctx = model.use_p2_ctx
         m = copy.deepcopy(model).cpu().eval()
         m.enable_qat(False)
         self.deployed = m
         self.audit = audit_model_fixed_point(m)
         assert self.audit["all_safe"], f"Stage 2 overflow audit failed: {self.audit}"
-        self.layers = {
+        L = {
             "stem": fold_cn("stem", m.stem, device),
             "p1.0": fold_cn("p1.0", m.p1[0], device),
             "p1.1": fold_cn("p1.1", m.p1[1], device),
@@ -343,9 +430,15 @@ class FixedPeopleStage2Runner:
             "fpn_32": fold_cn("fpn_32", m.fpn_32, device),
             "fpn_2_dw": fold_cn("fpn_2_dw", m.fpn_2_dw, device),
             "fpn_21": fold_cn("fpn_21", m.fpn_21, device),
-            "fpn_1_dw": fold_cn("fpn_1_dw", m.fpn_1_dw, device),
-            "head": fold_linear_conv("head", m.head, device),
+            "fpn_1_box_dw": fold_cn("fpn_1_box_dw", m.fpn_1_box_dw, device),
+            "head_box": fold_linear_conv("head_box", m.head_box, device),
+            "fpn_1_eye_dw": fold_cn("fpn_1_eye_dw", m.fpn_1_eye_dw, device),
+            "head_eye": fold_linear_conv("head_eye", m.head_eye, device),
         }
+        if self.use_p2_ctx:
+            L["p2_ctx.depth"] = fold_cn("p2_ctx.depth", m.p2_ctx.depth, device)
+            L["p2_ctx.proj"] = fold_cn("p2_ctx.proj", m.p2_ctx.proj, device)
+        self.layers = L
 
     @torch.no_grad()
     def infer_rois(self, rois_u8: np.ndarray, batch_size: int = 256) -> np.ndarray:
@@ -359,8 +452,13 @@ class FixedPeopleStage2Runner:
             x = torch.from_numpy(u.astype(np.int64)).to(self.device)
             p1 = apply_folded(apply_folded(apply_folded(x, L["stem"]), L["p1.0"]), L["p1.1"])
             p2 = apply_folded(apply_folded(p1, L["p2.0"]), L["p2.1"])
+            if self.use_p2_ctx:
+                p2 = add_sat_i64(p2, apply_folded(apply_folded(p2, L["p2_ctx.depth"]), L["p2_ctx.proj"]))
             p3 = apply_folded(apply_folded(apply_folded(apply_folded(p2, L["p3.0"]), L["p3.1"]), L["p3_ctx.0"]), L["p3_ctx.1"])
             p2_f = apply_folded(add_sat_i64(p2, up2_i64(apply_folded(p3, L["fpn_32"]))), L["fpn_2_dw"])
-            p1_f = apply_folded(add_sat_i64(p1, up2_i64(apply_folded(p2_f, L["fpn_21"]))), L["fpn_1_dw"])
-            out[i : i + len(r)] = apply_folded(p1_f, L["head"]).to(torch.int32).cpu().numpy()
+            p1_in = add_sat_i64(p1, up2_i64(apply_folded(p2_f, L["fpn_21"])))
+            ob = apply_folded(apply_folded(p1_in, L["fpn_1_box_dw"]), L["head_box"])
+            oe = apply_folded(apply_folded(p1_in, L["fpn_1_eye_dw"]), L["head_eye"])
+            out[i : i + len(r), 0:5] = ob.to(torch.int32).cpu().numpy()
+            out[i : i + len(r), 5:13] = oe.to(torch.int32).cpu().numpy()
         return out

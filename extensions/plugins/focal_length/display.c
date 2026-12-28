@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "focal.h"
 #include "display_state.h"
+#include "live_draw.h"
 #include "inline_call.h"
 
 typedef z72_u32 u32;
@@ -149,32 +150,32 @@ static void submit_native_focal(u32 kind,u32 widget,u32 item,const char *text,u3
 }
 
 /* Extend only the native focal-length text. The W/T bar and power-zoom
- * capability flags remain under the stock lens controller. Called on the GUI
- * task after the normal pass, so both paths use the same allocated object. */
-__attribute__((noinline)) static void focal_update(u32 output_before)
+ * capability flags remain under the stock lens controller. Prepare the same
+ * object in the native draw or in the fallback after-live pass. */
+__attribute__((noinline)) static int focal_update(u32 output_before)
 {
     /* A power-zoom lens owns the native text, even when the page is hidden. */
     if (native_power_zoom()) {
         sampled_type=sampled_focal=0;
         focal_object=focal_value=0;
-        return;
+        return 0;
     }
     const u32 mode=WORD(0xb25519b8u);
     u32 value=sample_lens(mode<=1 && focal_enabled());
-    if (!value && !focal_object) return;
+    if (!value && !focal_object) return 0;
     u32 object=WORD(FOCAL_CONTROL+0x24);
     if (object!=focal_object) focal_object=focal_value=0;
     if (object<0xb1800000u || object>0xc0000000u-0x44u || (object&3u)) {
         focal_value=0;
-        return;
+        return 0;
     }
     u32 output=z72_active_live_output();
     u32 state=BYTE(DISPLAY_SNAPSHOT+0x1a7);
     if (!output || output!=output_before || mode!=mode_before || !focal_live_context(mode,state)) {
         focal_value=0;
-        return;
+        return 0;
     }
-    if (z72_display_work_pending() || !CALL(0x1052336bu,u32,void)()) return;
+    if (z72_display_work_pending() || !CALL(0x1052336bu,u32,void)()) return 0;
     /* This native query returns 1 when the selected page/bank excludes the
      * widget. Its query is conditional on the record's dirty byte. */
     u32 dirty=BYTE(FOCAL_CONTROL);
@@ -183,24 +184,24 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
     BYTE(FOCAL_CONTROL)=dirty;
     if (excluded) {
         focal_value=0;
-        return;
+        return 0;
     }
     /* Recording may change the native layout without changing the text object. */
     u32 layout=mode*4+state;
-    if ((!value && !focal_object) || focal_current(value,object,output,layout)) return;
+    if ((!value && !focal_object) || focal_current(value,object,output,layout)) return 0;
 
     BYTE(FOCAL_CONTROL)=1;
     BYTE(FOCAL_CONTROL+1)=!!value;
     /* Preserve the native force-hidden contexts and page/output masks. */
     if (CALL(0x1055503bu,u32,u32)(FOCAL_WIDGET)) {
         focal_value=0;
-        return;
+        return 0;
     }
     CALL(0x10555007u,void,u32)(FOCAL_WIDGET);
     CALL(0x10522ec9u,void,u32)(FOCAL_WIDGET);
     if (WORD(FOCAL_CONTROL+0x24)!=object) {
         focal_object=focal_value=0;
-        return;
+        return 0;
     }
     if (value && BYTE(FOCAL_CONTROL+1)) {
         WORD(object+0x40)=0x2ed;
@@ -209,9 +210,12 @@ __attribute__((noinline)) static void focal_update(u32 output_before)
     } else {
         focal_object=focal_value=0;
     }
-    if (CALL(0x1052273fu,u32,void)() && !z72_display_work_pending() &&
-        z72_active_live_output()==output && WORD(0xb25519b8u)==mode)
-        CALL(0x105218bbu,void,void)();
+    return 1;
+}
+
+int focal_queue_live_draw(void)
+{
+    return gui_depth==1 && focal_update(output_before);
 }
 
 void focal_before_live(void)
@@ -228,6 +232,8 @@ void focal_before_live(void)
 
 void focal_after_live(void)
 {
-    if (gui_depth==1) focal_update(output_before);
+    if (focal_queue_live_draw() && CALL(0x1052273fu,u32,void)() && !z72_display_work_pending() &&
+        z72_active_live_output()==output_before && WORD(0xb25519b8u)==mode_before)
+        z72_overlay_present();
     --gui_depth;
 }

@@ -2,7 +2,8 @@
 #include "f2_menu.h"
 #include "host_version.h"
 #include "inline_call.h"
-#include "settings.h"
+#include "movie.h"
+#include "../custom_wide_af/movie.h"
 #include "subject_af.h"
 
 typedef z72_u32 u32;
@@ -18,7 +19,7 @@ enum {
     NATIVE_COUNT=50, DRAW_COUNT=42, HISTORY=4, MAX_AGE=180, NEAR_AGE=70,
     AF_OWNER=0xb1888054u, SELECTED_RECORD=0xb26b29f8u,
     LIVE_REQUEST=0xb1fa34e8u, LIVE_DRAW=0xb1fa3dc8u, DISPLAY_SOURCE=0xb181a5bcu,
-    AREA_MASK=7u, LEFT_ARROW=1u, RIGHT_ARROW=2u, FOCUS_CONTROL=0xb25f0170u,
+    MOVIE=0x100u, AREA_MASK=7u, LEFT_ARROW=1u, RIGHT_ARROW=2u, FOCUS_CONTROL=0xb25f0170u,
     DIRECTIONS=Z72_F2_RIGHT_BUTTON-Z72_F2_UP_BUTTON+1u
 };
 
@@ -294,6 +295,8 @@ static void add_neighbor(const struct subject *subject,struct region active)
     }
 }
 
+static int switching(u32 mode);
+
 static u32 build_boxes(struct rectangle *rects,struct rectangle stock,const byte *packet,
                        const struct corners *origin,const struct corners *clip,
                        const struct z72_subject_af_roi *roi,u32 *arrows)
@@ -337,7 +340,7 @@ static u32 build_boxes(struct rectangle *rects,struct rectangle stock,const byte
         if (total!=before) {
             if (arrows && s->parent.x!=selected->parent.x)
                 *arrows|=s->parent.x<selected->parent.x ? LEFT_ARROW : RIGHT_ARROW;
-            if (roi && eligible && subject_boxes_switch_enabled()) add_neighbor(s,selected->parent);
+            if (roi && eligible && switching(display_frame.mode)) add_neighbor(s,selected->parent);
         }
     }
     if (second) rects[total++]=other;
@@ -403,11 +406,16 @@ static u32 wide_boxes(const byte *draw)
     return count;
 }
 
-static int consume_direction(u32 button)
+static int switching(u32 mode)
+{
+    return mode&MOVIE ? movie_boxes_switch() : subject_boxes_switch_enabled();
+}
+
+static int consume_direction(u32 button,u32 bank)
 {
     u32 mode=LOAD(mode_live);
-    if ((mode&AREA_MASK)!=Z72_SUBJECT_AF_WIDE || LOAD(selection_hook)!=Z72_INLINE_READY ||
-        !subject_boxes_switch_enabled()) return 0;
+    if ((mode&(MOVIE|AREA_MASK))!=(bank|Z72_SUBJECT_AF_WIDE) || LOAD(selection_hook)!=Z72_INLINE_READY ||
+        !switching(mode)) return 0;
     if (__atomic_exchange_n(&display_lock,1u,__ATOMIC_ACQUIRE)) return 1;
 
     u32 index=button-Z72_F2_UP_BUTTON,now=LOAD(tick_live);
@@ -421,6 +429,9 @@ static int consume_direction(u32 button)
     return 1;
 }
 
+static int photo_direction(u32 button) { return consume_direction(button,0); }
+int movie_boxes_direction(u32 button) { return consume_direction(button,MOVIE); }
+
 /* 10230702 already ran its directional searches. The stock branch following
  * the busy check consumes +0x1f74 and the local left result, applying the ID
  * to the actual AF target and handling the native eye-selection state. */
@@ -430,7 +441,7 @@ static __attribute__((used,noinline)) u32 allow_selection(u32 control,u32 *stack
     u32 mode=LOAD(mode_live);
     if (busy || control!=FOCUS_CONTROL || (mode&AREA_MASK)!=Z72_SUBJECT_AF_WIDE ||
         *(const volatile byte *)(control+0x1f80u)!=Z72_SUBJECT_AF_WIDE ||
-        !subject_boxes_switch_enabled() || stack[0x18/4] || WORD(control,0x1f74) || WORD(control,0x1f78) ||
+        !switching(mode) || stack[0x18/4] || WORD(control,0x1f74) || WORD(control,0x1f78) ||
         __atomic_exchange_n(&choice_lock,1u,__ATOMIC_ACQUIRE)) return busy;
     struct choice_request pick=choice;
     choice.mode=0;
@@ -504,21 +515,26 @@ static void install(void)
     if (rc==Z72_INLINE_READY) STORE(enabled,1u);
 }
 
-static void update_live(void)
+void movie_boxes_update(void)
 {
     install();
     if (!LOAD(enabled)) return;
     if (LOAD(wide_hook)==Z72_INLINE_BUSY)
         STORE(wide_hook,z72_inline_call_install(&wide_site,(u32)submit_wide));
-    if (subject_boxes_switch_enabled() && LOAD(wide_hook)==Z72_INLINE_READY && LOAD(selection_hook)==Z72_INLINE_BUSY)
+    u32 bank=WORD(0xb25519b8u,0) ? MOVIE : 0;
+    if (switching(bank) && LOAD(wide_hook)==Z72_INLINE_READY && LOAD(selection_hook)==Z72_INLINE_BUSY)
         STORE(selection_hook,z72_inline_call_install(&selection_site,(u32)select_hook));
     u32 mode=0;
-    u32 area=property(Z72_SUBJECT_AF_AREA);
-    if (z72_f2_photo_view() && (area==Z72_SUBJECT_AF_AUTO ||
-        (area==Z72_SUBJECT_AF_WIDE && LOAD(wide_hook)==Z72_INLINE_READY)) &&
-        z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS))) {
-        u32 subject=property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
-        if (area==Z72_SUBJECT_AF_AUTO || subject==1u || subject==2u) mode=area|(subject<<3);
+    u32 area=property(bank ? MOVIE_AF_AREA : Z72_SUBJECT_AF_AREA);
+    int wide=area==Z72_SUBJECT_AF_WIDE;
+    if ((area==Z72_SUBJECT_AF_AUTO || (wide && LOAD(wide_hook)==Z72_INLINE_READY)) &&
+        (bank ? movie_boxes_view() && property(0x168c)==1 && movie_af_focus_supported(property(MOVIE_AF_FOCUS)) :
+                z72_f2_photo_view() && z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS)))) {
+        u32 subject=property(bank ? (wide ? MOVIE_AF_WIDE : MOVIE_AF_AUTO) :
+                                   (wide ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT));
+        /* Never match history, directional picks or eye anchors across banks. */
+        if ((!bank && !wide) || subject==1u || subject==2u)
+            mode=area|(subject<<3)|bank|(bank && wide ? wide_movie_active()<<9 : 0u);
         STORE(tick_live,z72_subject_af_tick()|1u);
         /* The normal focus palette uses 1..8, the alternate theme 20..27.
          * Find the closest stock neutral color to medium gray. */
@@ -543,6 +559,6 @@ static void update_live(void)
 
 const struct z72_feature z72_subject_boxes={
     .setup=&subject_boxes_menu,.load_settings=subject_boxes_load_settings,.install_hooks=install,
-    .consume_photo_direction=consume_direction,.update_live=update_live,
+    .consume_photo_direction=photo_direction,.update_live=movie_boxes_update,
     .f2=subject_boxes_directions,.resources=&subject_boxes_resources
 };

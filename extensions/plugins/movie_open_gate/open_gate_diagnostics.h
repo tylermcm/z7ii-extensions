@@ -10,6 +10,7 @@ static u32 og_trace_count;
 enum { OG_MESH_STANDBY, OG_MESH_RECORD };
 static u32 og_mesh_hook,og_mesh_step[2],og_metadata_hook,og_isp_calibration_hook;
 static u32 og_isp_aux_source_hook,og_isp_aux_sflt_hook;
+static u32 og_af_draw_hook;
 
 struct og_trace_sample {
     u32 sequence, point, value, time_us, stage, wide, frames, raster, sensor_mode, sensor_period, capture_class;
@@ -130,6 +131,7 @@ static void og_trace_collect(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"selected_fps",og_rates[preferred].label);
     z72_diagnostics_u32(log,"active_fps",og_selected_stage(load(&state)) ? og_active_rate()->label : 0u);
     z72_diagnostics_u32(log,"codec_metadata_hook",load(&og_metadata_hook));
+    z72_diagnostics_u32(log,"lcd_af_draw_hook",load(&og_af_draw_hook));
     z72_diagnostics_u32(log,"isp_mesh_hook",load(&og_mesh_hook));
     z72_diagnostics_u32(log,"isp_calibration_hook",load(&og_isp_calibration_hook));
     z72_diagnostics_u32(log,"isp_aux_source_hook",load(&og_isp_aux_source_hook));

@@ -410,7 +410,7 @@ static void merge_menu_update(void)
         for (unsigned i=0;i<MERGE_GALLERY_TILES;++i)
             merge_menu_text(scene,MERGE_MENU_LABEL+i,
                             merge_menu_text_put(&edit,!scanning && i<gallery.count ? gallery.groups[i].label : ""),1);
-        merge_menu_text(scene,MERGE_MENU_PREV,text(!scanning && gallery.page->previous ?
+        merge_menu_text(scene,MERGE_MENU_PREV,text(!scanning && gallery.page ?
             MERGE_PREVIOUS : MERGE_BLANK),1);
         merge_menu_text(scene,MERGE_MENU_NEXT,text(!scanning && gallery.count==MERGE_GALLERY_TILES ?
             MERGE_NEXT : MERGE_BLANK),1);
@@ -493,21 +493,10 @@ const struct z72_menu_input_client pixel_merge_input={
 static void merge_menu_scan_page(int step)
 {
     if (!merge_reserve()) return;
-    struct merge_gallery_page *target=step<0 ? gallery.page->previous : gallery.page->next;
-    if (!target && step>0 && gallery.count==MERGE_GALLERY_TILES) {
-        target=CALL(0x1034fe31u,void *,z72_u32,z72_u32)(sizeof(*target),0);
-        if (target) {
-            __aeabi_memcpy4(&target->start,&gallery.next,sizeof(target->start));
-            target->previous=gallery.page;
-            target->next=0;
-            gallery.page->next=target;
-        }
-    }
-    if (!target) {
+    if (!merge_gallery_step(&gallery,step)) {
         merge_unreserve();
         return;
     }
-    gallery.page=target;
     merge_menu_focus=0;
     merge_scan(&gallery);
     STORE(merge_menu_refresh_pending,1);

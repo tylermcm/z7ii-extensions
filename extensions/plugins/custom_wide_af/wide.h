@@ -15,7 +15,9 @@ enum { WIDE_MIN=5, WIDE_STOCK=20, WIDE_FIXED_MAX=25, WIDE_MAX=40,
 enum { TEXT_ROOT,TEXT_C1,TEXT_C2,TEXT_SUBJECT,TEXT_PEOPLE,TEXT_ANIMALS,TEXT_OFF,
        TEXT_SIZE,TEXT_DONE,TEXT_COUNT };
 
-extern const struct z72_feature_setup wide_menu;
+extern const struct z72_feature_setup wide_menu,wide_movie_menu;
+u32 wide_movie_size(unsigned index);
+int wide_movie_save(unsigned index,u32 size,u32 subject);
 int wide_af_scaled_extent(int stock,int steps,int extent);
 int wide_af_fit_start(int start,int low,int high);
 u32 wide_geometry_ready(void);

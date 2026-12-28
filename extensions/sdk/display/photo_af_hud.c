@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "photo_af.h"
 #include "display_state.h"
+#include "live_draw.h"
 #define WORD Z72_DISPLAY_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -133,38 +134,43 @@ void z72_photo_af_hud_before(void)
     selected_outline=z72_photo_af_outline(selected_icon);
 }
 
-void z72_photo_af_hud_after(void)
+int z72_photo_af_hud_queue(void)
 {
     z72_u32 output=WORD(AF_HUD_OUTPUT)&7u,scene=Z72_DISPLAY_BYTE(0xb181da91u);
-    if (z72_photo_af_count()==Z72_AF_NATIVE) return;
+    if (z72_photo_af_count()==Z72_AF_NATIVE) return 0;
     z72_u32 held=af_hud_dial_held();
     if (output!=output_before || !((output==1 && !scene) || (output==4 && scene==2)) ||
         WORD(0xb25519b8u) || Z72_DISPLAY_BYTE(0xb1821b18u) || WORD(0xb202f728u)!=0xb1821b1cu ||
-        (!held && Z72_DISPLAY_BYTE(AF_HUD_SNAPSHOT)) || HALF(0xb202c016u) || WORD(0xb181dabcu)) return;
+        (!held && Z72_DISPLAY_BYTE(AF_HUD_SNAPSHOT)) || HALF(0xb202c016u) || WORD(0xb181dabcu)) return 0;
     z72_u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
-    if ((menu>=1 && menu<=3) || (playback>=1 && playback<=3)) return;
+    if ((menu>=1 && menu<=3) || (playback>=1 && playback<=3)) return 0;
 
     z72_u32 outline=WORD(AF_HUD_CONTROL+0x24),icon=WORD(AF_HUD_CONTROL+0x54);
-    if (!outline || !icon) return;
+    if (!outline || !icon) return 0;
     z72_u32 owner=output==1 ? 0xb202ce28u : 0xb202cfb8u;
-    if (WORD(outline+0x48)!=owner || WORD(icon+0x48)!=owner) return;
+    if (WORD(outline+0x48)!=owner || WORD(icon+0x48)!=owner) return 0;
     z72_u32 painter=(z72_u32)af_hud_paint;
     z72_u32 foreground_painter=WORD(icon+0x4c),outline_painter=WORD(outline+0x4c);
-    if (!WORD(icon+0x28) || WORD(icon+0xc) || WORD(outline+0xc)) return;
+    if (!WORD(icon+0x28) || WORD(icon+0xc) || WORD(outline+0xc)) return 0;
     z72_u32 selection=af_hud_selection(icon,outline,held).foreground;
     if (foreground_painter!=painter || outline_painter!=painter) {
         if (!selection ||
             (foreground_painter!=painter && foreground_painter!=AF_ICON_PAINTER) ||
-            (outline_painter!=painter && outline_painter!=AF_ICON_PAINTER)) return;
-    } else if (selection && painted_icon[output==4]==selection) return;
+            (outline_painter!=painter && outline_painter!=AF_ICON_PAINTER)) return 0;
+    } else if (selection && painted_icon[output==4]==selection) return 0;
 
     WORD(icon+0x4c)=painter;
     WORD(outline+0x4c)=painter;
     WORD(icon+0x44)=1;
     WORD(outline+0x44)=1;
     WORD(owner+0x44)=1;
-    if (!z72_display_work_pending() && CALL(0x1052336bu,z72_u32,void)() &&
-        (WORD(AF_HUD_OUTPUT)&7u)==output && CALL(0x1052273fu,z72_u32,void)() &&
+    return 1;
+}
+
+void z72_photo_af_hud_after(void)
+{
+    if (z72_photo_af_hud_queue() && !z72_display_work_pending() && CALL(0x1052336bu,z72_u32,void)() &&
+        (WORD(AF_HUD_OUTPUT)&7u)==output_before && CALL(0x1052273fu,z72_u32,void)() &&
         !z72_display_work_pending())
-        CALL(0x105218bbu,void,void)();
+        z72_overlay_present();
 }

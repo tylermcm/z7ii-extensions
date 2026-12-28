@@ -28,15 +28,20 @@ STOCK_EVENTS = [(0x24f, 0x1063aec5, 0, 1), (0x250, 0x1063aec7, 0x1063af65, 0x430
                 (0x270, 0x1063aec3, 0x1063af51, 0x430), (0x271, 0x1063aec1, 0x1063af55, 0x431),
                 (0x27d, YES | 1, 0, 0x431), (0x252, 0x1063af3b, 0x1063af95, 0x430), (0x2cc, 0x106cab1b, 0, 0x430),
                 (0x2cf, 0, 0, 0x431), (0x31a, 0, 0, 0x430)]
-PAGES = [255 | (5 << 8), 15, (5 << 8) | (1 << 12), 255 | (1 << 11) | (1 << 13)]
-DEFAULTS, EVF_DEFAULTS = [16 | 15] + PAGES, [15] + PAGES  # custom pages on for the monitor only
-EVF = 1 << 8  # test_call operations on the viewfinder's record
+FOLLOW, HISTOGRAM, HORIZON, HIGHLIGHTS, AUDIO, EV = 5 << 8, 1 << 11, 1 << 12, 1 << 13, 1 << 14, 1 << 15
+ON, INFO, FIFTH, FOCAL, WAVEFORM = 16, 32, 64, 1 << 7, 1 << 18  # Custom pages switch, information display, Display 5
+# Custom pages starts switched on for the photo monitor only.
+PHOTO = [15 | FIFTH, 255 | FOLLOW, 7, 15 | HORIZON | HISTOGRAM, 255 | HISTOGRAM | HIGHLIGHTS, 0, FOCAL]
+MOVIE = [15 | FIFTH, 255 | FOLLOW | AUDIO, 7 | AUDIO, 15 | HORIZON | HISTOGRAM | AUDIO, 255 | HISTOGRAM | AUDIO, 0, FOCAL]
+LCD_PHOTO = [PHOTO[0] | ON, *PHOTO[1:]]
+OLD = [255 | FOLLOW, 15, FOLLOW | HORIZON, 255 | HISTOGRAM | HIGHLIGHTS]  # four pages, up to v0.45.0
+LCD, EVF, MOVIE_LCD, MOVIE_EVF = (i << 8 for i in range(4))  # test_call operations on a record
 
 FIXTURE = r'''#include "features.h"
 #include "f2_menu.h"
 #include "extension_settings.h"
 #include "disp.h"
-z72_u32 resets[2],saves[64][2],save_count,targets[Z72_F2_BUTTONS],record[8],record_count,evf_record[8],evf_count,stored,changed;
+z72_u32 resets[2],saves[64][2],save_count,targets[Z72_F2_BUTTONS],record[4][8],counts[4],stored,changed,fields[4]={~0u,~0u,~0u,~0u},ev,layouts;
 z72_u32 fail_at,write_count,fail_restore,values[2],commits,snapshot_count,reenter,reenter_result;
 static int write_ok(void) {
     ++write_count;
@@ -57,47 +62,59 @@ static int reset_value(z72_u32 index,enum z72_reset_phase phase,z72_u32 *state) 
 }
 static int reset0(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(0,phase,state); }
 static int reset1(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(1,phase,state); }
-static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action,.reset_custom=disp_reset_monitor},f2={.reset_custom=reset1};
+static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action,.reset_custom=disp_reset_photo},f2={.reset_custom=reset1};
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset;
 const struct z72_feature *const z72_feature_registry[]={&f0,&f1,&f2,&z72_custom_reset};
+static z72_u32 which(const struct extension_settings_file *s) /* DISPDEV, EVFDISP, VDISP, VEVFDISP */
+{
+    static const z72_u32 magic[]={0x31505344u,0x31445645u,0x31534456u,0x31445656u};
+    z72_u32 i=0;
+    while (i<3 && magic[i]!=s->magic) ++i;
+    return i;
+}
 z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid v)
 {
-    /* EVFDISP.CFG has its own magic; everything else is the monitor's record. */
-    const int evf=s->magic==0x31445645u;
-    const z72_u32 *from=evf ? evf_record : record,count=evf ? evf_count : record_count;
-    if (!count || !v(from,count)) return 0;
-    for (z72_u32 i=0;i<count && i<n;++i) w[i]=from[i];
+    const z72_u32 i=which(s),count=counts[i];
+    if (!count || !v(record[i],count)) return 0;
+    for (z72_u32 j=0;j<count && j<n;++j) w[j]=record[i][j];
     return count;
 }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v)
 {
-    const int evf=s->magic==0x31445645u;
+    const z72_u32 i=which(s);
     if (!v(w,n) || (fail_at && !write_ok())) return 0;
-    for (z72_u32 i=0;i<n;++i) (evf ? evf_record : record)[i]=w[i];
-    *(evf ? &evf_count : &record_count)=n; ++stored; return 1;
+    for (z72_u32 j=0;j<n;++j) record[i][j]=w[j];
+    counts[i]=n; ++stored; return 1;
 }
-/* Page memory (DISPPAGE.CFG): no saved page in these checks. */
-int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
+/* No saved page. The former focal length, battery, graph and level rows are one word each. */
+int extension_settings_select(struct extension_settings_file *s)
+{
+    static const z72_u32 magic[]={0x31434f46u,0x31544142u,0x31505845u,0x31525a48u};
+    for (z72_u32 i=0;i<4;++i) if (s->magic==magic[i]) return (int)fields[i];
+    return -1;
+}
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; return 1; }
-void disp_settings_changed(void) { ++changed; }
+void disp_settings_changed(enum disp_target t) { (void)t; ++changed; }
+void disp_restore_ev(void) {}
+int disp_exposure_enabled(enum disp_target t) { return (ev>>t)&1u; }
+int z72_lcd_prepare_options(unsigned options) { layouts|=options; return 1; }
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
 {
     (void)c;
     if (op==0) return z72_custom_reset.prepare_hooks();
     if (op==1) { z72_custom_reset.install_hooks(); return 0; }
-    const enum disp_target target=op>>8 ? DISP_EVF : DISP_LCD;
+    const enum disp_target target=(enum disp_target)(op>>8);
     op&=255;
-    if (op==2) { disp_load(target); return 0; }
-    if (op==3) return disp_customized(target);
-    if (op==4) return disp_reset_components(target,a);
+    if (op==2) { disp_load_defaults(); disp_load(target); return 0; }
+    if (op==3) return disp_customized(disp_mode_for(target));
     if (op==5) {
         z72_u32 state[Z72_RESET_WORDS];
-        return target==DISP_EVF ? disp_reset_viewfinder(Z72_RESET_APPLY,state) : disp_reset_monitor(Z72_RESET_APPLY,state);
+        return target>=DISP_MOVIE_LCD ? disp_reset_movie(Z72_RESET_APPLY,state) : disp_reset_photo(Z72_RESET_APPLY,state);
     }
-    if (op==6) return disp_components(target,a);
+    if (op==6) return a==DISP_LIVE_PAGES ? disp_native_options(target) : disp_components(target,a);
     if (op==7) return disp_settings(target);
-    if (op==8) return disp_save_components(target,a,b);
-    if (op==9) return disp_save_flags(target,a);
+    if (op==8) return disp_save_layout(target,(const z72_u32 *)a);
+    (void)b;
     return 1;
 }
 z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
@@ -235,10 +252,26 @@ class NativeOptionsTests(Module):
         for i, event in enumerate(STOCK_EVENTS): self.write(YES_MAP+16*i, *event)
         # Stand-in for Nikon's Yes handler: adds r0,r0,r3; bx lr (returns a+d).
         self.uc.mem_write(YES, struct.pack('<HH', 0x18c0, 0x4770))
-        self.op(2)
-        self.op(EVF | 2)
+        self.load_all()
 
     def op(self, *args): return self.call(self.symbol('test_call'), *args)
+
+    def load_all(self):
+        for target in (LCD, EVF, MOVIE_LCD, MOVIE_EVF): self.op(target | 2)
+
+    def words(self, target): return [self.op(target | 7)] + [self.op(target | 6, p) for p in range(6)]
+
+    def save(self, target, words):
+        self.write(STACK+0x200, *words)
+        return self.op(target | 8, STACK+0x200)
+
+    def record(self, target):
+        return list(self.read(self.symbol('record')+4*8*(target >> 8), self.read(self.symbol('counts')+4*(target >> 8))[0]))
+
+    def load_record(self, words, target=LCD):
+        if words: self.write(self.symbol('record')+4*8*(target >> 8), *words)
+        self.write(self.symbol('counts')+4*(target >> 8), len(words))
+        self.op(target | 2)
 
     def test_yes_runs_module_resets_then_native_handler(self):
         self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)
@@ -299,14 +332,14 @@ class NativeOptionsTests(Module):
     def test_mid_feature_failure_rolls_back_real_disp_record_and_f2(self):
         self.write(self.symbol('targets'), 3, 0, 5, 0, 6, 0, 0, 0)
         self.write(self.symbol('values'), 21, 22)
-        self.assertEqual(self.op(8, 0, 1), 1)
-        before = self.read(self.symbol('record'), 5)
+        changed = [PHOTO[0] | ON, 1, *PHOTO[2:]]
+        self.assertEqual([self.save(LCD, changed), self.save(EVF, changed)], [1, 1])
         wrapper = self.reset_wrapper()
-        self.write(self.symbol('fail_at'), 6)  # three f2 saves, reset0, DISP, reset1
+        self.write(self.symbol('fail_at'), 7)  # three f2 saves, reset0, both displays, reset1
         self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 1)
         self.assertEqual(self.native_calls, 0)
-        self.assertEqual(self.read(self.symbol('record'), 5), before)
-        self.assertEqual(self.op(6, 0), 1)
+        for target in (LCD, EVF):
+            self.assertEqual([self.record(target), self.words(target)], [changed, changed])
         self.assertEqual(self.read(self.symbol('values'), 2), (21, 22))
         self.assertEqual(self.read(self.symbol('targets'), 5), (3, 0, 5, 0, 6))
         self.assertEqual(self.read(self.symbol('commits'))[0], 0)
@@ -339,64 +372,52 @@ class NativeOptionsTests(Module):
         self.op(1)
         self.assertEqual(self.read(HEADER+16)[0], MAPS)
 
-    def load_record(self, words):
-        if words: self.write(self.symbol('record'), *words)
-        self.write(self.symbol('record_count'), len(words))
-        self.op(2)
-
-    def pages(self, target=0):
-        return [self.op(target | 7), *(self.op(target | 6, p) for p in range(4))]
-
     def test_disp_defaults_have_no_asterisk(self):
-        self.assertEqual(self.pages(), DEFAULTS)
-        self.assertEqual(self.pages(EVF), EVF_DEFAULTS)
-        self.assertEqual([self.op(3), self.op(EVF | 3)], [0, 0])
+        self.assertEqual([self.words(t) for t in (LCD, EVF, MOVIE_LCD, MOVIE_EVF)], [LCD_PHOTO, PHOTO, MOVIE, MOVIE])
+        self.assertEqual([self.op(LCD | 3), self.op(MOVIE_LCD | 3)], [0, 0])
+        self.assertEqual(self.read(self.symbol('stored'))[0], 0)
 
-    def test_changed_record_loads_as_saved_and_reset_restores_defaults(self):
-        for saved in ([15, *PAGES], [16 | 32 | 15, *PAGES], [16 | 15, 1 | (1 << 11), 16, 8 | 128, 7]):
-            with self.subTest(saved=saved):
-                self.load_record(saved)
-                self.assertEqual(self.pages(), saved)
+    def test_records_with_four_pages_are_kept(self):
+        for target, flags in ((LCD, ON | INFO | 15), (LCD, 15), (EVF, ON | 7)):
+            with self.subTest(target=target, flags=flags):
+                self.load_record([flags, *OLD], target)
+                self.assertEqual(self.words(target), [flags, *OLD, 0, FOCAL])  # Display 5 stays out of the cycle
                 self.assertEqual(self.op(3), 1)
-                self.write(self.symbol('changed'), 0)
-                self.assertEqual(self.op(5), 1)
-                self.assertEqual(list(self.read(self.symbol('record'), 5)), DEFAULTS)
-                self.assertEqual(self.op(3), 0)
-                self.assertEqual(self.read(self.symbol('changed'))[0], 1)
-                stored = self.read(self.symbol('stored'))[0]
-                self.assertEqual(self.op(5), 1)  # already default: no write
-                self.assertEqual(self.read(self.symbol('stored'))[0], stored)
 
-    def test_first_format_keeps_its_switches_and_default_pages(self):
-        self.load_record([15])
-        self.assertEqual(self.pages(), [15, *PAGES])
-        self.assertEqual(self.op(3), 1)  # custom pages were switched off
-        self.load_record([31])
-        self.assertEqual(self.op(3), 0)
+    def test_saved_pages_come_back_after_a_restart(self):
+        edited = [ON | INFO | FIFTH | 15, 255 | (4 << 8), 0, 15 | HISTOGRAM | WAVEFORM, 7 | EV, 1, FOCAL | EV]
+        self.assertEqual(self.save(LCD, edited), 1)
+        self.assertEqual([self.record(LCD), self.words(EVF), self.op(3)], [edited, PHOTO, 1])
+        self.load_all()
+        self.assertEqual([self.words(LCD), self.words(EVF), self.op(MOVIE_LCD | 3)], [edited, PHOTO, 0])
 
-    def test_missing_and_invalid_records_use_defaults(self):
-        for words in ([], [31, 1], [31, 1, 2], [31, 1, 2, 3],
-                      [31, 1, 2, 3, 4, 5], [16], [64], [63, 1 << 14, 2, 3, 4], [63, 6 << 8, 2, 3, 4]):
+    def test_wrong_records_are_not_used_or_saved(self):
+        wrong = ([], [31, 1], [31, 1, 2, 3], [31, 1, 2, 3, 4, 5], [16], [16 | 128, 1, 2, 3, 4], [63, 6 << 8, 2, 3, 4],
+                 [ON | 15 | FIFTH, 6 << 8, 0, 0, 0, 0, 0], [ON, 0, 0, 0, 0, 0, 0], [ON | 1, 0, 0, 0, 0, 0, HISTOGRAM])
+        for words in wrong:
             with self.subTest(words=words):
                 self.load_record(words)
-                self.assertEqual(self.pages(), DEFAULTS)
+                self.assertEqual(self.words(LCD), LCD_PHOTO)
+                if len(words) == 7: self.assertEqual(self.save(LCD, words), 0)
 
-    def test_page_reset_row_still_resets_one_page(self):
-        self.load_record([31, 1, 2, 3, 4])
-        self.assertEqual(self.op(4, 1), 1)
-        self.assertEqual(self.pages(), [31, 1, PAGES[1], 3, 4])
+    def test_only_the_monitor_has_the_information_display(self):
+        words = [ON | INFO, *PHOTO[1:]]
+        self.assertEqual([self.save(t, words) for t in (LCD, EVF)], [1, 0])
+        self.assertEqual([self.words(LCD), self.words(EVF)], [words, PHOTO])
 
-    def test_viewfinder_has_its_own_record_and_reset(self):
-        self.assertEqual(self.op(EVF | 8, 2, 240), 1)
-        self.assertEqual([self.op(EVF | 3), self.op(3)], [1, 0])  # the monitor is unchanged
-        self.assertEqual(self.read(self.symbol('record_count'))[0], 0)
-        self.op(EVF | 2)
-        self.assertEqual(self.op(EVF | 6, 2), 240)
-        self.assertEqual(self.op(5), 1)  # monitor reset: nothing to do there
-        self.assertEqual(self.op(EVF | 3), 1)
-        self.assertEqual(self.op(EVF | 5), 1)
-        self.assertEqual(self.op(EVF | 3), 0)
-        self.assertEqual(list(self.read(self.symbol('evf_record'), 5)), EVF_DEFAULTS)
+    def test_reset_covers_both_displays_of_one_mode(self):
+        changed = lambda words: [words[0] ^ ON, 1, *words[2:]]
+        for target, words in ((LCD, LCD_PHOTO), (EVF, PHOTO), (MOVIE_LCD, MOVIE), (MOVIE_EVF, MOVIE)):
+            self.assertEqual(self.save(target, changed(words)), 1)
+        self.assertEqual([self.op(LCD | 3), self.op(MOVIE_LCD | 3)], [1, 1])
+        self.assertEqual(self.op(LCD | 5), 1)
+        self.assertEqual([self.record(LCD), self.record(EVF), self.words(EVF)], [LCD_PHOTO, PHOTO, PHOTO])
+        self.assertEqual([self.op(LCD | 3), self.op(MOVIE_LCD | 3)], [0, 1])
+        self.assertEqual(self.op(MOVIE_LCD | 5), 1)
+        self.assertEqual([self.record(MOVIE_LCD), self.record(MOVIE_EVF), self.op(MOVIE_LCD | 3)], [MOVIE, MOVIE, 0])
+        stored = self.read(self.symbol('stored'))[0]
+        self.assertEqual([self.op(LCD | 5), self.op(MOVIE_LCD | 5)], [1, 1])  # already default: no write
+        self.assertEqual(self.read(self.symbol('stored'))[0], stored)
 
 
 if __name__ == '__main__':

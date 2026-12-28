@@ -22,6 +22,8 @@ S1_ORDER = [
     ("p3.1", "p3_pw", False, 1),
     ("p4.0", "p4_dw", True, 2),
     ("p4.1", "p4_pw", False, 1),
+    ("p4_ctx.depth", "p4_ctx_dw", True, 1),
+    ("p4_ctx.proj", "p4_ctx_pw", False, 1),
     ("p5_down.0", "p5_dw", True, 2),
     ("p5_down.1", "p5_pw", False, 1),
     ("p5_ctx.depth", "p5_ctx_dw", True, 1),
@@ -45,6 +47,8 @@ S2_ORDER = [
     ("p1.1", "p1_pw", False, 1),
     ("p2.0", "p2_dw", True, 2),
     ("p2.1", "p2_pw", False, 1),
+    ("p2_ctx.depth", "p2_ctx_dw", True, 1),
+    ("p2_ctx.proj", "p2_ctx_pw", False, 1),
     ("p3.0", "p3_dw", True, 2),
     ("p3.1", "p3_pw", False, 1),
     ("p3_ctx.0", "p3_ctx_dw", True, 1),
@@ -52,12 +56,14 @@ S2_ORDER = [
     ("fpn_32", "fpn_32", False, 1),
     ("fpn_2_dw", "fpn_2_dw", True, 1),
     ("fpn_21", "fpn_21", False, 1),
-    ("fpn_1_dw", "fpn_1_dw", True, 1),
-    ("head", "head", False, 1),
+    ("fpn_1_box_dw", "fpn_1_box_dw", True, 1),
+    ("head_box", "head_box", False, 1),
+    ("fpn_1_eye_dw", "fpn_1_eye_dw", True, 1),
+    ("head_eye", "head_eye", False, 1),
 ]
 
 
-def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, runner_layers: dict, pad_last_to_16: bool) -> None:
+def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, runner_layers: dict) -> None:
     parts = [
         "/* SPDX-License-Identifier: MIT */",
         f"#ifndef {guard}",
@@ -84,8 +90,9 @@ def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, ru
         worst_acc = in_max * np.abs(w_np).reshape(w_np.shape[0], -1).sum(axis=1) + np.abs(b_np) + (1 << (shift - 1))
         assert int(worst_acc.max()) < 2147483647, f"{key} 32-bit accumulator overflow"
 
-        if pad_last_to_16 and idx == len(ordered_layers) - 1 and w_np.shape[0] < 16:
-            pad_c = 16 - w_np.shape[0]
+        # Pad non-4-aligned PW output channels (e.g., 5-channel box/objectness head -> 8ch) for bird_dot4.
+        if (not is_dw) and (w_np.shape[0] % 4 != 0):
+            pad_c = (-w_np.shape[0]) % 4
             w_np = np.concatenate([w_np, np.zeros((pad_c, *w_np.shape[1:]), dtype=np.int64)], axis=0)
             b_np = np.concatenate([b_np, np.zeros((pad_c,), dtype=np.int64)], axis=0)
 
@@ -93,6 +100,8 @@ def _export_header(path: Path, guard: str, prefix: str, ordered_layers: list, ru
         b_c = b_np.astype(np.int32)
         in_ch = int(w_np.shape[0]) if is_dw else int(w_np.shape[1])
         out_ch = int(w_np.shape[0])
+        if is_dw:
+            assert in_ch % 2 == 0 and in_ch <= 48, f"{key} DW ch={in_ch} violates 48ch limit"
         ksize = 3 if is_dw else 1
         w_sym = f"{prefix}_{cname}_w"
         b_sym = f"{prefix}_{cname}_b"
@@ -127,7 +136,10 @@ def main() -> None:
     ck1 = torch.load(args.stage1, map_location="cpu", weights_only=False)
     sd1 = ck1["model"] if isinstance(ck1, dict) and "model" in ck1 else ck1
     deploy1 = not any("rbr_3x3" in k for k in sd1)
-    m1 = PeopleStage1S4(s4_ch=16, p3_ch=24, p6_ch=96, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=deploy1).eval()
+    m1 = PeopleStage1S4(
+        s4_ch=16, p3_ch=28, p4_ch=36, p6_ch=96,
+        use_p4_ctx=True, use_s4_dw=True, use_p3_smooth=True, dual_head=True, deploy=deploy1,
+    ).eval()
     m1.load_state_dict(sd1, strict=True)
     r1 = FixedPeopleStage1Runner(m1, torch.device("cpu"))
     _export_header(
@@ -136,12 +148,11 @@ def main() -> None:
         "people_ts_s1",
         S1_ORDER,
         r1.layers,
-        pad_last_to_16=False,
     )
 
     ck2 = torch.load(args.stage2, map_location="cpu", weights_only=False)
     sd2 = ck2["model"] if isinstance(ck2, dict) and "model" in ck2 else ck2
-    m2 = PeopleStage2Rect().eval()
+    m2 = PeopleStage2Rect(p1_ch=16, p2_ch=24, p3_ch=48, use_p2_ctx=True).eval()
     m2.load_state_dict(sd2, strict=True)
     r2 = FixedPeopleStage2Runner(m2, torch.device("cpu"))
     _export_header(
@@ -150,7 +161,6 @@ def main() -> None:
         "people_ts_s2",
         S2_ORDER,
         r2.layers,
-        pad_last_to_16=True,
     )
 
 

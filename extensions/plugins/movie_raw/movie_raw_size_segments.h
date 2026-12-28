@@ -8,21 +8,11 @@ enum { MEDIA_FRAMES=25, MEDIA_PAGE=4096,
        MEDIA_BYTES=(64u+MEDIA_FRAMES*(sizeof(struct write_sample)+MAX_PCM_SAMPLES*4u+MEDIA_SYNC_BYTES)+4095u)&~4095u };
 static int allocate_raw_media(void)
 {
-    if (raw_media_owner) return 1;
-    const u32 bytes=MEDIA_BYTES+RAW_PCM_BYTES;
-    for (u32 pool=0;pool<2u;++pool) {
-        void *owner=CALL(0x1034fe31u,void *,u32,u32)(bytes+63u,pool);
-        if (!owner) continue;
-        const u32 page=((u32)owner+63u)&~63u;
-        if (z72_raw_identity_span(page,bytes)) {
-            raw_media_owner=owner;
-            media_page=(u32 *)page;
-            pcm_data=(unsigned char *)(page+MEDIA_BYTES);
-            return 1;
-        }
-        CALL(0x1034fe7fu,void,void *)(owner);
-    }
-    return 0;
+    if (raw_media.data) return 1;
+    if (!z72_buffer_acquire(&raw_media,MEDIA_BYTES+RAW_PCM_BYTES,Z72_LOCAL_ONLY)) return 0;
+    media_page=(u32 *)raw_media.data;
+    pcm_data=raw_media.data+MEDIA_BYTES;
+    return 1;
 }
 static unsigned long long file_cap;
 static u32 segment_first,segment_last_ordinal,meta_done,timeline_anchor,current_partial;

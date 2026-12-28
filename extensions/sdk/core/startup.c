@@ -3,6 +3,7 @@
 #include "extension_settings.h"
 #include "user_settings.h"
 #include "live_hooks.h"
+#include "live_draw.h"
 #include "feature_labels.h"
 #include "menu_input.h"
 #include "setup_switch.h"
@@ -72,7 +73,9 @@ static z72_u32 dispatch_live(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
     z72_features_update_live();
     z72_photo_af_hud_before();
     z72_u32 output_before=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)&7u;
+    z72_live_draw_begin();
     z72_u32 result=Z72_LIVE_UPDATE_NATIVE(a,b,c,d);
+    z72_live_draw_end();
     z72_photo_af_hud_after();
     z72_features_after_live();
     z72_live_status_update(output_before);

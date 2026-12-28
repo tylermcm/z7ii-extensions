@@ -161,12 +161,12 @@ class ValuePicturePlaceTests(unittest.TestCase):
     def test_places_go_to_the_first_pictures_shown(self):
         self.bind(1000 + 3)
         self.assertEqual(self.lib.t_places(), 3)
-        order = [26, 2, 17]
+        order = [24, 2, 17]
         self.assertEqual([self.lib.t_id(p) for p in order], [1000, 1001, 1002])
         before = [self.shown(i) for i in range(3)]
         for data in before:
             read_png(data)
-        self.assertEqual([self.lib.t_id(p) for p in (0, 5, 25)], [0, 0, 0])       # text instead
+        self.assertEqual([self.lib.t_id(p) for p in (0, 5, 23)], [0, 0, 0])       # text instead
         self.assertEqual([self.lib.t_id(p) for p in order], [1000, 1001, 1002])  # kept
         self.assertEqual([self.shown(i) for i in range(3)], before)              # never redrawn
 

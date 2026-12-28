@@ -2,6 +2,7 @@
 #ifndef Z72_SCREENSHOTS_H
 #define Z72_SCREENSHOTS_H
 #include "z72.h"
+#include "work_buffer.h"
 
 struct z72_diagnostic_log;
 
@@ -36,23 +37,24 @@ struct shot_focus_box {
 };
 struct shot_display {
     struct shot_viewport viewport;
-    z72_u32 focus_count;
-    struct shot_focus_box focus[SHOT_FOCUS_SLOTS];
-};
-struct shot_buffer {
-    unsigned char *pixels;
-    void *owner;
+    z72_u32 movie,focus_count;
+    struct shot_focus_box focus[SHOT_FOCUS_SLOTS+1]; /* Movie area plus hardware boxes. */
 };
 struct shot_buffers {
-    struct shot_buffer bitmap,base,overlays[2];
+    struct z72_buffer bitmap,base,overlays[2];
 };
 
-int screenshots_alloc(struct shot_buffer *buffer,z72_u32 bytes);
-void screenshots_free(struct shot_buffer *buffer);
+enum { SHOT_WRITE_BYTES=65536, SHOT_CONTEXT_BYTES=0x2870 };
+const void *screenshots_stage(const void *data,z72_u32 bytes);
+unsigned char *screenshots_context(void);
 z72_u32 screenshots_buttons(void);
 z72_u32 screenshots_formats(void);
 int screenshots_button_active(z72_u32 button);
 void screenshots_input(z72_u32 packet);
+z72_u32 screenshots_title(void);
+void screenshots_set_movie_buttons(z72_u32 mask);
+void screenshots_movie_press(void);
+int screenshots_enabled(void);
 void screenshots_frame(z72_u32 route,z72_u32 frame);
 void screenshots_update(void);
 int screenshots_can_write(int gui_only);

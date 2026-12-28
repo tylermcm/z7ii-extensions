@@ -1,14 +1,14 @@
 # 水平仪样式 / Virtual horizon style
 
-在 **自定义设定菜单 → d14 水平仪样式** 中选择 Type A、Type B 或 Type C。回到取景后，按 **DISP** 切到显示水平仪的页面。使用[自定义照片 DISP 页面](custom-disp.md)时，在所用预设中启用「水平仪」。
+进入[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择后屏或取景器。在所需页面选中「水平仪」，按 **OK** 在关闭、A、B、C 之间切换。使用原厂循环时，可在「原厂页面设置」中选择样式。
 
 | 样式 | 显示 |
 | --- | --- |
 | **Type A** | 外侧长线随横滚倾斜，镜头向下压时中央短线上移，向上抬时短线下移。两轴各自归零时，对应线段变绿。 |
 | **Type B** | 底部标尺显示横滚，右侧标尺显示俯仰。两轴各自归零时，对应标尺变绿。 |
-| **Type C** | Z 7II 原厂水平仪，首次使用默认选中。 |
+| **Type C** | Z 7II 原厂水平仪。 |
 
-菜单右侧显示实际生效的 **A**、**B** 或 **C**。进入子菜单时聚焦当前样式，确认并保存成功后更新。选择保存在实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/HORIZON.CFG`。
+右侧显示当前样式，左侧同步预览。按 MENU 完成单页编辑，再按 MENU 保存。
 
 ## 实机照片 / On-camera photos
 
@@ -28,13 +28,13 @@
 
 ## English
 
-Choose **Type A**, **Type B**, or **Type C** in **Custom Settings Menu → d14 Virtual horizon style**, then press **DISP** in live view to reach a page with the virtual horizon enabled. If you use [Custom photo DISP pages](custom-disp.md), enable the virtual horizon for the desired preset.
+Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) and choose your display. On a page, select **Virtual horizon** and press **OK** to cycle through Off, A, B and C. For Nikon’s cycle, choose the style in **Native display options**.
 
 - **Type A** uses long outer lines to indicate roll and short center marks to indicate pitch. The short marks move up when you tilt the lens down and down when you tilt it up. Each indicator turns green when its axis is level.
 - **Type B** shows roll at the bottom and pitch at the right edge. Each scale turns green when its axis is level.
-- **Type C** uses the Z 7II virtual horizon and is selected by default.
+- **Type C** uses the Z 7II virtual horizon.
 
-The menu row shows the active letter. The picker opens with the current style highlighted and updates it after a successful save. The setting is stored in `EXTENSIONS/HORIZON.CFG` on the card that loaded `Z72APP.BIN`. The user verified all three styles on a Z 7II on December 9, 2026, as shown in the photographs above.
+The left preview follows your selection. Press MENU to finish the page and again to save.
 
 ## 版本更新 / Version history
 

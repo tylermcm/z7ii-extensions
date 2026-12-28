@@ -48,15 +48,15 @@ POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_te
 # The layout as shipped: the setup group of every feature with a root row, and the
 # blocks of rows with the stock row above each one (-1: top).
 SHIPPED_GROUPS = {
-    0: ('portrait_display', 'custom_disp', 'custom_evf', 'lcd_playback', 'lcd_menus', 'focal_length',
-        'histogram_horizon', 'new_horizon', 'iso_double_click', 'screenshots', 'wifi_settings', 'ftp_upload',
-        'android_mta_send', 'browser_gallery', 'battery_percent', 'control_panel_battery', 'menu_scroll'),
+    0: ('portrait_display', 'custom_disp', 'custom_movie_disp', 'lcd_playback', 'lcd_menus', 'iso_double_click',
+        'screenshots', 'wifi_settings', 'ftp_upload',
+        'android_mta_send', 'browser_gallery', 'control_panel_battery', 'menu_scroll'),
     5: ('firmware_info', 'diagnostics'),
     4: ('flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'pixel_shift',
-        'pre_capture', 'photo_ev_display', 'photo_highlights', 'shutter_sound', 'trap_focus', 'non_cpu_focus',
+        'pre_capture', 'photo_highlights', 'shutter_sound', 'trap_focus', 'non_cpu_focus',
         'subject_boxes', 'photo_xpan', 'date_stamp', 'composition_reference', 'tracking_reacquire', 'people_af',
         'pet_af', 'subject_shield', 'custom_wide_af', 'self_timer_lamp', 'auto_capture', 'lens_exif'),
-    1: ('movie_raw', 'slow_shutter'), 6: ('movie_bitrate', 'movie_ev_display'),
+    1: ('movie_raw', 'slow_shutter'), 6: ('movie_bitrate', 'movie_af', 'movie_wide'),
     3: ('filtered_playback',), 2: ('inverted_playback',)}
 INDEX = {name[4:]: i for i, name in enumerate(build_modules.FEATURES)}
 SHIPPED_LABELS = {0: {11: 0x724, 22: 0x517, 30: 0x75b, 35: 0x3fe, 38: 0x795}, 1: {27: 0x22a, 34: 0x673},
@@ -66,19 +66,19 @@ SHIPPED_BLOCKS = {
         (11, 'portrait_display'),                                  # Limit monitor mode selection
         (22, 'shutter_sound'),                                     # Beep options
         (30, 'ftp_upload', 'browser_gallery', 'wifi_settings'),    # Connect to PC
-        (35, 'battery_percent', 'control_panel_battery'),          # Battery info
+        (35, 'control_panel_battery'),                             # Battery info
         (38, 'screenshots'),                                       # Save/load menu settings
         (41, 'firmware_info', 'diagnostics')),
     1: ((27, 'custom_wide_af', 'people_af'),                       # AF-area mode
         (34, 'pixel_shift', 'auto_capture'),                       # Focus shift shooting
         (35, 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view',
-         'photo_ev_display', 'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'date_stamp', 'pet_af',
+         'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'date_stamp', 'pet_af',
          'subject_shield', 'self_timer_lamp', 'lens_exif')),
-    2: ((5, 'movie_bitrate'), (6, 'movie_raw', 'slow_shutter'), (28, 'movie_ev_display')),
+    2: ((5, 'movie_bitrate'), (6, 'movie_raw', 'slow_shutter'), (28, 'movie_af', 'movie_wide')),
     3: ((3, 'filtered_playback'), (7, 'inverted_playback'))}
 SHIPPED_CODES = {4: {13: 'trap_focus', 14: 'tracking_reacquire'},
-                 5: {3: 'pre_capture', 14: 'new_horizon', 17: 'photo_highlights', 18: 'composition_reference',
-                     19: 'custom_disp', 20: 'custom_evf'},
+                 5: {3: 'pre_capture', 16: 'photo_highlights', 17: 'composition_reference',
+                     18: 'custom_disp', 19: 'custom_movie_disp'},
                  6: {13: 'iso_double_click'}}
 
 class Fixture(unittest.TestCase):
@@ -241,11 +241,11 @@ class PlacementTests(Fixture):
             self.write(self.table+pos*16, feature, host, anchor, GROUPS[group].index(feature))
 
     def move(self, feature, host, anchor, order=0):
-        for i in range(POLICY):
-            if self.read(self.table+i*16)[0]==feature:
-                self.write(self.table+i*16, feature, host, anchor, order)
-                return
-        self.fail('No policy entry')
+        # A feature without its own entry takes one of a later feature, which has no row here.
+        entries = [self.read(self.table+i*16)[0] for i in range(POLICY)]
+        rows = {f for members in GROUPS.values() for f in members}
+        i = entries.index(feature) if feature in entries else next(i for i, f in enumerate(entries) if f not in rows)
+        self.write(self.table+i*16, feature, host, anchor, order)
 
     def test_setup_group_slots_and_ids(self):
         self.init()
@@ -365,7 +365,7 @@ class PlacementTests(Fixture):
         self.init()
         hidden = self.rows(0)
         self.assertNotIn(HIDDEN_FEATURE, hidden)
-        self.assertEqual(self.call('z72_placement_feature_host', HIDDEN_FEATURE), 8)  # Z72_HOST_COUNT
+        self.assertEqual(self.call('z72_placement_feature_host', HIDDEN_FEATURE), 7)  # Z72_HOST_COUNT
         self.assertEqual(sorted(hidden.values()), [*range(9), 51, 52])
         self.assertEqual(sorted(self.read(locations+f*24+16)[0] for f in hidden),
                          [0x2fff-i for i in reversed(range(11))])
@@ -508,7 +508,7 @@ class PlacementTests(Fixture):
         self.assertEqual(self.read(header+16)[0],patched_maps)
 
     def test_child_back_patch_covers_rows_added_to_the_same_list_later(self):
-        """The viewfinder and the monitor display list share a header with 5 and 8 rows."""
+        """One list opened with 5 and then with 8 rows."""
         header,maps,events=BUFFER,BUFFER+0x100,BUFFER+0x400
         self.write(header,0,0,0,0,maps,0x50005)
         for row in range(8):
@@ -625,8 +625,7 @@ class ShippedLayoutTests(Fixture):
     def test_every_row_sits_at_its_native_place(self):
         self.init()
         for host in SHIPPED_BLOCKS: self.assertEqual(self.rows(host), self.expected(host), host)
-        self.assertEqual(self.rows(7), {INDEX['histogram_horizon']: 6, INDEX['focal_length']: 7})
-        self.assertEqual(sum(len(self.rows(h)) for h in range(8)), sum(map(len, SHIPPED_GROUPS.values())))
+        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), sum(map(len, SHIPPED_GROUPS.values())))
 
     def test_custom_settings_codes_and_renumbered_stock_items(self):
         self.init()
@@ -636,7 +635,7 @@ class ShippedLayoutTests(Fixture):
             self.assertEqual(got, {n: INDEX[name] for n, name in codes.items()})
         stock = lambda host, first, count: [self.call('z72_placement_stock_code', host, first+i) for i in range(count)]
         self.assertEqual(stock(4, 0, 12), list(range(1, 13)))
-        self.assertEqual(stock(5, 19, 14), [1, 2, *range(4, 14), 15, 16])
+        self.assertEqual(stock(5, 19, 14), [1, 2, *range(4, 16)])
         self.assertEqual(stock(6, 40, 12), list(range(1, 13)))
 
     def test_hidden_row_and_unknown_custom_menu(self):
@@ -646,6 +645,6 @@ class ShippedLayoutTests(Fixture):
         self.call('test_call', 4, 0, 0, 0)  # Custom Settings tables not recognized: Setup and Photo slots
         self.init()
         self.assertEqual([len(self.rows(h)) for h in (4, 5, 6)], [0, 0, 0])
-        self.assertEqual(sum(len(self.rows(h)) for h in range(8)), sum(map(len, SHIPPED_GROUPS.values()))-1)
+        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), sum(map(len, SHIPPED_GROUPS.values()))-1)
 
 if __name__=='__main__': unittest.main(verbosity=2)

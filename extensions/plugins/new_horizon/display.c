@@ -40,11 +40,7 @@ struct horizon_surface {
     struct horizon_pixel backup[MAX_PIXELS];
 };
 static struct horizon_surface surfaces[2];
-static u32 style;
 static int clear_installed,paint_installed;
-
-u32 horizon_style(void) { return __atomic_load_n(&style,__ATOMIC_ACQUIRE); }
-void horizon_set_style(u32 value) { __atomic_store_n(&style,value,__ATOMIC_RELEASE); }
 
 __attribute__((naked,noinline,aligned(4))) static u32 native_paint(void)
 {

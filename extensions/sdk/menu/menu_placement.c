@@ -12,16 +12,12 @@
 static const struct z72_placement placements[]={
     P(iso_double_click,F,Z72_ANCHOR_END,0),
     P(portrait_display,SETUP,0x724,0),
-    P(custom_disp,D,Z72_ANCHOR_END,2), /* monitor, then viewfinder (Z 8/Z 9 order) */
-    P(custom_evf,D,Z72_ANCHOR_END,3),
-    P(focal_length,DISP,Z72_ANCHOR_END,1),
-    P(histogram_horizon,DISP,Z72_ANCHOR_END,0),
-    P(new_horizon,D,0x707,0), /* after d12 Framing grid display (Z 8/Z 9: after Grid type) */
+    P(custom_disp,D,Z72_ANCHOR_END,2), /* as on the Z 8/Z 9, where the d group ends with these displays */
+    P(custom_movie_disp,D,Z72_ANCHOR_END,3),
     P(wifi_settings,SETUP,0x75b,2),
     P(ftp_upload,SETUP,0x75b,0),
     P(browser_gallery,SETUP,0x75b,1),
-    P(battery_percent,SETUP,0x3fe,0),
-    P(control_panel_battery,SETUP,0x3fe,1),
+    P(control_panel_battery,SETUP,0x3fe,0),
     P(firmware_info,SETUP,Z72_ANCHOR_END,0),
     P(diagnostics,SETUP,Z72_ANCHOR_END,1),
     P(pixel_shift,PHOTO,0x673,0),
@@ -52,13 +48,10 @@ static const struct native_host hosts[Z72_HOST_COUNT]={
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
     {0xb1850564,0x116e0130,0x1171e4e8,61,0xb2bbad00},
-    {0,0,0,6,ROTATION_PAGE}, /* Custom monitor shooting display: its own six rows. */
 };
 /* Stock rows of the logical Custom groups in the shared 61-row list:
  * a1..a12, d1..d14 and f1..f12 (guarded by z72_custom_menu_probe). */
 static const struct { z72_u32 first,end; } groups[3]={{0,12},{19,33},{40,52}};
-static z72_u32 disp_header;
-void z72_placement_submenu(const z72_u32 *header) { disp_header=(z72_u32)header; }
 
 static struct location {
     z72_u32 host,boundary,order,row,id,*cell;
@@ -123,15 +116,6 @@ void z72_placement_init(void)
         for (z72_u32 p=0;p<sizeof(placements)/sizeof(*placements);++p) {
             const struct z72_placement *target=&placements[p];
             if (target->feature!=i || target->host>=Z72_HOST_COUNT) continue;
-            if (target->host==Z72_HOST_DISP) {
-                /* The display list is prepared later by its feature. Its own
-                 * rows keep their order; the rows below them come from here. */
-                if (target->anchor==Z72_ANCHOR_END || !target->anchor) {
-                    l->host=target->host; l->boundary=target->anchor ? hosts[Z72_HOST_DISP].count : 0;
-                    l->order=target->order;
-                }
-                continue;
-            }
             const struct native_host *h=&hosts[target->host];
             if (!h->header || (target->host>=Z72_HOST_A && !z72_custom_menu_available())) continue;
             const z72_u32 *header=(const z72_u32 *)h->header;
@@ -212,7 +196,6 @@ void z72_placement_status_parent(z72_u32 *cell,z72_u32 *parent,z72_u32 *row)
 {
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) if (locations[i].cell==cell) {
         *parent=hosts[locations[i].host].page; *row=locations[i].row;
-        if (locations[i].host==Z72_HOST_DISP && Z72_SWITCH_WORD(ROTATION_PAGE+0x28)!=disp_header) *parent=0;
         return;
     }
 }

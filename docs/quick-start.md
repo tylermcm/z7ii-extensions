@@ -71,6 +71,8 @@ flowchart TD
 
 开机后在「设定菜单 → 自定义固件版本」查看宿主版本、模块版本和本次加载模块的卡。 [双卡加载顺序和配置目录](#配置目录)
 
+> **从 SD 卡加载模块时**，相机从待机唤醒后，请等待读卡模块完成初始化。根据 SD 卡性能，通常需要 **1–10 秒**。若暂时看不到扩展菜单，稍后重新打开「设定菜单」查看。[常见问题](card-installation.md#快速问答)
+
 ### 配置目录
 
 在「自定义固件版本」中用 `BIN: SD` 或 `BIN: CFB` 确认本次加载卡。从 v0.33.2 起，配置目录由这张卡的文件系统决定。
@@ -169,6 +171,8 @@ Wait for card activity to stop, turn off the camera, and remove the battery. Bac
 | `SHUTTER1.WAV` through `SHUTTER5.WAV` | Five sample custom shutter sounds |
 
 Turn on the camera and open **Setup Menu → Custom firmware version** to check the host firmware, module version, and which card loaded the module. [Card priority and settings folder](#settings-folder)
+
+> **If you load modules from SD**, allow **1–10 seconds** after wake-up for the card reader to initialize. The time varies with SD card performance. If the extension menus are missing, reopen **Setup Menu** after the wait. [Quick Q&A](card-installation.md#quick-qa)
 
 ### Settings folder
 

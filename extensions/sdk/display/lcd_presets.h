@@ -9,8 +9,17 @@ static inline unsigned z72_lcd_grid_style(int overlays)
 {
     return overlays==Z72_LCD_NATIVE ? Z72_LCD_GRID_FOLLOW : ((unsigned)overlays>>Z72_LCD_GRID_SHIFT)&7u;
 }
-/* The active LCD or EVF photo page filters overlays. Owners still apply
+/* The active LCD or EVF preset filters overlays. Owners still apply
  * readiness rules and their own saved settings on each output. */
-void z72_lcd_presets_bind(int (*overlays)(void));
+enum { Z72_LCD_FOCAL=1u<<7, Z72_LCD_BATTERY=1u<<17, Z72_LCD_WAVEFORM=1u<<18,
+       Z72_LCD_LEVEL_SHIFT=19, Z72_LCD_LEVEL_MASK=3u<<Z72_LCD_LEVEL_SHIFT };
+void z72_lcd_presets_bind(int (*overlays)(void),unsigned (*options)(void));
+unsigned z72_lcd_display_options(void);
+/* The horizon and waveform owners register their own lazy hook installers. */
+void z72_lcd_bind_horizon(int (*install)(void));
+void z72_lcd_bind_waveform(int (*install)(void));
+int z72_lcd_prepare_options(unsigned options);
+/* The framing-grid owner supplies the effective d12 style for previews. */
+unsigned z72_lcd_default_grid(void);
 int z72_lcd_preset_overlays(void);
 #endif

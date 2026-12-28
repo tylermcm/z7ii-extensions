@@ -16,7 +16,7 @@ enum { MERGE_WIDTH=SHOT_WIDTH, MERGE_HEIGHT=SHOT_HEIGHT, MERGE_HEADER_BYTES=1024
        MERGE_OUTPUT_ERROR=1, MERGE_CANCELLED=2 };
 enum { MAIN_LIMIT=2*1024*1024, THUMB_LIMIT=32768, SMALL_LIMIT=262144,
        PREVIEW_LIMIT=524288, MPF_BYTES=128, JPEG_MAX_WIDTH=3840,
-       EXIF_PREFIX=12+MERGE_HEADER_BYTES, PHOTO_CONTEXT_BYTES=0x2870, PHOTO_DATE_OFFSET=0x2864 };
+       EXIF_PREFIX=12+MERGE_HEADER_BYTES, PHOTO_DATE_OFFSET=0x2864 };
 enum { JPEG_NONE, JPEG_GUARD, JPEG_DATE, JPEG_WORKSPACE, JPEG_ENCODE, JPEG_RESERVE,
        JPEG_ID, JPEG_OBJECT, JPEG_DESTINATION, JPEG_OPEN, JPEG_WRITE, JPEG_FINALIZE,
        JPEG_METADATA, JPEG_READY };
@@ -142,7 +142,6 @@ struct jpeg_workspace {
     unsigned short columns[JPEG_MAX_WIDTH];
     unsigned char main[MAIN_LIMIT],thumb[THUMB_LIMIT],small[SMALL_LIMIT],preview[PREVIEW_LIMIT];
     unsigned char mpf[MPF_BYTES];
-    _Alignas(8) unsigned char context[PHOTO_CONTEXT_BYTES];
 };
 
 struct jpeg_pixels {
@@ -278,9 +277,8 @@ static u32 shot_write(u32 object,const unsigned char *data,u32 bytes,int gui_onl
 {
     while (bytes) {
         if (!screenshots_can_write(gui_only)) return 0;
-        u32 count=bytes>65536 ? 65536 : bytes,actual=0;
-        const struct { u32 kind;const void *address;u32 capacity; } request={1,data,count};
-        publish((void *)data,count);
+        u32 count=bytes>SHOT_WRITE_BYTES ? SHOT_WRITE_BYTES : bytes,actual=0;
+        const struct { u32 kind;const void *address;u32 capacity; } request={1,screenshots_stage(data,count),count};
         u32 status=CALL(0x10567dadu,u32,u32,const void *,u32,u32 *)(object,&request,count,&actual);
         if (status!=FS_OK || actual!=count) return status==FS_OK ? 0 : status;
         data+=count;
@@ -378,9 +376,9 @@ int screenshots_save_jpeg(unsigned char *bitmap,u32 width,u32 height,int gui_onl
     if (year<1980 || year>2107 || !date[2] || date[2]>12 || !date[3] || date[3]>31 ||
         date[4]>23 || date[5]>59 || date[6]>59) return jpeg_result(JPEG_DATE,0);
 
-    struct shot_buffer workspace;
-    if (!screenshots_alloc(&workspace,sizeof(struct jpeg_workspace))) return jpeg_result(JPEG_WORKSPACE,0);
-    struct jpeg_workspace *work=(void *)workspace.pixels;
+    struct z72_buffer workspace={0};
+    if (!z72_buffer_acquire(&workspace,sizeof(struct jpeg_workspace),Z72_LOCAL_ONLY)) return jpeg_result(JPEG_WORKSPACE,0);
+    struct jpeg_workspace *work=(void *)workspace.data;
     const struct jpeg_pixels pixels={bitmap+SHOT_HEADER,width,height,gui_only};
     u32 thumb=shot_preview(work,&pixels,&metadata,160,120,work->thumb,sizeof(work->thumb));
     u32 small=thumb ? shot_preview(work,&pixels,&metadata,640,424,work->small,sizeof(work->small)) : 0;
@@ -394,16 +392,17 @@ int screenshots_save_jpeg(unsigned char *bitmap,u32 width,u32 height,int gui_onl
         work->main[4]=(unsigned char)(app1>>8);
         work->main[5]=(unsigned char)app1;
         shot_mpf(work->mpf,main,thumb,small,preview);
-        for (u32 i=0;i<sizeof(work->context);++i) work->context[i]=0;
-        for (u32 i=0;i<sizeof(metadata.date);++i) work->context[PHOTO_DATE_OFFSET+i]=metadata.date[i];
+        unsigned char *context=screenshots_context();
+        for (u32 i=0;i<SHOT_CONTEXT_BYTES;++i) context[i]=0;
+        for (u32 i=0;i<sizeof(metadata.date);++i) context[PHOTO_DATE_OFFSET+i]=metadata.date[i];
         const struct jpeg_segment segments[]={
             {work->main,EXIF_PREFIX},{work->thumb,thumb},{work->mpf,sizeof(work->mpf)},
             {work->main+EXIF_PREFIX,main-EXIF_PREFIX},{work->small,small},{work->preview,preview},
         };
-        success=shot_store(work->context,&metadata,segments,drive,gui_only);
+        success=shot_store(context,&metadata,segments,drive,gui_only);
     } else jpeg_result(JPEG_ENCODE,0);
     stream.data=0;
-    screenshots_free(&workspace);
+    z72_buffer_release(&workspace);
     return success;
 }
 
