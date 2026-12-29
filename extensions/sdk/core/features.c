@@ -26,6 +26,7 @@ int z72_features_prepare_hooks(void)
      * them; the code images come last and keep their share of the limit. */
     z72_u32 limit=z72_feature_icon_limit(),reserve=z72_code_images_reserve(limit>icon ? limit-icon : 0);
     z72_value_pictures_bind(icon,limit>reserve ? limit-reserve : 0);
+    z72_value_picture_id(Z72_PICTURE_32); /* Keeps a place: the N-Log page has no text for 32 GiB. */
     z72_code_images_set_base(icon+z72_value_picture_resources.icons);
     return 1;
 }

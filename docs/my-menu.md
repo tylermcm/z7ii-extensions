@@ -8,7 +8,7 @@ v0.41.0 支持在 Z 7 II 原厂「我的菜单」中收藏扩展项。从收藏�
 2. 选中要收藏的项目，按 OK 进入位置选择。用方向键调整位置，再按 OK 保存。退出位置选择会取消这次添加。
 3. 已收藏的项目可以在 **为项目排序** 中移动，或在 **删除项目** 中勾选删除。也可以在收藏列表中选中一项，按删除键并确认。
 
-此分支把一部分扩展项放在尼康对应的「自定义设定」位置（例如陷阱对焦、预拍摄、自定义 LCD 和 EVF 拍摄显示），另有两项位于自定义 LCD 拍摄显示的子菜单中。这些项目目前不能加入「我的菜单」；照片拍摄、视频拍摄、播放和设定菜单中的扩展项可以。用上游模块收藏的此类项目在此分支中不会显示。 [菜单位置](native-menu-placement.md)
+此分支把一部分扩展项放在尼康对应的「自定义设定」位置（例如陷阱对焦、预拍摄，以及 d18 自定义照片 DISP 和 d19 自定义视频 DISP）。这些项目目前不能加入「我的菜单」；照片拍摄、视频拍摄、播放和设定菜单中的扩展项可以。遮挡后找回主体在视频拍摄菜单中也有一行，但同样不能加入。用上游模块收藏的此类项目在此分支中不会显示。 [菜单位置](native-menu-placement.md)
 
 ## 收藏保存位置
 
@@ -40,7 +40,7 @@ In v0.41.0, you can add extension entries to the Z 7 II’s Nikon **My Menu** an
 2. Press OK, move the new item to the desired position, then press OK again to save it. Leaving the position picker cancels the addition.
 3. Use **Rank items** to reorder favorites. Use **Remove items** to delete one or more favorites, or press the delete button on a highlighted favorite and confirm.
 
-This fork keeps some extensions at Nikon's place in **Custom Settings** (for example Trap focus, Pre-capture and the custom monitor and viewfinder displays) and two more inside the custom monitor display. These cannot be added to My Menu yet; extensions in the Photo Shooting, Movie Shooting, Playback and Setup menus can. A favorite of this kind saved with upstream's module does not appear in this fork. [Menu placement](native-menu-placement.md)
+This fork keeps some extensions at Nikon's place in **Custom Settings** (for example Trap focus, Pre-capture, d18 Custom photo DISP and d19 Custom movie DISP). These cannot be added to My Menu yet; extensions in the Photo Shooting, Movie Shooting, Playback and Setup menus can. Reacquire after occlusion also has a row in the Movie Shooting Menu, but it cannot be added either. A favorite of this kind saved with upstream's module does not appear in this fork. [Menu placement](native-menu-placement.md)
 
 The card that loaded `Z72APP.BIN` stores the favorites and their order in `EXTENSIONS/MYMENU.CFG` on exFAT or `Z72EXT/MYMENU.CFG` on FAT32. The first session starts with the camera’s existing favorites. A failed save keeps the previous list.
 

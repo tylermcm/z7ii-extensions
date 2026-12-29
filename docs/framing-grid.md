@@ -14,17 +14,19 @@ The tester confirmed the 2×2 grid and the five-option menu order on the combine
 
 In d12 (listed as d13 in this fork), choose Off, 2×2, 3×3, 4×4, 6×6, or Golden ratio. The 2×2 option draws one horizontal and one vertical line through the center (a center cross). Golden ratio is the phi grid: lines at 0.382 and 0.618 of the frame. 6×6 draws five lines each way with Nikon's own grid renderer. Golden spiral (four corners), golden triangles (two directions) and dynamic symmetry are drawn by the module on the rear monitor: see [composition guides](composition-guides.md). The selected type is saved to `EXTENSIONS/GRIDDEV.CFG` and restored after restart.
 
-在「取景网格显示」（原厂 d12，新增「预拍摄」后编号为 d13）中选择关闭、2×2、3×3、4×4、6×6 或黄金分割。2×2 在取景画面中央绘制一横一竖。所选类型保存到 `EXTENSIONS/GRIDDEV.CFG`，重启后恢复。
+在原厂 d12「取景网格显示」中选择关闭、2×2、3×3、4×4 或黄金分割。2×2 在取景画面中央绘制一横一竖。所选类型保存到 `EXTENSIONS/GRIDDEV.CFG`，重启后恢复。
 
 ### v0.46.0
 
-在[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)中，后屏和取景器的每一页都能单独选择网格。选「跟随 d13」会使用上面的全局设置。选具体样式会覆盖该页的 d13 设置。视频后屏选择 3×3 时，退出菜单后取景画面应有两横两竖。
+在[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)中，后屏和取景器的每一页都能单独选择网格。选「跟随 d12」会使用上面的全局设置。选具体样式会覆盖该页的 d12 设置。视频后屏选择 3×3 时，退出菜单后取景画面应有两横两竖。
 
-[Custom photo DISP and Custom movie DISP](custom-disp.md#english) let you choose a grid for each monitor or viewfinder page. **Follow d13** uses the global setting above. Selecting a pattern overrides d13 for that page. A 3×3 movie grid shows two horizontal and two vertical lines when you exit the menu.
+[Custom photo DISP and Custom movie DISP](custom-disp.md#english) let you choose a grid for each monitor or viewfinder page. **Follow d12** uses the global setting above. Selecting a pattern overrides d12 for that page. A 3×3 movie grid shows two horizontal and two vertical lines when you exit the menu.
 
-## d12 menu / d12 五项菜单
+## Grid menu / 五项菜单
 
-![Off, 2×2, 3×3, 4×4, and Golden ratio in d12](images/z7ii-grid-five-option-menu-hardware-2026-11-10.jpg)
+The photo shows Nikon’s code d12, now d13. / 照片中为原厂编号 d12，现为 d13。
+
+![Off, 2×2, 3×3, 4×4, and Golden ratio in the grid menu](images/z7ii-grid-five-option-menu-hardware-2026-11-10.jpg)
 
 ## 2×2 grid / 2×2 网格
 

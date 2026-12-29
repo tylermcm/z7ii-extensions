@@ -8,6 +8,8 @@
  * after an i-menu AF-area change at 5733 entries and ran at 5701. The places
  * sit after every feature's and value picture's images. */
 #define Z72_CODE_GENERATED 60u
+/* After z72_code_images_reserve(): zero without a place for every code of the
+ * placement policy. The extension rows then stay out of Custom Settings. */
 int z72_code_images_prepare(void);
 /* After z72_placement_init(): number of places in the image table. */
 z72_u32 z72_code_images_plan(void);

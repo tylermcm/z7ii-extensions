@@ -445,6 +445,8 @@ class PlacementTests(Fixture):
                     self.assertEqual(seen.setdefault(got,n),n)  # one number per place
         self.setUp()
         self.assertEqual(self.place_six_codes(least-1),[])  # upstream's menu instead
+        # The custom host is then unavailable, so rows keep their setup group's slot.
+        self.assertEqual(self.call('z72_code_images_prepare'),0)
 
     def test_custom_groups_share_one_stock_list_and_keep_group_order(self):
         self.write(0xb1850564+12,0x116e0130,0x1171e4e8,0x8003d)
