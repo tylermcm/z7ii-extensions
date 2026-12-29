@@ -36,17 +36,35 @@ The cycle follows the order shown in the area list, starting after the current a
 
 按下按钮后，从当前区域开始按列表顺序循环，自动跳过当前对焦模式不可用的区域。微点 AF 仅用于 AF-S，动态区域 AF 和主体跟踪仅用于 AF-C。若没有其他可用选项则保持原区域。
 
+<a id="subject-cycle"></a>
+### 循环切换主体识别 / Cycle subject detection · v0.47.0
+
+在照片 **f2 自定义控制**中选一颗按键，在「按下」中打开「循环切换主体识别」。勾选人物、动物、鸟类、车辆、飞机或外接识别中需要的项目，至少保留一项。按左键或点右上角返回箭头保存。每颗按键的列表独立保存在模块加载卡的 `EXTENSIONS/AFSUBJ.CFG`，FAT32 卡使用 `Z72EXT`。
+
+在照片 **AF-S** 或 **AF-C** 的宽区域 S、L、C1、C2 或自动区域取景时，每按一下切到下一个勾选的主体，保留当前 AF 区域和焦点位置。重新选入 C1/C2 时恢复该预设保存的主体。选中单点等区域时，按键保持当前设置。
+
+<a id="subject-cycle-english"></a>
+In photo **f2 Custom controls**, choose a button and open **Press → Cycle subject detection**. Check one or more subjects from People, Animals, Birds, Vehicles, Aircraft and External recognition. Press Left or tap the top-right back arrow to save. Each button has its own list in `EXTENSIONS/AFSUBJ.CFG` on the module card (`Z72EXT` on FAT32).
+
+In photo **AF-S** or **AF-C** with Wide-area S, L, C1, C2 or Auto-area, each press selects the next checked subject while keeping the AF area and focus point in place. Reselecting C1 or C2 restores the preset's saved subject. In areas such as Single-point AF, the button leaves the current selection in place.
+
+实机确认通过。 / Verified on a Z 7 II.
+
+| Fn2 按键分配 / Fn2 assignment | 主体勾选 / Subject checklist |
+| --- | --- |
+| ![Fn2 已分配循环切换主体识别](images/af-area-shortcut/subject-cycle-fn2.jpg) | ![主体列表勾选人物和动物](images/af-area-shortcut/subject-cycle-checklist.jpg) |
+
 ### Available areas / 可选区域
 
-The **Wide-area AF (S)** shortcut selects standard S. To enable detection in S, choose a subject in the [photo i menu](photo-af-area.md#english).
+The fixed **Wide-area AF (S)** shortcut selects standard S. To enable detection in S, choose a subject in the photo i menu or use the f2 subject cycle. [Photo i menu](photo-af-area.md#english) · [Cycle subject detection](#subject-cycle-english)
 
-快捷键中的 **宽区域 AF（S）** 选择普通 S。需要识别主体时，请在[照片 i 菜单](photo-af-area.md)中为 S 选择主体。
+固定快捷键中的 **宽区域 AF（S）** 选择普通 S。可通过照片 i 菜单或 f2 主体循环为 S 启用识别。 [照片 i 菜单](photo-af-area.md) · [循环切换主体识别](#subject-cycle)
 
 | AF area / 区域 | Choices / 选项 |
 | --- | --- |
 | Pinpoint / 微点 | Pinpoint AF / 微点 AF |
 | Single-point / 单点 | Single-point AF / 单点 AF |
-| Dynamic-area / 动态区域 | [S, M (AF-C) / S、M（仅 AF-C）](photo-af-area.md) |
+| Dynamic-area / 动态区域 | [S, M, L (AF-C) / S、M、L（仅 AF-C）](photo-af-area.md) |
 | Wide-area / 宽区域 | S and L, including separate subject variants for L / S、L，L 可按主体分别选择 |
 | Custom wide-area / 自定义宽区域 | [C1, C2 / C1、C2](custom-wide-area-af.md) |
 | Subject tracking / 主体跟踪 | [Subject tracking in photo AF-C / 照片 AF-C 主体跟踪](subject-tracking.md) |
@@ -76,16 +94,16 @@ The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settin
 
 > Not tested on a camera yet. So far the compiled code has only run in an ARM emulator on a computer. 尚未经过实机验证。目前只在电脑上用 ARM 仿真运行过编译后的代码。
 
-**Hold: AF area + AF-ON** is another entry under **Press**. While the button is held, the camera uses the area chosen for that button and focuses as if AF-ON were pressed. On release it stops focusing and returns to the area you were using. For example, stay in Single-point AF and hold Fn1 for Auto-area AF (People).
+**Hold: AF area + AF-ON** is another entry under **Press** in photo **f2**. Movie **g2** does not have it. While the button is held, the camera uses the area chosen for that button and focuses as if AF-ON were pressed. On release it stops focusing and returns to the area you were using. For example, stay in Single-point AF and hold Fn1 for Auto-area AF (People).
 
-- Choose one of the camera's own ten areas for each button. C1, C2, Subject tracking, and the bird, aircraft, vehicle, and external areas are not offered for holding yet. You can hold from any of them except Subject tracking, and they come back on release.
+- Choose one of the camera's own ten areas for each button. Dynamic-area (M) and (L), C1, C2, Subject tracking, and the bird, aircraft, vehicle, and external areas are not offered for holding yet. You can hold from any of them except Subject tracking, and they come back on release.
 - Every Custom controls button except AF-ON can have this function. The **AF-ON button must keep its AF-ON function** in f2, because the hold uses the same function. If AF-ON is assigned to something else, the hold does nothing.
 - It works in AF-S and AF-C, not in MF. Pinpoint needs AF-S and Dynamic-area needs AF-C. With the wrong focus mode the hold does nothing. It also does nothing while Auto capture or Pre-capture is on.
 - You can take pictures while holding. The area does not change during an exposure, so a hold that starts during a burst takes effect after it, and a release during a burst stops focusing at once and restores the area after it.
 - If you hold two such buttons, the one pressed last counts.
 - Opening the MENU or switching to movie mode ends the hold. Press again to continue. The i menu, the information display, and playback only pause focusing, and the i menu shows the temporary area until you release the button and close it. Image review after a shot does not stop focusing. A new press during image review takes effect when live view is back, if you still hold the button.
 - In magnified view a new press does nothing. If you zoom in during a hold and release the button there, focusing stops and your own area returns when the normal view is back.
-- If you choose another area yourself during a hold, that choice stays after release.
+- If you choose another area or subject yourself during a hold, for example with **Cycle subject detection** on another button, that choice stays after release.
 - If the focus mode changes during a hold and your own Pinpoint or Dynamic area is no longer allowed, Single-point is selected.
 - **Turning the camera off during a hold may leave the temporary area selected.** Release the button first and wait until the area has changed back.
 - If your own area is an extension area and you press MENU during a hold, the AF-area menu shows the camera area behind it. Leave that menu without choosing an area to keep yours.
@@ -93,16 +111,16 @@ The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settin
 - Trap focus started with AF-ON also starts with this function.
 - If you switch to movie mode or turn the mode dial to or from U1, U2, or U3 during a hold, your own area returns when you go back to the mode you came from. **Go back before you turn the camera off**, or the temporary area may stay selected there.
 
-**按住 AF 区域 + AF-ON** 是「按下」中的另一个项目。按住按键期间，相机使用为该键选择的区域，并像按下 AF-ON 一样对焦。松开后停止对焦，回到原来的区域。例如平时使用单点 AF，按住 Fn1 时使用自动区域 AF（人物）。
+**按住 AF 区域 + AF-ON** 是照片 **f2** 的「按下」中的另一个项目。视频 **g2** 没有此项。按住按键期间，相机使用为该键选择的区域，并像按下 AF-ON 一样对焦。松开后停止对焦，回到原来的区域。例如平时使用单点 AF，按住 Fn1 时使用自动区域 AF（人物）。
 
-- 每个按键可选择相机自带的十个区域之一。C1、C2、主体跟踪以及鸟类、飞机、车辆和外接识别区域暂时不能作为按住时的区域。除主体跟踪外，可以从这些区域开始按住，松开后会恢复。
+- 每个按键可选择相机自带的十个区域之一。动态区域 M 和 L、C1、C2、主体跟踪以及鸟类、飞机、车辆和外接识别区域暂时不能作为按住时的区域。除主体跟踪外，可以从这些区域开始按住，松开后会恢复。
 - 除 AF-ON 外，自定义控制中的按键都可以使用此功能。**AF-ON 键必须在 f2 中保留 AF-ON 功能**，因为按住时使用同一功能。如果 AF-ON 已改为其他功能，按住不起作用。
 - 适用于 AF-S 和 AF-C，不适用于 MF。微点需要 AF-S，动态区域需要 AF-C。对焦模式不符时按住不起作用。自动拍摄或预拍摄开启时，按住也不起作用。
 - 按住时可以拍摄。曝光过程中不会切换区域：连拍中开始按住，会在连拍结束后生效；连拍中松开，会立即停止对焦，并在连拍结束后恢复区域。
 - 同时按住两个这样的按键时，以最后按下的为准。
 - 按 MENU 打开菜单或切换到视频模式会结束按住，需要重新按下。i 菜单、信息显示和回放只会暂停对焦；松开按键并关闭 i 菜单之前，i 菜单显示临时区域。拍摄后的照片查看不会停止对焦。在照片查看期间新按下并保持按住，会在回到取景后生效。
 - 放大显示时按下不起作用。如果按住期间放大显示并在那里松开，会停止对焦，回到正常显示后恢复原来的区域。
-- 按住期间自行选择的其他区域，松开后会保留。
+- 按住期间自行选择的其他区域或主体（例如用另一颗键「循环切换主体识别」），松开后会保留。
 - 如果按住期间对焦模式改变，原来的微点或动态区域不再可用，则改为单点。
 - **按住时关闭相机，可能会保留临时区域。** 请先松开按键，等区域恢复后再关机。
 - 如果原来使用扩展区域，并在按住时按 MENU，AF 区域菜单会显示它所基于的相机区域。不选择任何区域直接退出，即可保留原来的区域。

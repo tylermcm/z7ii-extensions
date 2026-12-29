@@ -6,6 +6,8 @@
 
 使用副 E6 推理的条件及操作见[双 EXPEED 6 安装与构建](bird-af.md#v0320-双-expeed-6--dual-expeed-6)。
 
+从 v0.47.0 起，视频 AF-S、AF-C、AF-F 也可选择飞机识别。用视频 i 菜单选择自动区域、宽区域 S／L 或 C1／C2，再在下排选「飞机」。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
+
 ## English
 
 In photo AF-S or AF-C, choose **Auto-area AF (aircraft)** or **Wide-area AF (aircraft)** from **Photo Shooting Menu → AF-area mode** or the **i** menu. Wide-area AF uses candidates whose centers are inside the selected area. For a resizable search area, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Aircraft**. The aircraft modes also support command-dial selection and f2 AF-area shortcuts.
@@ -13,6 +15,8 @@ In photo AF-S or AF-C, choose **Auto-area AF (aircraft)** or **Wide-area AF (air
 The yellow box shows the aircraft detected in live view. Half-press the shutter-release button or press AF-ON to focus near its center. The dedicated AF area selection is stored in `EXTENSIONS/AIRDEV.CFG` on the module card.
 
 To run detection on the second processor, see [dual EXPEED 6 setup and build instructions](bird-af.md#v0320-双-expeed-6--dual-expeed-6).
+
+Starting with v0.47.0, movie AF-S, AF-C and AF-F also offer Aircraft detection. In the movie i menu, choose Auto-area, Wide-area S/L or C1/C2, then select **Aircraft** in the subject row. [Movie AF areas](photo-af-area.md#movie-af-area-mode)
 
 ## v0.45.0
 

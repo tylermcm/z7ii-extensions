@@ -18,32 +18,31 @@ int z72_photo_af_hud_ready(void)
         WORD(AF_HUD_AF+0x2c)==AF_HUD_CONTROL && Z72_DISPLAY_BYTE(AF_HUD_AF+0x28)==2;
 }
 
-static z72_u32 selected_icon,selected_outline,output_before;
+static z72_u32 selected_icon,selected_outline,output_before,bank_before;
 
 static z72_u32 af_hud_dial_held(void)
 {
     return Z72_DISPLAY_BYTE(AF_HUD_SNAPSHOT)==AF_HUD_DIAL_STATE &&
         Z72_DISPLAY_BYTE(AF_DIAL_MODE)==AF_DIAL_AF_MODE &&
-        !Z72_DISPLAY_BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu && !WORD(0xb25519b8u);
+        !Z72_DISPLAY_BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu;
 }
 
 struct af_hud_icon { z72_u32 foreground,outline; };
 
 static struct af_hud_icon af_hud_dial_icon(void)
 {
-    z72_u32 focus=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x56b);
-    if (focus!=1 && focus!=2) return (struct af_hud_icon){0,0};
+    if (!z72_af_available(bank_before)) return (struct af_hud_icon){0,0};
     if (selected_icon) return (struct af_hud_icon){selected_icon,selected_outline};
 
-    /* Reuse the stock photo HUD masks; the highlighted widget normally
+    /* Reuse the shared stock HUD masks; the highlighted widget normally
      * indexes these through the native dial's cached area selection. */
-    z72_u32 area=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x56c);
+    z72_u32 area=z72_af_area(bank_before);
     z72_u32 index=area<=3 ? area : 0;
     if (area==4) {
-        z72_u32 subject=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x58a);
+        z72_u32 subject=z72_af_subject(bank_before,area);
         index=subject==1 || subject==2 ? 5+subject : 4;
     } else if (area==6) {
-        z72_u32 subject=CALL(0x1063c7d5u,z72_u32,z72_u32)(0x58b);
+        z72_u32 subject=z72_af_subject(bank_before,area);
         index=subject==1 || subject==2 ? 7+subject : 5;
     }
     return (struct af_hud_icon){HALF(0x1094a438u+2*index),HALF(0x1094a44cu+2*index)};
@@ -51,7 +50,7 @@ static struct af_hud_icon af_hud_dial_icon(void)
 
 static struct af_hud_icon af_hud_selection(z72_u32 icon,z72_u32 outline,z72_u32 held)
 {
-    if (WORD(0xb25519b8u)) return (struct af_hud_icon){0,0};
+    if (bank_before!=z72_af_bank() || !z72_live_display_state(bank_before)) return (struct af_hud_icon){0,0};
     if (held && z72_photo_af_available_targets(0)) return af_hud_dial_icon();
     if (selected_icon) {
         /* Only replace the native AF-area foreground and its matching outline. */
@@ -130,6 +129,7 @@ static void af_hud_paint(z72_u32 object)
 void z72_photo_af_hud_before(void)
 {
     output_before=WORD(AF_HUD_OUTPUT)&7u;
+    bank_before=z72_af_bank();
     selected_icon=z72_photo_af_sync_icon();
     selected_outline=z72_photo_af_outline(selected_icon);
 }
@@ -140,8 +140,8 @@ int z72_photo_af_hud_queue(void)
     if (z72_photo_af_count()==Z72_AF_NATIVE) return 0;
     z72_u32 held=af_hud_dial_held();
     if (output!=output_before || !((output==1 && !scene) || (output==4 && scene==2)) ||
-        WORD(0xb25519b8u) || Z72_DISPLAY_BYTE(0xb1821b18u) || WORD(0xb202f728u)!=0xb1821b1cu ||
-        (!held && Z72_DISPLAY_BYTE(AF_HUD_SNAPSHOT)) || HALF(0xb202c016u) || WORD(0xb181dabcu)) return 0;
+        !z72_live_display_state(bank_before) || Z72_DISPLAY_BYTE(0xb1821b18u) || WORD(0xb202f728u)!=0xb1821b1cu ||
+        (!held && Z72_DISPLAY_BYTE(AF_HUD_SNAPSHOT)) || WORD(0xb181dabcu)) return 0;
     z72_u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
     if ((menu>=1 && menu<=3) || (playback>=1 && playback<=3)) return 0;
 

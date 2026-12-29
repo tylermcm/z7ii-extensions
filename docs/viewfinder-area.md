@@ -5,6 +5,7 @@
 - **取景区域**可以选择 **原厂**（默认），或 **1:1、5:4、4:3、16:9、2:1、2.39:1、65:24 XPAN**。选择「原厂」时，右侧状态显示 `3:2`，实际取景沿用原厂「选择影像区域」。
 - **图片裁切**从 v0.42.0 起提供。默认 **OFF**，画幅只用于取景遮幅。设为 **ON** 时，JPEG 主图按取景画幅裁切，NEF 保留原始 RAW 像素并写入可重置的 XMP 裁切框。Lightroom 可套用或重置此裁切。
 - 从 v0.45.0 起，开启「图片裁切」时，JPG 和 NEF 的内嵌缩略图、小预览和大预览也采用相同的居中裁切。机内回放使用裁后的预览。缩略图沿用 160 × 120 画布，裁后构图居中显示。
+- 从 v0.47.0 起，开启「图片裁切」后，NEF 可按裁切预览正常放大回放。JPG 拍后自动回显使用裁切构图，照片信息显示实际尺寸。FX L、RAW+JPEG、1:1 裁切的 JPG 显示为 `5440 × 5440`。 [PR #75](https://github.com/JKWTCN/z7ii-extensions/pull/75)
 
 进入任一子菜单时会聚焦当前选项。按 OK 保存，右侧状态随之刷新。返回或取消时保留原设置。图片裁切适用于原厂 FX 或 16:9 影像区域下的 JPEG L、NEF L，需使用 `1.70-r5` 宿主及同一卡上的配对主、副模块。
 
@@ -45,6 +46,7 @@
 - **Viewfinder area** offers **Original** (default), **1:1, 5:4, 4:3, 16:9, 2:1, 2.39:1, and 65:24 XPAN**. The right-hand value reads `3:2` for Original, and Nikon's **Choose image area** governs the framing.
 - **Image crop** was added in v0.42.0 and defaults to **OFF**, limiting the framing mask to live view. With the switch **ON**, the main JPEG matches the selected framing. The NEF retains the original RAW pixels and carries a reversible XMP crop that Lightroom can apply or reset.
 - Starting in v0.45.0, **Image crop** also applies the same centered crop to thumbnails and both embedded previews in JPG and NEF files. Camera playback uses the cropped previews. Thumbnails center the cropped image on the standard 160 × 120 canvas.
+- Starting in v0.47.0, playback zoom follows the cropped preview of NEF photos. Automatic image review shows the cropped JPEG framing and actual dimensions. A 1:1 JPEG captured in FX Large with RAW+JPEG shows `5440 × 5440`. [PR #75](https://github.com/JKWTCN/z7ii-extensions/pull/75)
 
 Each submenu opens on the saved selection. Press OK to save and refresh the value. Back and Cancel keep the previous selection. Image crop supports JPEG Large and NEF Large with Nikon FX or 16:9 image area. It requires host firmware `1.70-r5` and matching main and companion modules on the same card.
 

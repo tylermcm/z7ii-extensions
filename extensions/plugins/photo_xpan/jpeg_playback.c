@@ -21,7 +21,7 @@ enum {
 _Static_assert(ZOOM_LOG_RECORDS==DECODE_RECORDS && ZOOM_LOG_RECORD_WORDS==DECODE_WORDS,"The log keeps all records");
 
 static u32 installing,ready;
-static enum z72_inline_result size_hook,decode_hook;
+static enum z72_inline_result size_hook,decode_hook,shot_size_hook,saved_size_hook,draw_hook;
 /* Only the first argument is known. The others must arrive as they came. */
 #define UNUSED __attribute__((unused))
 __attribute__((naked)) static u32 native_size(u8 *file UNUSED,u32 b UNUSED,u32 c UNUSED,u32 d UNUSED)
@@ -85,6 +85,140 @@ static int cropped_full_size(const u16 image[2])
     for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
         if (crop_of(&z72_crop_sources[i],image)) return 1;
     return 0;
+}
+
+static int review_full_aspect(u32 width,u32 height,const struct z72_crop_source *full)
+{
+    if (width<320u || height<216u || width>4096u || height>4096u) return 0;
+    const int difference=(int)(width*full->height)-(int)(height*full->width);
+    return difference>=-6*full->width && difference<=6*full->width;
+}
+
+static int jpeg_file(u32 file) { return file && (file&DCF_TYPE_MASK)==JPEG_DCF_TYPE; }
+
+enum { SHOT_CROPS=16 };
+static u32 shot_crops[SHOT_CROPS];
+
+static u32 *shot_crop_slot(u32 file) { return &shot_crops[(file>>5)&(SHOT_CROPS-1u)]; }
+
+static void commit_photo_info(u32 entry)
+{
+    ((void (*)(u32))0x105294b5u)(entry);
+}
+
+/* The physical DCF entry is populated from shooting settings before the shot
+ * is written. Immediate playback reads this entry for both the overlay and
+ * decoder geometry. Use the same active crop as the preview encoder. */
+__attribute__((used,noinline)) static void publish_shot_jpeg_size(u32 entry,u32 file,u32 *info)
+{
+    struct z72_aspect_crop crop;
+    const u32 size=info[3];
+    if (jpeg_file(file)) {
+        const u32 area=z72_xpan_capture_area(),height=size>>16;
+        u32 key=0;
+        if (z72_aspect_crop(area,size&0xffffu,height,&crop) && (crop.left || crop.top)) {
+            info[3]=crop.width|((u32)crop.height<<16);
+            /* The key has room for a Viewfinder area only. A preview with the crop of the
+             * teleconverter has the stock aspect, so the review could not tell it from
+             * the full raster and would crop it twice. */
+            if (!z72_crop_is_teleconverter(area))
+                key=file|area|(height==z72_crop_sources[Z72_SOURCE_WIDE].height ? 8u : 0u);
+        }
+        __atomic_store_n(shot_crop_slot(file),key,__ATOMIC_RELEASE);
+    }
+    commit_photo_info(entry);
+}
+
+__attribute__((naked)) static void shot_jpeg_size_entry(void)
+{
+    __asm__ volatile("mov r1,sl\n ldr r2,[sp,#4]\n b.w publish_shot_jpeg_size");
+}
+
+/* The file task later republishes dimensions from the uncropped input.
+ * At that point the encoded main JPEG supplies the actual dimensions. */
+__attribute__((used,noinline)) static void publish_saved_jpeg_size(u32 entry,const u32 *request,u32 *info)
+{
+    if (ram(request,0x10) && jpeg_file(request[0])) {
+        const u32 *parts=(const u32 *)request[3];
+        if (ram(parts,0x2c)) {
+            const u16 *jpeg=(const u16 *)parts[0x28/4];
+            const u32 size=info[3];
+            if (ram(jpeg,0x10) && ((const u32 *)jpeg)[3]) {
+                if (whole_of(size&0xffffu,size>>16,jpeg+1))
+                    info[3]=jpeg[1]|((u32)jpeg[2]<<16);
+                else if (whole_photo(jpeg[1],jpeg[2]))
+                    __atomic_store_n(shot_crop_slot(request[0]),0,__ATOMIC_RELEASE);
+            }
+        }
+    }
+    commit_photo_info(entry);
+}
+
+__attribute__((naked)) static void saved_jpeg_size_entry(void)
+{
+    __asm__ volatile("mov r1,r5\n mov r2,r8\n b.w publish_saved_jpeg_size");
+}
+
+__attribute__((naked)) static void native_review_draw(const u32 *view UNUSED,const u32 *image UNUSED)
+{
+    __asm__ volatile("push {r4-r7,lr}\n sub sp,#0x44\n ldr.w pc,1f\n .balign 4\n 1: .word 0x1055e501");
+}
+
+/* The immediate review can still offer the full FX raster from the capture
+ * pipeline. Its source and destination rectangles both have the stock aspect.
+ * Clip that raster centrally using the crop recorded for this DCF entry. A
+ * later file-backed preview already has its own aspect and passes through. */
+static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,const u32 *image)
+{
+    if (!ram(view,0x30) || !ram(image,0x38) || !jpeg_file(view[0])) goto stock;
+    const u32 key=__atomic_load_n(shot_crop_slot(view[0]),__ATOMIC_ACQUIRE);
+    if ((key&~DCF_TYPE_MASK)!=view[0]) goto stock;
+    const struct z72_crop_source *full=&z72_crop_sources[key&8u ? Z72_SOURCE_WIDE : Z72_SOURCE_FX];
+    struct z72_aspect_crop crop;
+    if (!z72_aspect_crop(key&7u,full->width,full->height,&crop)) goto stock;
+
+    const u16 *geometry=(const u16 *)view,*surface=(const u16 *)image;
+    const u32 rotation=geometry[0x28/2],mode=geometry[0xc/2];
+    const u32 width=surface[0x32/2],height=surface[0x34/2];
+    const u32 dest_w=geometry[0x22/2],dest_h=geometry[0x24/2];
+    const u32 x=surface[0x28/2],y=surface[0x2a/2];
+    if (rotation>3u || (mode!=0u && mode!=2u && mode!=3u) ||
+        x+width>surface[0x2e/2] || y+height>surface[0x30/2] ||
+        !review_full_aspect(width,height,full) ||
+        !review_full_aspect(rotation&1u ? dest_h : dest_w,rotation&1u ? dest_w : dest_h,full))
+        goto stock;
+
+    union { u32 words[0x38/4]; u16 half[0x38/2]; } image_copy;
+    union { u32 words[0x30/4]; u16 half[0x30/2]; } view_copy;
+    for (u32 i=0;i<0x38/4;++i) image_copy.words[i]=image[i];
+    for (u32 i=0;i<0x30/4;++i) view_copy.words[i]=view[i];
+    u16 *src=image_copy.half,*dst=view_copy.half;
+    /* Match the four-pixel width and eight-row height alignment of the
+     * embedded preview encoder. Keep the chroma origin aligned as well. */
+    const u32 cropped_w=((width*crop.width+full->width/2u)/full->width)&~3u;
+    const u32 cropped_h=((height*crop.height+full->height/2u)/full->height)&~7u;
+    const u32 left=((width-cropped_w)/2u)&~1u;
+    const u32 top=((height-cropped_h)/2u)&~1u;
+    src[0x28/2]=x+left;
+    src[0x2a/2]=y+top;
+    src[0x32/2]=cropped_w;
+    src[0x34/2]=cropped_h;
+
+    const u32 ratio_w=rotation&1u ? crop.height : crop.width;
+    const u32 ratio_h=rotation&1u ? crop.width : crop.height;
+    u32 fitted_w=dest_w,fitted_h=dest_h;
+    if (dest_w*ratio_h>dest_h*ratio_w) fitted_w=(dest_h*ratio_w/ratio_h)&~1u;
+    else fitted_h=(dest_w*ratio_h/ratio_w)&~1u;
+    const u32 left_margin=((dest_w-fitted_w)/2u)&~1u;
+    const u32 top_margin=((dest_h-fitted_h)/2u)&~1u;
+    dst[0x18/2]+=left_margin;
+    dst[0x1a/2]+=top_margin;
+    dst[0x22/2]=dest_w-2u*left_margin;
+    dst[0x24/2]=dest_h-2u*top_margin;
+    native_review_draw(view_copy.words,image_copy.words);
+    return;
+stock:
+    native_review_draw(view,image);
 }
 
 /* For a photo taken since power-on, the camera remembers the size of the whole
@@ -197,11 +331,15 @@ static u8 *playback_photo_size(const u8 *file,struct zoom_log_call *call)
 
 static u32 full_stream(const u8 *file) { return file[4]==NEF_DCF_TYPE ? NEF_FULL_JPEG : MAIN_PICTURE; }
 
+static u32 size_query(u32 stream,u32 type,u32 file,u16 size[2])
+{
+    return ((u32 (*)(u32,u32,u32,u16 *))0x1055dd59u)(stream,type,file,size);
+}
+
 static int query_size(const u8 *file,u32 stream,struct zoom_log_call *call,u16 size[2])
 {
-    u32 (*query)(u32,u32,u32,u16 *)=(void *)0x1055dd59u;
     const u32 index=stream==SMALL_PREVIEW ? 1u : stream==LARGE_PREVIEW ? 2u : 0;
-    const u32 error=query(stream,file[4],*(const u32 *)file,size);
+    const u32 error=size_query(stream,file[4],*(const u32 *)file,size);
     call->asked|=1u<<index;
     call->answers[index]=error ? error : size[0]|((u32)size[1]<<16);
     if (!error) return 1;
@@ -369,7 +507,7 @@ __attribute__((used,noinline)) static void before_metadata(u32 file,u32 caller)
     const int zoom=caller==ZOOM_CALL+5u || caller==z72_playback_translate(ZOOM_CALL+5u);
     if (zoom && known_crops[slot].crop!=CROP_WAITING) return;
     u16 full[2]={0};
-    const u32 error=((u32 (*)(u32,u32,u32,u16 *))0x1055dd59u)(NEF_FULL_JPEG,NEF_DCF_TYPE,file,full);
+    const u32 error=size_query(NEF_FULL_JPEG,NEF_DCF_TYPE,file,full);
     const u32 size=full[0]|((u32)full[1]<<16);
     log_wait(file,caller,zoom_log_clock(),error ? error : size);
     note_crop(file,error ? (u32)CROP_WAITING : cropped_full_size(full) ? size : 0);
@@ -400,13 +538,27 @@ int z72_xpan_jpeg_playback_ready(void)
     static const struct z72_inline_site decode_site={
         .site=0x10565876u,.original=0x41f0e92du,.continuation=0x4604b086u,.island=0x100ffd40u
     };
+    static const struct z72_inline_site shot_size_site={
+        .site=0x104efcf6u,.original=0xfbddf039u,.continuation=0xf0774630u,.island=0x100ffed0u
+    },saved_size_site={
+        .site=0x104efdc4u,.original=0xfb76f039u,.continuation=0xf0774638u,.island=0x100ffed8u
+    },draw_site={
+        .site=0x1055e4fcu,.original=0xb091b5f0u,.continuation=0xe01f04fu,.island=0x100ffee0u
+    };
     if (__atomic_load_n(&ready,__ATOMIC_ACQUIRE)) return 1;
     if (__atomic_exchange_n(&installing,1,__ATOMIC_ACQUIRE)) return 0;
     if (size_hook==Z72_INLINE_BUSY)
         size_hook=z72_inline_entry_install(&size_site,(u32)playback_size);
     if (size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_BUSY)
         decode_hook=z72_inline_entry_install(&decode_site,(u32)playback_decode);
-    const int installed=size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_READY;
+    if (decode_hook==Z72_INLINE_READY && shot_size_hook==Z72_INLINE_BUSY)
+        shot_size_hook=z72_inline_call_install(&shot_size_site,(u32)shot_jpeg_size_entry);
+    if (shot_size_hook==Z72_INLINE_READY && saved_size_hook==Z72_INLINE_BUSY)
+        saved_size_hook=z72_inline_call_install(&saved_size_site,(u32)saved_jpeg_size_entry);
+    if (saved_size_hook==Z72_INLINE_READY && draw_hook==Z72_INLINE_BUSY)
+        draw_hook=z72_inline_replace_install(&draw_site,(u32)draw_review_jpeg);
+    const int installed=size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_READY &&
+        shot_size_hook==Z72_INLINE_READY && saved_size_hook==Z72_INLINE_READY && draw_hook==Z72_INLINE_READY;
     if (installed) {
         __atomic_store_n(&zoom_log_ready_ms,zoom_log_clock(),__ATOMIC_RELAXED);
         __atomic_store_n(&ready,1,__ATOMIC_RELEASE);

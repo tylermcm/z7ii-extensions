@@ -93,24 +93,15 @@ const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72
     return setup->label(translation,offset);
 }
 
-z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows)
-{
-    z72_u32 count=0;
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        const struct z72_feature_setup *setup=z72_feature_visible_menu(i);
-        if (setup && setup->group==group) rows[count++]=(struct z72_menu_row){0,setup->open,setup->value()};
-    }
-    return count;
-}
-
-struct z72_menu_page z72_feature_menu_bind_one(z72_u32 i,z72_u32 row[7],z72_u32 (*map)[4],z72_u32 events,
-                                              z72_u32 index,z72_open_setup_choice open)
+struct z72_menu_page z72_feature_menu_bind_one(z72_u32 i,int movie,z72_u32 row[7],z72_u32 (*map)[4],
+                                              z72_u32 events,z72_u32 index,z72_open_setup_choice open)
 {
     const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
     z72_u32 label=Z72_FIRST_FEATURE_LABEL;
     for (z72_u32 j=0;j<i;++j) label+=z72_feature_label_count(j);
-    struct z72_menu_page view;
-    if (setup->bind_page) view=setup->bind_page(label,open);
+    struct z72_menu_page view={0};
+    if (movie) setup=setup->movie; /* The feature's own row binds the page that both rows open. */
+    else if (setup->bind_page) view=setup->bind_page(label,open);
     else if (setup->options) view=z72_movie_options_bind(i,setup->options,label,&row[5],index);
     else {
         const struct setup_switch_menu *choice=setup->prepare(label,&row[5],index,open);

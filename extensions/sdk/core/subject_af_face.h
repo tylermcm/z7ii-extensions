@@ -10,8 +10,11 @@ enum { Z72_FACE_COUNT=0x1c4u, Z72_FACE_ENTRIES=0x1c8u };
 
 int z72_face_stage_ready(unsigned subject);
 void z72_face_stage_register(unsigned subject,void (*supplement)(z72_u32 job,z72_u32 focus,z72_u32 area));
+z72_u32 z72_face_focus(void); /* Opaque focus and selector token. */
 z72_u32 z72_face_area(z72_u32 focus,unsigned subject);
-const unsigned char *z72_face_input(z72_u32 job,z72_u32 area,struct z72_subject_af_roi *roi);
+const unsigned char *z72_face_input(z72_u32 job,z72_u32 focus,z72_u32 area,
+                                    struct z72_subject_af_roi *roi,z72_u32 *height);
+void z72_face_copy_luma(unsigned char *out,const unsigned char *image,z72_u32 height);
 /* Fill the first slot. The caller publishes its count after any eye updates. */
 void z72_face_write(z72_u32 job,unsigned x,unsigned y,unsigned width,unsigned height);
 

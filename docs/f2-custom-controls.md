@@ -8,7 +8,7 @@ v0.38.0 在照片模式的「自定义设定菜单 → f2 自定义控制」中�
 
 总览左侧的按钮名称和功能说明过长时会自动换成两行。切换按钮时，原来的两行文字会一起清除，右侧图标保持完整。
 
-1. 在照片 f2 总览选中一颗按键，按 OK 打开分配页。
+1. 在照片 f2 总览点按图块，或用方向键选中按键后按 OK，打开对应的分配页。
 2. 在「按下」中可以选择 AF-ON、曝光锁定或播放等功能。在「按住转拨盘」中可以选择白平衡、对焦模式／AF 区域模式等功能。每颗按键单独保存一项分配。
 3. 按 OK 保存并返回 f2 总览，焦点停在刚设置的按键。缩放、评级和同步释放会先打开参数页，确认参数后返回总览。取消保留原分配。
 4. 照片取景中按下按键，或按住按键转动拨盘，执行对应功能。镜头和拍摄状态仍决定原厂功能何时可用。
@@ -16,6 +16,8 @@ v0.38.0 在照片模式的「自定义设定菜单 → f2 自定义控制」中�
 新增按键默认执行原厂动作。选「原厂功能」可恢复默认，选「无」可取消该键在适用拍摄场景中的动作。方向按钮和 OK 的自定义只在照片取景中生效，菜单和回放仍可使用它们导航。若为删除键分配「保护」或「评级」，回放时该键执行所选功能。
 
 新增按键也支持 AF 区域快捷切换、循环切换 AF 区域模式、按住 AF 区域 + AF-ON 和构图辅助。Fn1、Fn2 等支持「释放模式」分配，也可使用各自列表中的「播放」选项。 [AF 区域快捷切换](af-area-shortcut.md) · [构图辅助](composition-reference.md)
+
+从 v0.47.0 起，照片 f2 的按键也可分配「循环切换主体识别」，每颗键单独勾选。 [操作与实机截图](af-area-shortcut.md#subject-cycle)
 
 Fn1、Fn2、AF-ON、辅助选择器中央、录像键、四个方向按钮和 OK 可在「按下」中分配「屏幕截图」。 [屏幕截图](screen-capture.md)
 
@@ -63,11 +65,13 @@ v0.38.0 adds the four multi-selector directions and the OK button to **Custom Se
 
 Long button names and assignments wrap onto two lines in the left column. Selecting another button clears both lines and leaves the icons on the right intact.
 
-1. Select a button and press **OK** to open its assignment page. The **Press** and **Hold + turn command dials** sections contain the original Fn1/Fn2 options. Each button stores one assignment.
+1. Tap a tile in the photo f2 overview to open its assignment page. You can also select a button with the multi-selector and press **OK**. The **Press** and **Hold + turn command dials** sections contain the original Fn1/Fn2 options. Each button stores one assignment.
 2. Press **OK** to save and return to the f2 overview with the same button selected. Zoom, rating, and synchronized release open an options page first. Confirm the parameter to save or go back to keep the current assignment.
 3. Use **Default function** to restore the button's original behavior. Multi-selector and OK assignments apply in photo live view. These controls continue to navigate menus and playback.
 
-The added buttons also support AF-area shortcuts, **Cycle AF-area mode**, Hold: AF area + AF-ON, and Composition reference. [AF-area shortcuts](af-area-shortcut.md) · [Composition reference](composition-reference.md#english)
+The added buttons also support AF-area shortcuts, **Cycle AF-area mode**, **Hold: AF area + AF-ON** and Composition reference. [AF-area shortcuts](af-area-shortcut.md) · [Composition reference](composition-reference.md#english)
+
+Starting with v0.47.0, photo f2 buttons can also use **Cycle subject detection**, with a separate checklist for each button. [Instructions and camera screenshots](af-area-shortcut.md#subject-cycle-english)
 
 Fn1, Fn2, AF-ON, the sub-selector center, the movie-record button, the four multi-selector directions, and OK can be assigned **Screen capture** under **Press**. [Screen capture](screen-capture.md#english)
 
@@ -90,6 +94,11 @@ In photo **f2 Custom controls**, choose a button and select **Press → Toggle A
 To use both shortcuts, assign the toggle to [Fn2 as shown above](#对焦模式切换与白框回中) and set **Sub-selector center → Select center focus point**. In Auto-area AF, press the center of the sub-selector to bring up the white tracking frame. If you moved the frame after opening it with OK or the sub-selector, press the sub-selector center to recenter it. Pressing again leaves it visible. Press **W (Q)** to exit. A locked subject stays tracked. Single-point and wide-area AF retain their normal centering behavior.
 
 ## 版本更新 / Version history
+
+### v0.47.0
+
+- 修复照片 f2 总览的触摸错位。点按图块会高亮该按键并打开对应的分配页。已通过 Z 7 II 实机验证。
+- Fixed touch selection in the photo f2 overview. Tapping a tile highlights that button and opens its assignment page. Verified on a Z 7 II.
 
 ### v0.46.0
 

@@ -1,21 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
+#include "movie.h"
 #include "photo_af.h"
+#include "subject_af.h"
 #include "extension_settings.h"
 #include "icons.h"
-#include "movie.h"
-#include "movie_af.h"
 #include "../digital_teleconverter/live_zoom.h"
 
-enum { WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJECT_HIGH_SHIFT=30,
+enum { SMALL=3, WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJECT_HIGH_SHIFT=30,
        PRESET_MASK=(1u<<PRESET_BITS)-1, SELECTION_MASK=3u<<SELECTION_SHIFT,
-       AREA_PROP=0x56c, SUBJECT_PROP=0x58a, WIDE_L=4, SMALL=3,
        DEFAULT_PRESETS=WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(1u<<SUBJECT_SHIFT)|
            ((WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(2u<<SUBJECT_SHIFT))<<PRESET_BITS) };
-static u32 configuration=DEFAULT_PRESETS,active,pending_boot,live_size;
-static u32 small_subject;
-static u32 movie_configuration=DEFAULT_PRESETS,movie_active;
-static struct extension_settings_file movie_file=Z72_EXTENSION_SETTINGS("MOVWIDE",0x3144574du,0);
+static u32 configuration[2]={DEFAULT_PRESETS,DEFAULT_PRESETS};
+static u32 active,active_bank,active_subject,pending[2],live_size;
+static u32 small_subject[2];
 static u32 crop; /* Of the teleconverter, as applied. Movies have none. */
 static int changing,geometry_pending;
 static const struct wide_subject_provider *providers[WIDE_SUBJECT_COUNT-WIDE_SUBJECT_BIRDS];
@@ -45,11 +43,11 @@ static int prepare_subject(u32 subject)
     return subject<WIDE_SUBJECT_BIRDS || (provider && provider->prepare());
 }
 
-static void activate_subject(u32 subject)
+static void activate_subject(u32 bank,u32 subject)
 {
     const struct wide_subject_provider *provider=wide_subject_provider(subject);
-    if (active_provider && active_provider!=provider) active_provider->set_active(0);
-    if (provider) provider->set_active(1);
+    if (active_provider && active_provider!=provider) z72_subject_af_set(active_provider->detector,0,active_bank);
+    if (provider) z72_subject_af_set(provider->detector,Z72_SUBJECT_AF_WIDE,bank);
     active_provider=provider;
 }
 
@@ -81,238 +79,233 @@ static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("WIDEAF",0x314
 static void deactivate(void)
 {
     active=0;
-    activate_subject(0);
+    active_subject=0;
+    wide_geometry_cancel_focus_transfer();
+    activate_subject(active_bank,0);
     __atomic_fetch_and(&live_size,~(u32)WIDE_SIZE_BITS,__ATOMIC_RELEASE);
     geometry_pending=1;
+}
+
+static void remember_active(void)
+{
+    pending[active_bank]=(active_bank==Z72_AF_PHOTO || active==SMALL) ? active : 0;
+}
+
+static void suspend(void)
+{
+    remember_active();
+    deactivate();
 }
 
 static int restore(const u32 *words,u32 count)
 {
     (void)count;
     if (changing) return 0;
-    if (words[0]==configuration && !active && !pending_boot) return 1;
-    if (active) deactivate();
-    configuration=words[0];
-    pending_boot=selected_preset(configuration);
+    if (active && active_bank==Z72_AF_PHOTO) deactivate();
+    configuration[Z72_AF_PHOTO]=words[0];
+    pending[Z72_AF_PHOTO]=selected_preset(configuration[Z72_AF_PHOTO]);
     return 1;
 }
 
-/* Keep the existing full 32-bit WIDEAF record readable by earlier builds. */
-static int small_valid(u32 value) { return value<WIDE_SUBJECT_COUNT; }
-static struct extension_settings_file small_file=Z72_EXTENSION_SETTINGS("WIDES",0x31534657u,small_valid);
+/* MOVWIDE retains both presets. The active movie C1/C2 selection is transient. */
+static int movie_valid(u32 word)
+{
+    return valid(word) && !selected_preset(word);
+}
+static struct extension_settings_file movie_file=Z72_EXTENSION_SETTINGS("MOVWIDE",0x3144574du,movie_valid);
 
-static int restore_small(const u32 *words,u32 count)
+static void movie_load(void)
+{
+    /* Bit 31 is the high subject bit of C2, not a signed read error. */
+    u32 saved;
+    if (extension_settings_load_record(&movie_file,&saved,1,0)==1) configuration[Z72_AF_MOVIE]=saved;
+}
+
+static int small_valid(u32 value) { return value<WIDE_SUBJECT_COUNT; }
+static struct extension_settings_file small_file[]={
+    Z72_EXTENSION_SETTINGS("WIDES",0x31534657u,small_valid),
+    Z72_EXTENSION_SETTINGS("MOVWIDES",0x31534d57u,small_valid)
+};
+
+static int restore_small(u32 bank,u32 subject)
+{
+    if (changing) return 0;
+    if (active==SMALL && active_bank==bank) deactivate();
+    small_subject[bank]=subject;
+    if (!selected_preset(configuration[bank])) pending[bank]=subject ? SMALL : 0;
+    return 1;
+}
+
+static int restore_photo_small(const u32 *words,u32 count)
 {
     (void)count;
-    if (changing) return 0;
-    if (active==SMALL) deactivate();
-    small_subject=words[0];
-    if (pending_boot==SMALL) pending_boot=0;
-    if (small_subject && !selected_preset(configuration)) pending_boot=SMALL;
-    return 1;
+    return restore_small(Z72_AF_PHOTO,words[0]);
 }
 
-static const u32 defaults[]={DEFAULT_PRESETS};
-static const u32 small_defaults[]={0};
+static int restore_movie_small(const u32 *words,u32 count)
+{
+    (void)count;
+    return restore_small(Z72_AF_MOVIE,words[0]);
+}
+
+static const u32 defaults[]={DEFAULT_PRESETS},empty[]={0};
 static const struct extension_settings_profile profiles[]={
     {.file=&file,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=SELECTION_MASK},
-    {.file=&small_file,.defaults=small_defaults,.count=1,.restore=restore_small,.user_slot_selection_mask=~0u},
+    {.file=&small_file[Z72_AF_PHOTO],.defaults=empty,.count=1,.restore=restore_photo_small,.user_slot_selection_mask=~0u},
+    {.file=&small_file[Z72_AF_MOVIE],.defaults=empty,.count=1,.restore=restore_movie_small,.user_slot_selection_mask=~0u},
     {0},
 };
 
-u32 wide_size(unsigned index)
+static u32 preset_size(u32 bank,unsigned index)
 {
     if (index==SMALL-1) return WIDE_SMALL_SIZE;
-    u32 bits=configuration>>(index*PRESET_BITS);
+    u32 bits=configuration[bank]>>(index*PRESET_BITS);
     return (bits&63u)|(((bits>>WIDTH_BITS)&63u)<<8);
 }
-u32 wide_subject(unsigned index) { return index==SMALL-1 ? small_subject : unpack_subject(configuration,index); }
 
-static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
-static int set_property(u32 id,u32 value)
+u32 wide_size(unsigned index) { return preset_size(Z72_AF_PHOTO,index); }
+u32 wide_movie_size(unsigned index) { return preset_size(Z72_AF_MOVIE,index); }
+u32 wide_subject(unsigned index) { return unpack_subject(configuration[Z72_AF_PHOTO],index); }
+u32 wide_movie_subject(unsigned index) { return unpack_subject(configuration[Z72_AF_MOVIE],index); }
+u32 wide_movie_active(void) { return active_bank==Z72_AF_MOVIE && active!=SMALL ? active : 0; }
+
+static u32 preset_subject(u32 bank,u32 preset)
 {
-    if (property(id)==value) return 1;
-    CALL(0x1063c7e1u,void,u32,u32)(id,value);
-    return property(id)==value;
-}
-static int available(void)
-{
-    if (WORD(0xb25519b8u)) return 0;
-    u32 focus=property(0x56b);
-    return focus==1 || focus==2;
-}
-static int matches(u32 preset)
-{
-    return available() && property(AREA_PROP)==WIDE_L && property(SUBJECT_PROP)==backing_subject(wide_subject(preset-1));
+    return preset==SMALL ? small_subject[bank] : unpack_subject(configuration[bank],preset-1);
 }
 
-static int save(u32 value)
+static int matches(u32 bank)
 {
-    if (!extension_settings_save(&file,value)) return 0;
-    configuration=value;
+    return z72_af_available(bank) && z72_af_area(bank)==Z72_SUBJECT_AF_WIDE &&
+        z72_af_subject(bank,Z72_SUBJECT_AF_WIDE)==backing_subject(active_subject);
+}
+
+static int save(u32 bank,u32 value)
+{
+    if (value==configuration[bank]) return 1;
+    if (!extension_settings_save(bank==Z72_AF_MOVIE ? &movie_file : &file,value)) return 0;
+    configuration[bank]=value;
     return 1;
 }
 
-static int save_selection(u32 preset,u32 value)
+static int save_selection(u32 bank,u32 preset,u32 subject,u32 next)
 {
-    u32 previous=configuration;
-    u32 next=preset==SMALL ? configuration&~SELECTION_MASK : value;
-    u32 subject=preset==SMALL ? value : 0;
-    if (next!=configuration && !save(next)) return 0;
-    if (subject==small_subject) return 1;
-    if (!extension_settings_save(&small_file,subject)) {
-        if (configuration!=previous) save(previous);
+    u32 previous=configuration[bank],small=preset==SMALL ? subject : 0;
+    if (bank==Z72_AF_PHOTO)
+        next=(next&~SELECTION_MASK)|((small ? 0 : preset)<<SELECTION_SHIFT);
+    if (!save(bank,next)) return 0;
+    if (small!=small_subject[bank] && !extension_settings_save(&small_file[bank],small)) {
+        if (configuration[bank]!=previous) save(bank,previous);
         return 0;
     }
-    small_subject=subject;
+    small_subject[bank]=small;
     return 1;
+}
+
+enum { LIVE_BANK_SHIFT=24 }; /* Above what wide_af_live_scale() returns. */
+static void publish_size(u32 bank,u32 size)
+{
+    __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
+                     (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0)|(bank<<LIVE_BANK_SHIFT),__ATOMIC_RELEASE);
 }
 
 /* The GUI owns the AF banks. The draw task only reads the size after the
  * corresponding banks have been published. A busy AF lock is retried on GUI. */
-static int apply_size(u32 size)
+static int apply_size(u32 bank,u32 size)
 {
     /* Always the latest: a movie preset must not get the crop of a photo. */
     const u32 shape=size ? size : WIDE_DEFAULT_SIZE,now=tele_zoom_crop();
     const int failed=size || now ? wide_geometry_set(shape&255u,shape>>8,now) : wide_geometry_clear();
     if (failed) return 0;
     crop=now;
-    __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
-                     (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0),__ATOMIC_RELEASE);
+    /* The bank of the last preset can still be the movie one. Only photos have a crop. */
+    publish_size(crop ? (u32)Z72_AF_PHOTO : bank,size);
     return 1;
 }
 
 u32 wide_af_live_scale(void)
 {
-    u32 size=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
-    return !!WORD(0xb25519b8u)==!!__atomic_load_n(&movie_active,__ATOMIC_ACQUIRE) ? size : 0;
+    u32 value=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
+    return (value>>LIVE_BANK_SHIFT)==z72_af_selector() ? value&((1u<<LIVE_BANK_SHIFT)-1u) : 0;
 }
 
-u32 wide_movie_size(unsigned index)
+enum { RESTORE,SELECT,EDIT };
+static int activate(u32 bank,u32 preset,u32 size,u32 subject,u32 action,u32 next)
 {
-    u32 bits=movie_configuration>>(index*PRESET_BITS);
-    return (bits&63u)|(((bits>>WIDTH_BITS)&63u)<<8);
-}
-
-u32 wide_movie_subject(unsigned index) { return unpack_subject(movie_configuration,index); }
-u32 wide_movie_active(void) { return __atomic_load_n(&movie_active,__ATOMIC_ACQUIRE); }
-
-static int movie_valid(u32 word)
-{
-    return valid(word) && !selected_preset(word) && unpack_subject(word,0)<3 && unpack_subject(word,1)<3;
-}
-
-static void movie_load(void)
-{
-    movie_file.valid=movie_valid;
-    int saved=extension_settings_select(&movie_file);
-    if (saved>=0) movie_configuration=(u32)saved;
-}
-
-int wide_movie_save(unsigned index,u32 size,u32 subject)
-{
-    if (index>=2 || subject>2) return 0;
-    u32 shift=index*PRESET_BITS;
-    u32 next=(movie_configuration&~(PRESET_MASK<<shift))|(pack(size,subject)<<shift);
-    if (next==movie_configuration) return 1;
-    if (!movie_valid(next) || !extension_settings_save(&movie_file,next)) return 0;
-    movie_configuration=next;
-    if (wide_movie_active()==index+1) geometry_pending=1;
-    return 1;
-}
-
-int wide_movie_select(unsigned preset)
-{
-    if (preset>2 || changing || active || (preset && (!WORD(0xb25519b8u) || property(0x168c)!=1 ||
-        property(MOVIE_AF_AREA)!=WIDE_L || property(MOVIE_AF_WIDE)!=wide_movie_subject(preset-1)))) return 0;
-    if (!preset && !wide_movie_active()) return 1;
-    if (!apply_size(preset ? wide_movie_size(preset-1) : 0)) return 0;
-    __atomic_store_n(&movie_active,preset,__ATOMIC_RELEASE);
-    geometry_pending=0;
-    return 1;
-}
-
-static void movie_update(void)
-{
-    if (WORD(0xb25519b8u) && active && !changing) {
-        pending_boot=active;
-        deactivate();
-    }
-    if (WORD(0xb25519b8u) && !active && !wide_movie_active() && geometry_pending)
-        geometry_pending=!apply_size(0);
-    u32 preset=wide_movie_active();
-    if (!preset) return;
-    if (!WORD(0xb25519b8u) || property(0x168c)!=1 || !movie_af_focus_supported(property(MOVIE_AF_FOCUS)) ||
-        property(MOVIE_AF_AREA)!=WIDE_L || property(MOVIE_AF_WIDE)!=wide_movie_subject(preset-1))
-        wide_movie_select(0);
-    else if (geometry_pending) wide_movie_select(preset);
-}
-
-const struct z72_feature z72_movie_wide={
-    .setup=&wide_movie_menu,.load_settings=movie_load,.before_live_idle=movie_update
-};
-
-static int activate(u32 preset,u32 size,u32 subject,u32 next,int persist)
-{
-    if (changing || wide_movie_active() || !available() || !prepare_subject(subject)) return 0;
-    u32 old_area=property(AREA_PROP),old_subject=property(SUBJECT_PROP);
+    if (changing || !z72_af_available(bank) || !prepare_subject(subject) || z72_af_bank()!=bank) return 0;
+    u32 prop=z72_af_area_property(bank),sub=z72_af_subject_property(bank,Z72_SUBJECT_AF_WIDE);
+    u32 old_area=z72_af_read(prop),old_subject=z72_af_read(sub);
     changing=1;
-    int ok=apply_size(size);
+    int ok=apply_size(bank,size);
     if (ok) {
-        ok=set_property(AREA_PROP,WIDE_L) && set_property(SUBJECT_PROP,backing_subject(subject)) &&
-            (!persist || save_selection(preset,next));
+        ok=z72_af_write(prop,Z72_SUBJECT_AF_WIDE) && z72_af_write(sub,backing_subject(subject)) &&
+            z72_af_bank()==bank && (action==EDIT ? save(bank,next) : action==RESTORE || save_selection(bank,preset,subject,next));
         if (ok) {
+            if (active && active_bank!=bank) remember_active();
+            activate_subject(bank,subject);
+            active_bank=bank;
             active=preset;
-            pending_boot=0;
+            active_subject=subject;
+            pending[bank]=0;
             geometry_pending=0;
-            activate_subject(subject);
         } else {
-            set_property(SUBJECT_PROP,old_subject);
-            set_property(AREA_PROP,old_area);
-            geometry_pending=!apply_size(active ? wide_size(active-1) : 0);
+            z72_af_write(sub,old_subject);
+            z72_af_write(prop,old_area);
+            geometry_pending=!apply_size(active_bank,active ? preset_size(active_bank,active-1) : 0);
         }
     }
     changing=0;
     return ok;
 }
 
-static int select_preset(u32 preset)
+static int select_preset(u32 bank,u32 preset)
 {
-    return activate(preset,wide_size(preset-1),wide_subject(preset-1),
-        (configuration&~SELECTION_MASK)|(preset<<SELECTION_SHIFT),1);
+    return activate(bank,preset,preset_size(bank,preset-1),preset_subject(bank,preset),SELECT,configuration[bank]);
 }
-static int select_c1(void) { return select_preset(1); }
-static int select_c2(void) { return select_preset(2); }
-static int selected_c1(void) { return active==1 && !changing && matches(1); }
-static int selected_c2(void) { return active==2 && !changing && matches(2); }
-static int selected_small(void) { return active==SMALL && !changing && matches(SMALL); }
-static u32 backing_row(void) { return 4u+property(SUBJECT_PROP); }
+static int select_c1(u32 bank) { return select_preset(bank,1); }
+static int select_c2(u32 bank) { return select_preset(bank,2); }
+static int selected_c1(u32 bank) { return active==1 && active_bank==bank && !changing && matches(bank); }
+static int selected_c2(u32 bank) { return active==2 && active_bank==bank && !changing && matches(bank); }
+static int selected_small(u32 bank) { return active==SMALL && active_bank==bank && !changing && matches(bank); }
+static u32 backing_row(u32 bank) { return 4u+z72_af_subject(bank,Z72_SUBJECT_AF_WIDE); }
 
-static int leave(void)
+static int leave(u32 bank)
 {
-    if (!active && !pending_boot && !geometry_pending && !selected_preset(configuration) && !small_subject) return 1;
-    if (changing || !apply_size(0)) return 0;
-    if (!save_selection(0,configuration&~SELECTION_MASK)) {
-        geometry_pending=active && !apply_size(wide_size(active-1));
+    if (changing) return 0;
+    /* A dial detent can run before the first live update of the new bank.
+     * Return the shared geometry to Nikon before choosing a normal area. */
+    if (active && active_bank!=bank && z72_af_bank()==bank) suspend();
+    if (active && active_bank!=bank) {
+        if (!save_selection(bank,0,0,configuration[bank])) return 0;
+        pending[bank]=0;
+        return 1;
+    }
+    int owned=active && active_bank==bank;
+    if ((owned || geometry_pending) && !apply_size(bank,0)) return 0;
+    if (!save_selection(bank,0,0,configuration[bank])) {
+        if (owned) geometry_pending=!apply_size(bank,preset_size(active_bank,active-1));
         return 0;
     }
-    active=pending_boot=0;
-    activate_subject(0);
+    pending[bank]=0;
+    if (owned) deactivate();
     geometry_pending=0;
     return 1;
 }
 
-static u32 with_preset(unsigned index,u32 size,u32 subject)
+static u32 with_preset(u32 bank,unsigned index,u32 size,u32 subject)
 {
     u32 shift=index*PRESET_BITS;
     u32 high=SUBJECT_HIGH_SHIFT+index;
-    return (configuration&~((PRESET_MASK<<shift)|(1u<<high)))|(pack(size,subject)<<shift)|((subject>>2)<<high);
+    return (configuration[bank]&~((PRESET_MASK<<shift)|(1u<<high)))|(pack(size,subject)<<shift)|((subject>>2)<<high);
 }
 
 static u32 read_subject(u32 target)
 {
-    if (target==Z72_AF_WIDE_S) return selected_small() ? small_subject : 0;
-    return wide_subject(target-Z72_AF_C1);
+    u32 bank=z72_af_bank();
+    if (bank==Z72_AF_SWITCHING) return 0;
+    u32 preset=target==Z72_AF_WIDE_S ? SMALL : target-Z72_AF_C1+1;
+    if (active==preset && active_bank==bank && !changing && matches(bank)) return active_subject;
+    return preset==SMALL ? 0 : preset_subject(bank,preset);
 }
 
 static u32 first_label;
@@ -321,49 +314,106 @@ static u32 subject_label(u32 subject)
     static const unsigned char labels[]={TEXT_OFF,TEXT_PEOPLE,TEXT_ANIMALS};
     if (subject<WIDE_SUBJECT_BIRDS) return first_label+labels[subject];
     const struct wide_subject_provider *provider=wide_subject_provider(subject);
-    return provider ? provider->label : first_label+TEXT_SUBJECT;
+    if (subject>=WIDE_SUBJECT_COUNT) return first_label+TEXT_SUBJECT;
+    return provider ? provider->label : 0;
 }
 
-static int select_subject(u32 target,u32 subject)
+static int select_subject(u32 bank,u32 target,u32 subject)
 {
-    if (target==Z72_AF_WIDE_S) return activate(SMALL,WIDE_SMALL_SIZE,subject,subject,1);
+    if (subject>=WIDE_SUBJECT_COUNT) return 0;
+    if (target==Z72_AF_WIDE_S) return activate(bank,SMALL,WIDE_SMALL_SIZE,subject,SELECT,configuration[bank]);
     u32 index=target-Z72_AF_C1;
-    u32 size=wide_size(index);
-    u32 next=(with_preset(index,size,subject)&~SELECTION_MASK)|((index+1)<<SELECTION_SHIFT);
-    return activate(index+1,size,subject,next,1);
+    u32 size=preset_size(bank,index);
+    return activate(bank,index+1,size,subject,SELECT,with_preset(bank,index,size,subject));
+}
+
+static int switch_subject(u32 target,u32 subject)
+{
+    const u32 bank=Z72_AF_PHOTO;
+    u32 preset=target==Z72_AF_WIDE_S ? SMALL : target-Z72_AF_C1+1;
+    int from_native_small=preset==SMALL && !active && z72_af_area(bank)==SMALL;
+    if (changing || z72_af_bank()!=bank || !z72_af_available(bank) ||
+        (!from_native_small && (active!=preset || active_bank!=bank || !matches(bank))) ||
+        !prepare_subject(subject)) return 0;
+
+    u32 prop=z72_af_subject_property(bank,Z72_SUBJECT_AF_WIDE),previous=z72_af_read(prop);
+    changing=1;
+    int ok=z72_af_write(prop,backing_subject(subject));
+    if (ok && from_native_small) {
+        ok=wide_geometry_transfer_small(crop) && z72_af_write(z72_af_area_property(bank),Z72_SUBJECT_AF_WIDE);
+        if (ok) {
+            active_bank=bank;
+            active=SMALL;
+            pending[bank]=0;
+            geometry_pending=0;
+            publish_size(bank,WIDE_SMALL_SIZE);
+        } else geometry_pending=!apply_size(bank,0);
+    }
+    if (ok) {
+        active_subject=subject;
+        activate_subject(bank,subject);
+    } else z72_af_write(prop,previous);
+    changing=0;
+    return ok;
+}
+
+static int edit_preset(u32 bank,unsigned index,u32 size,u32 subject)
+{
+    if (index>=2 || (subject>=WIDE_SUBJECT_BIRDS && !wide_subject_provider(subject))) return 0;
+    u32 next=with_preset(bank,index,size,subject);
+    if (!valid(next)) return 0;
+    return active_bank==bank && active==index+1 ? activate(bank,active,size,subject,EDIT,next) : save(bank,next);
 }
 
 int wide_save_preset(unsigned index,u32 size,u32 subject)
 {
-    if (index>=2 || (subject>=WIDE_SUBJECT_BIRDS && !wide_subject_provider(subject))) return 0;
-    u32 next=with_preset(index,size,subject);
-    return active==index+1 ? activate(active,size,subject,next,1) : save(next);
+    return edit_preset(Z72_AF_PHOTO,index,size,subject);
+}
+
+int wide_movie_save(unsigned index,u32 size,u32 subject)
+{
+    return edit_preset(Z72_AF_MOVIE,index,size,subject);
+}
+
+static void update_presets(void)
+{
+    if (changing) return;
+    u32 bank=z72_photo_af_owner_bank();
+    if (active && bank!=active_bank) suspend();
+    else if (active && !matches(bank) && bank==z72_af_bank()) {
+        deactivate();
+        save_selection(bank,0,0,configuration[bank]);
+    }
+    /* A crop that waits for a busy AF is not a reason to refuse another area. */
+    if ((geometry_pending || tele_zoom_crop()!=crop) &&
+        apply_size(active_bank,active ? preset_size(active_bank,active-1) : 0)) geometry_pending=0;
+    if (bank==Z72_AF_SWITCHING || !pending[bank] || !z72_photo_af_live_ready() ||
+        z72_photo_af_selected_target()) return;
+    u32 preset=pending[bank];
+    activate(bank,preset,preset_size(bank,preset-1),preset_subject(bank,preset),RESTORE,0);
 }
 
 static void update(void)
 {
     wide_display_update();
-    if (changing) return;
-    movie_update();
-    if (wide_movie_active()) return;
-    int movie=(active || pending_boot) && z72_photo_af_suspended();
-    if (active && (movie || !matches(active))) {
-        if (movie) pending_boot=active;
-        deactivate();
-        if (!movie) save_selection(0,configuration&~SELECTION_MASK);
-    }
-    /* A crop that waits for a busy AF is not a reason to refuse another area. */
-    if ((geometry_pending || tele_zoom_crop()!=crop) && apply_size(active ? wide_size(active-1) : 0)) geometry_pending=0;
-    if (!pending_boot || movie || !z72_photo_af_live_ready()) return;
-    if (z72_photo_af_selected_target()) return;
-    activate(pending_boot,wide_size(pending_boot-1),wide_subject(pending_boot-1),configuration,0);
+    update_presets();
 }
 
+static void movie_idle(void)
+{
+    if (z72_af_selector()==Z72_AF_MOVIE || active_bank==Z72_AF_MOVIE) update_presets();
+}
+
+const struct z72_feature z72_movie_wide={
+    .setup=&wide_movie_menu,.load_settings=movie_load,.before_live_idle=movie_idle
+};
+
 static struct z72_photo_af_area areas[]={
-    {.target=Z72_AF_C1,.base_row=4,.available=available,.selected=selected_c1,.select=select_c1,.leave=leave,.backing_row=backing_row},
-    {.target=Z72_AF_C2,.base_row=4,.available=available,.selected=selected_c2,.select=select_c2,.leave=leave,.backing_row=backing_row},
-    {.target=Z72_AF_WIDE_S,.base_row=3,.available=available,.selected=selected_small,.leave=leave,
-     .backing_row=backing_row,.icon=0x10b9,.outline=0x10ba,.read_subject=read_subject,.select_subject=select_subject},
+    {.target=Z72_AF_C1,.base_row=4,.available=z72_af_available,.selected=selected_c1,.select=select_c1,.leave=leave,.backing_row=backing_row},
+    {.target=Z72_AF_C2,.base_row=4,.available=z72_af_available,.selected=selected_c2,.select=select_c2,.leave=leave,.backing_row=backing_row},
+    {.target=Z72_AF_WIDE_S,.base_row=3,.available=z72_af_available,.selected=selected_small,.leave=leave,
+     .backing_row=backing_row,.icon=0x10b9,.outline=0x10ba,.read_subject=read_subject,
+     .select_subject=select_subject,.switch_subject=switch_subject},
     {0}
 };
 #define IMAGE(data) {0x100,sizeof(data),{0,0},data}
@@ -378,6 +428,7 @@ static void bind(u32 after_labels,u32 icon)
         areas[i].subject_label=subject_label;
         areas[i].read_subject=read_subject;
         areas[i].select_subject=select_subject;
+        areas[i].switch_subject=switch_subject;
         areas[i].icon=icon+i*2;
         areas[i].outline=areas[i].icon+1;
     }

@@ -2,7 +2,7 @@
 
 ## 遮挡后找回主体
 
-在照片拍摄菜单底部的「静音拍摄」之后，打开「遮挡后找回主体」并选择 ON 或 OFF。默认关闭，设置保存在加载卡的 `EXTENSIONS/REACQDEV.CFG`。
+在「自定义设定菜单 → a14 遮挡后找回主体」中选择 ON 或 OFF。从 v0.47.0 起，视频拍摄菜单末尾也有这个开关，适用于视频 AF-C 或 AF-F 的主体跟踪。两个菜单共用设置。默认关闭，设置保存在加载卡的 `EXTENSIONS/REACQDEV.CFG`。
 
 在照片模式选择 **AF-C → 主体跟踪**，对准目标后半按快门或按住 AF-ON。启用后，模块在低置信度时用最近可靠的位置引导原厂匹配。该位置从最后一次可靠匹配起保留 400 毫秒，辅助匹配之间至少间隔 80 毫秒。禁用时，主体跟踪使用原厂匹配流程。 [主体跟踪操作](subject-tracking.md)
 
@@ -10,7 +10,7 @@
 
 ## Reacquire after occlusion
 
-At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Reacquire after occlusion**, then choose ON or OFF. It defaults to off and is saved in `EXTENSIONS/REACQDEV.CFG` on the module card.
+Open **Custom Settings Menu → a14 Reacquire after occlusion** and choose ON or OFF. Starting with v0.47.0, the end of the Movie Shooting Menu offers the same switch for Subject tracking in movie AF-C or AF-F. Both menus share one setting. It defaults to off and is saved in `EXTENSIONS/REACQDEV.CFG` on the module card.
 
 In photo mode, select **AF-C → Subject tracking**, aim at the subject, and hold a half-press or AF-ON. When enabled, the module uses the last reliable position to guide native matching during low-confidence frames. The position expires 400 ms after the last reliable match, and assisted matches are at least 80 ms apart. With the switch disabled, subject tracking uses the native matching path. [Subject tracking controls](subject-tracking.md)
 

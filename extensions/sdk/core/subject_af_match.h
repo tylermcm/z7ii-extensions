@@ -42,7 +42,7 @@ static int subject_patch_sample_in(const struct subject_plane *frame,int x,int y
     return hi-lo>=20;
 }
 
-static int subject_patch_sample(const unsigned char *frame,int x,int y,int side,unsigned char *pixels)
+static inline int subject_patch_sample(const unsigned char *frame,int x,int y,int side,unsigned char *pixels)
 {
     const struct subject_plane full={frame,SUBJECT_TRACK_WIDTH,SUBJECT_TRACK_HEIGHT};
     return subject_patch_sample_in(&full,x,y,side,pixels);
@@ -93,7 +93,7 @@ static int subject_patch_track_in(const struct subject_plane *frame,const struct
     return best->error<=10*SUBJECT_TRACK_POINTS && best->anchor_error<=17*SUBJECT_TRACK_POINTS;
 }
 
-static int subject_patch_track(const unsigned char *frame,const struct subject_patch *patch,
+static inline int subject_patch_track(const unsigned char *frame,const struct subject_patch *patch,
     const unsigned char *anchor,int vx,int vy,int radius,struct subject_patch_match *best)
 {
     const struct subject_plane full={frame,SUBJECT_TRACK_WIDTH,SUBJECT_TRACK_HEIGHT};

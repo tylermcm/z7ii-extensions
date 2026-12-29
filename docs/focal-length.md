@@ -4,9 +4,9 @@ Show the current focal length in photo or movie live view with an electronically
 
 照片和视频取景支持显示电子镜头报告的当前焦距，包括手动转动变焦环的普通变焦镜头。直接读取机身的实时镜头属性，无需先拍照或读取 EXIF 文件。
 
-Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) in the Setup Menu. Choose the monitor or viewfinder and toggle **Focal length** on the desired page. For Nikon’s cycle, set it in **Native display options**.
+Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) in the Custom Settings Menu (d18, d19). Choose the monitor or viewfinder and toggle **Focal length** on the desired page. For Nikon’s cycle, set it in **Native display options**.
 
-在设定菜单打开[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择后屏或取景器。进入所需页面勾选「焦距显示」。使用原厂循环时，在「原厂页面设置」中勾选。
+在自定义设定菜单（d18、d19）打开[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择后屏或取景器。进入所需页面勾选「焦距显示」。使用原厂循环时，在「原厂页面设置」中勾选。
 
 - Retains the native focal-length text widget, font, and `24mm` / `24.5mm` formatting. LCD text follows Auto rotate info; the viewfinder uses its native landscape layout.
 - Native DISP pages retain their original focal-text visibility policy. Power-zoom lenses retain the native update path; this feature does not enable the W/T control bar.

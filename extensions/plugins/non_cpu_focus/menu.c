@@ -189,7 +189,7 @@ static void bind_shortcut(u32 text,u32 icons) { (void)icons;mf_ring_action.title
 static const struct z72_menu_resources resources={.labels=1,.label=shortcut_label,.bind=bind_shortcut};
 
 static const struct z72_feature_setup focus_menu={
-    .group=Z72_PHOTO_GROUP,.labels={u"Non-CPU lens focus assist",u"非 CPU 镜头合焦辅助",u"非 CPU 鏡頭合焦輔助"},
+    .group=Z72_PHOTO_GROUP,.movie=&focus_menu,.labels={u"Non-CPU lens focus assist",u"非 CPU 镜头合焦辅助",u"非 CPU 鏡頭合焦輔助"},
     .label_count=LABEL_COUNT,.label=label,.open=open,.value=status,.bind_page=bind_page
 };
 

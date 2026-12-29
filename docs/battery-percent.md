@@ -4,13 +4,13 @@ Show the camera-reported battery percentage inside the battery outline on the re
 
 照片模式及视频待机、录制期间，后屏 LCD 均支持在电池框内显示机身报告的真实电量百分比。数字以小字号居中，替换原厂电量填充条，背景透明，可透出取景画面。读数来自原厂「电池信息」使用的同一电量快照，不按图标格数估算。
 
-Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) in the Setup Menu, select **Monitor (LCD)** and enable **Battery percentage** on each desired page. For Nikon’s cycle, use **Native display options**. The percentage stays visible when recording starts.
+Open [Custom photo DISP or Custom movie DISP](custom-disp.md#english) in the Custom Settings Menu (d18, d19), select **Monitor (LCD)** and enable **Battery percentage** on each desired page. For Nikon’s cycle, use **Native display options**. The percentage stays visible when recording starts.
 
 - The percentage follows the native icon's visibility and the existing Auto rotate info layout. Native battery redraws, including focus-related redraws, refresh the percentage in the same pass. Old digits are cleared before painting; there is no solid background.
 - Battery data is sampled once per second and refreshed when the grip slot indicator changes. With a battery grip attached, the rear LCD shows the percentage of the battery supplying power and keeps the native A or B label. If that slot has no valid reading, the camera shows the native battery icon.
 - The native information display, menus, playback, and viewfinder retain their existing battery presentation.
 
-在设定菜单打开[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择「后屏 (LCD)」，在所需页面勾选「电池电量 (%)」。使用原厂循环时，在「原厂页面设置」中开启。视频开始录制后仍可显示百分比。
+在自定义设定菜单（d18、d19）打开[自定义照片 DISP 或自定义视频 DISP](custom-disp.md)，选择「后屏 (LCD)」，在所需页面勾选「电池电量 (%)」。使用原厂循环时，在「原厂页面设置」中开启。视频开始录制后仍可显示百分比。
 
 - 随原厂电池图标显示或隐藏，并支持现有「自动旋转信息显示」布局。对焦等操作触发原厂电池重绘时，百分比在同一轮绘制中刷新。先清除旧数字再重画，保持透明底。
 - 平时每秒读取一次电量，手柄槽位标记改变时立即重读。安装电池手柄后，后屏显示当前供电槽的百分比，并保留原厂 A／B 标记。当前槽没有有效读数时显示原厂电池图标。
@@ -63,6 +63,11 @@ Local checks cover default-off behavior, menu selection and cancellation, persis
 本地检查覆盖默认关闭、菜单选择与取消、保存及旧配置迁移、独立于 DISP 总开关、恢复原厂图标、透明清除、对焦重绘、旋转位置及原厂字形解码。
 
 ## 版本更新 / Version history
+
+### v0.47.0
+
+- 修复照片后屏使用对焦组合快捷键时电量百分比退回电量格的问题。已通过 Z 7 II 实机验证。 [自定义 DISP](custom-disp.md#v0470)
+- Fixed the photo monitor battery percentage reverting to charge bars while using the focus shortcut. Verified on a Z 7 II. [Custom DISP](custom-disp.md#v0470)
 
 ### v0.35.0
 

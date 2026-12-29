@@ -25,7 +25,8 @@ FN1, FN2, AF_ON, PLAY, DELETE, UP, OK = 0, 1, 2, 5, 7, 8, 12
 GROUPS = dict(enumerate(((0x04, 0x4000), (0x2c, 0x4000), (0x04, 0x200000), (0x2c, 0x8000), (0x18, 0x2000), (0x18, 2),
                         (0x18, 0x08000000), (0x18, 0x4000), (0x04, 0x20), (0x04, 0x10), (0x04, 0x40), (0x04, 0x80), (0x18, 1))))
 PINPOINT, SINGLE, DYNAMIC, WIDE_S, WIDE_L, WIDE_PEOPLE, WIDE_ANIMALS, AUTO, AUTO_PEOPLE, AUTO_ANIMALS = range(1, 11)
-C1, TRACKING, BIRD_WIDE, BIRD_AUTO = 11, 13, 14, 15
+C1, TRACKING, BIRD_WIDE, BIRD_AUTO, DYNAMIC_M, DYNAMIC_L = 11, 13, 14, 15, 22, 23
+PHOTO = 0  # The settings of the photo position of the live view selector.
 AREA, WIDE_SUBJECT, AUTO_SUBJECT, FOCUS_MODE = 0x56c, 0x58a, 0x58b, 0x56b
 RAW = {PINPOINT: (0,), SINGLE: (1,), DYNAMIC: (2,), WIDE_S: (3,), WIDE_L: (4, 0), WIDE_PEOPLE: (4, 1),
        WIDE_ANIMALS: (4, 2), AUTO: (6, 0), AUTO_PEOPLE: (6, 1), AUTO_ANIMALS: (6, 2), C1: (4, 1), BIRD_WIDE: (4, 1), BIRD_AUTO: (6, 1)}
@@ -40,6 +41,7 @@ SEEDS = int(os.environ.get('SEEDS', 60))
 UNITS = {
     'photo_af': '#include "../sdk/menu/photo_af.c"\n',
     'borrow': '#include "../sdk/menu/photo_af_borrow.c"\n',
+    'subject_areas': '#include "../sdk/menu/subject_areas.c"\n',
     'f2': r'''
 #include "../sdk/menu/f2_menu.c"
 void test_f2(void) { struct z72_menu_page page={0}; (void)z72_f2_prepare(&page); }
@@ -55,6 +57,7 @@ void test_dispatch(u32 packet) { z72_f2_observe_input(packet); (void)z72_f2_rout
     'menu': '#include "../plugins/af_area_shortcut/menu.c"\n',
     'bird': '#include "../plugins/bird_af/areas.c"\n',
     'wide': '#include "../plugins/custom_wide_af/presets.c"\n',
+    'dynamic': '#include "../plugins/dynamic_area_af/dynamic_area.c"\nu32 test_radius(void) { return active_radius; }\n',
     'tracking': '#include "../plugins/subject_tracking/tracking.c"\n',
     'engine': r'''
 #include "../plugins/trap_focus/capture.c"
@@ -74,8 +77,8 @@ z72_u32 test_trap_focus(z72_u32 options) { return trap_detection_enabled(options
 #include "diagnostics.h"
 #include "raw_input.h"
 #include "f2_menu.h"
-extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_f2_controls;
-const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_f2_controls};
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_dynamic_area_af,z72_f2_controls;
+const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_dynamic_area_af,&z72_f2_controls};
 z72_u32 saves,save_ok=1,armed,pre_capture,stored[16],stored_count,geometry,area_crop,factor,bird_area;
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; if (!save_ok) return 0; ++saves; return 1; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
@@ -95,12 +98,15 @@ z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32
 }
 const struct z72_subject_af_detector bird_detector={0};
 int bird_af_prepare(void) { return 1; }
-void z72_subject_af_set(const struct z72_subject_af_detector *d,z72_u32 area) { (void)d; bird_area=area; }
+void z72_subject_af_set(const struct z72_subject_af_detector *d,z72_u32 area,z72_u32 bank) { (void)d; (void)bank; bird_area=area; }
+int z72_subject_af_active(const struct z72_subject_af_detector *d) { (void)d; return bird_area!=0; }
 /* The teleconverter crop. The stock size counts as no size of a preset. */
 z72_u32 tele_zoom_crop(void) { return factor; }
 z72_u32 wide_geometry_set(z72_u32 w,z72_u32 h,z72_u32 crop) { geometry=crop && (w|(h<<8))==WIDE_DEFAULT_SIZE ? 0 : w|(h<<8); area_crop=crop; return 0; }
 z72_u32 wide_geometry_clear(void) { geometry=0; area_crop=0; return 0; }
 z72_u32 wide_geometry_small_cropped(void) { return area_crop!=0; }
+int wide_geometry_transfer_small(z72_u32 crop) { area_crop=crop; geometry=WIDE_SMALL_SIZE; return 1; }
+void wide_geometry_cancel_focus_transfer(void) {}
 z72_u32 wide_geometry_ready(void) { return 1; }
 z72_u32 wide_display_ready(void) { return 1; }
 void wide_display_install(void) {}
@@ -133,14 +139,15 @@ enum z72_inline_result z72_raw_input_install(void) { return Z72_INLINE_READY; }
 void z72_raw_input_route(void (*map)(z72_u32)) { (void)map; }
 z72_u32 z72_setup_menu_open(const z72_u32 *h,const z72_u32 *c) { (void)c; return (z72_u32)h; }
 void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 value) { (void)log; (void)key; (void)value; }
-void test_start(void) { (void)z72_photo_af_prepare(); z72_af_area_shortcut.load_settings(); }
+void test_start(void) { (void)z72_photo_af_prepare(); z72_dynamic_area_af.install_hooks(); z72_af_area_shortcut.load_settings(); }
 void test_raw(z72_u32 packet) { z72_af_area_shortcut.observe_raw_input(packet); }
-void test_gui(void) { for (z72_u32 i=0;i<4;++i) z72_feature_registry[i]->update_live(); }
+void test_gui(void) { for (z72_u32 i=0;i<5;++i) z72_feature_registry[i]->update_live(); }
 extern __attribute__((visibility("hidden"))) const struct z72_f2_action z72_fn_action;
 int test_stock_role(z72_u32 button,z72_u32 binding) { return z72_fn_action.save(button,binding); }
 int af_hold_save(z72_u32,z72_u32); z72_u32 af_hold_target(z72_u32); void af_hold_load(void);
 int test_bind(z72_u32 button,z72_u32 target) { return af_hold_save(button,target); }
-int af_cycle_save(z72_u32,z72_u32); int af_shortcut_save(z72_u32,z72_u32);
+int af_cycle_save(z72_u32,z72_u32); int af_subject_cycle_save(z72_u32,z72_u32); int af_shortcut_save(z72_u32,z72_u32);
+int test_subjects(z72_u32 button,z72_u32 subjects) { return af_subject_cycle_save(button,subjects); }
 int test_cycle(z72_u32 button,z72_u32 areas) { return af_cycle_save(button,areas); }
 int test_fixed(z72_u32 button,z72_u32 area) { return af_shortcut_save(button,area); }
 z72_u32 test_bound(z72_u32 button) { return af_hold_target(button); }
@@ -149,7 +156,7 @@ int test_bird_saved(z72_u32 area) { return z72_bird_af.settings_profiles[0].rest
 int test_tracking_saved(z72_u32 on) { return z72_subject_tracking.settings_profiles[0].restore(&on,1); }
 ''',
 }
-EXPORTS = ('test_start', 'test_cycle', 'test_fixed', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
+EXPORTS = ('test_start', 'test_cycle', 'test_subjects', 'test_radius', 'test_fixed', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
            'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_remaining', 'trap_button_afon', 'ended_by_key', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
            'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
@@ -166,7 +173,7 @@ class Camera:
                  '-fno-builtin', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
                  *(f'-I{path}' for path in sorted(SDK.iterdir()) if path.is_dir())]
         with tempfile.TemporaryDirectory() as folder:
-            Path(folder, 'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 5u\n')
+            Path(folder, 'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 6u\n')
             jobs, objects = [], []
             for name, text in UNITS.items():
                 source, out = Path(folder, name + '.c'), Path(folder, name + '.o')
@@ -245,6 +252,8 @@ class Camera:
         return 0
 
     def _get(self, r):
+        if r[0] == 0x168c:  # which of the two sets of AF settings is in use
+            return struct.unpack('<I', self.uc.mem_read(MOVIE, 4))[0]
         return self.mode if r[0] == 0 else self.bank[r[0]] if r[0] in self.bank else self.shared.get(r[0], 0)
 
     def _set(self, r):
@@ -352,7 +361,7 @@ class Camera:
             assert self.twice or not (down and self.down), 'AF-ON sent twice'
             self.down = down
 
-    def pick(self, target): assert self.call('z72_photo_af_select', target) == 1
+    def pick(self, target): assert self.call('z72_photo_af_select', PHOTO, target) == 1
     def area(self): return self.call('z72_photo_af_current')
 
     def native_area(self):
@@ -414,6 +423,83 @@ class Hold(unittest.TestCase):
                     cam.release(FN1)
                     self.rest(cam, home)
                     self.assertEqual((cam.get('geometry'), cam.get('bird_area')), picture)
+
+    def test_dynamic_area_sizes_come_back(self):
+        for home, radius in ((DYNAMIC, 0), (DYNAMIC_M, 3), (DYNAMIC_L, 4)):
+            for target in (SINGLE, DYNAMIC, WIDE_L, AUTO_PEOPLE):
+                if target == home:
+                    continue
+                with self.subTest(home=home, target=target):
+                    cam = Camera(home, AF_C, target)
+                    self.assertEqual((cam.area(), cam.call('test_radius')), (home, radius))
+                    cam.press(FN1)
+                    cam.steps(4)
+                    self.assertEqual((cam.area(), cam.down, cam.call('test_radius')), (target, True, 0))
+                    cam.release(FN1)
+                    self.rest(cam, home)
+                    self.assertEqual(cam.call('test_radius'), radius)
+                    # AF-S does not have this area. It must not come back later by itself.
+                    cam.press(FN1)
+                    cam.steps(4)
+                    cam.shared[FOCUS_MODE] = AF_S
+                    cam.release(FN1)
+                    self.rest(cam, SINGLE)
+                    cam.shared[FOCUS_MODE] = AF_C
+                    cam.pick(DYNAMIC)
+                    self.rest(cam, DYNAMIC)
+
+    def test_another_dynamic_area_chosen_during_a_hold_stays(self):
+        for home, chosen, radius in ((DYNAMIC_L, DYNAMIC_M, 3), (DYNAMIC_M, DYNAMIC, 0), (SINGLE, DYNAMIC_L, 4)):
+            cam = Camera(home)
+            cam.press(FN1)
+            cam.steps(4)
+            cam.pick(chosen)
+            cam.steps(3)
+            cam.release(FN1)
+            self.rest(cam, chosen)
+            self.assertEqual(cam.call('test_radius'), radius)
+
+    def test_subject_cycling_during_a_hold_changes_the_temporary_area_for_good(self):
+        """Like every other choice of an area during a hold."""
+        for home in (SINGLE, WIDE_L, C1, BIRD_WIDE, DYNAMIC_L):
+            for target, after in ((AUTO_PEOPLE, AUTO_ANIMALS), (WIDE_PEOPLE, WIDE_ANIMALS), (AUTO, AUTO_PEOPLE)):
+                with self.subTest(home=home, target=target):
+                    cam = Camera(home, AF_C, target)
+                    self.assertEqual(cam.call('test_subjects', FN2, 1 << 1 | 1 << 2), 1)
+                    cam.set('saves', 0)
+                    cam.press(FN1)
+                    cam.steps(4)
+                    cam.press(FN2)
+                    cam.release(FN2)
+                    cam.steps(3)
+                    self.assertEqual((cam.area(), cam.down), (after, True))
+                    cam.release(FN1)
+                    self.rest(cam, after, saves=int(home in (C1, BIRD_WIDE)))  # given up for good
+        # Single-point AF has no subject. The press does nothing.
+        cam = Camera(BIRD_WIDE, AF_C, SINGLE)
+        cam.call('test_subjects', FN2, 1 << 1 | 1 << 2)
+        cam.set('saves', 0)
+        cam.press(FN1)
+        cam.steps(4)
+        cam.press(FN2)
+        cam.release(FN2)
+        cam.steps(3)
+        self.assertEqual((cam.area(), cam.down), (SINGLE, True))
+        cam.release(FN1)
+        self.rest(cam, BIRD_WIDE)
+
+    def test_subject_cycling_during_a_hold_can_reach_an_extension_area(self):
+        cam = Camera(SINGLE, AF_C, AUTO_ANIMALS)
+        cam.call('test_subjects', FN2, 1 << 3)  # birds
+        cam.set('saves', 0)
+        cam.press(FN1)
+        cam.steps(4)
+        cam.press(FN2)
+        cam.release(FN2)
+        cam.steps(3)
+        self.assertEqual((cam.area(), cam.down), (BIRD_AUTO, True))
+        cam.release(FN1)
+        self.rest(cam, BIRD_AUTO, saves=1)
 
     def test_the_teleconverter_crop_of_the_wide_areas_stays_during_a_hold(self):
         for home in (C1, WIDE_L, WIDE_S, SINGLE, BIRD_WIDE):
@@ -685,6 +771,32 @@ class Hold(unittest.TestCase):
         cam.poke(MOVIE, 0)
         self.rest(cam, SINGLE)
 
+    def test_movie_areas_work_while_the_photo_area_waits(self):
+        """The movie position has its own AF area. A hold must not touch it or keep it from working."""
+        for home in (SINGLE, WIDE_L, C1, BIRD_WIDE, DYNAMIC_L):
+            cam = Camera(home)
+            movie = {0xc29: 4, 0xc2a: 4, 0xc3b: 1, 0xc3c: 1}  # full-time AF, Wide-area AF (people)
+            cam.shared.update(movie)
+            cam.call('test_bird_saved', (4 if home == BIRD_WIDE else 0) | 4 << 16)
+            cam.steps(3)
+            cam.press(FN1)
+            cam.steps(4)
+            self.assertEqual((cam.area(), cam.down, cam.get('bird_area')), (AUTO_PEOPLE, True, 0))
+            cam.poke(MOVIE, 1)
+            cam.steps(4)
+            self.assertEqual((cam.down, cam.get('bird_area')), (False, 4))
+            cam.release(FN1)
+            cam.press(FN1)  # does nothing here
+            cam.steps(4)
+            cam.release(FN1)
+            self.assertEqual((cam.down, cam.get('bird_area'), {i: cam.shared[i] for i in movie}), (False, 4, movie))
+            # Another movie area says nothing about the photo area.
+            self.assertEqual(cam.call('z72_photo_af_select', 1, WIDE_S), 1)
+            cam.steps(3)
+            self.assertEqual((cam.shared[0xc2a], cam.get('bird_area')), (3, 0))
+            cam.poke(MOVIE, 0)
+            self.rest(cam, home, saves=1)
+
     def test_mode_dial_during_a_hold(self):
         cam = Camera()
         cam.banks['U1'].update({AREA: 3})
@@ -730,8 +842,8 @@ class Hold(unittest.TestCase):
             cam = Camera(home)
             cam.press(FN1)
             cam.steps(4)
-            self.assertEqual(cam.call('z72_photo_af_select', 20), 0)  # not available in this fixture
-            self.assertEqual(cam.call('z72_photo_af_select', PINPOINT), 0)
+            self.assertEqual(cam.call('z72_photo_af_select', PHOTO, 20), 0)  # not available in this fixture
+            self.assertEqual(cam.call('z72_photo_af_select', PHOTO, PINPOINT), 0)
             cam.steps(3)
             self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
             cam.release(FN1)
@@ -742,7 +854,7 @@ class Hold(unittest.TestCase):
         cam.press(FN1)
         cam.steps(4)
         cam.set('save_ok', 0)
-        self.assertEqual(cam.call('z72_photo_af_select', DYNAMIC), 0)
+        self.assertEqual(cam.call('z72_photo_af_select', PHOTO, DYNAMIC), 0)
         cam.steps(3)
         cam.release(FN1)
         self.rest(cam, BIRD_WIDE)

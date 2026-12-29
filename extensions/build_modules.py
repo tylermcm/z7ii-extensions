@@ -57,6 +57,7 @@ CORE = (
     "menu/native_code_images.c",
     "menu/photo_af.c",
     "menu/photo_af_borrow.c",
+    "menu/subject_areas.c",
     "menu/photo_af_dial.c",
     "display/photo_af_hud.c",
     "display/photo_status.c",
@@ -87,6 +88,8 @@ FEATURES = {
     "z72_open_gate": ("movie_open_gate/movie_open_gate.c",),
     "z72_open_gate_playback": ("movie_open_gate/playback.c",),
     "z72_movie_bitrate": ("movie_bitrate/bitrate.c", "movie_bitrate/settings.c"),
+    "z72_movie_record_countup": ("movie_record_countup/countup.c",),
+    "z72_movie_nlog": ("movie_nlog/capture.c",),
     "z72_inverted_playback": ("inverted_playback/rotation.c", "inverted_playback/menu.c", "inverted_playback/draw.c"),
     "z72_burst_playback": ("burst_playback/burst.c",),
     "z72_filtered_playback": ("filtered_playback/catalog.c", "filtered_playback/menu.c", "filtered_playback/settings.c"),
@@ -113,8 +116,7 @@ FEATURES = {
     "z72_custom_disp": ("custom_disp/cycle.c", "custom_disp/menu.c", "custom_disp/preview.c", "custom_disp/settings.c"),
     "z72_custom_movie_disp": (),  # Shares the photo DISP editor and live hooks.
     "z72_ev_display": ("custom_disp/exposure.c", "custom_disp/exposure_menu.c"),
-    "z72_lcd_playback": ("lcd_hold/display.c", "lcd_hold/menu.c"),
-    "z72_lcd_menus": (),  # Shares the monitor selector and ON/OFF page with z72_lcd_playback.
+    "z72_operation_improvements": ("lcd_hold/display.c", "operation_improvements/menu.c"),
     "z72_photo_highlights": ("photo_highlights/display.c", "photo_highlights/menu.c", "photo_highlights/settings.c"),
     "z72_focal_length": ("focal_length/display.c", "focal_length/menu.c"),
     "z72_focus_distance": ("focus_distance/display.c",),
@@ -185,6 +187,14 @@ FEATURES = {
     "z72_menu_scroll": ("menu_scroll/scroll.c", "menu_scroll/trace.c"),
     "z72_dynamic_area_af": ("dynamic_area_af/dynamic_area.c",),
 }
+# My Menu saves feature keys. Redirect former Setup rows to their shared page.
+FAVORITE_ALIASES = {
+    "z72_lcd_playback": "z72_operation_improvements",
+    "z72_lcd_menus": "z72_operation_improvements",
+    "z72_menu_scroll": "z72_operation_improvements",
+    "z72_release_mode": "z72_operation_improvements",
+}
+
 AUXILIARY = {
     "z72_android_mta_send": ("android_mta/send_aux.c", None,
                              ("mta_sender_request", "mta_sender_report", "mta_sender_data", "mta_sender_scan_start")),
@@ -201,6 +211,11 @@ SLAVE_MODELS = (
     ("PEOPLE", "people_af/slave.c", "z72_people_af_infer"),
     ("PET", "pet_af/head.c", "z72_pet_af_infer"),
 )
+
+
+def favorite_key(name):
+    return zlib.crc32(name.encode("ascii")) | 0x80000000
+
 
 def extract_mta_bearssl(directory):
     feature = EXTENSIONS / "plugins/android_mta"
@@ -268,13 +283,18 @@ def build(*, defines=("Z72_BIRD_S4",), menu_scroll_trace=False):
         bearssl = directory / "bearssl-0.6"
         includes = (*SDK_INCLUDE_DIRS, directory, feature / "freestanding", bearssl / "inc", bearssl / "src")
         record_source = feature / "send_record.c"
-        favorite_keys = [zlib.crc32(name.encode("ascii")) | 0x80000000 for name in FEATURES]
-        if len(set(favorite_keys)) != len(favorite_keys):
+        favorite_keys = [favorite_key(name) for name in FEATURES]
+        aliases = {old: new for old, new in FAVORITE_ALIASES.items() if new in FEATURES}
+        names = FEATURES.keys() | aliases.keys()
+        if len({favorite_key(name) for name in names}) != len(names):
             raise ValueError("My Menu feature key collision")
         keys = ", ".join(f"{key:#010x}u" for key in favorite_keys)
+        redirects = ", ".join(f"{{{favorite_key(old):#010x}u, {favorite_key(new):#010x}u}}"
+                              for old, new in aliases.items())
         (directory / "feature_registry.h").write_text(
             f"#define Z72_FEATURE_COUNT {len(FEATURES)}u\n"
-            f"#define Z72_FEATURE_MENU_KEYS {{{keys}}}\n" +
+            f"#define Z72_FEATURE_MENU_KEYS {{{keys}}}\n"
+            f"#define Z72_FEATURE_MENU_ALIASES {{{redirects}}}\n" +
             "".join(f"#define Z72_ID_{name} {i}u\n" for i, name in enumerate(FEATURES)), encoding="ascii")
         declarations = "".join(f'extern __attribute__((visibility("hidden"))) '
                                f'const struct z72_feature {name};\n' for name in FEATURES)

@@ -2,13 +2,15 @@
 
 在 Z 7II 的「照片拍摄菜单 → 非 CPU 镜头合焦辅助 → 合焦辅助」选择 ON 或 OFF，默认 ON。装上没有 CPU 触点的镜头后，使用后屏或电子取景器正常倍率的照片取景。
 
+从 v0.47.0 起，视频拍摄菜单也可打开这套设置，用于正常倍率的视频手动对焦。
+
 同一菜单里的「电子测距」默认 ON。合焦辅助开启时，可用它控制近／远箭头和原厂合焦绿框。关闭电子测距后，仍可使用清晰度条。
 
 1. 将单个对焦框放在有纹理的目标上。清晰度条随对焦框移动。原厂未显示对焦框时，使用屏幕中央的小青色框。
 2. 保持构图，缓慢转动对焦环。条越长，框内的画面相对越清晰。对焦框在中央附近且相位数据可靠时，箭头会提示旋转方向。「尼康 (N)」下，右箭头提示往远调，左箭头提示往近调。「反向 (R)」交换两个提示方向。
 3. 前焦时箭头提示往远调，后焦时提示往近调。机身确认合焦时，居中的原厂对焦框可显示绿色。相位信号不足或对焦框偏离中央时，测距提示隐藏。需要精确确认焦点时，用放大取景复核。
 
-开启「照片拍摄菜单 → 陷阱对焦」后，非 CPU 镜头也可用电子测距的合焦确认触发快门。沿用陷阱对焦的启动方式和拍摄张数。拍完一组后，相位测距须确认离焦至少 150 毫秒，再次合焦才会触发下一组。关闭电子测距会停止这条触发路径。
+开启「自定义设定菜单 → a13 陷阱对焦」后，非 CPU 镜头也可用电子测距的合焦确认触发快门。沿用陷阱对焦的启动方式和拍摄张数。拍完一组后，相位测距须确认离焦至少 150 毫秒，再次合焦才会触发下一组。关闭电子测距会停止这条触发路径。
 
 在「对焦环旋向」选择「尼康 (N)」或「反向 (R)」。也可在照片模式的「f2 自定义控制」中分配「切换对焦旋向（长按）」，例如分配给 Fn1。正常倍率取景中按住约 0.6 秒切换一次。切换后约 2 秒内显示带逆时针箭头的 N 或带顺时针箭头的 R。打开「常显旋向提示」可在合焦辅助启用期间持续显示。
 
@@ -20,13 +22,15 @@
 
 Open **Photo Shooting Menu → Non-CPU lens focus assist → Focus assist** to turn the feature on or off. It defaults to on. With a lens that has no CPU contacts, use the rear monitor or EVF in photo live view at normal magnification.
 
+Starting with v0.47.0, the Movie Shooting Menu offers the same settings for manual focusing in movie live view at normal magnification.
+
 **Electronic rangefinder** in the same menu defaults to on. With focus assist enabled, it controls the near/far arrows and the camera's green focus point. The sharpness bar remains available when electronic rangefinding is off.
 
 1. Place a single focus point on a textured subject. The sharpness bar follows the focus point. When the camera shows no focus point, use the small cyan box in the center.
 2. Keep the framing steady and turn the focus ring slowly. A longer bar indicates higher relative sharpness within the box. When the focus point is near the center and the phase reading is reliable, the arrow indicates which way to turn the ring. With **Nikon (N)**, the right arrow means focus farther away and the left arrow means focus closer. **Reversed (R)** swaps the arrows.
 3. Front focus calls for focusing farther away, and back focus calls for focusing closer. The camera can show its centered focus point in green when it confirms focus. Rangefinding indications disappear when the phase reading becomes unreliable or the focus point moves away from the center. Magnify live view to confirm critical focus.
 
-Enable **Trap focus** in the Photo Shooting Menu to release the shutter when the electronic rangefinder confirms focus with a non-CPU lens. Trap focus uses its existing start mode and shot count. After each burst, the rangefinder must detect at least 150 ms of defocus before another confirmation can trigger a burst. Turning the electronic rangefinder off disables this trigger.
+Enable **Custom Settings Menu → a13 Trap focus** to release the shutter when the electronic rangefinder confirms focus with a non-CPU lens. Trap focus uses its existing start mode and shot count. After each burst, the rangefinder must detect at least 150 ms of defocus before another confirmation can trigger a burst. Turning the electronic rangefinder off disables this trigger.
 
 Choose **Nikon (N)** or **Reversed (R)** under **Focus ring direction**. You can also assign **Toggle focus direction (hold)** to a control such as Fn1 under photo **f2 Custom controls**. Hold it for about 0.6 seconds in live view to switch once. An N with a counterclockwise arrow or an R with a clockwise arrow appears for about two seconds. Enable **Always show direction** to keep it visible while focus assist is active.
 

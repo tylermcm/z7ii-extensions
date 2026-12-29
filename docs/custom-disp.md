@@ -30,7 +30,7 @@ v0.46.0 · 已在 Z 7II 实机验证。照片和视频各有独立的后屏和�
 | [照片加亮 / Photo highlights](photo-highlights.md) | 照片专用，沿用已有图案及阈值 · Photo only, using the saved pattern and threshold |
 | 音频电平 / Audio levels | 视频待机及录制 · Movie standby and recording |
 
-选定具体网格样式后，即使 d12 关闭，该页也可显示网格。选「跟随 d12」时使用机身的网格设置。列表底部的「恢复预设」只重置该页的组件，保留它是否加入循环的选择。
+选定具体网格样式后，即使 d13（原厂 d12「取景网格显示」）关闭，该页也可显示网格。选「跟随 d13」时使用机身的网格设置。列表底部的「恢复预设」只重置该页的组件，保留它是否加入循环的选择。
 
 「显示 1」到「显示 5」的预设分别侧重完整信息、曝光参数、水平仪与直方图、曝光图表和简洁取景。视频的前四页默认显示音频电平，照片的第四页默认启用照片加亮。升级后以保留的设置为准。
 
@@ -84,13 +84,13 @@ Back up the settings folder before upgrading. Existing profiles retain the first
 
 ## 实机截图 / On-camera screenshots
 
-以下截图来自 Z 7II 的编辑器。入口现已移到自定义设定的 d18 和 d19。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
+以下截图来自 Z 7II 的编辑器。左侧预览使用示例数值。右侧勾选表示这台相机的设置，首次使用时可能不同。
 
-These Z 7II screenshots show the editor with sample readings. The rows are now d18 and d19 in the Custom Settings Menu. The check marks reflect the settings on this camera.
+These Z 7II screenshots show the editor with sample readings. The check marks reflect the settings on this camera.
 
 ### 照片 / Photo
 
-| 旧版设定菜单入口 · Earlier Setup Menu entry | 选择显示设备 · Select a display |
+| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
 | --- | --- |
 | ![设定菜单选中自定义照片 DISP](images/custom-disp/Z72S0248.png) | ![照片后屏和取景器分别显示 ON](images/custom-disp/Z72S0249.png) |
 
@@ -101,7 +101,7 @@ These Z 7II screenshots show the editor with sample readings. The rows are now d
 
 ### 视频 / Movie
 
-| 旧版设定菜单入口 · Earlier Setup Menu entry | 选择显示设备 · Select a display |
+| 设定菜单 · Setup Menu | 选择显示设备 · Select a display |
 | --- | --- |
 | ![设定菜单选中自定义视频 DISP](images/custom-disp/Z72S0254.png) | ![视频后屏和取景器分别显示 ON](images/custom-disp/Z72S0255.png) |
 
@@ -159,6 +159,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 本地检查执行原厂可见性及按键指令，覆盖 153 个原有显示组合、240 个细分信息组合、两组 LCD 掩码、参数页往返及退出恢复；菜单和配置检查覆盖 48 次选择、旧记录、v8 保存、恢复预设和最后一页保护。原厂列表检查覆盖末项选择、滚动条范围、显示及两页间移动。语言检查覆盖 36 个语言表、864 条标签及 165 个字形轮廓。
 
 ## 版本更新 / Version history
+
+### v0.47.0
+
+- 照片后屏使用测光或对焦组合快捷键时保留当前 DISP 预设。关闭该页的「其他信息」后，调整测光或从 i 菜单返回取景时，右下角的张数和括号保持隐藏。启用「电池电量 (%)」的页面在调整对焦模式时继续显示百分比。已通过 Z 7 II 实机验证。
+- The photo monitor keeps the selected DISP preset while you use the metering or focus shortcut. With **Other information** off, the shot count and brackets stay hidden during metering adjustments and when returning from the i menu. With **Battery percentage** enabled, the percentage remains visible during focus adjustments. Verified on a Z 7 II.
 
 ### v0.46.0
 

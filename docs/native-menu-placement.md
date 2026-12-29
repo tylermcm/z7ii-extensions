@@ -429,3 +429,23 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
 - Custom pages starts switched off on all displays. A record of the former fork with
   its default pages also counts as Nikon's own screens; changed pages are kept.
 - Checked with the compiled ARM tests in `tests/`. Not yet camera-tested.
+
+## Upstream v0.47.0 merge (2026-12-29)
+
+- Upstream moved nine Setup Menu switches into one page, Operation improvements. In
+  this fork the page is the first Setup Menu row and holds six of them: Keep playback on
+  LCD, Keep menus on LCD, Keep EVF on, Elegant animation, Auto apply release mode and
+  Burst playback. Double-press ISO shortcut (f13), Auto rotate info and Control panel
+  battery % keep their own rows and are left out of the page, so each switch appears
+  once. Their old My Menu favorites are therefore not replaced by the page.
+- New rows stay where upstream put them: 1080P25P Internal N-Log after Movie file type,
+  Recording count-up timer and the movie AF rows at the end of the Movie Shooting Menu,
+  Developer mode at the end of the Setup Menu.
+- Some photo AF rows now have a second row in the Movie Shooting Menu. The photo row
+  keeps its place; Reacquire after occlusion is a14 for photos.
+- The codes in Custom Settings are unchanged.
+- Upstream's new menu pictures leave 15 free places in the image table. The codes d15 to
+  d19 use up to 10 of them and value pictures the other 5 (10 before). A value without a
+  place shows its short text.
+- Checked with the compiled ARM tests in `tests/` and in the emulator. Not yet
+  camera-tested.

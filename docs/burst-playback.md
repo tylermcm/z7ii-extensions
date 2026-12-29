@@ -8,6 +8,12 @@
 
 ![Z 7II 九张缩略图视图，黄色选框内的叠片图标旁标有 006](images/burst-playback/grid.png)
 
+## 开启或关闭分组
+
+从 v0.47.0 起，打开 **设定菜单 → 操作改进 → 连拍分组回放**，选择 **ON** 或 **OFF**。默认 ON。关闭后逐张播放，重新开启可继续使用已有分组。
+
+开关保存在实际加载模块的卡上，重启后恢复上次设置。exFAT 卡使用 `EXTENSIONS/BURSTDEV.CFG`，FAT32 卡使用 `Z72EXT/BURSTDEV.CFG`。
+
 ## 查看照片
 
 选中封面按 **OK** 进入全屏，即可逐张查看。在组内任意一张都可以按 **X** 放大、按 **W** 缩小。全屏未放大时按 **W** 返回缩略图，焦点回到该组封面。
@@ -21,7 +27,7 @@
 | 全屏时上下拨动副选择器 | 向上看组内上一张，向下看下一张，到组首或组尾停住 |
 | 全屏时按多重选择器左右键 | 按原厂顺序逐张翻看，可跨组 |
 
-开启[筛选的播放](filtered-playback.md)后会暂停分组，逐张显示符合条件的照片。关闭筛选即可恢复分组。
+开启[筛选的播放](filtered-playback.md)后会暂停分组，逐张显示符合条件的照片。关闭筛选后，连拍分组开关为 ON 时恢复分组。
 
 ## 删除组内未保护的照片
 
@@ -35,18 +41,26 @@
 
 同一卡、同一目录下同号的 RAW 和 JPEG 按一张照片处理，其中任一文件受保护时保留整对。
 
+从 v0.47.0 起，RAW 和 JPEG 分卡记录时，新拍的连拍组可从任一卡的缩略图封面发起组删。确认框显示「双卡」，删除和保留的张数按曝光计算。任一份受保护时，两张卡上对应的文件都会保留。配对记录保存后，重启仍可双卡组删。升级前已保存的分组继续按当前回放卡删除。
+
 ## 重启后保留分组
 
 - 相机会记录使用本功能后新拍的连拍，无法仅凭旧照片还原以前的快门操作。同一卡、同一目录下同号的 RAW 和 JPEG 只计一张。两张卡和不同目录分别分组。
 - 分组索引在后台保存。拍完后等写卡灯熄灭，再留约 3 秒让索引写完，确认写卡灯不亮后再关机。重新开机直接回放即可。若连续两次全按间隔很短，上一组仍在写卡，组别可能不准。
 - 索引保存在实际加载 `Z72APP.BIN` 的卡上。`EXTENSIONS/BURST.IDX` 和 `EXTENSIONS/BURST.BAK` 轮流保存，开机读取最新的有效记录。备份时请同时保留两个文件。若机身不支持长目录名，目录为 `Z72EXT`。加载卡不可写时，不会转到另一张卡保存。
-- 索引最多保留近期 2048 条照片登记，单拍也占记录。超过容量时淘汰最早的记录，并略过容量边界上不完整的组。卡槽、文件夹和文件编号用于匹配照片。删除照片、换卡或重用文件编号后，组内张数或封面可能不准确。
+- 索引最多保留近期 2048 条照片登记，单拍也占记录。超过容量时淘汰最早的记录，并略过容量边界上不完整的组。卡槽、文件夹和文件编号用于匹配照片。从电脑删除照片、换卡或重用文件编号后，组内张数或封面可能不准确。
 
 ## English
 
 Starting with v0.38.0, press playback and then **W** to see each burst as a single thumbnail. Photos taken during one continuous shutter press form a group. In the four- and nine-image grids, the first shot represents the burst. A stack icon and count on the left of the cover show how many photos it contains. For example, `006` means six shots. Single shots remain separate.
 
 In the [camera screenshot](images/burst-playback/grid.png), the yellow selection on the left of the second row marks a six-shot burst.
+
+### Turn grouping on or off
+
+Starting with v0.47.0, open **Setup Menu → Operation improvements → Burst playback** and select **On** or **Off**. The default is On. Turn grouping off to browse photos individually, and back on to use the saved groups.
+
+The card that loaded the module stores the setting in `EXTENSIONS/BURSTDEV.CFG` on exFAT or `Z72EXT/BURSTDEV.CFG` on FAT32. The camera restores it after restarting.
 
 ### Browse photos
 
@@ -61,7 +75,7 @@ The four-image grid opens faster in large folders by calculating the thumbnail t
 | Sub-selector up or down in full frame | Go to the previous or next shot within the burst, stopping at either end |
 | Multi-selector left or right in full frame | Browse one photo at a time across bursts |
 
-[Filtered playback](filtered-playback.md) temporarily disables grouping so every matching photo remains visible. Turn filtering off to restore groups.
+[Filtered playback](filtered-playback.md) temporarily disables grouping so every matching photo remains visible. When filtering is off, grouping resumes if **Burst playback** is On.
 
 ### Delete unprotected photos in a burst
 
@@ -73,14 +87,41 @@ Starting with v0.39.3, a burst with a protected cover opens the group confirmati
 
 A RAW and JPEG pair with the same number in the same folder on the same card counts as one photo. Protecting either file keeps both.
 
+Starting with v0.47.0, when RAW and JPEG are recorded to separate cards, you can start group deletion from either card's burst cover for newly captured bursts. The confirmation shows **Both cards** and counts exposures. Protecting either file keeps both. Group deletion across both cards works after a restart once the pairing has been saved. Groups saved before the update are still deleted from the current playback card.
+
 ### Keep groups across restarts
 
 - The module records new bursts taken with the camera shutter button. It cannot reconstruct earlier bursts from existing files. A RAW and JPEG pair with the same number in the same folder on the same card counts once. Cards and folders are grouped separately.
 - The index saves in the background. Allow about three seconds after the card access lamp goes out, then check that it is off before switching the camera off. Open playback after restarting to see the saved groups. Starting another burst while the previous one is still being written can affect grouping.
 - The card that loaded `Z72APP.BIN` stores alternating copies in `EXTENSIONS/BURST.IDX` and `EXTENSIONS/BURST.BAK`. The newest valid copy is loaded at startup. Keep both files together when backing up. Cameras that reject long directory names use `Z72EXT`. If the module card is not writable, the camera does not save the index to a different card.
-- The index holds up to 2,048 recent photo records, including single shots. Older records expire, and a burst cut by the limit is omitted. Matching uses the card slot, folder and file number. Deleting photos, swapping cards or reusing numbers can affect covers and counts.
+- The index holds up to 2,048 recent photo records, including single shots. Older records expire, and a burst cut by the limit is omitted. Matching uses the card slot, folder and file number. Deleting photos from a computer, swapping cards or reusing numbers can affect covers and counts.
 
 ## 版本更新 / Version history
+
+### v0.47.0
+
+「操作改进」新增[连拍分组回放开关](#开启或关闭分组)，默认 ON。v0.47.0 的列表共九项，一次显示八行，已通过 Z 7 II 实机验证。现在的列表有六项，无需滚动。
+
+[Burst playback](#turn-grouping-on-or-off) is now an On/Off switch under **Operation improvements**. The v0.47.0 list has nine rows, shows eight at a time, and was verified on a Z 7 II. The list now has six rows and needs no scrolling.
+
+<details>
+<summary>首轮实机测试截图 / Initial camera test screenshot</summary>
+
+![首轮测试中连拍分组回放显示为 ON，操作改进列表出现错位 / Burst playback set to On in the initial test, with the list misaligned](images/burst-playback/operation-improvements-initial-test.png)
+
+这张截图记录了首轮测试中菜单错位和滚动条缺失的问题。修正后的布局已通过实机复测。
+
+This screenshot shows the misaligned menu and missing scrollbar from the initial test. The corrected layout passed camera testing.
+
+</details>
+
+在拍摄后自动回放或全屏回放中删除一张照片后，缩略图会刷新连拍组的张数。组内只剩一张时，缩略图显示普通照片编号。已在 Z 7 II 上用低速连拍 4 张/秒、RAW 实机复测自动回放。升级前残留的旧计数可能仍会显示。
+
+Deleting a photo during automatic image review or full-frame playback now updates the burst count in the thumbnail grid. When one photo remains, its thumbnail shows the regular file number. Automatic image review was verified on a Z 7 II using RAW and Continuous L at 4 fps. Stale counts saved before the update may still appear.
+
+双卡分格式记录的连拍组可一次删除两张卡上的配对文件。已通过 Z 7 II 实机验证。 [双卡组删说明](#删除组内未保护的照片)
+
+With RAW and JPEG recorded to separate cards, one group deletion handles both files in each pair. Verified on a Z 7 II. [Group deletion instructions](#delete-unprotected-photos-in-a-burst)
 
 ### v0.39.3
 

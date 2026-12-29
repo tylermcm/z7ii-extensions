@@ -12,9 +12,12 @@ static inline z72_u32 af_cycle_bit(z72_u32 target)
 }
 z72_u32 af_cycle_mask(z72_u32 button);
 int af_cycle_save(z72_u32 button,z72_u32 mask);
+z72_u32 af_subject_cycle_mask(z72_u32 button);
+int af_subject_cycle_save(z72_u32 button,z72_u32 mask);
 void af_shortcut_load(void);
 extern __attribute__((visibility("hidden"))) const struct z72_f2_action af_action;
 extern __attribute__((visibility("hidden"))) struct z72_f2_action af_cycle_action;
+extern __attribute__((visibility("hidden"))) struct z72_f2_action af_subject_cycle_action;
 extern __attribute__((visibility("hidden"))) const struct z72_menu_resources af_shortcut_resources;
 
 /* While a button is held: another native AF area plus AF-ON (hold.c). */

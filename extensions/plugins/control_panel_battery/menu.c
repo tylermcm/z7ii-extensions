@@ -6,25 +6,34 @@
 
 typedef z72_u32 u32;
 enum { FIRST_ROW=0x37c8u };
-
 static u32 enabled;
-static int supported;
-static struct setup_switch_menu choice;
-static z72_open_setup_choice open_choice;
-static u32 *parent_status,parent_row;
+static int panel_host_supported;
 
 static int valid(u32 value) { return value<=1; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("PANELBAT",0x31544250u,valid);
 
 int panel_enabled(void) { return __atomic_load_n(&enabled,__ATOMIC_ACQUIRE)!=0; }
-int panel_supported(void) { return supported; }
+int panel_supported(void) { return panel_host_supported; }
 
 void panel_load_settings(void)
 {
-    supported=z72_host_detect()==Z72_HOST_R5;
-    if (!supported) return;
+    panel_host_supported=z72_host_detect()==Z72_HOST_R5;
+    if (!panel_host_supported) return;
     __atomic_store_n(&enabled,extension_settings_select(&config)==1,__ATOMIC_RELEASE);
 }
+
+int panel_set_enabled(z72_u32 value)
+{
+    if (!panel_supported()) return 0;
+    if (value==(u32)panel_enabled()) return 1;
+    if (!extension_settings_save(&config,value)) return 0;
+    __atomic_store_n(&enabled,value,__ATOMIC_RELEASE);
+    return 1;
+}
+
+static struct setup_switch_menu choice;
+static z72_open_setup_choice open_choice;
+static u32 *parent_status,parent_row;
 
 static u32 status(void) { return panel_enabled() ? 0xd2u : 0xd1u; }
 
@@ -41,9 +50,7 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 
 static u32 save(u32 value)
 {
-    if (value==(u32)panel_enabled()) return 0;
-    if (!extension_settings_save(&config,value)) return 1;
-    __atomic_store_n(&enabled,value,__ATOMIC_RELEASE);
+    if (!panel_set_enabled(value)) return 1;
     setup_switch_set_status(parent_status,parent_row,value);
     return 0;
 }

@@ -2,6 +2,8 @@
 
 简体中文 | [English](#english) · [录制与导出 / Recording and export](#录制与导出--recording-and-export)
 
+RAW 视频和 [1080P25P N-Log 内录](movie-nlog.md)不能同时开启。切换前请先停录，关闭「N-Log 视频录制」。
+
 在视频拍摄菜单的「视频文件类型」下一项打开「RAW 视频录制」。可单录 ZRV，也可同时保存普通视频。文件写入存储卡的原厂视频目录，双录文件使用相同的文件名。选择分段时，首段为 `.ZRV`，续段为 `.Z00`、`.Z01` 等。
 
 | 机身选择 | RAW12 像素尺寸 | 支持帧率 |
@@ -30,6 +32,8 @@ flowchart TD
 导出整段录像时，将续段与首段放在同一目录，再把 `.ZRV` 首段拖入转换器。找到并校验同期同名 MOV 或 MP4 后，默认开启「同步到 MOV」，按机内记录的帧对应表对齐。片头缺少 RAW 的区间补黑，RAW 超时帧按所选方式补齐。可分别导出超时帧和同步帧报表。[下载 Windows 转换器](../releases/ZRV-CinemaDNG.exe)
 
 ## English
+
+RAW video and [internal N-Log](movie-nlog.md#english) are mutually exclusive. Stop recording and turn off **N-Log recording** before switching to RAW.
 
 Open **RAW video recording** below **Video file type** in the video shooting menu. Record ZRV alone or alongside normal video. Files use the Nikon video folder, and paired recordings share a basename. When splitting is enabled, `.ZRV` is followed by `.Z00`, `.Z01`, and so on.
 

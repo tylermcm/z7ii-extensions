@@ -10,7 +10,7 @@
 
 /* Reset is serialized by the menu task. Snapshot must not write settings;
  * restore is best-effort and must report failed persistence. COMMIT cannot fail
- * or write settings; it finalizes deferred runtime effects. Five words cover DISP. */
+ * or write settings; it finalizes deferred runtime effects. The words cover DISP on both displays. */
 enum z72_reset_phase { Z72_RESET_SNAPSHOT, Z72_RESET_APPLY, Z72_RESET_RESTORE, Z72_RESET_COMMIT };
 enum { Z72_RESET_WORDS=14 };
 struct z72_playback_client;
@@ -30,7 +30,7 @@ struct z72_menu_page {
     const z72_u32 *header,*callbacks;
 };
 enum z72_menu_group { Z72_SETUP_GROUP, Z72_MOVIE_GROUP, Z72_PLAYBACK_GROUP, Z72_PLAYBACK_TOP_GROUP, Z72_PHOTO_GROUP,
-                      Z72_SETUP_BOTTOM_GROUP, Z72_MOVIE_BOTTOM_GROUP };
+                      Z72_SETUP_BOTTOM_GROUP, Z72_MOVIE_BOTTOM_GROUP, Z72_MOVIE_AF_GROUP };
 typedef z72_u32 (*z72_open_setup_choice)(const z72_u32 *header,const z72_u32 *callbacks);
 typedef void (*z72_card_peer_handler)(z72_u32 event,z72_u32 packet);
 
@@ -49,9 +49,12 @@ struct z72_feature_setup {
                                                 z72_open_setup_choice open);
     /* Publish right-column text and return its native slot, or zero to use value(). */
     z72_u32 (*value_text_slot)(void);
-    z72_u32 (*changed)(void); /* Optional native Custom Settings asterisk predicate. */
     z72_u32 help; /* Optional nonzero help label offset within the feature's label block. */
     int (*visible)(void); /* Optional row visibility, fixed for this boot. */
+    /* Optional movie row for a photo page. Reuse the same setup for shared
+     * settings or supply separate open/value callbacks for per-mode settings. */
+    const struct z72_feature_setup *movie;
+    z72_u32 (*changed)(void); /* Optional: nonzero shows Nikon's asterisk on the item code in Custom Settings. */
 };
 
 struct z72_icon_resource {
@@ -128,12 +131,12 @@ struct z72_feature {
     const struct z72_diagnostics_source *diagnostics;
     int (*holds_wifi)(void); /* Defer only the native idle timeout. */
     z72_u32 (*photo_status_icon)(void); /* Bound bitmap ID while enabled, otherwise zero. */
-    /* The same, on the left. One feature at a time. Its bitmap is 36 x 36 pixels for the
-     * rear screen, but Z72_PHOTO_STATUS_BAR_WIDTH x 36 for the viewfinder (Z72_EVF_OUTPUT). */
-    z72_u32 (*photo_status_left_icon)(z72_u32 output);
-    int (*reset_custom)(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]);
     z72_u32 (*movie_status_icon)(void);
     const struct extension_settings_profile *settings_profiles; /* File-terminated list for native U modes. */
+    int (*reset_custom)(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]); /* Reset custom settings. */
+    /* Like photo_status_icon, but on the left, for one feature at a time. Its bitmap is 36 x 36 pixels for the
+     * rear screen, but Z72_PHOTO_STATUS_BAR_WIDTH x 36 for the viewfinder (Z72_EVF_OUTPUT). */
+    z72_u32 (*photo_status_left_icon)(z72_u32 output);
 };
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature *const
@@ -160,7 +163,6 @@ void z72_features_after_live(void);
 int z72_custom_reset_run(void);
 z72_u32 z72_feature_label_count(z72_u32 index);
 const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72_u32 offset);
-z72_u32 z72_features_menu_rows(enum z72_menu_group group,struct z72_menu_row *rows);
 __attribute__((visibility("hidden"))) z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup);
 z72_u32 z72_setup_menu_show_child(const z72_u32 *previous,const z72_u32 *header,const z72_u32 *callbacks);

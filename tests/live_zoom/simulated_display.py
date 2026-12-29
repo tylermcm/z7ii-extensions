@@ -34,6 +34,7 @@ static u32 spread(const struct z72_af_display_rect *r,u32 n,const short *view,st
 {(void)view; out[0]=r[0]; for (u32 i=1;i<n-1;++i){out[i]=r[i]; out[i].x+=(r[i].x-r[0].x)/2; out[i].y+=(r[i].y-r[0].y)/2;} return n-1;}
 static const struct z72_photo_af_area medium={.assist_points=spread};
 u32 medium_on; const struct z72_photo_af_area *z72_photo_af_extension(u32 id){return medium_on && id==Z72_AF_DYNAMIC_M ? &medium : 0;}
+u32 z72_photo_af_selected_target(void){return medium_on ? Z72_AF_DYNAMIC_M : 0;}
 ''',
 'xpan':'''#include "../plugins/photo_xpan/xpan.c"
 void test_update(void){update();}
@@ -63,7 +64,7 @@ const struct z72_feature *const z72_feature_registry[]={&one,&none};
 UNITS['stubs']='#include "photo_capture_hooks.h"\n#include "diagnostics.h"\n'+UNITS['stubs'].replace('const struct z72_photo_capture_events;','const struct z72_photo_capture_events z72_xpan_photo_events={0};')
 EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('choice','capture_area','live_source','parked','wide_scale','small_known','medium_on')
 T.Program.build(UNITS,EXPORTS,2)
-SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffed0,)*6
+SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffa80,)*6
 CODE=0x10000000; CB=0x900000; ALIAS=0xbaa00000; TABLE=0xb2b74000
 ROOT={0:0xb1d697dc,1:0xb1d6ad3c}; SPLIT='--split' in sys.argv  # Each display with its own registers. As logged, both used the same ones.
 P=16777619; PI=pow(P,-1,1<<32); M=0xffffffff

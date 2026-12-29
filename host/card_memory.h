@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef Z72_CARD_MEMORY_H
+#define Z72_CARD_MEMORY_H
+
+#define Z72_PRIVATE_LOADER_BASE 0xac200000u
+#define Z72_PRIVATE_LOADER_SCRATCH 0xaf100000u
+#define Z72_PRIVATE_LOADER_END 0xaf200000u
+#define Z72_RTOS_HEAP_END 0xb5f00000u
+
+#endif

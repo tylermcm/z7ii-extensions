@@ -3,16 +3,21 @@
 
 /* Alternate two generations. The most recent verified file is never the
  * write target. Keep 2048 entries free in RAM for the current session. */
-enum { INDEX_V1=0x31545342u, INDEX_MAGIC=0x32545342u, INDEX_MISSING=0x043a0084u };
-struct burst_index_entry {
+enum { INDEX_V1=0x31545342u, INDEX_V2=0x32545342u, INDEX_MAGIC=0x33545342u, INDEX_MISSING=0x043a0084u };
+struct burst_index_v2 {
     struct burst_record record;
     struct burst_file_identity files[2];
+};
+struct burst_index_entry {
+    struct burst_index_v2 shot;
+    u32 peer;
 };
 enum { INDEX_WORDS=sizeof(struct burst_index_entry)/sizeof(u32) };
 struct burst_index {
     u32 magic,generation,count,hash;
     union {
         struct burst_record legacy[HISTORY];
+        struct burst_index_v2 v2[HISTORY];
         struct burst_index_entry entries[HISTORY];
         u32 words[HISTORY*INDEX_WORDS];
     };
@@ -27,12 +32,16 @@ static char index_path[2][Z72_SETTINGS_PATH_BYTES];
 
 static u32 entry_words(const struct burst_index *data)
 {
-    return data->magic==INDEX_V1 ? sizeof(struct burst_record)/sizeof(u32) : INDEX_WORDS;
+    if (data->magic==INDEX_V1) return sizeof(struct burst_record)/sizeof(u32);
+    if (data->magic==INDEX_V2) return sizeof(struct burst_index_v2)/sizeof(u32);
+    return INDEX_WORDS;
 }
 
 static struct burst_record index_record(const struct burst_index *data,u32 i)
 {
-    return data->magic==INDEX_V1 ? data->legacy[i] : data->entries[i].record;
+    if (data->magic==INDEX_V1) return data->legacy[i];
+    if (data->magic==INDEX_V2) return data->v2[i].record;
+    return data->entries[i].shot.record;
 }
 
 static u32 checksum(const struct burst_index *data)
@@ -47,13 +56,18 @@ static u32 checksum(const struct burst_index *data)
 
 static int valid_index(const struct burst_index *data,u32 bytes)
 {
-    if ((data->magic!=INDEX_MAGIC && data->magic!=INDEX_V1) || !data->generation || data->count>HISTORY ||
+    if ((data->magic!=INDEX_MAGIC && data->magic!=INDEX_V2 && data->magic!=INDEX_V1) ||
+        !data->generation || data->count>HISTORY ||
         bytes!=16+data->count*entry_words(data)*sizeof(u32) || data->hash!=checksum(data)) return 0;
     for (u32 i=0;i<data->count;++i) {
         struct burst_record record=index_record(data,i);
         u32 key=record.key,batch=record.press;
         if (!dcim_card_id(key) || (key&31) || !((key>>5)&0x3fff) || ((key>>5)&0x3fff)>9999 ||
             !batch || batch>HISTORY) return 0;
+        u32 peer=data->magic==INDEX_MAGIC ? data->entries[i].peer : 0;
+        if (peer>BURST_PEER_CONFLICT && (!dcim_card_id(peer) || (peer&30u) ||
+            dcim_id_card(peer)==dcim_id_card(key) || !((peer>>5)&0x3fff) || ((peer>>5)&0x3fff)>9999))
+            return 0;
     }
     return 1;
 }
@@ -71,7 +85,8 @@ static int read_index(const char *path,struct index_buffer *buffer)
     u32 bytes=file[6];
     int ok=!file[7] && bytes>=4 && bytes<=sizeof(*data) &&
         card_read(file,buffer,sizeof(*buffer),bytes,1);
-    if (!card_close(file) || !ok || (data->magic!=INDEX_MAGIC && data->magic!=INDEX_V1)) {
+    if (!card_close(file) || !ok ||
+        (data->magic!=INDEX_MAGIC && data->magic!=INDEX_V2 && data->magic!=INDEX_V1)) {
         data->generation=0;
         return -1;
     }
@@ -91,8 +106,11 @@ static void load_index(void)
     if (!data->generation) return;
     for (u32 i=0;i<data->count;++i) {
         notices[i]=index_record(data,i);
-        if (data->magic==INDEX_MAGIC)
-            for (u32 type=0;type<2;++type) capture_files[i][type]=data->entries[i].files[type];
+        if (data->magic!=INDEX_V1) {
+            const struct burst_index_v2 *shot=data->magic==INDEX_V2 ? &data->v2[i] : &data->entries[i].shot;
+            for (u32 type=0;type<2;++type) capture_files[i][type]=shot->files[type];
+        }
+        if (data->magic==INDEX_MAGIC) capture_peer[i]=data->entries[i].peer;
         confirmed[i]=BURST_CONFIRMED;
         if (press<notices[i].press) press=notices[i].press;
     }
@@ -117,13 +135,14 @@ static u32 pack_index(struct burst_index *data,u32 generation)
         if (current!=last) { ++batch; last=current; }
         struct burst_index_entry *entry=&data->entries[count++];
         u32 key=notices[i].key,card=dcim_id_card(key);
-        entry->record=(struct burst_record){key,batch};
+        entry->shot.record=(struct burst_record){key,batch};
+        entry->peer=LOAD(capture_peer[i]);
         for (u32 type=0;type<2;++type) {
             const struct burst_file_identity *saved=&capture_files[i][type];
             u32 time=LOAD(saved->time);
-            entry->files[type]=(struct burst_file_identity){0};
+            entry->shot.files[type]=(struct burst_file_identity){0};
             if (time && (i<restored || LOAD(capture_generation[i])==LOAD(media_generation[card])))
-                entry->files[type]=(struct burst_file_identity){time,saved->size,saved->high};
+                entry->shot.files[type]=(struct burst_file_identity){time,saved->size,saved->high};
         }
     }
     data->magic=INDEX_MAGIC;

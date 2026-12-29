@@ -1,8 +1,12 @@
 # 增强人脸识别 / Enhanced face detection
 
-在照片拍摄菜单底部选择「增强人脸识别」，使用原厂 ON/OFF 子菜单。首次使用时为 ON。保存后的选择随加载卡保留，配置文件名为 `PEOPLEAF.CFG`。FAT32 卡使用 `Z72EXT`，exFAT 卡使用 `EXTENSIONS`。 [配置目录](quick-start.md#配置目录)
+在照片拍摄菜单的「自定义宽区域 AF」之后选择「增强人脸识别」，使用原厂 ON/OFF 子菜单。首次使用时为 ON。保存后的选择随加载卡保留，配置文件名为 `PEOPLEAF.CFG`。FAT32 卡使用 `Z72EXT`，exFAT 卡使用 `EXTENSIONS`。 [配置目录](quick-start.md#配置目录)
 
 在照片模式下选择 AF-S 或 AF-C，可使用「自动区域 AF（人物）」「宽区域 AF（L－人物）」，或将 C1／C2 的「主体识别」设为「人物」。宽区域补检只接受中心位于当前对焦区域内的候选。移动或调整区域后，扩展会丢弃旧区域的结果。
+
+## 视频模式
+
+从 v0.47.0 起，视频拍摄菜单底部也有「增强人脸识别」，默认 ON，使用独立的 `PEOPMOV.CFG`。在视频 AF-S、AF-C 或 AF-F 下选择人物自动区域、宽区域 S／L，或主体设为人物的 C1／C2。已在 4K 29.97p、AF-F 的待机与录像测试中验证头部补检和眼点写回。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
 
 ## v0.46.0 双处理器补眼
 
@@ -73,9 +77,13 @@ v0.40.0 更新了头脸联合模型的权重，沿用 16 通道 FPN。扩展根�
 
 ## English
 
-In the Photo Shooting Menu, open **Enhanced face detection** and choose ON or OFF. It starts ON on first use. The selection is saved to `PEOPLEAF.CFG` on the module card in `Z72EXT` for FAT32 or `EXTENSIONS` for exFAT. [Settings folder](quick-start.md#settings-folder)
+In the Photo Shooting Menu, open **Enhanced face detection** below **Custom wide-area AF** and choose ON or OFF. It starts ON on first use. The selection is saved to `PEOPLEAF.CFG` on the module card in `Z72EXT` for FAT32 or `EXTENSIONS` for exFAT. [Settings folder](quick-start.md#settings-folder)
 
 In photo AF-S or AF-C, select **Auto-area AF (people)**, **Wide-area AF (L-people)**, or C1/C2 with **Subject detection** set to **People**. In wide-area modes, candidate centers must fall inside the active area. Moving or resizing the area discards results from the old area.
+
+### Movie mode
+
+Starting with v0.47.0, **Enhanced face detection** is also available at the bottom of the Movie Shooting Menu. It defaults to ON and saves separately in `PEOPMOV.CFG`. Use movie AF-S, AF-C or AF-F with People selected in Auto-area, Wide-area S/L or C1/C2. Camera tests verified supplemental head and eye output in standby and recording at 4K 29.97p in AF-F. [Movie AF areas](photo-af-area.md#movie-af-area-mode)
 
 ### Dual-processor eye detection in v0.46.0
 

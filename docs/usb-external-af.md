@@ -13,12 +13,12 @@ flowchart TD
 
 ## 中文
 
-照片 AF-S／AF-C 支持「宽区域 AF（外接）」和「自动区域 AF（外接）」。ZBridge 在 Android 手机上本地识鸟，通过 USB 把目标框传回相机，由相机执行对焦。宽区域只采用中心落在当前对焦框内的目标，自动区域搜索整幅取景画面。
+照片 AF-S／AF-C 支持「宽区域 AF（外接）」和「自动区域 AF（外接）」。从 v0.47.0 起，视频也可使用这两个区域，或将视频 C1／C2 的主体设为「外接识别」。连接当前版本的 ZBridge 时，请选择视频 AF-S 或 AF-C。ZBridge 在 Android 手机上本地识鸟，通过 USB 把目标框传回相机，由相机执行对焦。宽区域只采用中心落在当前对焦框内的目标，自动区域搜索整幅取景画面。
 
 ### 连接与拍摄
 
 1. 在 Z 7 II 上按[快速开始](quick-start.md#复制模块)安装当前标准卡载包。手机需为 Android 7.0 或更新版本。 [下载 ZBridge APK](https://github.com/JKWTCN/ZBridge/releases)
-2. 在相机上选择照片 AF-S 或 AF-C，将 USB 模式设为 MTP/PTP。在照片拍摄菜单或 i 菜单的「AF 区域模式」选择带 USB 插头图标的外接选项。闭合边框表示宽区域，四角边框表示自动区域。
+2. 在相机上选择照片或视频 AF-S／AF-C，将 USB 模式设为 MTP/PTP。在对应的拍摄菜单或 i 菜单的「AF 区域模式」选择带 USB 插头图标的外接选项。闭合边框表示宽区域，四角边框表示自动区域。
 3. 用支持 OTG 的数据线连接手机和相机。在 ZBridge 的「USB 外接识别」卡片点「开始 USB 识别」，允许应用访问 USB 设备，并将应用保持在前台。下方蓝牙遥控卡片的「相机未连接」表示蓝牙状态，USB 识别可以独立运行。
 4. 手机与相机取景会显示识别框。半按快门或按 AF-ON 启动对焦。结束时在 ZBridge 点「停止 USB 识别」。
 
@@ -28,18 +28,22 @@ flowchart TD
 
 ## English
 
-**Wide-area AF (external)** and **Auto-area AF (external)** are available in photo AF-S and AF-C. ZBridge detects birds on the Android phone and sends the subject box back over USB. The camera handles autofocus. Wide-area AF uses detections whose centers fall inside the current focus area. Auto-area AF searches the full live-view frame. [Detection and focus flowchart](#识别与对焦--detection-and-focus)
+**Wide-area AF (external)** and **Auto-area AF (external)** are available in photo AF-S and AF-C. Starting with v0.47.0, movie mode also offers these areas and External recognition in movie C1/C2. Use movie AF-S or AF-C with the current ZBridge client. ZBridge detects birds on the Android phone and sends the subject box back over USB. The camera handles autofocus. Wide-area AF uses detections whose centers fall inside the current focus area. Auto-area AF searches the full live-view frame. [Detection and focus flowchart](#识别与对焦--detection-and-focus)
 
 ### Connect and shoot
 
 1. Follow the [Quick Start guide](quick-start.md#copy-the-module) to install the current standard card package on the Nikon Z 7 II. The phone requires Android 7.0 or later. [Download the ZBridge v1.0 APK](https://github.com/JKWTCN/ZBridge/releases/tag/v1.0)
-2. Select photo AF-S or AF-C and set the camera's USB mode to MTP/PTP. Under **AF-area mode** in the Photo Shooting Menu or the i menu, select an external option marked with a USB plug. A closed frame indicates wide-area AF. Four corner marks indicate auto-area AF.
+2. Select AF-S or AF-C in photo or movie mode and set the camera's USB mode to MTP/PTP. Under **AF-area mode** in that mode’s shooting menu or i menu, select an external option marked with a USB plug. A closed frame indicates wide-area AF. Four corner marks indicate auto-area AF.
 3. Connect the phone and camera with a USB OTG data cable. Start USB recognition in ZBridge, grant USB device access, and keep the app in the foreground. The Bluetooth remote-control card below it reports Bluetooth status. USB recognition runs independently.
 4. The phone and camera show the detected subject box. Half-press the shutter button or press AF-ON to focus. Tap the stop button in ZBridge when finished.
 
 The command dials and [f2 AF-area shortcuts](af-area-shortcut.md) can select the external AF areas. For a resizable focus area, set **Photo Shooting Menu → Custom wide-area AF → C1 or C2 → Subject detection** to **External recognition**, then select that preset. [C1/C2 setup](custom-wide-area-af.md#english)
 
 The dedicated external AF selection is stored in `EXTENSIONS/USBAF.CFG` on the card that loaded the module. C1/C2 presets and f2 assignments use `WIDEAF.CFG` and `AFAREA.CFG` on the same card.
+
+4K 29.97p 的 384×216 有效画面仍通过现有 PTP v2 的 384×256 载荷传输，活动区域限制在有效行内。使用现有的 Q16 坐标格式回传识别框。
+
+For 4K 29.97p, the 384×216 valid image is carried in the existing PTP v2 384×256 payload. The active region covers only valid rows. Return boxes using the existing Q16 coordinates.
 
 ## 实机图片 / Camera photos
 

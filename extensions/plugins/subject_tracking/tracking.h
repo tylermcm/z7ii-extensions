@@ -4,6 +4,6 @@
 #include "z72.h"
 
 /* Read-only to AF worker clients. A new selection gets a new token. Zero
- * means that this feature does not own the current photo AF-C live session. */
+ * means that this feature does not own the current live tracking session. */
 z72_u32 subject_tracking_live_session(void);
 #endif

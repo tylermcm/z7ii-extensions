@@ -23,7 +23,7 @@ int z72_playback_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *f
     z72_placement_copy_stock(Z72_HOST_PLAYBACK,playback_menu.rows,playback_menu.maps,rows,maps,STOCK_ROWS);
     for (u32 i=0;i<added_count;++i) {
         struct z72_placed_row p=z72_placement_row(Z72_HOST_PLAYBACK,i);
-        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        const struct z72_feature_setup *s=p.setup;
         z72_menu_prepare_row(&playback_menu,p.row,i,s->open,s->value());
         u32 *item=playback_menu.rows[p.row];
         item[1]=item[2]=0xffff;

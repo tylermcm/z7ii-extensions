@@ -2,7 +2,7 @@
 """Replay release-mode changes with the ARM module, Unicorn 2 and an in-memory card.
 
 Run python -B extensions/tests/release_mode.py with the module build tools on PATH.
-No camera firmware is needed.
+Pass the original eg1840_mas_01700.bin to replay native selector code.
 """
 from pathlib import Path
 import struct
@@ -10,7 +10,7 @@ import sys
 
 from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_THUMB
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
-                               UC_ARM_REG_R1, UC_ARM_REG_SP)
+                               UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_SP)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from extensions import build_modules
@@ -38,22 +38,24 @@ class Camera:
         self.image = bytes(image)
         self.card = {}
 
-    def call(self, name, r0=0, r1=0):
+    def call(self, name, r0=0, r1=0, r2=0):
         self.cpu.reg_write(UC_ARM_REG_R0, r0)
         self.cpu.reg_write(UC_ARM_REG_R1, r1)
+        self.cpu.reg_write(UC_ARM_REG_R2, r2)
         self.cpu.reg_write(UC_ARM_REG_SP, STOP - 16)
         self.cpu.reg_write(UC_ARM_REG_LR, STOP + 1)
         self.cpu.emu_start(self.symbols[name], STOP, count=100000)
         assert self.cpu.reg_read(UC_ARM_REG_PC) == STOP
         return self.cpu.reg_read(UC_ARM_REG_R0)
 
-    def boot(self, dial=0):
+    def boot(self, dial=0, stock=None):
         self.dial, self.now, self.writes = dial, 0, 0
         self.owned = self.read_only = False
         self.properties = {**SINGLE, SPEED: 0, DELAY: 2}
         self.cpu = cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         for start, size in [(BASE, 12 << 20), (0x30000000, 0x20000),
-                            (0x10000000, 0x700000), (0xb1800000, 0x1000000)]:
+                            (0x10000000, 0x700000), (0xb1800000, 0x1000000),
+                            (0xb2bb0000, 0x10000)]:  # Setup page, no active widgets
             cpu.mem_map(start, size)
         cpu.mem_write(BASE, self.image)
         cpu.mem_write(0xb181d3a4, bytes([1]))  # LCD
@@ -68,6 +70,8 @@ class Camera:
             return int.from_bytes(cpu.mem_read(cpu.reg_read(UC_ARM_REG_SP), 4), 'little')
 
         def load(file, dest, index=0):
+            if cpu.mem_read(file + 1, 7) == b'RELAUTO':
+                index = 'auto'
             if index not in self.card:
                 return 0
             cpu.mem_write(dest, self.card[index])
@@ -77,7 +81,8 @@ class Camera:
             self.writes += 1
             if self.read_only:
                 return 0
-            self.card[slot()] = bytes(cpu.mem_read(src, 4))
+            index = 'auto' if cpu.mem_read(file + 1, 7) == b'RELAUTO' else slot()
+            self.card[index] = bytes(cpu.mem_read(src, 4))
             return 1
 
         def set_property(key, value):
@@ -85,8 +90,20 @@ class Camera:
             self.properties[key] = value
             return 0
 
+        self.commits = 0
+        self.move = None
+
+        def confirm(*_):
+            self.commits += 1
+            if self.move:
+                index = int.from_bytes(cpu.mem_read(0xb1824570, 4), 'little')
+                self.properties.update([SINGLE, *BURSTS, {TIMER: 1}][index])
+            return 1
+
         services = {
-            0x10603c7e: lambda *_: 1,  # Menu has committed the selected properties.
+            0x10603c7e: confirm,
+            0x10586c42: lambda *_: self.move() or 42,
+            0x105c1638: lambda *_: self.move() or 42,
             0x1063c7e0: lambda key, value: int(set_property(key, value) == 0),
             self.symbols['z72_inline_call_install']: lambda *_: 1,
             0x1063c7d4: lambda *_: self.dial,
@@ -101,6 +118,29 @@ class Camera:
             self.symbols['extension_settings_read_slot']: lambda f, p: load(f, p, slot()),
             self.symbols['extension_settings_write_slot']: save,
         }
+        if stock:
+            # Execute the camera's button dispatcher, key table, cursor setter
+            # and release commit. Stub timers, display painting and touch hardware.
+            cpu.mem_map(0x10700000, 0x1e00000)
+            cpu.mem_write(0x10020000, stock)
+            cpu.mem_write(0xb1823444, bytes(cpu.mem_read(0x123bd3d8, 4)))
+            cpu.mem_write(0xb18233bc, b'\x03\x01\x1e')
+            cpu.mem_write(0xb18233c8, struct.pack('<I', 1))
+            cpu.mem_write(0xb18241dc, b'\x01')
+            cpu.mem_write(0xb18241ec, bytes(cpu.mem_read(0x123be180, 4)))
+            cpu.mem_write(0xb203250c, struct.pack('<I', 5))
+            del services[0x10586c42], services[0x10603c7e]
+            def touch(route, widget):
+                cpu.mem_write(route, struct.pack('<I', 0x30002000))
+                cpu.mem_write(widget, struct.pack('<I', 0x30002100))
+                cpu.mem_write(0x30002008, b'\x01')
+                return 0
+            services[0x10623520] = touch
+            services[0x1061133c] = lambda _, p: cpu.mem_write(p, struct.pack('<II', 0, 4)) or 0
+            services[0x10602576] = lambda *_: 5
+            for addr in (0x10623146, 0x10633e3e, 0x10633fa6, 0x10633e04, 0x10586316,
+                         0x104a96fe, 0x10601be0, 0x106021a2, 0x106047cc, 0x10603bbe, 0x10610f18):
+                services[addr] = lambda *_: 0
         for address, function in services.items():
             cpu.hook_add(UC_HOOK_CODE, service, function, address & ~1, address & ~1)
         assert self.call('z72_user_settings_load')
@@ -111,8 +151,102 @@ class Camera:
         self.call('z72_user_settings_update')
 
 
+def test_auto(camera):
+    camera.boot()
+    cpu = camera.cpu
+
+    def word(addr, value):
+        cpu.mem_write(addr, struct.pack('<I', value))
+
+    word(0xb1823444, 0x10586c43)
+    camera.call('install_release_hooks')
+    camera.symbols['gui'] = int.from_bytes(cpu.mem_read(0xb1823444, 4), 'little')
+    word(0xb1821a14, 0x105c13cd)
+    word(0xb1821a18, 0x105c1517)
+    word(0xb1821a1c, 0x105c1639)
+    word(0xb1821a24, 0x105c0a19)
+    assert camera.call('z72_i_menu_prepare')
+    camera.call('z72_i_menu_publish')
+    camera.symbols['i_gui'] = int.from_bytes(cpu.mem_read(0xb1821a1c, 4), 'little')
+    word(0xb20327b4, 0x2e)
+    word(0xb1821b18, 0x10)
+    word(0xb202f728 + 4 * 0x10, 0xb1823430)
+
+    def move(index, expected, change=None):
+        def native():
+            word(0xb1824570, index)
+            if change:
+                word(*change)
+        camera.move = native
+        before = camera.commits
+        assert camera.call(dispatch, 2) == 42
+        assert camera.commits == before + expected
+
+    dispatch = 'gui'
+    camera.call('load_auto_apply')
+    move(1, 0)
+    camera.read_only = True
+    assert not camera.call('release_auto_apply_save', 1)
+    assert not camera.call('release_auto_apply_enabled')
+    camera.read_only = False
+    assert camera.call('release_auto_apply_save', 1)
+    assert camera.card['auto'] == struct.pack('<I', 1)
+    camera.call('load_auto_apply')
+    move(1, 0)
+    for index in (2, 3, 4, 0, 1):
+        move(index, 1)
+        assert [SINGLE, *BURSTS, TIMERS[2]][index].items() <= camera.properties.items()
+    move(2, 0, (0xb20327b4, 0x2f))  # Details
+    move(1, 0)
+    dispatch = 'i_gui'
+    word(0xb20327b4, 0x2e)
+    word(0xb1821b18, 3)
+    word(0xb202f728 + 4 * 3, 0xb1821a08)
+    move(2, 1)
+    camera.owned = True
+    move(3, 0)
+    camera.owned = False
+    move(2, 0, (0xb1821b18, 0))
+    word(0xb1821b18, 3)
+    word(0xb25519b8, 1)
+    move(1, 0)
+    word(0xb25519b8, 0)
+    assert camera.call('release_auto_apply_save', 0) and camera.card['auto'] == bytes(4)
+    move(2, 0)
+    print('PASS release selector, native return, details, exit, capture and movie contexts')
+
+
+def test_stock(camera, path):
+    from tools import build
+
+    stock = Path(path).read_bytes()
+    if build.sha(stock) != build.STOCK_SHA:
+        if not hasattr(build, 'extract_master'):
+            raise SystemExit('Expected the original C 1.70 master image')
+        stock = build.extract_master(stock)
+    camera.boot(stock=stock)
+    cpu = camera.cpu
+    camera.call('install_release_hooks')
+    camera.symbols['adjust'] = int.from_bytes(cpu.mem_read(0xb1823444, 4), 'little')
+    assert camera.symbols['adjust'] != 0x10586c43
+    cpu.mem_write(0xb1821b18, b'\x11')
+    cpu.mem_write(0xb202f728 + 4 * 0x11, struct.pack('<I', 0xb1823430))
+    cpu.mem_write(0xb20327b4, b'\x2e\x00\x05\x00')
+    camera.card['auto'] = struct.pack('<I', 1)
+    camera.call('load_auto_apply')
+    for key, mode in [(2, BURSTS[0]), (0x42, BURSTS[1]), (2, BURSTS[2]),
+                      (0x41, BURSTS[1]), (0x50, TIMERS[2]), (3, BURSTS[2])]:
+        camera.call('adjust', key)
+        assert mode.items() <= camera.properties.items(), (key, mode, camera.properties)
+    print('PASS C 1.70 native adjustment dispatch, directions, dial, touch and property writes')
+
+
 def main():
     camera = Camera()
+    test_auto(camera)
+    if len(sys.argv) > 1:
+        test_stock(camera, sys.argv[1])
+    camera.card.clear()
     choices = [SINGLE, *BURSTS, *TIMERS]
     for saved in choices:
         camera.boot()

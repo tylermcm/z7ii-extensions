@@ -71,7 +71,7 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 ro
 }
 
 static const struct z72_feature_setup shield_menu={
-    .group=Z72_PHOTO_GROUP,
+    .group=Z72_PHOTO_GROUP,.movie=&shield_menu,
     .labels={u"Subject AF occlusion guard",u"主体识别 AF 防遮挡",u"主體辨識 AF 防遮擋"},
     .open=open,.value=status,.prepare=prepare
 };

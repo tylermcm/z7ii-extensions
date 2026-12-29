@@ -4,10 +4,14 @@
 #include "dual_host.h"
 #ifdef Z72_CARD_LOADER
 #include "host_version.h"
+#include "card_memory.h"
 #include "menu.h"
 #endif
 #ifdef Z72_CARD_DUAL_PRIVATE
 #include "card_slave.h"
+#endif
+#ifdef Z72_CARD_DEV_PAIR
+#include "dev_pair.h"
 #endif
 
 #define HEADER Z72_HOST_HEADER
@@ -23,10 +27,6 @@ enum { NO_CARD=1, NO_FILE, BAD_SIZE, ALLOC_FAILED, READ_FAILED, CLOSE_FAILED,
 enum { CFB_SLOT, SD_SLOT };
 
 #ifdef Z72_CARD_LOADER
-#define Z72_PRIVATE_LOADER_BASE 0xac200000u
-#define Z72_PRIVATE_LOADER_SCRATCH 0xaf100000u
-#define Z72_PRIVATE_LOADER_END 0xaf200000u
-#define Z72_RTOS_HEAP_END 0xb5f00000u
 #define MAX_MEMORY (Z72_PRIVATE_LOADER_SCRATCH-Z72_PRIVATE_LOADER_BASE)
 _Static_assert(((Z72_READ_CHUNK+64u)&~63u)<=Z72_PRIVATE_LOADER_END-Z72_PRIVATE_LOADER_SCRATCH,
                "Card read staging must fit including the EOF byte and cache alignment");
@@ -177,7 +177,8 @@ static int valid_header(const u32 *h, u32 size)
     return 1;
 }
 
-static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m, struct load_diagnostics *d)
+static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m,
+                       struct load_diagnostics *d,int check_eof)
 {
     if(!read_block(file,scratch,HEADER,0,d)) return READ_FAILED;
     u32 *h=(u32 *)scratch;
@@ -201,7 +202,7 @@ static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m, struc
     for(u32 offset=0;offset<m->image_size;) {
         u32 count=m->image_size-offset;
         if(count>Z72_READ_CHUNK) count=Z72_READ_CHUNK;
-        u32 eof=!reloc_bytes && offset+count==m->image_size;
+        u32 eof=check_eof && !reloc_bytes && offset+count==m->image_size;
         u8 *dst=m->image+offset;
         /* Direct targets own whole cache lines. Route the EOF sentinel through scratch. */
         u8 *data=Z72_DIRECT_IMAGE_READ && !eof ? dst : scratch;
@@ -219,7 +220,7 @@ static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m, struc
     for(u32 offset=0;offset<reloc_bytes;) {
         u32 count=reloc_bytes-offset;
         if(count>Z72_READ_CHUNK) count=Z72_READ_CHUNK;
-        if(!read_block(file,scratch,count,offset+count==reloc_bytes,d)) return READ_FAILED;
+        if(!read_block(file,scratch,count,check_eof && offset+count==reloc_bytes,d)) return READ_FAILED;
         crc=checksum(d,crc,scratch,count);
         /* Relocate only private memory, and hash all original bytes even on a bad entry. */
         u32 start=tick();
@@ -245,13 +246,15 @@ static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m, struc
 }
 
 #ifdef Z72_CARD_LOADER
-static u32 load(const char *path,const struct z72_api *parent_api,struct load_diagnostics *d)
+static u32 load(const char *path,const struct z72_api *parent_api,struct load_diagnostics *d,
+                u32 offset,u32 span)
 {
 #else
 static u32 load(u32 index, u8 **retained, u32 *module_result, struct load_diagnostics *d)
 {
     const char *path=index==SD_SLOT ? "B:\\Z72APP.BIN" : "A:\\Z72APP.BIN";
     d->slot=index;
+    const u32 offset=0,span=0;
 #endif
     ++d->attempts;
     d->file_bytes=d->read_rc=d->close_rc=0;
@@ -265,17 +268,24 @@ static u32 load(u32 index, u8 **retained, u32 *module_result, struct load_diagno
         ++d->open_failures;
         return NO_FILE;
     }
-    u32 size=file[6], status=BAD_SIZE;
+    const u32 total=file[6],size=span ? span : total;
+    u32 status=BAD_SIZE;
     d->file_bytes=size;
     void *scratch=0;
     struct module m={0};
-    if (!file[7] && size>=HEADER+2 && size<=MAX_FILE) {
+    if (!file[7] && size>=HEADER+2 && size<=MAX_FILE && offset<=total && size<=total-offset) {
 #ifdef Z72_CARD_LOADER
-        scratch=private_scratch();
-        status=scratch ? read_module(file,scratch,size,&m,d) : ALLOC_FAILED;
+        u32 position=~0u;
+        if (offset && (!FN(0x104d3d91,int,u32 *,u32,u32,u32 *)(file,offset,0,&position) ||
+                       position!=offset)) {
+            status=READ_FAILED;
+        } else {
+            scratch=private_scratch();
+            status=scratch ? read_module(file,scratch,size,&m,d,!span) : ALLOC_FAILED;
+        }
 #else
         scratch=timed_allocate(d,Z72_READ_CHUNK+64+63);
-        status=scratch ? read_module(file,aligned_buffer(scratch),size,&m,d) : ALLOC_FAILED;
+        status=scratch ? read_module(file,aligned_buffer(scratch),size,&m,d,1) : ALLOC_FAILED;
 #endif
     }
     start=tick();
@@ -328,7 +338,7 @@ static struct z72_menu_storage failure_menu;
 __attribute__((used,section(".z72_peer"),aligned(64)))
 static struct z72_card_slave_file slave_file={.magic=Z72_CARD_SLAVE_MAGIC};
 
-static u32 stage_slave(u32 slot,struct load_diagnostics *d)
+static u32 stage_slave(u32 slot,const char *path,u32 start,u32 span,struct load_diagnostics *d)
 {
     u8 *scratch=private_scratch();
     const volatile struct z72_slave_state *state=(const void *)Z72_SLAVE_ALIASED(Z72_SLAVE_STATE);
@@ -346,19 +356,23 @@ static u32 stage_slave(u32 slot,struct load_diagnostics *d)
 
     u32 file[10];
     for (u32 i=0;i<10;++i) ((volatile u32 *)file)[i]=0;
-    const char *path=slot==SD_SLOT ? "B:\\Z72SMAIN.BIN" : "A:\\Z72SMAIN.BIN";
     FN(0x104d3c01,void,u32 *,const char *)(file,path);
     if (FN(0x104d3c05,u32,u32 *,u32,u32)(file,0,0)!=FS_OK) return NO_FILE;
-    const u32 size=file[6];
-    u32 status=BAD_SIZE;
-    if (!file[7] && size>=HEADER+64u && size<=MAX_FILE) {
+    const u32 total=file[6],size=span ? span : total;
+    u32 status=BAD_SIZE,position=~0u;
+    if (!file[7] && size>=HEADER+64u && size<=MAX_FILE && start<=total && size<=total-start) {
+        if (start && (!FN(0x104d3d91,int,u32 *,u32,u32,u32 *)(file,start,0,&position) ||
+                      position!=start)) {
+            status=READ_FAILED;
+            goto close;
+        }
         const u32 stage=z72_card_stage_address(size);
         u8 *destination=(void *)Z72_SLAVE_ALIASED(stage);
         status=0;
         for (u32 offset=0;offset<size;) {
             u32 count=size-offset;
             if (count>Z72_READ_CHUNK) count=Z72_READ_CHUNK;
-            if (!read_block(file,scratch,count,offset+count==size,d)) {
+            if (!read_block(file,scratch,count,start+offset+count==total,d)) {
                 status=READ_FAILED;
                 break;
             }
@@ -368,6 +382,7 @@ static u32 stage_slave(u32 slot,struct load_diagnostics *d)
         }
         if (!status) slave_file.address=stage;
     }
+close:
     if (FN(0x104d3c91,u32,u32 *)(file)!=FS_OK) return CLOSE_FAILED;
     if (status) return status;
     slave_file.slot=slot;
@@ -407,33 +422,83 @@ u32 z72_main(const struct z72_api *parent_api)
     const char *path=slot==Z72_LOAD_SLOT_SD ? "B:\\Z72MAIN.BIN" : "A:\\Z72MAIN.BIN";
     struct load_diagnostics diagnostics;
     for (u32 i=0;i<sizeof(diagnostics)/4u;++i) ((volatile u32 *)&diagnostics)[i]=0;
+#ifdef Z72_CARD_DEV_PAIR
+    z72_dev_boot_init((u32)slot);
+    struct z72_dev_pair pair;
+    if (z72_dev_take_trial(&pair)) {
+        u32 trial=stage_slave(slot,pair.path,Z72_PAIR_HEADER+pair.main_bytes,pair.slave_bytes,&diagnostics);
+        for (u32 retry=0;retry<retries && retry_card_load(slot,trial);++retry) {
+            delay(retry_ms);
+            trial=stage_slave(slot,pair.path,Z72_PAIR_HEADER+pair.main_bytes,pair.slave_bytes,&diagnostics);
+        }
+        if (!trial) {
+            trial=load(pair.path,parent_api,&diagnostics,Z72_PAIR_HEADER,pair.main_bytes);
+            for (u32 retry=0;retry<retries && retry_card_load(slot,trial);++retry) {
+                delay(retry_ms);
+                trial=load(pair.path,parent_api,&diagnostics,Z72_PAIR_HEADER,pair.main_bytes);
+            }
+        }
+        if (trial==LOADED || trial==MODULE_FAILED) {
+            if (trial!=LOADED) {
+                slave_file.bytes=0;
+                z72_clean_to_poc(&slave_file,sizeof(slave_file));
+            }
+            z72_dev_boot_result(pair.id,trial==LOADED ? pair.id : 0,trial);
+            z72_dev_usb_start(0);
+            return 0;
+        }
+        slave_file.bytes=0;
+        z72_clean_to_poc(&slave_file,sizeof(slave_file));
+    }
+#endif
 #ifdef Z72_CARD_DUAL_PRIVATE
-    u32 slave_status=stage_slave(slot,&diagnostics);
+    const char *slave_path=slot==SD_SLOT ? "B:\\Z72SMAIN.BIN" : "A:\\Z72SMAIN.BIN";
+    u32 slave_status=stage_slave(slot,slave_path,0,0,&diagnostics);
     for (u32 retry=0;retry<retries && retry_card_load(slot,slave_status);++retry) {
         delay(retry_ms);
-        slave_status=stage_slave(slot,&diagnostics);
+        slave_status=stage_slave(slot,slave_path,0,0,&diagnostics);
     }
     if (slave_status) {
         const char *label=slave_status==NO_FILE ? "Dual RAM: need Z72SMAIN.BIN" :
             slave_status==NO_CARD ? "Dual RAM: slave loader not ready" :
             slave_status==ALLOC_FAILED ? "Dual RAM: mapping mismatch" : "Dual RAM: slave file failed";
         show_load_failure(label);
+#ifdef Z72_CARD_DEV_PAIR
+        z72_dev_boot_result(0,0,slave_status);
+        z72_dev_usb_start(failure_menu.rows);
+        return 0;
+#else
         return slave_status;
+#endif
     }
 #endif
-    u32 status=load(path,parent_api,&diagnostics);
+    u32 status=load(path,parent_api,&diagnostics,0,0);
     for (u32 retry=0;retry<retries && retry_card_load(slot,status);++retry) {
         delay(retry_ms);
-        status=load(path,parent_api,&diagnostics);
+        status=load(path,parent_api,&diagnostics,0,0);
     }
     /* R5 starts the companion on the selected card after this entry returns zero. */
-    if (status==LOADED) return 0;
+    if (status==LOADED) {
+#ifdef Z72_CARD_DEV_PAIR
+        z72_dev_boot_result(0,0,status);
+        z72_dev_usb_start(0);
+#endif
+        return 0;
+    }
     if (status!=MODULE_FAILED) {
         const char *label=status==NO_FILE ? "AD loader: need Z72MAIN.BIN" :
             status==ALLOC_FAILED ? "AD loader: mapping mismatch" : "AD loader: file invalid";
         show_load_failure(label);
     }
+#ifdef Z72_CARD_DEV_PAIR
+    slave_file.bytes=0;
+    z72_clean_to_poc(&slave_file,sizeof(slave_file));
+    z72_dev_boot_result(0,0,status);
+    z72_dev_usb_start(failure_menu.rows);
+    return 0;
+#else
     return status;
+#endif
 }
 #else
 static int slot_ready(u32 index)

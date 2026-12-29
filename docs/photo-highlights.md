@@ -4,9 +4,9 @@ Highlight stripes mark bright areas during photo live view on both the rear LCD 
 
 照片模式取景时，可在后屏 LCD 和电子取景器中以斑马纹标出高亮区域。照片设置与原厂视频加亮显示设置相互独立。
 
-At the bottom of the Photo Shooting Menu, scroll past **Silent photography** to **Photo shooting highlights**. The entry opens the display-pattern and highlight-threshold settings. The entry shows ON or OFF; the settings page shows the selected striped ON symbol or OFF and the numeric threshold. The labels follow the camera’s language in English, Simplified Chinese, and Traditional Chinese, with English for other languages.
+Open **Custom Settings Menu → d16 Photo shooting highlights**. The entry opens the display-pattern and highlight-threshold settings. The entry shows ON or OFF; the settings page shows the selected striped ON symbol or OFF and the numeric threshold. The labels follow the camera’s language in English, Simplified Chinese, and Traditional Chinese, with English for other languages.
 
-在照片拍摄菜单底部的「静音拍摄」之后打开「照片拍摄加亮显示」，可分别设置「显示图案」和「加亮阈值」。入口右侧显示 ON 或 OFF；功能页面显示当前斑马纹图案及 ON，或 OFF，以及具体阈值。标签支持简体中文、繁体中文和英文，其他相机语言使用英文。
+打开「自定义设定菜单 → d16 照片拍摄加亮显示」，可分别设置「显示图案」和「加亮阈值」。入口右侧显示 ON 或 OFF；功能页面显示当前斑马纹图案及 ON，或 OFF，以及具体阈值。标签支持简体中文、繁体中文和英文，其他相机语言使用英文。
 
 | Setting / 设置 | Choices / 选项 | Default / 默认值 |
 | --- | --- | --- |

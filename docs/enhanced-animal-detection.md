@@ -12,6 +12,8 @@
 
 开关保存在模块加载卡的 `EXTENSIONS/PETMODE.CFG`，FAT32 使用 `Z72EXT/PETMODE.CFG`。升级时原「猫」「狗」均读作「开」，原「关」保持关闭。若需降级后恢复原物种选择，请在重新保存开关前备份该文件。
 
+从 v0.47.0 起，视频拍摄菜单底部也可开启「增强动物识别」。视频默认关闭，独立保存在 `PETMOV.CFG`。使用视频 AF-S、AF-C 或 AF-F，在 i 菜单下排选择「动物」。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
+
 ### v0.45.0 实机记录
 
 已在 Z 7 II 上验证。通过「设定菜单 → 导出日志」查看 `[pet_af]`。模型标识为 `gen4_twostage_s1v8_s2v8`，开启时为 `mode=on`。同次开机的计数累计，两份快照取最后一份。
@@ -75,6 +77,8 @@ Choose **Photo Shooting Menu → Enhanced animal detection → On** to enable su
 3. Half-press the shutter-release button or press AF-ON. Nikon candidates take priority. When there are none, the Gen4 V8 model on the second EXPEED 6 locates the head and checks both eyes. An eye lock places the candidate near their midpoint. The main processor requires two detections with similar positions and sizes in the same area within 180 ms. It smooths the box and checks it against the current frame before submission. [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
 
 The module card stores the switch in `EXTENSIONS/PETMODE.CFG` or `Z72EXT/PETMODE.CFG` on FAT32. Existing Cat and Dog settings both load as On. Off stays off. To preserve a species selection for an older version, back up this file before saving the switch again.
+
+Starting with v0.47.0, the Movie Shooting Menu also offers **Enhanced animal detection**. It defaults to Off and saves separately in `PETMOV.CFG`. In movie AF-S, AF-C or AF-F, select Animals in the bottom row of the i menu’s AF-area selector. [Movie AF areas](photo-af-area.md#movie-af-area-mode)
 
 ### v0.45.0 camera results
 

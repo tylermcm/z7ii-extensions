@@ -1,6 +1,12 @@
-# 照片 AF 区域模式 / Photo AF-area mode
+# AF 区域模式 / AF-area mode
 
 [English](#english)
+
+## 视频 AF 区域模式
+
+从 v0.47.0 起，在视频 **AF-S、AF-C 或 AF-F** 下，打开 **i → AF 区域模式**。上排选区域，下排选主体，按 OK 确认。视频拍摄菜单和对焦拨盘也可选择扩展区域。视频 AF-C 和 AF-F 提供主体跟踪。
+
+宽区域 S、L、C1、C2 和自动区域可选人物、动物、鸟类、飞机、车辆、外接识别和关闭。视频 C1／C2 的尺寸和主体在视频拍摄菜单的「自定义宽区域 AF」中分别保存。 [C1／C2 设置](custom-wide-area-af.md) · [视频 g2 按键](g2-custom-controls.md)
 
 ## 中文
 
@@ -35,20 +41,31 @@
 
 自动区域 AF 下，可将副选择器中央设为「选择中央对焦点」，用摇杆调出白色跟踪框或让白框回中。按减号键退出。 [照片 f2 设置](f2-custom-controls.md#对焦模式切换与白框回中)
 
-### 动态区域 S 和 M 怎么选
+### 动态区域 S、M 和 L 怎么选
 
-照片 **AF-C** 下，如果主体偶尔偏离主对焦点，可用 **动态区域 AF（M）** 扩大辅助范围。主对焦点的位置和大小保持不变，两档均不使用主体识别。
+照片 **AF-C** 下，主体容易偏离主对焦点时，可以用 M 或 L 扩大辅助范围。从 v0.47.0 起，i 菜单和取景对焦拨盘都按 **S → M → L** 排列。三档共用相同的主对焦点位置和大小，主体识别均为 OFF。
 
 | 模式 | 动态辅助测距候选范围 | 后屏和电子取景器中的八个辅助点 |
 | --- | --- | --- |
 | S | 原厂 5 × 5 | 距中心 2 格 |
-| M | 扩大至 7 × 7 | 距中心 3 格，超出画面的点隐藏 |
+| M | 7 × 7 | 距中心 3 格，超出画面的点隐藏 |
+| L | 9 × 9 | 距中心 4 格，超出画面的点隐藏 |
 
-这里的格数表示辅助范围，屏幕只画出外围的八个点。HDMI 保留原厂显示。M 的选择不跨关机保存，重新开机后动态区域使用 S。
+这里的格数表示辅助范围，屏幕只画出外围的八个点。HDMI 保留原厂显示。M 和 L 的选择仅在本次开机内有效，重新开机时动态区域使用 S。
 
 | 动态区域 S · 距中心 2 格 | 动态区域 M · 距中心 3 格 |
 | --- | --- |
 | ![动态区域 S 的八个红色辅助点比 M 更靠近主对焦框](images/photo-af-area/dynamic-s-points.png) | ![动态区域 M 的八个红色辅助点围绕主对焦框](images/photo-af-area/dynamic-m.png) |
+
+| i 菜单选中动态区域 L | 取景中的动态区域 L |
+| --- | --- |
+| ![i 菜单依次显示 S、M、L，光标位于 L](images/photo-af-area/dynamic-l-picker.png) | ![AF-C 取景顶栏显示 L，八个红色辅助点围绕主对焦框](images/photo-af-area/dynamic-l-live.png) |
+
+## Movie AF-area mode
+
+Starting with v0.47.0, in movie **AF-S, AF-C or AF-F**, open **i → AF-area mode**. Pick the area in the top row and the subject in the bottom row, then press OK. The Movie Shooting Menu and command dial also offer extended areas. Movie AF-C and AF-F offer Subject tracking.
+
+Wide-area S, L, C1, C2 and Auto-area can detect people, animals, birds, aircraft, vehicles, or an external subject. Choose Off to disable detection. Set movie C1/C2 size and subject in **Movie Shooting Menu → Custom wide-area AF**. [C1/C2 setup](custom-wide-area-af.md#english) · [Movie g2 controls](g2-custom-controls.md#english)
 
 ## English
 
@@ -83,17 +100,22 @@ Pinpoint, Single-point and Dynamic-area lock the subject row to **OFF**. Subject
 
 In Auto-area AF, assign **Select center focus point** to the sub-selector center to show or recenter the white tracking frame. Press **W (Q)** to exit. [Photo f2 setup](f2-custom-controls.md#af-saf-c-toggle-and-tracking-frame)
 
-### Dynamic-area S and M
+### Dynamic-area S, M and L
 
-In photo **AF-C**, try **Dynamic-area AF (M)** if the subject occasionally moves off the primary focus point. Both sizes keep the same primary point and leave subject detection off.
+In photo **AF-C**, choose M or L for more assistance when a subject moves away from the primary focus point. Starting with v0.47.0, the i menu and the live-view AF-area dial both list **S → M → L**. All three sizes use the same primary point with subject detection off.
 
 | Mode | Candidate range for dynamic assistance | Eight assist dots on the rear screen and EVF |
 | --- | --- | --- |
 | S | Standard 5 × 5 | 2 grid steps from the center |
-| M | Expanded 7 × 7 | 3 grid steps from the center. Dots outside the frame are hidden. |
+| M | 7 × 7 | 3 grid steps from the center. Dots outside the frame are hidden. |
+| L | 9 × 9 | 4 grid steps from the center. Dots outside the frame are hidden. |
 
 The grid describes the search range. Only the outer dots are drawn. HDMI retains the standard display. The camera returns to S after a power cycle if Dynamic-area AF is still selected.
 
 | Dynamic-area S · 2 steps from center | Dynamic-area M · 3 steps from center |
 | --- | --- |
 | ![The eight red assist dots in Dynamic-area S sit closer to the primary focus point than in M](images/photo-af-area/dynamic-s-points.png) | ![Eight red assist dots surround the primary focus point in Dynamic-area M](images/photo-af-area/dynamic-m.png) |
+
+| Dynamic-area L in the i menu | Dynamic-area L in live view |
+| --- | --- |
+| ![The i menu lists S, M and L in order, with L highlighted](images/photo-af-area/dynamic-l-picker.png) | ![The AF-C status bar shows L and eight red assist dots surround the primary point](images/photo-af-area/dynamic-l-live.png) |

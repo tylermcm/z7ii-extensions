@@ -4,8 +4,10 @@
 
 #include "display_state.h"
 
-enum { LCD_PLAYBACK, LCD_MENUS, LCD_OPTIONS };
-enum { LCD_AUTOMATIC=0, LCD_MONITOR_ONLY=2, LCD_IMAGE_REVIEW=1 };
+/* LCDHOLD.CFG bits 0 and 1 retain their original meanings. */
+enum { LCD_PLAYBACK, LCD_MENUS, EVF_KEEP_ON, LCD_OPTIONS };
+enum { LCD_HOLD_MASK=(1u<<LCD_PLAYBACK)|(1u<<LCD_MENUS), EVF_HOLD_MASK=1u<<EVF_KEEP_ON };
+enum { LCD_AUTOMATIC=0, LCD_VIEWFINDER_ONLY=1, LCD_MONITOR_ONLY=2, LCD_IMAGE_REVIEW=1 };
 
 /* The menu takes precedence when opened over playback. The i menu runs
  * in the live-view app and never owns the full menu task. */
@@ -23,6 +25,5 @@ unsigned lcd_hold_settings(void);
 void lcd_hold_restore(void);
 void lcd_hold_install_saved(void);
 int lcd_hold_save(unsigned option,unsigned value);
-void lcd_hold_refresh(void);
 
 #endif

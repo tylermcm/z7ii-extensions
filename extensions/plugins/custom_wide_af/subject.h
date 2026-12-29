@@ -9,7 +9,7 @@ enum { WIDE_SUBJECT_BIRDS=3,WIDE_SUBJECT_AIRCRAFT,WIDE_SUBJECT_VEHICLE,WIDE_SUBJ
 struct wide_subject_provider {
     z72_u32 label,icon,backing_subject;
     int (*prepare)(void);
-    void (*set_active)(int enabled);
+    const struct z72_subject_af_detector *detector;
 };
 int wide_register_subject(unsigned id,const struct wide_subject_provider *provider);
 const struct wide_subject_provider *wide_subject_provider(unsigned id);

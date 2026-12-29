@@ -2,10 +2,10 @@
 #include "movie.h"
 #include "af_reticle.h"
 #include "../screenshots/screenshots.h"
-#include "../custom_wide_af/movie.h"
 #include "display_state.h"
 #include "extension_settings.h"
 #include "movie_menu.h"
+#include "photo_af.h"
 #include "raw_input.h"
 #include "setup_switch.h"
 
@@ -157,10 +157,12 @@ static const u32 setters[]={0x10599d65,0x10599d6f,0x10599d79,0x10599d93,
 
 static u32 current(void)
 {
+    u32 target=z72_photo_af_selected_target();
+    if (target==Z72_AF_C1 || target==Z72_AF_C2) return 8+target-Z72_AF_C1;
+    if (target) return G2_AREAS;
     u32 area=property(MOVIE_AF_AREA);
     if (area==1) return 0;
     if (area==3) return 1;
-    if (area==4 && wide_movie_active()) return 7+wide_movie_active();
     if (area!=4 && area!=6) return G2_AREAS;
     u32 subject=property(area==4 ? MOVIE_AF_WIDE : MOVIE_AF_AUTO);
     return subject<=2 ? (area==4 ? 2u : 5u)+subject : G2_AREAS;
@@ -192,11 +194,11 @@ static void select_af(u32 value)
         }
     } else if ((value&G2_KIND)!=G2_FIXED) return;
     if (target==now || target>=G2_AREAS) return;
-    u32 preset=target<8 ? 0 : target-7;
-    u32 row=preset ? 2+wide_movie_subject(preset-1) : target;
-    if (!wide_movie_select(0)) return;
-    CALL(setters[row],void,void)();
-    if (preset && current()==row) wide_movie_select(preset);
+    if (target>=8) {
+        z72_photo_af_select(Z72_AF_MOVIE,Z72_AF_C1+target-8);
+    } else if (z72_photo_af_leave_extensions(Z72_AF_MOVIE) && z72_af_bank()==Z72_AF_MOVIE) {
+        CALL(setters[target],void,void)();
+    }
 }
 
 static void update(void)
@@ -220,7 +222,8 @@ static void update(void)
         u32 value=g2_binding(i);
         if (value) select_af(value);
         else if (i==Z72_SUB_SELECTOR_CENTER && g2_native_value(i)==Z72_SELECT_CENTER_POINT &&
-                 property(MOVIE_AF_AREA)==6 && movie_af_focus_supported(property(MOVIE_AF_FOCUS)))
+                 property(MOVIE_AF_AREA)==6 && movie_af_focus_supported(property(MOVIE_AF_FOCUS)) &&
+                 z72_photo_af_selected_target()!=Z72_AF_TRACKING)
             z72_show_or_center_reticle();
         return;
     }

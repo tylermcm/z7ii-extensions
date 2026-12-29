@@ -42,7 +42,7 @@ static void af_shortcut_input(z72_u32 packet)
     }
     if (!packet) return;
     for (u32 i=0;i<Z72_F2_BUTTONS;++i)
-        if (z72_f2_pressed(packet,i) && (af_shortcut_target(i) || af_cycle_mask(i)))
+        if (z72_f2_pressed(packet,i) && (af_shortcut_target(i) || af_cycle_mask(i) || af_subject_cycle_mask(i)))
             __atomic_fetch_add(&pending[i],1u,__ATOMIC_RELEASE);
 }
 
@@ -79,8 +79,12 @@ static void af_shortcut_update(void)
         if (!target) {
             u32 mask=z72_f2_active_target(&af_cycle_action,i);
             if (mask) target=cycle_next(mask);
+            else {
+                mask=z72_f2_active_target(&af_subject_cycle_action,i);
+                if (mask) z72_photo_af_cycle_subject(mask);
+            }
         }
-        if (target) z72_photo_af_select(target);
+        if (target) z72_photo_af_select(Z72_AF_PHOTO,target);
         return;
     }
 }

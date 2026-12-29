@@ -9,7 +9,7 @@
 typedef z72_u32 u32;
 enum {
     MOVIE_HEADER=0xb1852724u, MOVIE_PAGE=0xb2bb9d88u,
-    STOCK_ROWS=29, EXTRA_ROWS=8, INSERT_ROW=7,
+    STOCK_ROWS=29, EXTRA_ROWS=16, INSERT_ROW=7,
     ROOT_EVENTS=58
 };
 
@@ -29,7 +29,8 @@ int z72_movie_menu_prepare(struct z72_menu_page *first)
              !z72_movie_options_valid(setup->options))) return 0;
     }
     /* Rows go where the placement table puts them (Nikon's own spot, else
-     * the group's top or bottom boundary). */
+     * the group's top or bottom boundary). The movie rows of photo focus
+     * features follow at the end. */
     movie.added=z72_placement_count(Z72_HOST_MOVIE);
     if (!movie.added) return 1;
     if (movie.added>EXTRA_ROWS) return 0;
@@ -45,14 +46,14 @@ int z72_movie_menu_prepare(struct z72_menu_page *first)
     z72_placement_copy_stock(Z72_HOST_MOVIE,movie.rows,movie.maps,rows,maps,STOCK_ROWS);
     for (u32 i=0;i<movie.added;++i) {
         struct z72_placed_row p=z72_placement_row(Z72_HOST_MOVIE,i);
-        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        const struct z72_feature_setup *s=p.setup;
         const u32 row=p.row;
         u32 *item=movie.rows[row];
         copy(item,rows[INSERT_ROW-1],sizeof(rows[0]));
         item[1]=item[2]=0xffff;
         item[5]=s->value();
         item[6]=p.id;
-        copy(movie.events[i],(const void *)maps[INSERT_ROW-1],ROOT_EVENTS*sizeof(movie.events[i][0]));
+        copy(movie.events[i],(const void *)maps[INSERT_ROW-1],ROOT_EVENTS * sizeof(movie.events[i][0]));
         for (u32 n=0;n<ROOT_EVENTS;++n) {
             u32 *event=movie.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {
@@ -90,12 +91,7 @@ void z72_movie_menu_refresh_status(const struct z72_feature_setup *setup)
         z72_movie_options_refresh(setup->options);
         return;
     }
-    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
-        if (z72_feature_registry[i]->setup!=setup) continue;
-        const u32 row=z72_placement_feature_row(i);
-        if (row<STOCK_ROWS+movie.added) z72_movie_menu_row_status(&movie.rows[row][5],row,setup->value());
-        return;
-    }
+    z72_placement_refresh(setup);
 }
 
 void z72_movie_menu_switch_status(u32 *cell,u32 row,u32 enabled)

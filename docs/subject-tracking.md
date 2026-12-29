@@ -10,6 +10,10 @@
 
 此模式使用 Z 7II 原厂自动区域 AF 的主体跟踪和镜头驱动。跟踪模式保存在加载卡的 `EXTENSIONS/TRACKDEV.CFG`，f2 分配保存在 `EXTENSIONS/AFAREA.CFG`。
 
+### 视频主体跟踪
+
+从 v0.47.0 起，可在视频 AF-C 或 AF-F 下选择「主体跟踪」。用方向键定位起始框，按 OK 锁定主体，再按 OK 松开。用 W（Q）或切换 AF 区域退出。照片和视频各自记忆是否选择主体跟踪，使用同一个 `TRACKDEV.CFG`。
+
 ## English
 
 1. In photo mode, use **AF-C** and choose **Subject tracking** under **AF-area mode** in the Photo Shooting Menu or the i menu. The i menu also supports command-dial selection, including in portrait orientation.
@@ -19,6 +23,10 @@
 In **f2 → Custom controls → AF-area mode**, you can assign Subject tracking to Fn1 or Fn2 and C1 or C2 to another button. If you use back-button focus, keep the native AF-ON assignment. [AF-area shortcuts](af-area-shortcut.md)
 
 This mode uses the Z 7II's native Auto-area AF subject tracking and lens drive. The tracking mode is stored in `EXTENSIONS/TRACKDEV.CFG` on the module card. f2 mappings are stored in `EXTENSIONS/AFAREA.CFG`.
+
+### Movie subject tracking
+
+Starting with v0.47.0, select **Subject tracking** in movie AF-C or AF-F. Position the reticle with the directional buttons. Press OK to lock onto the subject and press OK again to release it. Use W (Q) or switch AF areas to exit. Photo and movie selections are remembered separately in the same `TRACKDEV.CFG`.
 
 ## 实机截图 / Camera screenshots
 

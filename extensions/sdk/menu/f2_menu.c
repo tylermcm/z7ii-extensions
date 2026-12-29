@@ -4,6 +4,7 @@
 #include "setup_switch.h"
 #include "af_control_bindings.h"
 #include "display_state.h"
+#include "inline_call.h"
 #include "live_hooks.h"
 
 typedef z72_u32 u32;
@@ -40,6 +41,10 @@ static u32 root_header[6],root_rows[F2_ROOT_ROWS][7];
 static u32 root_widgets[F2_ROOT_WIDGET_COUNT][F2_WIDGET_WORDS];
 static u32 root_maps[F2_ROOT_ROWS],root_events[F2_ROOT_ROWS][AF_MENU_EVENTS+1][4],root_focus,stock_resume;
 static u32 root_layout[4],root_rects[3][F2_ROOT_ROWS][2];
+static const struct z72_inline_site f2_touch_site={
+    .site=0x1044fd56u,.original=0xf87bf0edu,.continuation=0x0016f8bdu,.island=0x100ffb28u
+};
+static enum z72_inline_result f2_touch_hook;
 static const struct z72_f2_action *actions[AF_ACTIONS];
 static const struct z72_f2_extra_controls *extra;
 static u32 added;
@@ -744,12 +749,33 @@ void z72_control_grid_keys(const u32 *page,u32 first)
     CALL(0x10637dc7u,void,const u32 *,u32)(page,0);
 }
 
+static void af_touch_normalize(unsigned char *packet)
+{
+    CALL(0x1053ce51u,void,unsigned char *)(packet);
+    if (packet[8]!=1 || packet[9]!=1 ||
+        WORD(F2_ROOT+0x28)!=(u32)root_header || !WORD(F2_ROOT+0x24) ||
+        CALL(0x1063c2b3u,u32,void)()!=F2_ROOT) return;
+
+    /* Both the direct widget and list controllers confirm the current row.
+     * Use the native hit test before either controller sees the press. */
+    const u32 *page=(const u32 *)F2_ROOT;
+    int index=-1;
+    u32 hit=CALL(0x1063bf83u,u32,const u32 *,const void *,int *)(page,packet+0x12,&index);
+    u32 row=hit && index>=0 ? HALF(F2_ROOT+0x18)+(u32)index : F2_ROOT_ROWS;
+    if (!af_grid_row_available(row)) return;
+    if (row==(u32)HALF(F2_ROOT+0x16)+HALF(F2_ROOT+0x18)) return;
+    af_grid_focus(page,row);
+    CALL(0x1061db25u,void,const u32 *)(page);
+}
+
 static void af_grid_root_init(const u32 *page)
 {
     if (page[10]!=(u32)root_header) {
         af_menu_init(page);
         return;
     }
+    if (f2_touch_hook==Z72_INLINE_BUSY)
+        f2_touch_hook=z72_inline_call_install(&f2_touch_site,(u32)af_touch_normalize);
     u32 row=root_focus ? root_focus-1 : HALF((u32)page+0x16)+HALF((u32)page+0x18);
     root_focus=0;
     CALL(0x106c227bu,void,const u32 *)(page);

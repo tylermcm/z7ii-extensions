@@ -1,8 +1,8 @@
 # Menu localization / 菜单本地化
 
-**Auto rotate info** in the Setup Menu and **Golden ratio** in d12 follow the camera’s display language. The labels are available in Simplified Chinese, Traditional Chinese, and English. Other display languages use English for these two labels.
+**Auto rotate info** in the Setup Menu and **Golden ratio** in **Framing grid display** follow the camera’s display language. The labels are available in Simplified Chinese, Traditional Chinese, and English. Other display languages use English for these two labels.
 
-设定菜单中的「自动旋转信息显示」和 d12 中的「黄金分割」随相机语言切换。这两个标签支持简体中文、繁体中文和英文，其他相机语言使用英文标签。
+设定菜单中的「自动旋转信息显示」和「取景网格显示」中的「黄金分割」随相机语言切换。这两个标签支持简体中文、繁体中文和英文，其他相机语言使用英文标签。
 
 **Photo shooting highlights**, **Display pattern**, and **Highlight threshold** also follow these language choices. Their Simplified Chinese and English menus are hardware verified.
 
@@ -18,13 +18,11 @@
 
 ![English Auto rotate info label with the ON indicator](images/z7ii-localization-auto-rotate-en.jpg)
 
-## Framing grid display / 取景网格显示
+## d12 Framing grid display / d12 取景网格显示
 
-The photos show Nikon’s code d12. This row is now d13. / 照片中为原厂编号 d12，现为 d13。
+![Simplified Chinese Golden ratio option selected in d12](images/z7ii-localization-golden-ratio-zh-cn.jpg)
 
-![Simplified Chinese Golden ratio option selected in Framing grid display](images/z7ii-localization-golden-ratio-zh-cn.jpg)
-
-![English Golden ratio option selected in Framing grid display](images/z7ii-localization-golden-ratio-en.jpg)
+![English Golden ratio option selected in d12](images/z7ii-localization-golden-ratio-en.jpg)
 
 ## 版本更新 / Version history
 

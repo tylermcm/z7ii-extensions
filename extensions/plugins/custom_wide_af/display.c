@@ -180,7 +180,7 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
      * supplies the optional type-6 adjustment through its registered area. */
     struct z72_af_display_rect points[9];
     if (request[0]==DYNAMIC_DISPLAY && count>1 && count<=9) {
-        const struct z72_photo_af_area *area=z72_photo_af_extension(Z72_AF_DYNAMIC_M);
+        const struct z72_photo_af_area *area=z72_photo_af_extension(z72_photo_af_selected_target());
         u32 n=area && area->assist_points ? area->assist_points(rect,count,viewport,points) : 0;
         if (n) {
             rect=points;

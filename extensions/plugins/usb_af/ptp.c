@@ -40,7 +40,6 @@ static struct {
 static u32 result_lock,disconnected=1;
 static u32 candidates_200,candidates_203,candidates_held,applied_tick,applied_age;
 
-static u32 property(u32 id) { return NATIVE(0x1063c7d5u,u32,u32)(id); }
 static u32 buttons(void)
 {
     return (!!NATIVE(0x1022cfa7u,u32,u32)(0x18u))|((!!NATIVE(0x1022cfa7u,u32,u32)(0x5au))<<1);
@@ -48,9 +47,10 @@ static u32 buttons(void)
 
 /* Keep the v2 detector's rectangular source patch so stale boxes can follow
  * the held frame briefly even when a new USB inference has not arrived. */
-static int sample_patch(const unsigned char *image,const struct z72_subject_af_box *box,unsigned char *samples)
+static int sample_patch(const unsigned char *image,const struct z72_subject_af_box *box,unsigned rows,unsigned char *samples)
 {
     unsigned left=box->x-box->width/2,top=box->y-box->height/2;
+    if (left+box->width>=FACE_WIDTH || top+box->height>=rows) return 0;
     unsigned low=255,high=0;
     for (unsigned y=0;y<PATCH_SIDE;++y) {
         const unsigned char *row=image+(top+(2*y+1)*box->height/(2*PATCH_SIDE))*FACE_WIDTH;
@@ -67,15 +67,15 @@ static int sample_patch(const unsigned char *image,const struct z72_subject_af_b
 
 struct patch_match { unsigned error; int dx,dy; };
 
-static void compare_patch(const unsigned char *image,int dx,int dy,struct patch_match *best)
+static void compare_patch(const unsigned char *image,unsigned rows,int dx,int dy,struct patch_match *best)
 {
     if (dx < -PATCH_RADIUS || dx > PATCH_RADIUS || dy < -PATCH_RADIUS || dy > PATCH_RADIUS) return;
     const struct z72_subject_af_box *box=&latest.box;
     int left=(int)(box->x-box->width/2)+dx,top=(int)(box->y-box->height/2)+dy;
-    if (left<0 || top<0 || left+(int)box->width>=FACE_WIDTH || top+(int)box->height>=FACE_HEIGHT) return;
+    if (left<0 || top<0) return;
     const struct z72_subject_af_box moved={left+box->width/2,top+box->height/2,box->width,box->height};
     unsigned char samples[PATCH_PIXELS];
-    if (!sample_patch(image,&moved,samples)) return;
+    if (!sample_patch(image,&moved,rows,samples)) return;
     unsigned difference=0;
     for (unsigned i=0;i<PATCH_PIXELS;++i) {
         int delta=(int)samples[i]-latest.patch[i];
@@ -84,23 +84,23 @@ static void compare_patch(const unsigned char *image,int dx,int dy,struct patch_
     if (difference<best->error) *best=(struct patch_match){difference,dx,dy};
 }
 
-static struct patch_match match_patch(const unsigned char *image)
+static struct patch_match match_patch(const unsigned char *image,unsigned rows)
 {
     struct patch_match best={~0u,0,0};
     if (latest.checked && (latest.dx || latest.dy)) {
-        compare_patch(image,latest.dx,latest.dy,&best);
+        compare_patch(image,rows,latest.dx,latest.dy,&best);
         if (best.error<=2*PATCH_PIXELS) return best;
     }
-    compare_patch(image,0,0,&best);
+    compare_patch(image,rows,0,0,&best);
     if (best.error<=2*PATCH_PIXELS) return best;
     for (int y=-PATCH_RADIUS;y<=PATCH_RADIUS;y+=4)
         for (int x=-PATCH_RADIUS;x<=PATCH_RADIUS;x+=4)
-            if (x || y) compare_patch(image,x,y,&best);
+            if (x || y) compare_patch(image,rows,x,y,&best);
     for (int step=2;step;step/=2) {
         int x=best.dx,y=best.dy;
         for (int dy=-step;dy<=step;dy+=step)
             for (int dx=-step;dx<=step;dx+=step)
-                if (dx || dy) compare_patch(image,x+dx,y+dy,&best);
+                if (dx || dy) compare_patch(image,rows,x+dx,y+dy,&best);
     }
     return best;
 }
@@ -110,12 +110,12 @@ static int read_hit(u32 epoch,u32 tick,const unsigned char *image,const struct z
 {
     if (LOAD(disconnected) || __atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) return 0;
     u32 age=tick-latest.tick;
-    int valid=latest.valid && latest.epoch==epoch && age<=USB_MAX_MS && property(Z72_SUBJECT_AF_FOCUS)==latest.focus;
+    int valid=latest.valid && latest.epoch==epoch && age<=USB_MAX_MS && z72_af_focus(z72_af_bank())==latest.focus;
     if (valid) {
         *hit=latest.hit;
         if (age>USB_FRESH_MS) {
             if (image && latest.matchable) {
-                struct patch_match match=match_patch(image);
+                struct patch_match match=match_patch(image,z72_subject_af_luma_rows(epoch));
                 latest.checked=match.error<=PATCH_ERROR;
                 latest.dx=match.dx;
                 latest.dy=match.dy;
@@ -189,7 +189,7 @@ static unsigned submit(const u32 *packet,u32 tick)
     latest.box=box;
     latest.valid=found;
     latest.checked=0;
-    latest.matchable=found && sample_patch(usb_frame.pixels,&box,latest.patch);
+    latest.matchable=found && sample_patch(usb_frame.pixels,&box,z72_subject_af_luma_rows(exported.epoch),latest.patch);
     STORE(disconnected,0);
     STORE(result_lock,0);
     return found ? USB_ACCEPTED : USB_MISS;
@@ -217,8 +217,9 @@ static int exchange(u32 context,const u32 *packet)
     usb_frame.applied_tick=LOAD(applied_tick);
     usb_frame.applied_age=LOAD(applied_age);
     usb_frame.left=usb_frame.top=usb_frame.right=usb_frame.bottom=0;
-    usb_frame.focus=property(Z72_SUBJECT_AF_FOCUS);
-    usb_frame.area=property(Z72_SUBJECT_AF_AREA);
+    u32 bank=z72_af_bank();
+    usb_frame.focus=z72_af_focus(bank);
+    usb_frame.area=z72_af_area(bank);
     unsigned length=USB_HEADER_BYTES;
     if (z72_subject_af_take_frame(&usb_detector,usb_frame.pixels,&exported,&usb_frame.age,USB_MAX_MS)) {
         usb_frame.tick=exported.tick;

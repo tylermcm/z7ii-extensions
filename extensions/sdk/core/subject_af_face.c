@@ -2,6 +2,7 @@
 #include "subject_af_face.h"
 #include "subject_af_face_frame.h"
 #include "subject_af.h"
+#include "display_state.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -16,33 +17,53 @@ enum {
 typedef void (*supplement_fn)(u32 job,u32 focus,u32 area);
 static supplement_fn supplements[Z72_FACE_ANIMALS+1];
 
-static u32 property(u32 id) { return ((u32 (*)(u32))0x1063c7d5u)(id); }
+/* The worker uses this token only for equality. Do not reuse a head or
+ * eye between photo and movie even if the focus and area values match. */
+u32 z72_face_focus(void)
+{
+    u32 bank=z72_af_bank(),focus=z72_af_focus(bank);
+    return z72_af_supported(bank,focus) ? (bank<<8)|focus : 0;
+}
 
 static unsigned face_subject(u32 focus,u32 area)
 {
-    u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
-    if (WORD(0xb25519b8u) || (menu>=1u && menu<=3u) || (playback>=1u && playback<=3u) ||
-        !z72_subject_af_focus_supported(focus) ||
+    u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),bank=focus>>8;
+    if (!focus || !z72_live_display_state(bank) || (menu>=1u && menu<=3u) || (playback>=1u && playback<=3u) ||
         (area!=Z72_SUBJECT_AF_AUTO && area!=Z72_SUBJECT_AF_WIDE) || z72_subject_af_custom_mode()) return 0;
-    return property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
+    return z72_af_subject(bank,area);
 }
 
 u32 z72_face_area(u32 focus,unsigned subject)
 {
-    u32 area=property(Z72_SUBJECT_AF_AREA);
+    if (!focus || (focus>>8)!=z72_af_selector()) return 0;
+    u32 area=z72_af_area(focus>>8);
     return face_subject(focus,area)==subject ? area : 0;
 }
 
-const unsigned char *z72_face_input(u32 job,u32 area,struct z72_subject_af_roi *roi)
+const unsigned char *z72_face_input(u32 job,u32 focus,u32 area,struct z72_subject_af_roi *roi,u32 *height)
 {
     u32 frame=WORD(job+0x180u),image=WORD(job+0xdcu);
-    if (z72_face_frame_status(job,frame,WORD(FRAME_OWNER),image,area)!=ASSOC_NO_RESULT) return 0;
+    u32 bank=focus>>8,rows=z72_af_luma_height(job,bank);
+    if (z72_af_selector()!=bank ||
+        z72_face_frame_status(job,frame,WORD(FRAME_OWNER),image,area,rows)!=ASSOC_NO_RESULT) return 0;
     u32 orientation=WORD(job+0x1b8u);
     if (orientation>=8u || WORD(0xb186acc0u+4u*orientation) ||
-        !z72_subject_af_roi_get(area,roi) ||
-        (area==Z72_SUBJECT_AF_WIDE &&
-         !z72_subject_af_contains(roi,HALF(job+0x19au),HALF(job+0x19cu)))) return 0;
+        !z72_subject_af_roi_get(area,roi)) return 0;
+    if (roi->bottom>rows) roi->bottom=rows;
+    if (roi->top>=roi->bottom || (area==Z72_SUBJECT_AF_WIDE &&
+        !z72_subject_af_contains(roi,HALF(job+0x19au),HALF(job+0x19cu)))) return 0;
+    *height=rows;
     return (const unsigned char *)image;
+}
+
+void z72_face_copy_luma(unsigned char *out,const unsigned char *image,u32 height)
+{
+    /* Keep native pixel coordinates and the existing EXPEED 6 inference ABI.
+     * The unused tail belongs to our snapshot, never to the native image. */
+    u32 bytes=height*Z72_SUBJECT_AF_WIDTH;
+    ((void (*)(void *,const void *,u32))0x10360f44u)(out,image,bytes);
+    if (height<Z72_SUBJECT_AF_HEIGHT)
+        ((void (*)(void *,u32))0x10361035u)(out+bytes,(Z72_SUBJECT_AF_HEIGHT-height)*Z72_SUBJECT_AF_WIDTH);
 }
 
 void z72_face_write(u32 job,unsigned x,unsigned y,unsigned width,unsigned height)
@@ -61,7 +82,7 @@ void z72_face_write(u32 job,unsigned x,unsigned y,unsigned width,unsigned height
 static u32 run_stage(u32 job,u32 native,unsigned first_subject)
 {
     u32 status=((u32 (*)(u32))native)(job);
-    u32 focus=property(Z72_SUBJECT_AF_FOCUS),area=property(Z72_SUBJECT_AF_AREA);
+    u32 focus=z72_face_focus(),area=focus ? z72_af_area(focus>>8) : 0;
     unsigned subject=face_subject(focus,area);
     if (subject>=first_subject && subject<=Z72_FACE_ANIMALS) {
         supplement_fn supplement=__atomic_load_n(&supplements[subject],__ATOMIC_ACQUIRE);

@@ -2,6 +2,7 @@
 #include "focus_assist.h"
 #include "live_frame.h"
 #include "display_state.h"
+#include "af_mode.h"
 #include "photo_capture_state.h"
 
 typedef z72_u32 u32;
@@ -45,7 +46,7 @@ static struct meter meters[2];
 /* Settings and the lens property are updated on the GUI task. The preview
  * and AF workers use the published session to discard samples from before
  * a setting or lens change. */
-static u32 enabled=1,active_session,generation,session_output;
+static u32 enabled=1,active_session,generation,session_output,session_bank;
 static u32 rangefinder_enabled=1,centered_session,centered_at;
 static u32 lens_type,last_lens_poll;
 static int lens_checked;
@@ -62,7 +63,11 @@ void mf_assist_set_enabled(u32 value)
     __atomic_store_n(&active_session,0,__ATOMIC_RELEASE);
 }
 
-u32 mf_session(void) { return __atomic_load_n(&active_session,__ATOMIC_ACQUIRE); }
+u32 mf_session(void)
+{
+    u32 token=__atomic_load_n(&active_session,__ATOMIC_ACQUIRE);
+    return (token&1u)==z72_af_selector() ? token : 0;
+}
 
 int mf_rangefinder_enabled(void) { return __atomic_load_n(&rangefinder_enabled,__ATOMIC_ACQUIRE)!=0; }
 
@@ -91,13 +96,13 @@ static int ram(u32 addr,u32 size)
     return !(addr&3u) && addr>=0xb1800000u && addr<=0xb5f00000u-size;
 }
 
-static u32 photo_output(void)
+static u32 focus_output(void)
 {
     u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u),op=BYTE(0xb202be70u);
     if ((op!=0 && op!=2 && op!=5) || WORD(0xb202f728u)!=0xb1821b1cu || WORD(0xb181dabcu) ||
-        BYTE(0xb1821b18u) || HALF(0xb202c016u) || (menu>=1 && menu<=3) ||
+        BYTE(0xb1821b18u) || !z72_live_display_state(z72_af_selector()) || (menu>=1 && menu<=3) ||
         (playback>=1 && playback<=3) || z72_photo_powering_off()) return 0;
-    u32 output=z72_active_photo_output();
+    u32 output=z72_active_live_output();
     if ((WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)!=output || BYTE(0xb180854cu)!=(output==Z72_EVF_OUTPUT)) return 0;
     return output;
 }
@@ -214,7 +219,7 @@ static __attribute__((target("hwdiv"))) void sample(const struct display *d,stru
     struct view view;
     u32 guide,score;
     if (!describe_frame(d->frame_root,frame,&view) || !focus_area(d,&area,&guide) ||
-        photo_output()!=d->output || mf_session()!=token) {
+        focus_output()!=d->output || mf_session()!=token) {
         u32 expected=token;
         __atomic_compare_exchange_n(&centered_session,&expected,0,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
         return;
@@ -225,7 +230,7 @@ static __attribute__((target("hwdiv"))) void sample(const struct display *d,stru
                  magnitude((int)(area.top+area.bottom)-(int)d->height)<=2u*d->guide_y;
     if (centered) __atomic_store_n(&centered_at,time,__ATOMIC_RELAXED);
     __atomic_store_n(&centered_session,centered ? token : 0,__ATOMIC_RELEASE);
-    if (!measure(d,&view,&area,&score) || photo_output()!=d->output || mf_session()!=token) return;
+    if (!measure(d,&view,&area,&score) || focus_output()!=d->output || mf_session()!=token) return;
 
     if (token!=m->last_session || area.left!=m->last_area.left || area.top!=m->last_area.top ||
         area.right!=m->last_area.right || area.bottom!=m->last_area.bottom) {
@@ -249,7 +254,7 @@ void mf_observe_frame(u32 route,u32 frame)
     if (!token) return;
     u32 index=route==2u;
     const struct display *d=&displays[index];
-    if (route==d->route && photo_output()==d->output) sample(d,&meters[index],frame,token);
+    if (route==d->route && focus_output()==d->output) sample(d,&meters[index],frame,token);
 }
 
 static void rectangle(u32 *rect,u32 left_top,u32 right_bottom,u32 color)
@@ -413,14 +418,17 @@ static void update_hud(u32 output,u32 live,u32 clock,int repaint)
     u32 dirty=update_object(pool,slots,panel,HUD_BAR,visible,bar,repaint);
     dirty|=update_object(pool,slots,panel,HUD_GUIDE,visible && (value&METER_GUIDE),0,repaint);
     if (dirty && live && !z72_display_work_pending() && CALL(0x1052273fu,u32,void)() &&
-        !z72_display_work_pending() && photo_output()==output)
+        !z72_display_work_pending() && focus_output()==output)
         CALL(0x105218bbu,void,void)();
 }
 
 /* The same cadence also bounds retries if another feature is installing a hook. */
 static void update_session(u32 output,u32 time)
 {
-    if (output!=session_output) {
+    u32 bank=z72_af_bank();
+    if (bank==Z72_AF_SWITCHING) output=0;
+    if (output!=session_output || bank!=session_bank) {
+        session_bank=bank;
         session_output=output;
         lens_checked=0;
         __atomic_store_n(&active_session,0,__ATOMIC_RELEASE);
@@ -442,8 +450,11 @@ static void update_session(u32 output,u32 time)
         if (rangefinder_hook==Z72_INLINE_BUSY) rangefinder_hook=mf_rangefinder_install();
     }
     if (!mf_session()) {
-        if (++generation==0) ++generation;
-        __atomic_store_n(&active_session,generation,__ATOMIC_RELEASE);
+        /* Drop samples immediately when the selector moves, even before
+         * the GUI resets the live session on its next pass. */
+        generation+=2;
+        if (!generation) generation=2;
+        __atomic_store_n(&active_session,generation|bank,__ATOMIC_RELEASE);
     }
 }
 
@@ -458,7 +469,7 @@ void mf_before_live(void)
 void mf_after_live(void)
 {
     if (gui_depth==1) {
-        u32 live=photo_output(),clock=now();
+        u32 live=focus_output(),clock=now();
         update_session(live,clock);
         mf_update_shortcut(clock,mf_session()!=0);
         u32 output=WORD(Z72_ACTIVE_OUTPUT_BITS)&7u,panel=output==Z72_EVF_OUTPUT;

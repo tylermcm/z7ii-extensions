@@ -82,9 +82,9 @@ static int center_enabled(void)
 {
     const struct z72_photo_af_area *tracking=z72_photo_af_extension(Z72_AF_TRACKING);
     return z72_f2_native_assignment(Z72_SUB_SELECTOR_CENTER)==Z72_SELECT_CENTER_POINT &&
-        CALL(0x1063c7d5u,u32,u32)(Z72_SUBJECT_AF_AREA)==Z72_SUBJECT_AF_AUTO &&
-        z72_subject_af_focus_supported(CALL(0x1063c7d5u,u32,u32)(Z72_SUBJECT_AF_FOCUS)) &&
-        !(tracking && tracking->selected());
+        z72_af_area(Z72_AF_PHOTO)==Z72_SUBJECT_AF_AUTO &&
+        z72_af_available(Z72_AF_PHOTO) &&
+        !(tracking && tracking->selected(Z72_AF_PHOTO));
 }
 
 /* The native focus menu checks 43 and writes 56b (106a7a04..106a7a2a).
@@ -94,7 +94,7 @@ static void update(void)
     for (u32 i=0;i<Z72_F2_BUTTONS;++i) {
         u32 count=__atomic_load_n(&pending[i],__ATOMIC_RELAXED);
         if (!count) continue;
-        if (!z72_f2_photo_context() || z72_photo_af_movie()) {
+        if (!z72_f2_photo_context() || z72_af_bank()!=Z72_AF_PHOTO) {
             cancel_pending();
             return;
         }
@@ -105,9 +105,9 @@ static void update(void)
             return;
         }
         if (!z72_f2_active_target(&mode_action,i) || CALL(0x10580591u,u32,u32,u32)(0x43,0)) return;
-        u32 mode=CALL(0x1063c7d5u,u32,u32)(Z72_SUBJECT_AF_FOCUS);
-        if (z72_subject_af_focus_supported(mode))
-            CALL(0x1063c7e1u,u32,u32,u32)(Z72_SUBJECT_AF_FOCUS,mode==AF_S ? AF_C : AF_S);
+        u32 mode=z72_af_focus(Z72_AF_PHOTO);
+        if (z72_af_supported(Z72_AF_PHOTO,mode))
+            z72_af_write(0x56bu,mode==AF_S ? AF_C : AF_S);
         return;
     }
 }

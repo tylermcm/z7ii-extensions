@@ -2,6 +2,7 @@
 #include "reacquire.h"
 #include "../subject_tracking/tracking.h"
 #include "display_state.h"
+#include "af_mode.h"
 #define WORD Z72_DISPLAY_WORD
 #define BYTE Z72_DISPLAY_BYTE
 #define HALF(a) (*(volatile unsigned short *)(a))
@@ -60,7 +61,8 @@ static z72_u32 tracking_reacquire_step(z72_u32 job)
     z72_u32 session=epoch ? subject_tracking_live_session() : 0;
     if (!session || WORD(job+4) || WORD(job+0x80) ||
         !WORD(job+0x180) || WORD(job+0x184) || BYTE(job+0x178)!=6u ||
-        (!CALL(0x1022cfa7u,z72_u32,z72_u32)(0x58) && !CALL(0x1022cfa7u,z72_u32,z72_u32)(0x5a)) ||
+        (z72_af_selector()!=Z72_AF_MOVIE && !CALL(0x1022cfa7u,z72_u32,z72_u32)(0x58) &&
+         !CALL(0x1022cfa7u,z72_u32,z72_u32)(0x5a)) ||
         BYTE(TRACK_TEMPLATE_INIT) || BYTE(TRACK_MATCH_STATUS)>1u ||
         !WORD(TRACK_WORK+0x2a4)) {
         tracking_anchor.valid=tracking_anchor.clean=0;

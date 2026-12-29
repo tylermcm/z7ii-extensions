@@ -38,6 +38,11 @@ static int dial_settled(u32 slot)
 
 int z72_photo_af_borrowed(void) { return __atomic_load_n(&borrowed,__ATOMIC_ACQUIRE)!=0; }
 int z72_photo_af_temporary(void) { return z72_photo_af_borrowed() || (owing && !dial_slot()); }
+z72_u32 z72_photo_af_owner_bank(void)
+{
+    u32 bank=z72_af_bank();
+    return bank==Z72_AF_PHOTO && z72_photo_af_temporary() ? Z72_AF_SWITCHING : bank;
+}
 static void end_borrow(void) { __atomic_store_n(&borrowed,0,__ATOMIC_RELEASE); }
 
 /* The camera reloads the saved area of a U mode by itself. */
@@ -73,7 +78,7 @@ static int restore(const struct own_area *saved)
 static int give_back(void)
 {
     if (!borrowed) return 1;
-    if (dial_slot()!=own.slot || z72_photo_af_movie() || !restore(&own)) return 0;
+    if (dial_slot()!=own.slot || z72_af_bank()!=Z72_AF_PHOTO || !restore(&own)) return 0;
     end_borrow();
     z72_photo_af_sync_icon();
     return 1;
@@ -89,7 +94,7 @@ int z72_photo_af_give_back(void)
 
 static enum z72_photo_af_borrow borrow(u32 target)
 {
-    if (!target || target>Z72_AF_NATIVE || z72_photo_af_movie()) return Z72_AF_BORROW_NO;
+    if (!target || target>Z72_AF_NATIVE || z72_af_bank()!=Z72_AF_PHOTO) return Z72_AF_BORROW_NO;
     u32 slot=dial_slot();
     if (!borrowed) {
         if (!dial_settled(slot) || (owing && !slot)) return Z72_AF_BORROW_WAIT;
@@ -117,7 +122,7 @@ enum z72_photo_af_borrow z72_photo_af_borrow(u32 target)
 
 void z72_photo_af_borrow_update(int idle)
 {
-    if (z72_photo_af_movie() || !lock()) return;
+    if (z72_af_bank()!=Z72_AF_PHOTO || !lock()) return;
     u32 slot=dial_slot();
     if (slot!=last_slot) {
         last_slot=slot;

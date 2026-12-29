@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Wide-area AF with a teleconverter crop: the real focus area and its box shrink together.
 
-Runs the compiled area tables, presets and focus boxes on ARM against
-synthetic tables at the documented C 1.70 addresses. No firmware bytes.
+Runs the compiled area tables, presets, focus boxes and dynamic-area points on
+ARM against synthetic tables at the documented C 1.70 addresses. No firmware bytes.
 """
 from pathlib import Path
 import struct
@@ -17,7 +17,9 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_SP, UC_CPU_ARM_CORTEX_A1
 FRAME, SOURCES, SLOTS = 0x118da648, (0x118da694, 0x118db2ac), (0xb1866db0, 0xb1866db8)
 LIVE, CACHE, PROFILE, MODE, LOCK = 0xb23cd674, 0xb23cce18, 0xb1866d57, 0xb1866d5d, 0xb1866d68
 MOVIE, BOXES, REQUEST = 0xb25519b8, 0xb1fa3bc0, 0xb1fa3dc8
-MOVIE_PROPS = {0x168c: 1, 0xc29: 1, 0xc2a: 4, 0xc3b: 1}  # Movie live view with people detection in the large area.
+FOCUS_BANK, FOCUS_MODE = 0xb1866d4e, 0xb1866d52
+MOVIE_PROPS = {0xc29: 1, 0xc2a: 4, 0xc3b: 1}  # Movie live view with people detection in the large area.
+SELECTOR = 0x168c  # The property that must agree with the word at MOVIE.
 AREA, WIDE_SUBJECT, FOCUS = 0x56c, 0x58a, 0x56b
 WIDTH, HEIGHT, PROFILES, MODES = 8256, 5504, 9, 12
 VIEWS = {1: (0, 0, 1024, 682), 4: (0, 43, 1024, 725)}  # rear screen, viewfinder
@@ -26,7 +28,9 @@ PART = {OFF: 1, X14: 5 / 7, X20: 1 / 2}
 ZOOM = {OFF: 1, X14: 8256 / 5888, X20: 2}
 
 UNITS = {
-    'geometry': '#include "../plugins/custom_wide_af/geometry.c"\n',
+    'geometry': '''#include "../plugins/custom_wide_af/geometry.c"
+void test_load_focus(const unsigned char *mode,struct wide_focus_record *records) { load_wide_focus(mode,records); }
+''',
     'display': '''#include "../plugins/custom_wide_af/display.c"
 u32 test_draw(u32 count,u32 display) { return wide_display_draw(WIDE_DISPLAY_RENDERER,(const struct z72_af_display_rect *)0xb1fa3bc0u,
     (unsigned char *)WIDE_DISPLAY_REQUEST,count,display); }
@@ -34,14 +38,22 @@ void test_large_bitmaps(void) { bitmap_hook=Z72_INLINE_READY; }
 ''',
     'presets': '''#include "../plugins/custom_wide_af/presets.c"
 void test_update(void) { update(); }
-int test_choose(u32 preset,u32 size) { if (preset<3) configuration=with_preset(preset-1u,size,1); else small_subject=1; return preset<3 ? select_preset(preset) :
-    select_subject(Z72_AF_WIDE_S,1); }
-int test_leave(void) { return leave(); }
+int test_choose(u32 preset,u32 size) { if (preset<3) configuration[Z72_AF_PHOTO]=with_preset(Z72_AF_PHOTO,preset-1u,size,1);
+    return preset<3 ? select_preset(Z72_AF_PHOTO,preset) : select_subject(Z72_AF_PHOTO,Z72_AF_WIDE_S,1); }
+int test_choose_movie(u32 preset) { return preset<3 ? select_preset(Z72_AF_MOVIE,preset) : select_subject(Z72_AF_MOVIE,Z72_AF_WIDE_S,1); }
+int test_cycle(u32 preset,u32 subject) { return switch_subject(preset<3 ? Z72_AF_C1-1u+preset : Z72_AF_WIDE_S,subject); }
+int test_leave(void) { return leave(z72_af_selector()); }
 u32 test_pending(void) { return (u32)(geometry_pending|(crop!=tele_zoom_crop())); }
+u32 test_active(void) { return active | active_bank<<8; }
+''',
+    'dynamic': '''#include "../plugins/dynamic_area_af/dynamic_area.c"
+void test_dynamic(u32 radius) { active_radius=radius; }
+const struct z72_photo_af_area *test_dynamic_area(void) { return active_radius ? &areas[active_radius-MEDIUM_RADIUS] : 0; }
 ''',
     'stubs': '''#include "../plugins/custom_wide_af/wide.h"
 #include "../plugins/digital_teleconverter/live_zoom.h"
 #include "photo_af.h"
+#include "subject_af.h"
 #include "extension_settings.h"
 #include "diagnostics.h"
 #include "inline_call.h"
@@ -49,13 +61,16 @@ u32 factor,zoomed;
 struct zoom_plan plan;
 u32 tele_zoom_crop(void) { return WORD(0xb25519b8u) ? ZOOM_OFF : factor; }
 const struct zoom_plan *tele_zoom_boxes(u32 output) { (void)output; return zoomed ? &plan : 0; }
-const struct z72_photo_af_area *z72_photo_af_extension(u32 id) { (void)id; return 0; }
-u32 z72_photo_af_selected_target(void) { return 0; }
+const struct z72_photo_af_area *test_dynamic_area(void);
+const struct z72_photo_af_area *z72_photo_af_extension(u32 id) { return id ? test_dynamic_area() : 0; }
+u32 z72_photo_af_selected_target(void) { return test_dynamic_area() ? test_dynamic_area()->target : 0; }
 int z72_photo_af_live_ready(void) { return 1; }
-int z72_photo_af_movie(void) { return WORD(0xb25519b8u)!=0; }
-int z72_photo_af_suspended(void) { return WORD(0xb25519b8u)!=0; }
+/* No button is held for another area. */
+int z72_photo_af_temporary(void) { return 0; }
+u32 z72_photo_af_owner_bank(void) { return z72_af_bank(); }
+void z72_subject_af_set(const struct z72_subject_af_detector *d,z72_u32 a,z72_u32 b) { (void)d; (void)a; (void)b; }
 int extension_settings_save(const struct extension_settings_file *f,u32 v) { (void)f; (void)v; return 1; }
-int extension_settings_select(struct extension_settings_file *f) { (void)f; return -1; }
+u32 extension_settings_load_record(struct extension_settings_file *f,u32 *w,u32 n,extension_record_valid m) { (void)f; (void)w; (void)n; (void)m; return 0; }
 void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,u32 v) { (void)l; (void)k; (void)v; }
 enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,u32 c) { (void)s; (void)c; return Z72_INLINE_READY; }
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup wide_menu;
@@ -65,7 +80,7 @@ const struct z72_feature_setup wide_menu={0},wide_movie_menu={0};
 }
 EXPORTS = ('test_draw', 'test_large_bitmaps', 'test_update', 'test_choose', 'test_leave', 'test_pending', 'factor', 'zoomed', 'plan',
            'wide_geometry_set', 'wide_geometry_clear', 'wide_geometry_ready', 'wide_af_live_scale', 'wide_geometry_small_cropped',
-           'wide_movie_save', 'wide_movie_select', 'wide_movie_active')
+           'wide_movie_save', 'wide_movie_active', 'test_choose_movie', 'test_cycle', 'test_active', 'test_dynamic', 'test_load_focus')
 
 
 def row(width, height, columns, rows, pitch_x, pitch_y):
@@ -101,7 +116,8 @@ class Camera(arm_build.Program):
             self.uc.mem_write(address, data)
         self.props, self.free, self.drawn = {AREA: 4, WIDE_SUBJECT: 1, FOCUS: 2}, True, None
         self.native = {0x10360f2e: lambda r: int(self.free), 0x10360f12: lambda r: 0, 0x10360fac: self.copy,
-                       0x1063c7d4: lambda r: self.props.get(r[0], 0), 0x1063c7e0: self.set_property, 0x10767d10: self.draw}
+                       0x1063c7d4: lambda r: self.peek(MOVIE) if r[0] == SELECTOR else self.props.get(r[0], 0),
+                       0x1063c7e0: self.set_property, 0x10767d10: self.draw, 0x103536ba: lambda r: 0}
         self.uc.hook_add(UC_HOOK_CODE, lambda uc, a, n, u: self._native(uc, a, n, u) if a in self.native else None,
                          begin=0x10000000, end=0x11000000)
         self.stock = [stock_table(b) for b in (0, 1)]
@@ -356,9 +372,9 @@ class WideAreaCrop(unittest.TestCase):
                     cam.call('test_update')
                 if busy:
                     cam.free = False
-                    self.assertEqual(cam.call('wide_movie_select', 1), 0)
+                    self.assertEqual(cam.call('test_choose_movie', 1), 0)
                     cam.free = True
-                self.assertEqual((cam.call('wide_movie_select', 1), cam.call('wide_movie_active')), (1, 1))
+                self.assertEqual((cam.call('test_choose_movie', 1), cam.call('wide_movie_active')), (1, 1))
                 self.assertEqual((cam.area()[4:6], cam.live()[3 * PROFILES]), ((2244 // 2, 1503 // 2), cam.stock[0][3 * PROFILES]))
                 self.assertEqual(cam.call('wide_af_live_scale'), 10 | 10 << 8)
                 cam.call('test_update')
@@ -368,8 +384,134 @@ class WideAreaCrop(unittest.TestCase):
                 cam.call('test_update')
                 self.assertEqual((cam.call('wide_movie_active'), cam.area()[4], cam.call('test_pending')), (0, 2244 // 2, 0))
                 self.assertEqual(cam.live()[3 * PROFILES][4], cam.stock[0][3 * PROFILES][4] // 2)
+                # The last preset was one for movies. The boxes of a photo still follow the crop.
+                self.assertEqual(cam.call('test_active'), 1 << 8)
+                self.assertEqual(cam.call('wide_af_live_scale') >> 16 & 3, X20)
+                cam.call('test_large_bitmaps')
+                self.assertSeen(cam, X20, cam.box(4, 3)[0], cam.place(4, 3))
                 cam.tele(OFF)
                 self.assertEqual(cam.live(), cam.stock[0])
+
+    def test_movie_boxes_do_not_change_with_the_factor(self):
+        """The movie picture is not enlarged, whatever the factor for photos."""
+        for preset in (0, 1, 2, 3):
+            drawn = []
+            for factor in (OFF, X14, X20):
+                cam = Camera()
+                cam.props.update(MOVIE_PROPS)
+                cam.call('test_large_bitmaps')
+                self.assertEqual(cam.call('wide_movie_save', 0, 10 | 12 << 8, 1), 1)
+                self.assertEqual(cam.call('wide_movie_save', 1, 33 | 26 << 8, 2), 1)
+                cam.tele(factor)
+                cam.poke(MOVIE, 1)
+                cam.set('zoomed', 0)  # as tele_zoom_boxes() in movie mode
+                if preset:
+                    self.assertEqual(cam.call('test_choose_movie', preset), 1)
+                cam.call('test_update')
+                drawn.append((cam.box(4, 3), cam.live(), cam.call('wide_af_live_scale') & 0xffffff))
+            self.assertEqual(drawn[1:], drawn[:1] * 2)
+            self.assertEqual(drawn[0][2] >> 16, 0)
+
+    def test_cycling_subjects_from_the_small_area(self):
+        """The new subject starts in the area of the camera's own small area, with and without a crop."""
+        for factor in (OFF, X14, X20):
+            cam = Camera()
+            cam.call('test_large_bitmaps')
+            cam.props[AREA] = 3
+            cam.uc.mem_write(MODE, b'\x03')
+            cam.tele(factor)
+            small, before = cam.area(), cam.live()
+            self.assertEqual(small[4], int(cam.stock[0][3 * PROFILES][4] * PART[factor] + 1e-6))
+            focus = cam.place(6, 4)
+            cam.uc.mem_write(CACHE - 4, struct.pack('<I4H', WIDTH | HEIGHT << 16, *focus))
+            cam.uc.mem_write(FOCUS_BANK, bytes([2]))
+            # Refused while the camera uses another area, and nothing changes.
+            cam.uc.mem_write(FOCUS_MODE, bytes([1]))
+            self.assertEqual((cam.call('test_cycle', 3, 2), cam.props[AREA], cam.live(), cam.call('test_pending')), (0, 3, before, 0))
+            cam.uc.mem_write(FOCUS_MODE, bytes([3]))
+            self.assertEqual((cam.call('test_cycle', 3, 2), cam.props[AREA], cam.props[WIDE_SUBJECT], cam.call('test_active')), (1, 4, 2, 3))
+            large = cam.area()
+            self.assertEqual(large[4:6], small[4:6])
+            self.assertEqual(cam.live()[3 * PROFILES], small)
+            # The focus point is a position of the new area, and the camera loads it.
+            self.assertTrue((focus[0] - large[0]) % large[8] == 0 == (focus[1] - large[1]) % large[9])
+            mode, records = 0xb1f00000, 0xb1f00100
+            cam.uc.mem_write(mode, b'\0\4')
+            cam.call('test_load_focus', mode, records)
+            self.assertEqual(struct.unpack('<I4H', cam.uc.mem_read(records + 2 * 12, 12)), (WIDTH | HEIGHT << 16, *focus))
+            # The box is the area, and the crop is still known.
+            self.assertEqual(cam.call('wide_af_live_scale'), 1 | (factor << 16 | 1 << 18 if factor else 0))
+            column, line = (focus[0] - large[0]) // large[8], (focus[1] - large[1]) // large[9]
+            self.assertEqual(self.assertSeen(cam, factor, cam.box(column, line, 7, (480, 320, 40, 40))[0], focus, 10), 1)
+            # Another subject, then another factor and back to the camera's own area.
+            self.assertEqual((cam.call('test_cycle', 3, 1), cam.area(), cam.props[WIDE_SUBJECT]), (1, large, 1))
+            cam.tele(X20 if factor != X20 else X14)
+            self.assertEqual((cam.area()[4:6], cam.call('test_pending')), (cam.live()[3 * PROFILES][4:6], 0))
+            self.assertEqual(cam.call('test_leave'), 1)
+            cam.tele(OFF)
+            self.assertEqual(cam.live(), cam.stock[0])
+
+    def test_a_focus_point_that_waits_ends_with_a_new_factor(self):
+        cam = Camera()
+        cam.props[AREA] = 3
+        cam.uc.mem_write(CACHE - 4, struct.pack('<I4H', WIDTH | HEIGHT << 16, *cam.place(6, 4)))
+        cam.uc.mem_write(FOCUS_MODE, bytes([3]))
+        self.assertEqual(cam.call('test_cycle', 3, 2), 1)
+        cam.tele(X20)
+        mode, records = 0xb1f00000, 0xb1f00100
+        cam.uc.mem_write(mode, b'\0\4')
+        cam.call('test_load_focus', mode, records)
+        self.assertEqual(bytes(cam.uc.mem_read(records, 60)), bytes(60))
+
+    def test_cycling_subjects_of_a_preset_keeps_the_crop(self):
+        for factor in (OFF, X14, X20):
+            cam = Camera()
+            cam.tele(factor)
+            self.assertEqual(cam.call('test_choose', 1, 10 | 14 << 8), 1)
+            before = cam.live(), cam.call('wide_af_live_scale')
+            self.assertEqual((cam.call('test_cycle', 1, 2), cam.props[WIDE_SUBJECT]), (1, 2))
+            cam.call('test_update')
+            self.assertEqual((cam.live(), cam.call('wide_af_live_scale')), before)
+
+    def test_dynamic_area_points_move_with_the_picture(self):
+        """Dynamic-area AF S, M and L: the points of each size, enlarged around the center of the picture."""
+        middle, dot, radii = (500, 310, 24, 24), 8, {0: 2, 3: 3, 4: 4}
+        center = middle[0] + 12, middle[1] + 12
+        around = [(dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy]
+        for display, (left, top, right, bottom) in VIEWS.items():
+            for radius, reach in radii.items():
+                for factor in (OFF, X14, X20):
+                    cam = Camera()
+                    cam.display = display
+                    cam.props[AREA] = 2
+                    cam.tele(factor)
+                    cam.call('test_dynamic', radius)
+                    step = 24
+                    rects = [middle] + [(center[0] + 2 * step * dx - dot // 2, center[1] + 2 * step * dy - dot // 2, dot, dot) for dx, dy in around]
+                    cam.uc.mem_write(BOXES, b''.join(struct.pack('<4hI', *r, 7) for r in rects))
+                    cam.uc.mem_write(REQUEST, bytes([6, 0]) + struct.pack('<8h', *cam.view, *cam.view))
+                    cam.uc.mem_write(MODE, b'\2')
+                    cam.call('test_draw', 9, display)
+                    self.assertEqual(len(cam.drawn), 9)
+                    r, mx, my = ZOOM[factor], right / 2, (top + bottom) / 2
+                    want = [(center, 24)] + [((center[0] + reach * step * dx, center[1] + reach * step * dy), dot) for dx, dy in around]
+                    for (x, y, w, h), ((cx, cy), side) in zip(cam.drawn, want):
+                        for got, expected in ((x + w / 2, mx + (cx - mx) * r), (y + h / 2, my + (cy - my) * r), (w, side * r), (h, side * r)):
+                            self.assertLessEqual(abs(got - expected), 2, (display, radius, factor))
+
+    def test_dynamic_area_points_outside_the_picture_are_left_out(self):
+        """The focus point stays as a mark at the edge. Its assist points do not."""
+        for radius in (0, 3, 4):
+            cam = Camera()
+            cam.props[AREA] = 2
+            cam.tele(X20)
+            cam.call('test_dynamic', radius)
+            rects = [(60, 310, 24, 24)] + [(60 + 8 + 48 * dx, 310 + 8 + 48 * dy, 8, 8) for dx, dy in ((-1, 0), (1, 0), (1, 1))]
+            cam.uc.mem_write(BOXES, b''.join(struct.pack('<4hI', *r, 7) for r in rects))
+            cam.uc.mem_write(REQUEST, bytes([6, 0]) + struct.pack('<8h', *cam.view, *cam.view))
+            cam.uc.mem_write(MODE, b'\2')
+            cam.call('test_draw', 4, 1)
+            self.assertEqual([r[0] for r in cam.drawn], [0])
 
     def test_busy_autofocus_is_tried_again_and_the_box_waits_for_it(self):
         cam = Camera()

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
+#include "inline_call.h"
 #include "../digital_teleconverter/live_zoom.h"
 
 /* C 1.70 AF profile banks and the cache copied into each new AF request. */
@@ -17,6 +18,8 @@ enum {
     WIDE_GEOMETRY_SLOT_B=0xb1866db8u,
     WIDE_GEOMETRY_LIVE=0xb23cda64u,
     WIDE_GEOMETRY_CACHE=0xb23cce18u,
+    WIDE_FOCUS_BANK=0xb1866d4eu,
+    WIDE_FOCUS_MODE=0xb1866d52u,
     WIDE_GEOMETRY_PROFILE=0xb1866d57u,
     WIDE_GEOMETRY_MODE=0xb1866d5du,
     WIDE_GEOMETRY_LOCK=0xb1866d68u
@@ -24,6 +27,10 @@ enum {
 
 struct wide_geometry_rect {
     unsigned short left,top,right,bottom;
+};
+struct wide_focus_record {
+    u32 reference_size;
+    struct wide_geometry_rect rect;
 };
 
 struct wide_geometry_row {
@@ -40,7 +47,34 @@ static const struct wide_geometry_row *const wide_geometry_stock[]={
 };
 static const z72_u32 wide_geometry_slots[]={WIDE_GEOMETRY_SLOT_A,WIDE_GEOMETRY_SLOT_B};
 static struct wide_geometry_row wide_geometry_shadow[2][WIDE_GEOMETRY_BANKS][WIDE_GEOMETRY_COUNT];
-static z72_u32 wide_geometry_published,wide_geometry_small;
+/* The tables in use: which copy, whether with another size than the stock one, and
+ * whether the crop also applies to the small area. */
+static z72_u32 wide_geometry_published,wide_geometry_sized,wide_geometry_small;
+static struct wide_focus_record small_focus;
+static u32 small_focus_pending;
+static const struct z72_inline_site wide_focus_sites[]={
+    {.site=0x10353d24u,.original=0xfcc9f7ffu,.continuation=0xaf0178a8u,.island=0x100ffb10u},
+    {.site=0x10353fd8u,.original=0xfb6ff7ffu,.continuation=0xae0178a8u,.island=0x100ffb18u}
+};
+static unsigned wide_focus_hooks;
+
+static void load_wide_focus(const unsigned char *mode,struct wide_focus_record *records)
+{
+    CALL(0x103536bbu,void,const unsigned char *,struct wide_focus_record *)(mode,records);
+    u32 bank=Z72_DISPLAY_BYTE(WIDE_FOCUS_BANK);
+    /* Both native mode-change paths load five saved positions before applying the active bank. */
+    if (mode[0] || mode[1]!=4 || bank>=5 || WORD(0xb25519b8u) ||
+        __atomic_load_n(&small_focus_pending,__ATOMIC_ACQUIRE)!=bank+1) return;
+    struct wide_focus_record focus=small_focus;
+    u32 expected=bank+1;
+    if (__atomic_compare_exchange_n(&small_focus_pending,&expected,0,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        records[bank]=focus;
+}
+
+void wide_geometry_cancel_focus_transfer(void)
+{
+    __atomic_store_n(&small_focus_pending,0,__ATOMIC_RELEASE);
+}
 
 static z72_u32 wide_geometry_row_valid(const struct wide_geometry_row *row)
 {
@@ -264,10 +298,45 @@ static void wide_geometry_resize(struct wide_geometry_row *row,const struct wide
     else wide_geometry_crop_row(row,stock->width,stock->height,crop);
 }
 
-static z72_u32 wide_geometry_apply(z72_u32 width,z72_u32 height,z72_u32 crop)
+static u32 divide(u32 dividend,u32 divisor)
+{
+    u32 result;
+    __asm__ (".arch_extension idiv\n\tudiv %0,%1,%2" : "=r"(result) : "r"(dividend),"r"(divisor));
+    return result;
+}
+
+static int align_focus_axis(unsigned short *low,unsigned short *high,u32 position,
+                            u32 size,u32 pitch,u32 count,u32 extent)
+{
+    u32 travel=pitch*(count-1);
+    if (position+size>extent || travel+size>extent) return 0;
+    u32 overflow=position+travel+size>extent ? position+travel+size-extent : 0;
+    u32 first=divide(overflow+pitch-1,pitch);
+    u32 last=divide(position,pitch);
+    if (last>=count) last=count-1;
+    if (first>last) return 0;
+    u32 preferred=position>*low ? divide(position-*low+pitch/2,pitch) : 0;
+    u32 index=wide_af_fit_start(preferred,first,last);
+    *low=position-index*pitch;
+    *high=*low+travel+size;
+    return 1;
+}
+
+static int align_small_focus(struct wide_geometry_row *row,const struct wide_focus_record *focus)
+{
+    const unsigned short *frame=(const unsigned short *)WIDE_GEOMETRY_FRAME;
+    return focus->rect.right==(u32)focus->rect.left+row->width &&
+        focus->rect.bottom==(u32)focus->rect.top+row->height &&
+        align_focus_axis(&row->limits.left,&row->limits.right,focus->rect.left,
+            row->width,row->pitch_x,row->columns,frame[0]) &&
+        align_focus_axis(&row->limits.top,&row->limits.bottom,focus->rect.top,
+            row->height,row->pitch_y,row->rows,frame[1]);
+}
+
+static z72_u32 wide_geometry_apply(z72_u32 width,z72_u32 height,z72_u32 crop,int transfer)
 {
     enum { SMALL=WIDE_GEOMETRY_LARGE-1 };
-    const z72_u32 scaled=width!=WIDE_STOCK || height!=WIDE_STOCK || crop;
+    const z72_u32 sized=width!=WIDE_STOCK || height!=WIDE_STOCK,scaled=sized || crop;
     if (!scaled && !wide_geometry_published) return 0;
     if (!WORD(WIDE_GEOMETRY_LOCK) ||
         !CALL(0x10360f2fu,z72_u32,z72_u32,z72_u32)(WIDE_GEOMETRY_LOCK,0)) return 1;
@@ -291,6 +360,23 @@ static z72_u32 wide_geometry_apply(z72_u32 width,z72_u32 height,z72_u32 crop)
 
     /* The native request builder records the active profile at 0x103541ca. */
     z72_u32 active_profile=*(const volatile unsigned char *)WIDE_GEOMETRY_PROFILE;
+    const struct wide_geometry_row *const *stock=rows[1].stock;
+    struct wide_geometry_row aligned;
+    struct wide_focus_record focus;
+    u32 focus_bank=0;
+    if (transfer) {
+        focus_bank=Z72_DISPLAY_BYTE(WIDE_FOCUS_BANK);
+        /* A teleconverter crop alone is no obstacle: it applies to both areas. */
+        if (wide_geometry_sized || Z72_DISPLAY_BYTE(WIDE_FOCUS_MODE)!=3 ||
+            active_profile>=WIDE_GEOMETRY_PROFILES || !stock[active_profile] || focus_bank>=5) goto done;
+        focus=*(const volatile struct wide_focus_record *)(WIDE_GEOMETRY_CACHE-4);
+        aligned=*stock[active_profile];
+        if (!focus.reference_size || !wide_geometry_row_valid(&aligned)) goto done;
+        wide_geometry_scale_row(&aligned,stock[active_profile],width,height,crop);
+        /* Keep the L grid dimensions and move its origin so the S focus
+         * point is an exact grid point, including when it starts near an edge. */
+        if (!align_small_focus(&aligned,&focus)) goto done;
+    }
     for (z72_u32 mode=SMALL;mode<=WIDE_GEOMETRY_LARGE;++mode) {
         const struct wide_geometry_rows *known=&rows[mode-SMALL];
         volatile struct wide_geometry_row *live=
@@ -299,6 +385,7 @@ static z72_u32 wide_geometry_apply(z72_u32 width,z72_u32 height,z72_u32 crop)
             if (!known->stock[p] || !wide_geometry_row_valid(known->stock[p])) continue;
             struct wide_geometry_row next=*known->stock[p];
             wide_geometry_resize(&next,known->stock[p],mode,width,height,mode==SMALL ? small_crop : crop);
+            if (transfer && mode==WIDE_GEOMETRY_LARGE && p==active_profile) next=aligned;
             if (mode==SMALL && wide_geometry_match(&live[p],&next)) continue;
             if (p==active_profile) wide_geometry_update_cache(mode,known->before[p],&next);
             wide_geometry_update_live(&live[p],&next);
@@ -315,6 +402,8 @@ static z72_u32 wide_geometry_apply(z72_u32 width,z72_u32 height,z72_u32 crop)
                     z72_u32 index=mode*WIDE_GEOMETRY_PROFILES+p;
                     wide_geometry_resize(&copy[index],&wide_geometry_stock[bank][index],mode,width,height,
                                          mode==SMALL ? small_crop : crop);
+                    if (transfer && mode==WIDE_GEOMETRY_LARGE && p==active_profile &&
+                        stock[p]==&wide_geometry_stock[bank][index]) copy[index]=aligned;
                 }
             __asm__ volatile("dmb sy" ::: "memory");
             WORD(wide_geometry_slots[bank])=(z72_u32)copy;
@@ -324,7 +413,11 @@ static z72_u32 wide_geometry_apply(z72_u32 width,z72_u32 height,z72_u32 crop)
         }
     }
     wide_geometry_published=scaled ? next_copy+1 : 0;
+    wide_geometry_sized=sized;
     wide_geometry_small=small_crop!=ZOOM_OFF;
+    /* A focus rectangle that still waits only fits the rows it was taken with. */
+    if (transfer) small_focus=focus;
+    __atomic_store_n(&small_focus_pending,transfer ? focus_bank+1 : 0,__ATOMIC_RELEASE);
     result=0;
 
 done:
@@ -345,14 +438,25 @@ z72_u32 wide_geometry_set(z72_u32 width_steps,z72_u32 height_steps,z72_u32 crop)
                 const struct wide_geometry_row *large=&wide_geometry_stock[bank][WIDE_GEOMETRY_FIRST+p];
                 if (wide_geometry_row_valid(large) && !wide_geometry_row_valid(large-WIDE_GEOMETRY_PROFILES)) return 1;
             }
-        return wide_geometry_apply(width_steps,height_steps,crop);
+        return wide_geometry_apply(width_steps,height_steps,crop,0);
     }
     if (width_steps<WIDE_MIN || width_steps>WIDE_MAX ||
         height_steps<WIDE_MIN || height_steps>WIDE_MAX) return 1;
-    return wide_geometry_apply(width_steps,height_steps,crop);
+    return wide_geometry_apply(width_steps,height_steps,crop,0);
+}
+
+int wide_geometry_transfer_small(u32 crop)
+{
+    while (wide_focus_hooks<sizeof(wide_focus_sites)/sizeof(*wide_focus_sites)) {
+        if (z72_inline_call_install(&wide_focus_sites[wide_focus_hooks],(u32)load_wide_focus)!=Z72_INLINE_READY)
+            return 0;
+        ++wide_focus_hooks;
+    }
+    return !wide_geometry_apply(WIDE_SMALL_SIZE,0,crop,1);
 }
 
 z72_u32 wide_geometry_clear(void)
 {
-    return wide_geometry_apply(WIDE_STOCK,WIDE_STOCK,ZOOM_OFF);
+    wide_geometry_cancel_focus_transfer();
+    return wide_geometry_apply(WIDE_STOCK,WIDE_STOCK,ZOOM_OFF,0);
 }

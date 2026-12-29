@@ -6,7 +6,9 @@ static z72_u32 modes;
 
 static z72_u32 conflicts(enum z72_movie_mode mode)
 {
-    return mode==Z72_MOVIE_OPEN_GATE ? Z72_MOVIE_RAW|Z72_MOVIE_SLOW|mode : Z72_MOVIE_OPEN_GATE|mode;
+    const z72_u32 recorders=Z72_MOVIE_RAW|Z72_MOVIE_NLOG;
+    if (mode==Z72_MOVIE_OPEN_GATE) return recorders|Z72_MOVIE_SLOW|mode;
+    return Z72_MOVIE_OPEN_GATE|(mode==Z72_MOVIE_SLOW ? mode : recorders);
 }
 
 int z72_movie_mode_available(enum z72_movie_mode mode)

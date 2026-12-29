@@ -1,14 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include "iso.h"
-#include "extension_settings.h"
-#include "features.h"
 #include "setup_switch.h"
 
 enum { ISO_ENABLE_ID=0x2fe2u };
 static struct setup_switch_menu choice;
 static z72_open_setup_choice open_choice;
 static z72_u32 *parent_status, parent_row;
-extern const struct extension_settings_profile iso_settings_profiles[];
 
 static void iso_page_init(const z72_u32 *page)
 {
@@ -53,7 +50,7 @@ static const struct setup_switch_menu *iso_menu_prepare(z72_u32 text,z72_u32 *st
     return &choice;
 }
 
-static int iso_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
+int iso_reset_custom(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS])
 {
     if (phase==Z72_RESET_COMMIT) return 1;
     if (phase==Z72_RESET_SNAPSHOT) { state[0]=iso_enabled(); return 1; }
@@ -66,17 +63,9 @@ static z72_u32 iso_menu_value(void)
     return iso_enabled() ? 0xd2u : 0xd1u;
 }
 
-static const struct z72_feature_setup iso_setup={
+const struct z72_feature_setup iso_setup={
     .labels={u"Double-press ISO shortcut",u"按两次 ISO 切换",u"按兩次 ISO 切換"},
     .open=open_iso_shortcut,
     .value=iso_menu_value,
     .prepare=iso_menu_prepare,
-};
-
-__attribute__((visibility("hidden"))) const struct z72_feature z72_iso_double_click={
-    .reset_custom=iso_reset_custom,
-    .observe_input=iso_double_click_input,
-    .update_live=iso_double_click_update,
-    .setup=&iso_setup,
-    .settings_profiles=iso_settings_profiles,
 };

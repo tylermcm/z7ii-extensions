@@ -15,7 +15,7 @@ static u32 lcd_monitor_mode(void)
 {
     u32 mode=((u32 (*)(void))0x10631501u)();
     u32 flags=lcd_hold_settings();
-    if (!flags || mode!=LCD_AUTOMATIC) return mode;
+    if (!(flags&LCD_HOLD_MASK) || mode!=LCD_AUTOMATIC) return mode;
     /* The live-view output mask can be stale in menus and playback.
      * Use the GUI's selected panel and check for native mode overrides. */
     u32 configured=((u32 (*)(void))0x10631927u)();
@@ -27,7 +27,7 @@ static u32 lcd_monitor_mode(void)
 
 /* Only these C 1.70 decisions see Monitor only. Leave the actual monitor
  * setting, sensor, live view and manual monitor-mode button untouched. */
-static enum z72_inline_result install(void)
+static enum z72_inline_result install_lcd(void)
 {
     static const struct z72_inline_site sites[]={
         /* Requested output, also queried by the render abort check. */
@@ -47,11 +47,25 @@ static enum z72_inline_result install(void)
     return Z72_INLINE_READY;
 }
 
-static void publish(u32 flags)
+/* C 1.70 chooses the EVF even when the eye is away in Viewfinder only,
+ * then blanks it separately. Supply a near sample to the GUI after its
+ * forced-output checks. Do not synthesize activity or wake a sleeping panel. */
+static u32 gui_eye_sample(void)
 {
-    pending=0;
-    __atomic_store_n(&enabled,flags,__ATOMIC_RELEASE);
-    lcd_hold_refresh();
+    if ((lcd_hold_settings()&EVF_HOLD_MASK) &&
+        ((u32 (*)(void))0x10631927u)()==LCD_VIEWFINDER_ONLY &&
+        ((u32 (*)(void))0x10631501u)()==LCD_VIEWFINDER_ONLY) return 1;
+    return ((u32 (*)(void))0x103c4917u)();
+}
+
+static enum z72_inline_result install_evf(void)
+{
+    static const struct z72_inline_site sample={
+        .site=0x1069579eu,.original=0xf8baf52fu,.continuation=0x48124604u,.island=0x100ffb20u
+    };
+    static enum z72_inline_result result;
+    if (result==Z72_INLINE_BUSY) result=z72_inline_call_install(&sample,(u32)gui_eye_sample);
+    return result;
 }
 
 void lcd_hold_restore(void)
@@ -60,24 +74,30 @@ void lcd_hold_restore(void)
     pending=value<0 ? 0u : (u32)value;
 }
 
-/* Installed calls pass through until the whole set is ready. Retry a
- * busy startup on the GUI task, where subsequent menu saves run too. */
+/* Retry busy hooks on the GUI task. A mismatch in one group must not
+ * disable the independent display preference in the other. */
+static void restore_group(u32 mask,enum z72_inline_result result)
+{
+    if (result==Z72_INLINE_READY)
+        __atomic_store_n(&enabled,lcd_hold_settings()|(pending&mask),__ATOMIC_RELEASE);
+    if (result!=Z72_INLINE_BUSY) pending&=~mask;
+}
+
 void lcd_hold_install_saved(void)
 {
-    if (!pending) return;
-    enum z72_inline_result result=install();
-    if (result==Z72_INLINE_READY) publish(pending);
-    else if (result==Z72_INLINE_MISMATCH) pending=0;
+    if (pending&LCD_HOLD_MASK) restore_group(LCD_HOLD_MASK,install_lcd());
+    if (pending&EVF_HOLD_MASK) restore_group(EVF_HOLD_MASK,install_evf());
 }
 
 int lcd_hold_save(u32 option,u32 value)
 {
     if (option>=LCD_OPTIONS || value>1) return 0;
-    u32 flags=pending ? pending : lcd_hold_settings();
+    u32 flags=lcd_hold_settings()|pending;
     u32 next=(flags&~(1u<<option))|(value<<option);
-    if (!pending && next==flags) return 1;
-    if (next && install()!=Z72_INLINE_READY) return 0;
+    if (!(pending&(1u<<option)) && next==flags) return 1;
+    if (value && (option==EVF_KEEP_ON ? install_evf() : install_lcd())!=Z72_INLINE_READY) return 0;
     if (!extension_settings_save(&config,next)) return 0;
-    publish(next);
+    pending&=~(1u<<option);
+    __atomic_store_n(&enabled,next&~pending,__ATOMIC_RELEASE);
     return 1;
 }
