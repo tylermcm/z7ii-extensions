@@ -164,11 +164,12 @@ void z72_code_encode(const u8 pixels[1296],u8 png[1400])
 
 enum { CODE_PLACES=16, VALUE_PLACES=3 };
 static u8 generated[Z72_CODE_GENERATED][1400],shown[CODE_PLACES][1400] __attribute__((aligned(4)));
-static u32 ids[Z72_CODE_GENERATED],base,planned,last[2],codes,places,used;
+static u32 ids[Z72_CODE_GENERATED],base,planned,last[2],codes,wanted,places,used;
 int z72_code_images_prepare(void)
 {
     const struct z72_icon_resource *atlas=(const struct z72_icon_resource *)0x110595dcu;
     static u8 letter[1296],digits[11][1296],result[1296];
+    if (wanted>places) return 0;
     for (u32 changed=0;changed<2;++changed) {
         for (u32 n=10;n<=20;++n) {
             u32 id=(changed ? 0x7b2u : 0x770u)+n-10;
@@ -204,6 +205,7 @@ z72_u32 z72_code_images_reserve(z72_u32 room)
     if (places>rest) places=rest>total ? rest : total;
     if (places>CODE_PLACES) places=CODE_PLACES;
     if (total>places || total>room) places=0;
+    wanted=total;
     return places;
 }
 z72_u32 z72_code_images_plan(void)

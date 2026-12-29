@@ -446,6 +446,9 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
 - The codes in Custom Settings are unchanged.
 - Upstream's new menu pictures leave 15 free places in the image table. The codes d15 to
   d19 use up to 10 of them and value pictures the other 5 (10 before). A value without a
-  place shows its short text.
+  place shows its short text. The 32 of the N-Log page has no text, so it always keeps
+  one of these places.
+- With too few places for all codes, the extension rows now go back to upstream's places
+  instead of stopping the module.
 - Checked with the compiled ARM tests in `tests/` and in the emulator. Not yet
   camera-tested.
