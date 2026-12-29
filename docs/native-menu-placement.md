@@ -448,6 +448,9 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
   d19 use up to 10 of them and value pictures the other 5 (10 before). A value without a
   place shows its short text. The 32 of the N-Log page has no text, so it always keeps
   one of these places.
+- In this build the teleconverter's nine pictures leave only 6 places: one for each of d15
+  to d19 and one for the 32. Each of these codes keeps the picture that is shown first, so
+  its asterisk can be out of date until the next start.
 - With too few places for all codes, the extension rows now go back to upstream's places
   instead of stopping the module.
 - Checked with the compiled ARM tests in `tests/` and in the emulator. Not yet
