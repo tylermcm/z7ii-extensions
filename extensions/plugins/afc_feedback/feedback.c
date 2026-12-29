@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "feedback.h"
+#include "af_mode.h"
 #include "extension_settings.h"
 #include "focus_feedback.h"
 
@@ -9,10 +10,10 @@ typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
 enum {
-    AF_C=2, AF_DRIVE=0xb23f7edcu, AF_DRIVE_MODE=AF_DRIVE+0x25,
+    AF_DRIVE=0xb23f7edcu, AF_DRIVE_MODE=AF_DRIVE+0x25,
     SW1_KEY=0x58, AF_ON_KEY=0x5a, GPIO_KEY_MAP=0xb1800008u, GPIO_CALLBACK=0x30,
     STOCK_SHUTTER_GPIO=0x1022aaafu,
-    MOVIE_MODE=0xb25519b8u, CONTAF_OWNER=0xb1862dc4u,
+    SHOOTING_MODE=0xb25519b8u, CONTAF_OWNER=0xb1862dc4u,
     MEASURED_STATE=0xeaa8,
     BEEP_MODE=0x1263, BEEP_OFF=2, SILENT_PHOTOGRAPHY=0x057a,
     FOCUS_MAX_AGE_MS=150,
@@ -25,7 +26,7 @@ static const struct z72_inline_site single_af_beep_site={
     .site=0x1022ba4cu,.original=0xfab7f124u,.continuation=0xd00b2802u,.island=0x100ffec8u
 };
 static enum z72_inline_result feedback_hook,single_af_beep_hook;
-static u32 confirmed_at,last_confirmed,last_confirmed_press;
+static u32 confirmed_at,confirmed_mode,last_confirmed,last_confirmed_press;
 static u32 sw1_gpio,af_on_gpio,focus_hold_state,last_sounded_press;
 static u32 saved_options,beep_options=FOCUS_BEEP_BOTH;
 static int sw1_hook_ready,af_on_hook_ready,beep_menu_published;
@@ -64,7 +65,8 @@ int focus_beep_save_once(int enabled)
 
 static int afc_active(void)
 {
-    return WORD(AF_DRIVE) && BYTE(AF_DRIVE_MODE)==AF_C && !WORD(MOVIE_MODE);
+    u32 mode=WORD(SHOOTING_MODE),focus=BYTE(AF_DRIVE_MODE);
+    return WORD(AF_DRIVE) && z72_af_continuous(mode,focus);
 }
 
 static u32 single_af_beep_mode(u32 property)
@@ -79,7 +81,8 @@ static u32 focus_tick(void) { return CALL(0x1062e59du,u32,void)()|1u; }
 static int recently_confirmed(void)
 {
     u32 stamp=__atomic_load_n(&confirmed_at,__ATOMIC_ACQUIRE);
-    return stamp && focus_tick()-stamp<=FOCUS_MAX_AGE_MS;
+    return stamp && __atomic_load_n(&confirmed_mode,__ATOMIC_RELAXED)==WORD(SHOOTING_MODE) &&
+        focus_tick()-stamp<=FOCUS_MAX_AGE_MS;
 }
 
 static int gpio_down(u32 gpio)
@@ -124,7 +127,7 @@ static int install_focus_gpio(u32 key_id,u32 *descriptor)
 
 static void play_focus_beep(const u32 *queued_hold)
 {
-    if (focus_beep_mode()==FOCUS_BEEP_AF_S || !afc_active() || !recently_confirmed() ||
+    if (WORD(SHOOTING_MODE) || focus_beep_mode()==FOCUS_BEEP_AF_S || !afc_active() || !recently_confirmed() ||
         CALL(0x1034ffbfu,u32,u32)(BEEP_MODE)==BEEP_OFF ||
         CALL(0x1063c7d5u,u32,u32)(SILENT_PHOTOGRAPHY)==1) return;
     u32 hold=sample_focus_hold();
@@ -140,7 +143,7 @@ static void confirm_focus(u32 work,u32 confirmed)
     /* CONTAF computes the independent confirmation here; states 1 and 3
      * produce result 2 in the later 0x10220028 focus report. */
     u32 owner=WORD(CONTAF_OWNER);
-    if (!afc_active() || !owner || WORD(owner+0xc)!=AF_C) {
+    if (!afc_active() || !owner || WORD(owner+0xc)!=BYTE(AF_DRIVE_MODE)) {
         last_confirmed=0;
         __atomic_store_n(&confirmed_at,0,__ATOMIC_RELEASE);
         return;
@@ -151,14 +154,20 @@ static void confirm_focus(u32 work,u32 confirmed)
         return;
     }
 
-    u32 now=focus_tick();
+    u32 now=focus_tick(),mode=WORD(SHOOTING_MODE);
+    /* Keep visual confirmation during movie AF without queueing sound. */
+    __atomic_store_n(&confirmed_mode,mode,__ATOMIC_RELAXED);
+    __atomic_store_n(&confirmed_at,now,__ATOMIC_RELEASE);
+    if (mode) {
+        last_confirmed=0;
+        return;
+    }
     u32 hold=sample_focus_hold();
     u32 press=(hold&1u) ? hold : 0;
     int acquired=!last_confirmed || now-last_confirmed>FOCUS_MAX_AGE_MS ||
         (press && press!=last_confirmed_press && focus_beep_once());
     last_confirmed=now;
     last_confirmed_press=press;
-    __atomic_store_n(&confirmed_at,now,__ATOMIC_RELEASE);
     if (acquired && focus_beep_mode()!=FOCUS_BEEP_AF_S) {
         /* The input-task queue copies the payload before returning. */
         CALL(0x10228d3bu,void,void (*)(const u32 *),const void *,u32)(play_focus_beep,&hold,sizeof(hold));

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* C 1.70 primary phase selection shared by photo subject detectors.
+/* C 1.70 primary phase selection shared by subject detectors.
  * The recognition task publishes FD records. Only the AF worker selects
  * measurements, after Nikon succeeds and before 0x1025ee04 consumes them. */
 enum {
@@ -124,12 +124,11 @@ struct meter_history {
     u32 defocus,predicted;
 };
 static struct meter_history meter_last;
-
 /* Only independent center + neighbor agreement can establish a reference.
  * Forecast one AF cycle in native signed defocus units, at fixed lens position.
  * Use less extrapolation for single AF. Never write a prediction to MEAS. */
 static u32 meter_choose(u32 table,const struct meter_cell *cells,u32 n,u32 old,u32 band,
-                        const struct meter_key *key,int visual)
+                        const struct meter_key *key,int visual,u32 occluded_frames)
 {
     unsigned best=0;
     for (unsigned i=1;i<n;++i)
@@ -159,7 +158,16 @@ static u32 meter_choose(u32 table,const struct meter_cell *cells,u32 n,u32 old,u
      * Exploit independent inner samples only with temporal or image evidence.
      * A correction cannot refresh the history it used. */
     int jump=recent && meter_delta(d,prev.predicted)>band;
-    if (choice && (!center || !supported) && (jump || (!recent && visual))) {
+    int allow_switch=jump || (!recent && visual);
+    unsigned need=jump || choice>=2 || visual==2 ? 2u : 3u;
+    if (jump && continuous && center && choice==1 && n==2) need=1;
+    /* Allow a slow occluder to lose the center vote after two distinct
+     * recognition frames, even if the defocus did not jump. */
+    if (occluded_frames>=2u && (!center || !supported)) {
+        if (recent && !jump) allow_switch=1;
+        if (need>2u) need=2u;
+    }
+    if (choice && (!center || !supported) && allow_switch) {
         unsigned winner=n,votes=0;
         for (unsigned i=0;i<n;++i) {
             u32 candidate=cells[i].defocus;
@@ -177,8 +185,6 @@ static u32 meter_choose(u32 table,const struct meter_cell *cells,u32 n,u32 old,u
         /* Without a previous plane, require a strict majority among the
          * alternatives. For broad subject boxes also require detail loss
          * or a third vote so a fuselage edge cannot redirect AF alone. */
-        unsigned need=jump || choice>=2 || visual==2 ? 2u : 3u;
-        if (jump && continuous && center && choice==1 && n==2) need=1;
         if (votes>=need && votes*2u>n-(unsigned)center) {
             u32 candidate=cells[winner].defocus;
             if (meter_delta(merged,candidate)<=band || meter_veto(table,key->aim,d,candidate,band))
@@ -205,11 +211,14 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
     u32 area=recipe==3u ? Z72_SUBJECT_AF_WIDE : Z72_SUBJECT_AF_AUTO;
     u32 epoch=LOAD(generation);
     if (!kind && (epoch&AREA_MASK)!=area) return;
-    u32 focus=property(Z72_SUBJECT_AF_FOCUS);
-    if (!subject_photo(area,focus) ||
-        !((focus==2u && WORD(WIDE_SHUTTER_FULL)) ||
-          NATIVE(0x1022cfa7u,u32,u32)(0x5au) || NATIVE(0x1022cfa7u,u32,u32)(0x58u))) return;
-    u32 subject=property(area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT);
+    u32 bank=z72_af_bank(),focus=z72_af_focus(bank);
+    if (!subject_live(bank,area,focus) || (!kind && epoch_bank(epoch)!=bank)) return;
+    /* Half-press locks movie AF-F. Leave Nikon's phase choice alone while locked. */
+    if (focus==Z72_AF_FULL_TIME) {
+        if (NATIVE(0x1022cfa7u,u32,u32)(0x58u)) return;
+    } else if (!(focus==Z72_AF_CONTINUOUS && WORD(WIDE_SHUTTER_FULL)) &&
+               !NATIVE(0x1022cfa7u,u32,u32)(0x5au) && !NATIVE(0x1022cfa7u,u32,u32)(0x58u)) return;
+    u32 subject=z72_af_subject(bank,area);
     if (subject!=Z72_SUBJECT_AF_BACKING && subject!=2u) return;
     u32 tick=z72_subject_af_tick(),choice=0,eye=0;
     struct meter_window w={.hi=FULL_WIDTH|(FULL_HEIGHT<<16)};
@@ -247,10 +256,14 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
         w=(struct meter_window){p.center,p.size,lo,hi,p.center};
         eye=p.eye;
     }
-    *timed_focus=focus;
-    struct meter_key key={epoch,(focus<<12)|(subject<<8)|(choice<<4)|area,
+    /* The two timing buckets and motion models are single vs continuous.
+     * Keep full-time and movie observations distinct in the lower key bits. */
+    *timed_focus=focus==Z72_AF_SINGLE ? 1u : 2u;
+    u32 mode=(*timed_focus<<12)|((focus==Z72_AF_FULL_TIME)<<11)|(subject<<8)|(choice<<4)|(bank<<3)|area;
+    struct meter_key key={epoch,mode,
                           w.parent,w.size,w.center,tick,WORD(LENS_POSITION),frame,session};
-    int visual=kind ? meter_visual(&key) : 0;
+    u32 occluded_frames=0;
+    int visual=kind ? meter_visual(&key,&occluded_frames) : 0;
     stage->ready=meter_us();
     struct meter_cell cells[9];
     unsigned n=0;
@@ -275,9 +288,9 @@ static void meter_select(u32 table,u32 frame,u32 session,u32 *timed_focus,struct
     u32 params=WORD(AF_GLOBAL+0x24u);
     u32 band=params ? WORD(params+0x28u) : 0;
     if ((int)band<=0) return;
-    u32 rank=meter_choose(table,cells,n,old,band,&key,visual);
+    u32 rank=meter_choose(table,cells,n,old,band,&key,visual,occluded_frames);
     if (rank==old || session!=LOAD(meter_session) || frame!=WORD(FRAME) ||
-        epoch!=LOAD(generation) || key.lens!=WORD(LENS_POSITION) ||
+        epoch!=LOAD(generation) || bank!=z72_af_bank() || key.lens!=WORD(LENS_POSITION) ||
         (area==Z72_SUBJECT_AF_WIDE && (w.lo!=WORD(WIDE_RECT) || w.hi!=WORD(WIDE_RECT+4u)))) return;
     /* Same fields as 0x1025a898. Keep the sample, signed defocus and
      * downstream raw-table index together. Never change stream or driver. */
@@ -314,13 +327,27 @@ static u32 meter_select_hook(u32 block,u32 extra,u32 measurement)
     return result;
 }
 
+/* All native face and animal association jobs reach this call. The packet
+ * carries job+0x1c4 only when the native job has a face candidate table. */
+static void meter_associate(u32 packet)
+{
+    u32 candidates=WORD(packet+0x24u);
+    if (candidates && z72_subject_af_meter_enabled()) meter_capture(candidates-0x1c4u);
+    NATIVE(0x102ece73u,void,u32)(packet);
+}
+
 void z72_subject_af_meter_install(void)
 {
-    static const struct z72_inline_site site={
+    static const struct z72_inline_site association={
+        .site=0x10271e96u,.original=0xffecf07au,.continuation=0xe92de7aeu,.island=0x100ffa10u
+    };
+    static const struct z72_inline_site phase={
         .site=0x1025ebdcu,.original=0x4ff0e92du,.continuation=0x4979460du,.island=0x100ffe58u
     };
-    static enum z72_inline_result status;
-    if (status==Z72_INLINE_BUSY && z72_host_detect()==Z72_HOST_R5)
-        status=z72_inline_entry_install(&site,(u32)meter_select_hook);
-    if (status==Z72_INLINE_READY) associate_hook();
+    static enum z72_inline_result association_status,phase_status;
+    if (z72_host_detect()!=Z72_HOST_R5) return;
+    if (association_status==Z72_INLINE_BUSY)
+        association_status=z72_inline_call_install(&association,(u32)meter_associate);
+    if (association_status==Z72_INLINE_READY && phase_status==Z72_INLINE_BUSY)
+        phase_status=z72_inline_entry_install(&phase,(u32)meter_select_hook);
 }

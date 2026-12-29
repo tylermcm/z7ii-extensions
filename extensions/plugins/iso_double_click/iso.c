@@ -30,7 +30,7 @@ static z72_u32 iso_context(void)
     return shooting ? ISO_MOVIE : ISO_PHOTO;
 }
 
-void iso_double_click_input(z72_u32 packet)
+static void iso_double_click_input(z72_u32 packet)
 {
     if (!__atomic_load_n(&iso_shortcut_enabled,__ATOMIC_ACQUIRE)) {
         iso_phase=ISO_IDLE;
@@ -68,7 +68,7 @@ void iso_double_click_input(z72_u32 packet)
     }
 }
 
-void iso_double_click_update(void)
+static void iso_double_click_update(void)
 {
     if (!__atomic_load_n(&iso_request,__ATOMIC_ACQUIRE)) return;
     z72_u32 request=__atomic_exchange_n(&iso_request,0,__ATOMIC_ACQ_REL);
@@ -109,9 +109,17 @@ static void apply_enabled(const z72_u32 *words,z72_u32 count)
 }
 
 static const z72_u32 defaults[]={0};
-const struct extension_settings_profile iso_settings_profiles[]={
+static const struct extension_settings_profile iso_settings_profiles[]={
     {.file=&iso_settings_file,.defaults=defaults,.count=1,.apply=apply_enabled},
     {0},
 };
 
 int iso_set_enabled(z72_u32 enabled) { return extension_settings_save(&iso_settings_file,enabled); }
+
+__attribute__((visibility("hidden"))) const struct z72_feature z72_iso_double_click={
+    .observe_input=iso_double_click_input,
+    .update_live=iso_double_click_update,
+    .setup=&iso_setup,
+    .settings_profiles=iso_settings_profiles,
+    .reset_custom=iso_reset_custom,
+};

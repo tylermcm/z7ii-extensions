@@ -1,117 +1,45 @@
 /* SPDX-License-Identifier: MIT */
 #include "bird_af.h"
 #include "photo_af.h"
-#include "extension_settings.h"
+#include "subject_areas.h"
 #include "../custom_wide_af/subject.h"
-#include "display_state.h"
 #include "icons.h"
 #include "menu_font.h"
 #include "glyphs.h"
 
 typedef z72_u32 u32;
-#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
-enum { AREA_PROP=0x56c, WIDE_SUBJECT=0x58a, AUTO_SUBJECT=0x58b };
-static u32 active,saved,pending;
-static int changing;
-
-static int valid(u32 area) { return !area || area==BIRD_AF_WIDE || area==BIRD_AF_AUTO; }
+static int valid(u32 value);
 static struct extension_settings_file cfg=Z72_EXTENSION_SETTINGS("BIRDDEV",0x31445242u,valid);
+static struct z72_subject_areas pair={
+    .file=&cfg,.detector=&bird_detector,.prepare=bird_af_prepare,.wide=4,.automatic=6
+};
+static int valid(u32 value) { return z72_subject_areas_valid(&pair,value); }
 static int restore(const u32 *words,u32 count)
 {
     (void)count;
-    if (changing) return 0;
-    if (active) bird_af_set_area(0);
-    active=0;
-    pending=saved=words[0];
-    return 1;
+    return z72_subject_areas_restore(&pair,words[0]);
 }
 
 static const u32 defaults[]={0};
 static const struct extension_settings_profile profiles[]={
-    {.file=&cfg,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=~0u},
+    {.file=&cfg,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=Z72_AF_SELECTION_MASK},
     {0},
 };
-static int remember(u32 area)
-{
-    if (area!=saved && !extension_settings_save(&cfg,area)) return 0;
-    saved=area;
-    return 1;
-}
 
-static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
-static int set_property(u32 id,u32 value)
-{
-    if (property(id)!=value) CALL(0x1063c7e1u,void,u32,u32)(id,value);
-    return property(id)==value;
-}
-static int available(void)
-{
-    return !Z72_DISPLAY_WORD(0xb25519b8u) && bird_af_focus_supported(property(BIRD_AF_FOCUS));
-}
-static u32 subject_property(u32 area) { return area==BIRD_AF_WIDE ? WIDE_SUBJECT : AUTO_SUBJECT; }
-static int matches(u32 area)
-{
-    return available() && property(AREA_PROP)==area && property(subject_property(area))==BIRD_AF_NATIVE_SUBJECT;
-}
-
-static int select_area(u32 area)
-{
-    if (changing || !available() || !bird_af_prepare()) return 0;
-    u32 previous=property(AREA_PROP),subject=subject_property(area),previous_subject=property(subject);
-    changing=1;
-    int ok=set_property(AREA_PROP,area) && set_property(subject,BIRD_AF_NATIVE_SUBJECT) && remember(area);
-    if (ok) {
-        pending=0;
-        active=area;
-        bird_af_set_area(area);
-    } else {
-        set_property(subject,previous_subject);
-        set_property(AREA_PROP,previous);
-    }
-    changing=0;
-    return ok;
-}
-static int leave(void)
-{
-    if (changing || !remember(0)) return 0;
-    if (active) bird_af_set_area(0);
-    active=pending=0;
-    return 1;
-}
-
-static void update(void)
-{
-    if (changing) return;
-    int movie=(active || pending) && z72_photo_af_movie();
-    if (active && (movie || !matches(active))) {
-        bird_af_set_area(0);
-        if (movie) pending=active;
-        active=0;
-        if (!movie) remember(0);
-    }
-    if (!pending || movie || !z72_photo_af_live_ready() ||
-        !matches(pending) || z72_photo_af_selected_target()) return;
-    if (bird_af_prepare()) {
-        active=pending;
-        pending=0;
-        bird_af_set_area(active);
-    }
-}
-static int wide_select(void) { return select_area(BIRD_AF_WIDE); }
-static int auto_select(void) { return select_area(BIRD_AF_AUTO); }
-static int wide_selected(void) { return !changing && active==BIRD_AF_WIDE && matches(active); }
-static int auto_selected(void) { return !changing && active==BIRD_AF_AUTO && matches(active); }
-static u32 wide_row(void) { return 5; }
-static u32 auto_row(void) { return 8; }
+static void update(void) { z72_subject_areas_update(&pair); }
+static int leave(u32 bank) { return z72_subject_areas_leave(&pair,bank); }
+static int select_wide(u32 bank) { return z72_subject_areas_select(&pair,bank,Z72_SUBJECT_AF_WIDE); }
+static int select_auto(u32 bank) { return z72_subject_areas_select(&pair,bank,Z72_SUBJECT_AF_AUTO); }
+static int wide_selected(u32 bank) { return z72_subject_areas_selected(&pair,bank,Z72_SUBJECT_AF_WIDE); }
+static int auto_selected(u32 bank) { return z72_subject_areas_selected(&pair,bank,Z72_SUBJECT_AF_AUTO); }
 static struct z72_photo_af_area areas[]={
-    {.target=14,.base_row=5,.available=available,.selected=wide_selected,.select=wide_select,.leave=leave,.backing_row=wide_row},
-    {.target=15,.base_row=8,.available=available,.selected=auto_selected,.select=auto_select,.leave=leave,.backing_row=auto_row},
+    {.target=14,.base_row=5,.available=z72_af_available,.selected=wide_selected,.select=select_wide,.leave=leave},
+    {.target=15,.base_row=8,.available=z72_af_available,.selected=auto_selected,.select=select_auto,.leave=leave},
     {0}
 };
 
-static void preset_active(int enabled) { bird_af_set_area(enabled ? BIRD_AF_WIDE : 0); }
 static struct wide_subject_provider subject={
-    .backing_subject=BIRD_AF_NATIVE_SUBJECT,.prepare=bird_af_prepare,.set_active=preset_active
+    .backing_subject=Z72_SUBJECT_AF_BACKING,.prepare=bird_af_prepare,.detector=&bird_detector
 };
 static int register_subject(void) { return wide_register_subject(WIDE_SUBJECT_BIRDS,&subject); }
 static const unsigned short *label(u32 language,u32 offset)

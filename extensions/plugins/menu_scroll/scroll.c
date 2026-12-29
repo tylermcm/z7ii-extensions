@@ -5,12 +5,10 @@
 #include "extension_settings.h"
 #include "features.h"
 #include "inline_call.h"
-#include "menu_font.h"
 #include "menu_input.h"
+#include "menu_scroll.h"
 #include "menu_scroll_trace.h"
 #include "motion.h"
-#include "setup_switch.h"
-#include "title_glyphs.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -108,7 +106,7 @@ static u32 first_move_ms,first_draw_ms,last_drag_px,last_glide_px;
 static u32 animation_enabled;
 static u32 pending_enable;
 
-static u32 enabled(void) { return __atomic_load_n(&animation_enabled,__ATOMIC_ACQUIRE); }
+u32 menu_scroll_enabled(void) { return __atomic_load_n(&animation_enabled,__ATOMIC_ACQUIRE); }
 
 static u32 now(void) { return CALL(0x1062e59du,u32,void)(); }
 
@@ -193,7 +191,7 @@ static void align_window(int top);
 static u32 follow_cursor(u32 page,u32 cursor)
 {
     struct rows r;
-    if (enabled() && page==list.page && map_rows(page,cursor,&r)) {
+    if (menu_scroll_enabled() && page==list.page && map_rows(page,cursor,&r)) {
         if (at_rest(page) && r.top==rest.top && r.last==list.rows.last && r.slots==list.rows.slots)
             align_window(rest.top);
         list.parked=0;
@@ -212,7 +210,7 @@ static void scrollbar(u32 page,u16 *index,u16 *count,u32 widget)
     /* The widget layout calls us for every refill. Reuse this gesture's
      * visible indices while drawing, including a clipped end window. */
     int pitch;
-    u32 animate=enabled();
+    u32 animate=menu_scroll_enabled();
     if (animate && page==list.page && list.drawing) {
         pitch=list.pitch;
         bar_last=list.rows.last;
@@ -240,7 +238,7 @@ __attribute__((used,noinline))
 static void thumb_size(const struct scroll_rect *bounds,short *size,u32 widget)
 {
     CALL(0x10739a29u,void,const struct scroll_rect *,short *)(bounds,size);
-    if (!enabled() || !widget || widget!=bar_widget || WORD(widget+0x98)!=0 ||
+    if (!menu_scroll_enabled() || !widget || widget!=bar_widget || WORD(widget+0x98)!=0 ||
         WORD(widget+0xa0)!=bar_count || bar_count<=1) return;
     int track=(short)HALF(widget+0x16)-(short)HALF(widget+0x12);
     if (track>size[1] && track<=480)
@@ -340,7 +338,7 @@ static int same_window(u32 page)
 static u32 menu_action(u32 page,u32 event)
 {
     u32 (*native)(u32,u32)=CALL(0x1044e637u,u32,u32,u32);
-    if (!enabled()) return native(page,event);
+    if (!menu_scroll_enabled()) return native(page,event);
     if (saved_rows.bitmap) {
         /* Native completion calls render(commit), notifies the menu,
          * then leaves SETTLING. Forward the notification normally.
@@ -628,7 +626,7 @@ static u32 confirm_tap(const unsigned char *packet,u32 page,u32 *widget)
 
 static u32 dispatch_touch(const unsigned char *packet,u32 page,u32 *widget)
 {
-    if (!enabled()) return native_touch(packet,page,widget);
+    if (!menu_scroll_enabled()) return native_touch(packet,page,widget);
 #if Z72_MENU_SCROLL_TRACE
     trace_touch(packet,page);
 #endif
@@ -997,11 +995,6 @@ static int install(void)
     return touch_hook==Z72_INLINE_READY;
 }
 
-enum { ANIMATION_ROW=0x3800u };
-static struct setup_switch_menu choice;
-static z72_open_setup_choice open_choice;
-static const struct z72_feature_setup setup;
-
 static int valid(u32 value) { return value<=1u; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("MENUSCRL",0x314c4353u,valid);
 
@@ -1014,7 +1007,6 @@ static void publish(u32 value)
 {
     pending_enable=0;
     __atomic_store_n(&animation_enabled,value,__ATOMIC_RELEASE);
-    z72_setup_menu_refresh_status(&setup);
 }
 
 /* A saved setting can be retried when the patch service is busy at startup. */
@@ -1026,11 +1018,12 @@ static void install_saved(void)
     if (pending_enable && install()) publish(1);
 }
 
-static u32 save(u32 value)
+int menu_scroll_save(u32 value)
 {
-    if (!pending_enable && value==enabled()) return 0;
-    if (value ? !install() : owns_view()) return 1;
-    if (!extension_settings_save(&config,value)) return 1;
+    if (value>1) return 0;
+    if (!pending_enable && value==menu_scroll_enabled()) return 1;
+    if (value ? !install() : owns_view()) return 0;
+    if (!extension_settings_save(&config,value)) return 0;
     if (!value) {
         /* The two-choice page has no scrollable viewport. The preceding
          * list will redraw on return, so discard its parked state. */
@@ -1042,61 +1035,15 @@ static u32 save(u32 value)
         press.deferred=press.brake=0;
     }
     publish(value);
-    return 0;
+    return 1;
 }
-
-static u32 enable(u32 a,u32 b,u32 c,u32 d)
-{
-    (void)a; (void)b; (void)c; (void)d;
-    return save(1);
-}
-
-static u32 disable(u32 a,u32 b,u32 c,u32 d)
-{
-    (void)a; (void)b; (void)c; (void)d;
-    return save(0);
-}
-
-static u32 status(void) { return enabled() ? 0xd2u : 0xd1u; }
-
-static void page_init(const u32 *page)
-{
-    setup_switch_page_init(page,choice.title[0],ANIMATION_ROW+!enabled());
-}
-
-static u32 open(u32 a,u32 b,u32 c,u32 d)
-{
-    (void)a; (void)b; (void)c; (void)d;
-    return open_choice(choice.header,choice.callbacks);
-}
-
-static const struct setup_switch_menu *prepare(u32 label,u32 *cell,u32 row,z72_open_setup_choice opener)
-{
-    (void)cell; (void)row;
-    const z72_menu_callback actions[]={enable,disable};
-    setup_switch_prepare(&choice,ANIMATION_ROW,actions,page_init);
-    choice.title[0]=label;
-    choice.title[1]=1;
-    open_choice=opener;
-    return &choice;
-}
-
-static const unsigned short font_labels[]={0};
-static const struct z72_menu_font font={
-    animation_glyphs,sizeof(animation_glyphs)/sizeof(*animation_glyphs),font_labels,1
-};
-
-static const struct z72_feature_setup setup={
-    .group=Z72_SETUP_GROUP,.labels={u"Elegant animation",u"优雅动画",u"優雅動畫"},
-    .open=open,.value=status,.prepare=prepare,.menu_font=&font
-};
 
 static void collect(struct z72_diagnostic_log *log)
 {
 #if Z72_MENU_SCROLL_TRACE
     z72_scroll_trace_collect(log);
 #endif
-    z72_diagnostics_u32(log,"active",enabled());
+    z72_diagnostics_u32(log,"active",menu_scroll_enabled());
     z72_diagnostics_u32(log,"glides",__atomic_load_n(&glides,__ATOMIC_RELAXED));
     z72_diagnostics_u32(log,"refills",__atomic_load_n(&refills,__ATOMIC_RELAXED));
     z72_diagnostics_u32(log,"flicks",__atomic_load_n(&flicks,__ATOMIC_RELAXED));
@@ -1120,6 +1067,6 @@ static void collect(struct z72_diagnostic_log *log)
 static const struct z72_menu_input_client menu_input={.active=active,.route=route};
 static const struct z72_diagnostics_source diagnostics={"menu_scroll",collect};
 const struct z72_feature z72_menu_scroll={
-    .setup=&setup,.load_settings=load_settings,.install_hooks=install_saved,
+    .load_settings=load_settings,.install_hooks=install_saved,
     .update_live=install_saved,.diagnostics=&diagnostics,.menu_input=&menu_input
 };

@@ -3,9 +3,9 @@
 #define Z72_MOVIE_CAPTURE_H
 #include "z72.h"
 
-/* RAW takes priority over slow shutter while both preferences are on.
+/* RAW and N-Log share the encoder and take priority over slow shutter.
  * Open Gate owns the entire pipeline until its worker finishes restoring it. */
-enum z72_movie_mode { Z72_MOVIE_RAW=1, Z72_MOVIE_SLOW=2, Z72_MOVIE_OPEN_GATE=4 };
+enum z72_movie_mode { Z72_MOVIE_RAW=1, Z72_MOVIE_SLOW=2, Z72_MOVIE_OPEN_GATE=4, Z72_MOVIE_NLOG=8 };
 int z72_movie_mode_available(enum z72_movie_mode mode);
 int z72_movie_mode_claimed(enum z72_movie_mode mode);
 int z72_movie_mode_claim(enum z72_movie_mode mode);

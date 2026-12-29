@@ -59,6 +59,7 @@ static inline u32 ram_words(u32 address,u32 words)
 }
 
 u32 rotation_enabled(void);
+int rotation_set_enabled(u32 value);
 enum page current_page(void);
 u32 menu_app_active(void);
 u32 menu_orientation(void);

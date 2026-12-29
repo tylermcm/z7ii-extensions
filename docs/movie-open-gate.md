@@ -5,7 +5,7 @@ Open Gate 在 Nikon Z 7II C 1.70 的 FX 视频模式下提供 **2058 × 1372、3
 ## 选择 1372P 档位
 
 1. 切换到视频模式。在「视频拍摄菜单 → 选择影像区域」选 **FX**。
-2. 关闭扩展里的 RAW 视频和视频慢门。这两项功能与 Open Gate 共用视频处理资源，切换前先退出当前录像。
+2. 停止录制，关闭 RAW 视频、[1080P25P N-Log 内录](movie-nlog.md)和视频慢门，释放 Open Gate 需要的视频处理资源。
 3. 打开「视频拍摄菜单 → 画面尺寸／帧频」，在列表末尾选 **2058×1372；25p、30p 或 50p**。按 **OK** 确认，返回取景。
 
 ![画面尺寸／帧频菜单中，1372P 25 紧接在原厂慢动作档位之后](images/movie-open-gate/frame-size-1372p-25.png)
@@ -43,7 +43,7 @@ v0.39.3 修复录制取景和成片的固定竖向错位。
 Open Gate adds in-camera **2058 × 1372, 3:2** recording in FX movie mode on the Nikon Z 7II C 1.70. The lower-right corner of the **1372P** icon shows **25, 30, or 50**. The 30 setting records at 29.97 fps.
 
 1. Enter movie mode and select **FX** in the Movie Shooting Menu.
-2. Stop recording and turn off RAW video and movie slow shutter before switching to Open Gate.
+2. Stop recording and turn off RAW video, [internal N-Log](movie-nlog.md#english) and movie slow shutter before switching to Open Gate.
 3. Under **Movie Shooting Menu → Frame size/frame rate**, choose 25p, 30p, or 50p from the 2058×1372 group at the end of the list.
 
 In the **i** menu, highlight **Frame size and rate/Image quality**, turn the command dial to the desired **1372P** rate, and press **OK**. On its settings page, move right from the last stock frame rate to reach the 1372P choices. Reopening the page highlights the selected rate.

@@ -48,9 +48,9 @@ Starting with v0.43.0, the readable prefix of an incomplete report is saved as a
 
 Exporting leaves saved reports intact. Some failures leave no report, and a later crash can overwrite an earlier one. Check the UTC timestamp in each report and keep files with the same number together. Review logs for device information and memory contents before sharing them publicly.
 
-从 v0.45.0 起，`[dynamic_area_af]` 记录[动态区域 AF](photo-af-area.md) 的状态。`medium_selected` 为 1 表示已选 M。`prepare_hook` 和 `select_hook` 均为 1 时，两处辅助测距处理已就绪。`medium_prepare_frames` 和 `medium_select_frames` 分别统计准备和筛选阶段扩大范围的次数，`medium_display_frames` 统计辅助点绘制次数。绘制次数不能说明合焦率。
+从 v0.45.0 起，`[dynamic_area_af]` 记录[动态区域 AF](photo-af-area.md) 的状态。`medium_selected` 为 1 表示已选 M，v0.47.0 起 `large_selected` 为 1 表示已选 L。`prepare_hook` 和 `select_hook` 均为 1 时，两处辅助测距处理已就绪。`medium_prepare_frames` 和 `medium_select_frames` 分别统计准备和筛选阶段扩大范围的次数，`medium_display_frames` 统计辅助点绘制次数。绘制次数不能说明合焦率。
 
-Starting with v0.45.0, `[dynamic_area_af]` reports [Dynamic-area AF](photo-af-area.md#english) status. A value of 1 for `medium_selected` means M is selected. Both `prepare_hook` and `select_hook` read 1 when ready. `medium_prepare_frames` and `medium_select_frames` count range expansions during preparation and selection. `medium_display_frames` counts assist-dot draws and does not measure focus accuracy.
+Starting with v0.45.0, `[dynamic_area_af]` reports [Dynamic-area AF](photo-af-area.md#english) status. A value of 1 for `medium_selected` means M is selected. Starting with v0.47.0, a value of 1 for `large_selected` means L is selected. Both `prepare_hook` and `select_hook` read 1 when ready. `medium_prepare_frames` and `medium_select_frames` count range expansions during preparation and selection. `medium_display_frames` counts assist-dot draws and does not measure focus accuracy.
 
 从 v0.33.1 起，`[wide_af_bitmap]` 记录[自定义宽区域 AF](custom-wide-area-af.md) 的取景框绘制情况。C1 和 C2 共用本次开机的峰值和计数。若出现彩线，请在关机前导出日志。
 

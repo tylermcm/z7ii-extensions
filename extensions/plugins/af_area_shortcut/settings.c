@@ -20,16 +20,26 @@ static struct extension_settings_file extra_configs[]={
 /* One word per f2 button. A zero mask is the unassigned state used by
  * the f2 dispatcher when replacing a binding or rolling back a failed save. */
 static z72_u32 cycles[Z72_F2_BUTTONS];
+static z72_u32 subject_cycles[Z72_F2_BUTTONS];
 static struct extension_settings_file cycle_config=Z72_EXTENSION_SETTINGS("AFCYCLE",0x31434641u,0);
+static struct extension_settings_file subject_cycle_config=Z72_EXTENSION_SETTINGS("AFSUBJ",0x31424653u,0);
 
-static int valid_cycles(const z72_u32 *words,z72_u32 count)
+static int valid_cycle_masks(const z72_u32 *words,z72_u32 count,z72_u32 valid_mask)
 {
     if (count!=Z72_F2_BUTTONS) return 0;
-    /* Settings load before the menu builds its row table. Save stable IDs. */
-    const z72_u32 valid_mask=(1u<<Z72_AF_MAX)-1u;
     for (z72_u32 i=0;i<count;++i)
         if (words[i]&~valid_mask) return 0;
     return 1;
+}
+
+static int valid_cycles(const z72_u32 *words,z72_u32 count)
+{
+    return valid_cycle_masks(words,count,(1u<<Z72_AF_MAX)-1u);
+}
+
+static int valid_subject_cycles(const z72_u32 *words,z72_u32 count)
+{
+    return valid_cycle_masks(words,count,(1u<<Z72_AF_SUBJECT_COUNT)-1u);
 }
 
 z72_u32 af_cycle_mask(z72_u32 button)
@@ -37,16 +47,32 @@ z72_u32 af_cycle_mask(z72_u32 button)
     return button<Z72_F2_BUTTONS ? __atomic_load_n(&cycles[button],__ATOMIC_ACQUIRE) : 0;
 }
 
-int af_cycle_save(z72_u32 button,z72_u32 mask)
+z72_u32 af_subject_cycle_mask(z72_u32 button)
+{
+    return button<Z72_F2_BUTTONS ? __atomic_load_n(&subject_cycles[button],__ATOMIC_ACQUIRE) : 0;
+}
+
+static int save_cycle(struct extension_settings_file *file,z72_u32 *values,z72_u32 button,z72_u32 mask,
+                      int (*valid_mask)(const z72_u32 *,z72_u32))
 {
     if (button>=Z72_F2_BUTTONS) return 0;
-    if (af_cycle_mask(button)==mask) return 1;
+    if (__atomic_load_n(&values[button],__ATOMIC_ACQUIRE)==mask) return 1;
     z72_u32 next[Z72_F2_BUTTONS];
-    for (z72_u32 i=0;i<Z72_F2_BUTTONS;++i) next[i]=af_cycle_mask(i);
+    for (z72_u32 i=0;i<Z72_F2_BUTTONS;++i) next[i]=__atomic_load_n(&values[i],__ATOMIC_ACQUIRE);
     next[button]=mask;
-    if (!extension_settings_save_record(&cycle_config,next,Z72_F2_BUTTONS,valid_cycles)) return 0;
-    __atomic_store_n(&cycles[button],mask,__ATOMIC_RELEASE);
+    if (!extension_settings_save_record(file,next,Z72_F2_BUTTONS,valid_mask)) return 0;
+    __atomic_store_n(&values[button],mask,__ATOMIC_RELEASE);
     return 1;
+}
+
+int af_cycle_save(z72_u32 button,z72_u32 mask)
+{
+    return save_cycle(&cycle_config,cycles,button,mask,valid_cycles);
+}
+
+int af_subject_cycle_save(z72_u32 button,z72_u32 mask)
+{
+    return save_cycle(&subject_cycle_config,subject_cycles,button,mask&~1u,valid_subject_cycles);
 }
 
 void af_shortcut_load(void)
@@ -54,6 +80,9 @@ void af_shortcut_load(void)
     z72_u32 saved[Z72_F2_BUTTONS];
     if (extension_settings_load_record(&cycle_config,saved,Z72_F2_BUTTONS,valid_cycles))
         for (z72_u32 i=0;i<Z72_F2_BUTTONS;++i) cycles[i]=saved[i];
+    if (extension_settings_load_record(&subject_cycle_config,saved,Z72_F2_BUTTONS,valid_subject_cycles))
+        /* The first test pack stored Off in bit zero. Retain the checked subjects. */
+        for (z72_u32 i=0;i<Z72_F2_BUTTONS;++i) subject_cycles[i]=saved[i]&~1u;
     int word=extension_settings_select(&config);
     __atomic_store_n(&assignments,word<0 ? 0u : (z72_u32)word,__ATOMIC_RELEASE);
     for (unsigned slot=0;slot<2;++slot) {

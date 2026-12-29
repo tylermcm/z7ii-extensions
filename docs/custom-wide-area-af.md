@@ -2,7 +2,7 @@
 
 ## 中文
 
-**视频 C1／C2（v0.46.0）**。在「视频拍摄菜单 → 自定义宽区域 AF」分别编辑两个预设的宽高和识别主体（人物、动物或关闭）。在[视频 g2](g2-custom-controls.md) 中把预设分配给按键，或勾选到该键的循环列表中。视频预设保存到 `MOVWIDE.CFG`。开启[宽区域主体切换](subject-af-multiple-boxes.md#movie-af)后，可用方向键选择区内主体。
+**视频 C1／C2**。在「视频拍摄菜单 → 自定义宽区域 AF」分别编辑两个预设的宽高和识别主体。从 v0.47.0 起，可选人物、动物、鸟类、飞机、车辆、外接识别和关闭。在[视频 g2](g2-custom-controls.md) 中把预设分配给按键，或勾选到该键的循环列表中。视频预设保存到 `MOVWIDE.CFG`。开启[宽区域主体切换](subject-af-multiple-boxes.md#movie-af)后，可用方向键选择区内主体。
 
 ### 照片 C1／C2
 
@@ -16,6 +16,8 @@
 
 在[照片 i 菜单的双行选择页](photo-af-area.md)中，上排选 C1 或 C2，下排选主体，按 OK 只更新该预设的主体，保留宽高。宽区域 S 的主体识别使用独立的 `WIDES.CFG`。
 
+照片取景时，可通过 f2 暂时切换 C1/C2 的主体。重新选入预设时恢复已保存的主体。 [循环切换主体识别](af-area-shortcut.md#subject-cycle)
+
 可在照片拍摄菜单或照片 i 菜单的「AF 区域模式」中选择 C1/C2。高亮 i 菜单里的 AF 区域模式后，也可以用波轮切换。开启「自动旋转信息显示」时，i 菜单和取景状态栏中的 C1/C2 图标会随竖拍界面转正。
 
 在「f2 → 自定义控制」中，可以把 C1/C2 分配给 Fn1、Fn2、AF-ON、辅助选择器中央或照片模式下的录像键。按一下切换，松开后保持。通过快捷键切换到原厂区域时，相机会恢复该区域的对焦框和图标。[AF 区域快捷切换](af-area-shortcut.md)
@@ -26,7 +28,7 @@
 
 ## English
 
-**Movie C1/C2 (v0.46.0)**. In **Movie Shooting Menu → Custom wide-area AF**, set each preset’s width, height and subject detection (People, Animals or Off). Assign it directly or include it in a cycle in [movie g2](g2-custom-controls.md#english). Movie presets use `MOVWIDE.CFG`. Enable [Wide-area subject switching](subject-af-multiple-boxes.md#movie-af) to select a subject inside the area.
+**Movie C1/C2**. In **Movie Shooting Menu → Custom wide-area AF**, set each preset’s width, height and subject. Starting with v0.47.0, choose People, Animals, Birds, Aircraft, Vehicles, External recognition or Off. Assign it directly or include it in a cycle in [movie g2](g2-custom-controls.md#english). Movie presets use `MOVWIDE.CFG`. Enable [Wide-area subject switching](subject-af-multiple-boxes.md#movie-af) to select a subject inside the area.
 
 ### Photo C1/C2
 
@@ -39,6 +41,8 @@ Starting with v0.34.0, C1/C2 with **Subject detection** set to **People** can us
 Starting with v0.43.0, C1/C2 with People or Animals can show multiple subjects within the focus area. Enable **Photo Shooting Menu → Wide-area subject switching** to select an in-area subject with a direction key or an f2 direction assignment while keeping the area in place. [Multiple subject boxes and camera screenshots](subject-af-multiple-boxes.md#english)
 
 In the [two-row photo i menu](photo-af-area.md#english), choose C1 or C2 on the top row and a subject below. Press OK to update that preset’s subject while keeping its dimensions. Wide-area S stores its detection setting separately in `WIDES.CFG`.
+
+In photo live view, f2 can temporarily cycle the active subject for C1 or C2. Reselect the preset to restore its saved subject. [Cycle subject detection](af-area-shortcut.md#subject-cycle-english)
 
 Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i menu. You can also turn a command dial while the i-menu AF-area tile is highlighted. With **Auto rotate info** enabled, the i-menu and live-view C1/C2 icons follow the portrait layout.
 

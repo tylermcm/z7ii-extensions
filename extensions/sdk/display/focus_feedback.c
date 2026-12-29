@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "focus_feedback.h"
+#include "af_mode.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(const volatile u32 *)(a))
@@ -8,7 +9,7 @@ typedef z72_u32 u32;
 
 enum {
     OVERLAY_STATE=0xb181a544u, DISPLAY_PACKET=0xb1fa375cu, DISPLAY_PACKET_COPY=0xb1fa4464u,
-    AF_C=2, FRAME_ACTIVE=1, FRAME_FOCUSED=2, MF_UNCONFIRMED=5
+    FRAME_ACTIVE=1, FRAME_FOCUSED=2, MF_UNCONFIRMED=5
 };
 
 static const struct z72_focus_feedback *clients[Z72_FOCUS_FEEDBACK_MODES];
@@ -47,7 +48,8 @@ static u32 focus_overlay(unsigned char *frame)
     u32 result=CALL(0x1057f73fu,u32,unsigned char *)(frame);
     if (mf_green) *mf_style=MF_UNCONFIRMED;
 
-    if (BYTE(OVERLAY_STATE+1u)==AF_C && confirmed(Z72_FOCUS_FEEDBACK_AFC)) {
+    u32 focus=BYTE(OVERLAY_STATE+1u);
+    if (z72_af_continuous(z72_af_selector(),focus) && confirmed(Z72_FOCUS_FEEDBACK_AFC)) {
         if (frame[0xb] && frame[0xa]<=FRAME_ACTIVE) frame[0xa]=FRAME_FOCUSED;
         if ((frame[4]==5 || frame[4]==6) && frame[0xd] && frame[0xc]<=FRAME_ACTIVE)
             frame[0xc]=FRAME_FOCUSED;

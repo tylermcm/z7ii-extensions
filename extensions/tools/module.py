@@ -87,7 +87,8 @@ def from_elf(data, *, slave=False, max_memory=MAX_MEMORY):
 
 
 def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", include_dirs=(), defines=(),
-          target_cpu=None, check_sources=None, keep=(), source_flags=(), max_memory=MAX_MEMORY):
+          target_cpu=None, check_sources=None, keep=(), source_flags=(), max_memory=MAX_MEMORY,
+          elf_output=None):
     if slave:
         include_dirs = (*include_dirs, ROOT / 'sdk/abi')
     with tempfile.TemporaryDirectory(prefix='z72-native-module-') as folder:
@@ -112,7 +113,11 @@ def build(source, *additional_sources, slave=False, sdk_dir=ROOT / "sdk", includ
         roots = ('--gc-sections', *(f'--undefined={symbol}' for symbol in keep)) if keep else ()
         subprocess.run(['ld.lld.exe' if os.name == 'nt' else 'ld.lld', '-T', sdk_dir / 'module.ld',
                         '--emit-relocs', '--no-undefined', *roots, *objects, '-o', elf], check=True)
-        return from_elf(elf.read_bytes(), slave=slave, max_memory=max_memory)
+        elf_data = elf.read_bytes()
+        result = from_elf(elf_data, slave=slave, max_memory=max_memory)
+        if elf_output is not None:
+            Path(elf_output).write_bytes(elf_data)
+        return result
 
 
 def main(sdk_dir=ROOT / 'sdk'):

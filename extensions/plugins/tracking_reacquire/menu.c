@@ -88,6 +88,6 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 ro
 }
 
 const struct z72_feature_setup reacquire_menu={
-    .group=Z72_PHOTO_GROUP,.labels={u"Reacquire after occlusion",u"遮挡后找回主体",u"遮擋後找回主體"},
+    .group=Z72_PHOTO_GROUP,.movie=&reacquire_menu,.labels={u"Reacquire after occlusion",u"遮挡后找回主体",u"遮擋後找回主體"},
     .open=open,.value=status,.prepare=prepare
 };

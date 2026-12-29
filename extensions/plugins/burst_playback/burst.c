@@ -16,14 +16,30 @@ typedef z72_u32 u32;
 #define STORE(x,v) __atomic_store_n(&(x),v,__ATOMIC_RELEASE)
 enum { HISTORY=2048, LIMIT=2*HISTORY, SLOTS=2*LIMIT };
 enum { BURST_CONFIRMED=1, BURST_REMOVED=2 };
+enum { BURST_PEER_CONFLICT=1 };
 static u32 press,used,restored;
 static u32 down,bursts,grouping;
+static u32 enabled=1;
 static struct burst_record { u32 key,press; } notices[LIMIT];
 static u32 confirmed[LIMIT],revision;
 static u32 media_generation[2],capture_generation[LIMIT];
+static u32 capture_peer[LIMIT];
 struct burst_file_identity { u32 time,size,high; };
 static struct burst_file_identity capture_files[LIMIT][2];
 static int capture_identity(u32 index,u32 type);
+
+static int valid(u32 value) { return value<=1; }
+static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("BURSTDEV",0x31435342u,valid);
+
+int burst_playback_enabled(void) { return LOAD(enabled)!=0; }
+
+int burst_playback_set_enabled(u32 value)
+{
+    if (value==(u32)burst_playback_enabled()) return 1;
+    if (!extension_settings_save(&config,value)) return 0;
+    STORE(enabled,value);
+    return 1;
+}
 
 static void shutter(u32 event)
 {
@@ -56,6 +72,15 @@ static u32 record(u32 id,u32 batch)
     return i+1;
 }
 
+static int record_peer(u32 index,u32 id)
+{
+    u32 old=0;
+    if (__atomic_compare_exchange_n(&capture_peer[index],&old,id,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED)) return 1;
+    if (old==id) return 0;
+    STORE(capture_peer[index],BURST_PEER_CONFLICT);
+    return old!=BURST_PEER_CONFLICT;
+}
+
 /* Native file owner +0x10 contains up to two destinations, each with
  * one or two physical IDs. The first notification fixes the press. */
 static u32 file_before(u32 event,u32 arg)
@@ -67,10 +92,21 @@ static u32 file_before(u32 event,u32 arg)
     const u32 *group=(const u32 *)(owner+0x10);
     u32 count=group[0],batch=LOAD(press);
     if (count<1 || count>2) return 0;
+    u32 token[2]={0};
     for (u32 j=0;j<count;++j) {
         const u32 *entry=group+1+3*j;
         if (entry[0]<1 || entry[0]>2) continue;
-        record(entry[1],batch);
+        token[j]=record(entry[1],batch);
+    }
+    /* A split RAW/JPEG exposure has one physical ID per slot. Keep
+     * the allocator's exact pair even when folders or numbers differ. */
+    u32 first=group[2],second=group[5];
+    if (count==2 && group[1]==1 && group[4]==1 && dcim_card_id(first) && dcim_card_id(second) &&
+        dcim_id_card(first)!=dcim_id_card(second) && !((first|second)&16u) && ((first^second)&15u)==1) {
+        int changed=0;
+        for (u32 j=0;j<2;++j)
+            if (token[j]) changed|=record_peer(token[j]-1,token[j^1u] ? group[2+3*(j^1u)] : BURST_PEER_CONFLICT);
+        if (changed) __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
     }
     return 0;
 }
@@ -126,7 +162,7 @@ int burst_snapshot(int allow)
         photos[i].notice=notice;
         STORE(photos[i].key,key);
     }
-    STORE(grouping,allow && LOAD(bursts));
+    STORE(grouping,allow && burst_playback_enabled() && LOAD(bursts));
     return LOAD(grouping);
 }
 
@@ -210,6 +246,7 @@ static int burst_configure(void)
     static const u32 folder_checks[]={0x10667272,0x10668302};
     return z72_playback_patch_calls(sites,sizeof(sites)/sizeof(*sites),(u32)accept_image) &&
         z72_playback_patch_calls(folder_checks,sizeof(folder_checks)/sizeof(*folder_checks),(u32)candidate_folder) &&
+        prepare_stock_delete() &&
         prepare_group_delete();
 }
 
@@ -241,6 +278,12 @@ static u32 burst_target(u32 site,u32 target)
 #include "navigation.h"
 #include "index.h"
 
+static void load_settings(void)
+{
+    STORE(enabled,extension_settings_select(&config)!=0);
+    load_index();
+}
+
 static void bind(u32 text,u32 icon)
 {
     (void)text;
@@ -261,7 +304,7 @@ static const struct z72_photo_capture_events capture={
 };
 __attribute__((visibility("hidden"))) const struct z72_feature z72_burst_playback={
     .prepare_hooks=z72_shutter_input_ready,.install_hooks=install,.observe_shutter=shutter,
-    .load_settings=load_index,
+    .load_settings=load_settings,
     .photo_events=&capture,.resources=&resources,.update_live=update,.observe_input=final_stick,
     .playback=&client,.observe_raw_input=map_stick
 };

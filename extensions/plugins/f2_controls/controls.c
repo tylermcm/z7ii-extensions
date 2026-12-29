@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "f2_menu.h"
 #include "display_state.h"
+#include "release_page.h"
 #include "extension_settings.h"
 #include "live_hooks.h"
 #include "menu_font.h"
@@ -89,15 +90,6 @@ static int rear_shortcut_context(void)
         !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
 }
 
-static int release_mode_page(void)
-{
-    u32 app=Z72_DISPLAY_BYTE(0xb1821b18u),page=Z72_DISPLAY_BYTE(0xb20327b4u);
-    if (Z72_DISPLAY_WORD(0xb25519b8u) || page<0x2e || page>0x30) return 0;
-    /* Both the i-menu app and the adjustment app host the C 1.70 release pages. */
-    if (app==3 || app==4) return Z72_DISPLAY_WORD(0xb202f728u+4*app)==0xb1821a08u;
-    return (app==0x10 || app==0x11) && Z72_DISPLAY_WORD(0xb202f728u+4*app)==0xb1823430u;
-}
-
 static u32 route(u32 packet,u32 a,u32 b,u32 c,const struct z72_f2_directions *directions)
 {
     static u32 nav_claimed;
@@ -127,7 +119,7 @@ static u32 route(u32 packet,u32 a,u32 b,u32 c,const struct z72_f2_directions *di
         if (rear ? z72_f2_pressed(packet,button) : !binding || direct_play) {
             if (shortcuts && (direct_play || (play_target(button) && z72_f2_active_target(&play_action,button))))
                 bit=PLAY_MASK;
-            else if ((shortcuts || (button==Z72_F2_PLAY_BUTTON && release_mode_page())) &&
+            else if ((shortcuts || (button==Z72_F2_PLAY_BUTTON && z72_release_page())) &&
                      release_target(button) && z72_f2_active_target(&release_action,button))
                 bit=RELEASE_MASK;
         }

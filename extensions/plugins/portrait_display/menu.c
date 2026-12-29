@@ -17,6 +17,14 @@ static void restore(void)
     __atomic_store_n(&enabled,value!=0,__ATOMIC_RELEASE);
 }
 
+int rotation_set_enabled(u32 value)
+{
+    if (value==rotation_enabled()) return 1;
+    if (!extension_settings_save(&config,value)) return 0;
+    __atomic_store_n(&enabled,value,__ATOMIC_RELEASE);
+    return 1;
+}
+
 static struct setup_switch_menu choice;
 static z72_open_setup_choice open_choice;
 static u32 *parent_status,parent_row;
@@ -36,24 +44,13 @@ static u32 open(u32 a,u32 b,u32 c,u32 d)
 
 static u32 save(u32 value)
 {
-    if (value==(u32)rotation_enabled()) return 0;
-    if (!extension_settings_save(&config,value)) return 1;
-    __atomic_store_n(&enabled,value,__ATOMIC_RELEASE);
+    if (!rotation_set_enabled(value)) return 1;
     setup_switch_set_status(parent_status,parent_row,value);
     return 0;
 }
 
-static u32 on(u32 a,u32 b,u32 c,u32 d)
-{
-    (void)a; (void)b; (void)c; (void)d;
-    return save(1);
-}
-
-static u32 off(u32 a,u32 b,u32 c,u32 d)
-{
-    (void)a; (void)b; (void)c; (void)d;
-    return save(0);
-}
+static u32 on(u32 a,u32 b,u32 c,u32 d) { (void)a; (void)b; (void)c; (void)d; return save(1); }
+static u32 off(u32 a,u32 b,u32 c,u32 d) { (void)a; (void)b; (void)c; (void)d; return save(0); }
 
 static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 row,z72_open_setup_choice opener)
 {

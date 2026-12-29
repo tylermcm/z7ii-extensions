@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "feature_labels.h"
+#include "card_slots.h"
 
 #define DEL_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 enum {
@@ -10,10 +11,14 @@ enum {
 
 static u32 delete_hook,delete_send_hook,delete_query_hook,delete_check_hook,media_hooks;
 static struct z72_menu_dynamic_text delete_text={.rows=1,.units=40};
+struct delete_medium { u32 handle,generation; };
+struct delete_member_plan { unsigned short notice,peer; };
+struct delete_exposure { u32 peer,mask[2],id; };
 static struct {
     u32 header[6],widgets[7][8],events[DELETE_EVENTS][4],map,callbacks[5];
-    u32 image,group,card,generation,kept,count,next,submitted,running,wrote;
-    unsigned short members[LIMIT];
+    u32 image,group,cards,kept,count,next,submitted,running,wrote;
+    struct delete_medium media[DCIM_CARD_COUNT];
+    struct delete_member_plan members[LIMIT];
 } deletion;
 
 static int file_identity(u32 id,struct burst_file_identity *identity,int *protected)
@@ -54,14 +59,32 @@ static int capture_identity(u32 index,u32 type)
     return 1;
 }
 
-/* Return the exact JPEG/NEF files that belong to this recorded exposure.
- * A protected component keeps the entire exposure. A changed file cancels
- * this entry. Older BURST.IDX records have no captured identity. */
-static int inspect_member(u32 index,u32 *mask)
+static u32 mounted_card(u32 card)
+{
+    return DEL_CALL(0x106d3649u,u32,u32)(card);
+}
+
+static int delete_medium_current(u32 card)
+{
+    const struct delete_medium *medium=&deletion.media[card];
+    return medium->handle && medium->handle==mounted_card(card) &&
+        medium->generation==LOAD(media_generation[card]);
+}
+
+static int delete_cards_current(void)
+{
+    if (!LOAD(deletion.image)) return 0;
+    for (u32 card=0;card<DCIM_CARD_COUNT;++card)
+        if ((deletion.cards&(1u<<card)) && !delete_medium_current(card)) return 0;
+    return 1;
+}
+
+/* Return the exact physical JPEG/NEF files still present on this card. */
+static int inspect_member(u32 index,u32 allowed,u32 *mask)
 {
     u32 key=LOAD(notices[index].key),files=0;
-    u32 card=dcim_id_card(key),generation=deletion.generation;
-    if (generation!=LOAD(media_generation[card])) return -1;
+    u32 card=dcim_id_card(key),generation=deletion.media[card].generation;
+    if (!delete_medium_current(card)) return -1;
     if (index>=restored && generation!=LOAD(capture_generation[index])) return -1;
     int confirmed_member=LOAD(confirmed[index])==BURST_CONFIRMED;
     int locked=0;
@@ -72,7 +95,7 @@ static int inspect_member(u32 index,u32 *mask)
         if (present<0) return -1;
         if (!present) continue;
         u32 stamp=LOAD(saved->time);
-        if (!confirmed_member || !stamp || current.time!=stamp ||
+        if (!(allowed&(1u<<type)) || !confirmed_member || !stamp || current.time!=stamp ||
             current.size!=saved->size || current.high!=saved->high) return -1;
         files|=1u<<type;
         locked|=protected;
@@ -81,21 +104,35 @@ static int inspect_member(u32 index,u32 *mask)
      * partner with a saved identity leaves its protection unknown. */
     if ((files==1u && LOAD(capture_files[index][1].time)) ||
         (files==2u && LOAD(capture_files[index][0].time))) return -1;
-    if (generation!=LOAD(media_generation[card])) return -1;
+    if (!delete_medium_current(card)) return -1;
     *mask=files;
     return locked;
 }
 
-static u32 mounted_card(u32 id)
+static u32 paired_notice(u32 index,u32 peer)
 {
-    return DEL_CALL(0x106d3649u,u32,u32)(dcim_id_card(id));
+    if (peer<=BURST_PEER_CONFLICT || !photo_group(peer)) return 0;
+    u32 other=photos[slot(peer&~31u)].notice;
+    u32 own=LOAD(notices[index].key)|((peer&1u)^1u);
+    return LOAD(capture_peer[other])==own && notices[index].press==notices[other].press ? other+1 : 0;
 }
 
-static int delete_card_current(void)
+static int inspect_exposure(u32 index,struct delete_exposure *shot)
 {
-    u32 id=LOAD(deletion.image);
-    return id && deletion.card==mounted_card(id) &&
-        deletion.generation==LOAD(media_generation[dcim_id_card(id)]);
+    *shot=(struct delete_exposure){0};
+    u32 peer=LOAD(capture_peer[index]);
+    shot->peer=paired_notice(index,peer);
+    if (peer && !shot->peer) return -1;
+    int locked=inspect_member(index,peer ? 1u<<((peer&1u)^1u) : 3u,&shot->mask[0]);
+    if (locked<0) return -1;
+    if (shot->peer) {
+        int peer_locked=inspect_member(shot->peer-1,1u<<(peer&1u),&shot->mask[1]);
+        if (peer_locked<0) return -1;
+        locked|=peer_locked;
+    }
+    if (shot->mask[0]) shot->id=LOAD(notices[index].key)|((shot->mask[0]&1u)==0);
+    else if (shot->mask[1]) shot->id=peer;
+    return locked;
 }
 
 static void replace_card_catalog(u32 instance,u32 card_handle)
@@ -103,22 +140,24 @@ static void replace_card_catalog(u32 instance,u32 card_handle)
     /* These two callers replace/clear the catalogue's backing card.
      * The per-file 041f0001/041f0004 notifications also run on normal writes. */
     for (u32 card=0;card<2;++card)
-        if (instance==DEL_CALL(0x106d3649u,u32,u32)(card))
+        if (instance==mounted_card(card))
             __atomic_add_fetch(&media_generation[card],1,__ATOMIC_RELEASE);
     DEL_CALL(0x1048e9ebu,void,u32,u32)(instance,card_handle);
 }
 
-static void remove_member(u32 index)
+static void remove_member(u32 index,u32 g)
 {
-    u32 key=LOAD(notices[index].key),g=deletion.group;
+    u32 key=LOAD(notices[index].key);
     u32 first=LOAD(groups[g].cover),last=LOAD(groups[g].last),count=LOAD(groups[g].count);
+    u32 peer=paired_notice(index,LOAD(capture_peer[index]));
+    if (peer) STORE(capture_peer[peer-1],0);
     STORE(confirmed[index],BURST_REMOVED);
     if (key==first || key==last) {
         first=last=0;
         u32 n=LOAD(used);
         for (u32 i=0;i<n && i<LIMIT;++i) {
             u32 item=LOAD(notices[i].key);
-            if (LOAD(confirmed[i])!=BURST_CONFIRMED || photo_group(item)!=g || photos[slot(item)].notice!=i) continue;
+            if (photo_group(item)!=g || photos[slot(item)].notice!=i) continue;
             if (!first || item<first) first=item;
             if (item>last) last=item;
         }
@@ -128,6 +167,21 @@ static void remove_member(u32 index)
     STORE(groups[g].count,count-1);
     if (count==2) __atomic_sub_fetch(&bursts,1,__ATOMIC_RELEASE);
     __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
+}
+
+static u32 delete_stock(u32 id,u32 mode)
+{
+    u32 key=id&~31u,g=photo_group(id),card=dcim_id_card(id);
+    u32 generation=g ? LOAD(media_generation[card]) : 0;
+    u32 result=DEL_CALL(z72_playback_translate(0x1063f28bu),u32,u32,u32)(id,mode);
+    /* Review and normal playback can delete a single file or the pair.
+     * Retire the exposure only after both physical entries are gone. */
+    struct burst_file_identity entry;
+    if (!result && g && generation==LOAD(media_generation[card]) &&
+        file_identity(key,&entry,0)==0 && file_identity(key|1u,&entry,0)==0 &&
+        generation==LOAD(media_generation[card]))
+        remove_member(photos[slot(key)].notice,g);
+    return result;
 }
 
 /* Operation 9, variant 1 uses the stock selected-picture worker. Give
@@ -147,43 +201,52 @@ static void delete_selected(const u32 *message)
 static u32 delete_count(void)
 {
     if (deletion.running)
-        return LOAD(deletion.submitted) && delete_card_current() ? deletion.count : 0;
+        return LOAD(deletion.submitted) && delete_cards_current() ? deletion.count : 0;
     return DEL_CALL(z72_playback_translate(0x1066cb29u),u32,void)();
 }
 
 static u32 delete_next(void)
 {
     if (!deletion.running) return DEL_CALL(z72_playback_translate(0x1066cb39u),u32,void)();
-    while (LOAD(deletion.submitted) && deletion.next<deletion.count && delete_card_current()) {
-        u32 i=deletion.members[deletion.next++],mask;
-        if (!inspect_member(i,&mask) && mask)
-            return LOAD(notices[i].key)|((mask&1u)==0);
+    while (LOAD(deletion.submitted) && deletion.next<deletion.count && delete_cards_current()) {
+        const struct delete_member_plan *member=&deletion.members[deletion.next++];
+        struct delete_exposure shot;
+        if (!inspect_exposure(member->notice,&shot) && shot.peer==member->peer && shot.id)
+            return shot.id;
     }
     return 0;
 }
 
 static u32 delete_member(u32 id,u32 mode)
 {
+    if (!deletion.running) return delete_stock(id,mode);
     u32 (*remove)(u32,u32)=(void *)z72_playback_translate(0x1063f28bu);
-    if (!deletion.running) return remove(id,mode);
     if (!LOAD(deletion.submitted) || !deletion.next || deletion.next>deletion.count) return DELETE_PROTECTED;
-    u32 i=deletion.members[deletion.next-1],mask,key=LOAD(notices[i].key);
-    if (!delete_card_current() || (id&~31u)!=key ||
-        photo_group(key)!=deletion.group || photos[slot(key)].notice!=i ||
-        inspect_member(i,&mask) || !mask) return DELETE_PROTECTED;
+    const struct delete_member_plan *member=&deletion.members[deletion.next-1];
+    u32 i=member->notice,key=LOAD(notices[i].key);
+    struct delete_exposure shot;
+    if (!delete_cards_current() || photo_group(key)!=deletion.group || photos[slot(key)].notice!=i ||
+        inspect_exposure(i,&shot) || shot.peer!=member->peer || shot.id!=id) return DELETE_PROTECTED;
 
     /* Mode 0 deletes just the physical file and rechecks its protection
-     * under the vendor lock. Mode 1 can unlink the related file as well. */
-    for (u32 type=0;type<2;++type) {
-        if (!(mask&(1u<<type))) continue;
-        if (!delete_card_current()) return DELETE_PROTECTED;
-        u32 result=remove(key|type,0);
-        if (result) return result;
-        deletion.wrote=1;
-        DEL_CALL(0x1060b489u,void,u32)(key|type);
-        DEL_CALL(0x1065fe99u,void,u32)(key|type);
+     * under the vendor lock. Process the other card first so its write
+     * failure leaves the selected photo available in playback. */
+    for (u32 side=1+(shot.peer!=0);side--;) {
+        u32 index=side ? shot.peer-1 : i;
+        u32 item=LOAD(notices[index].key),mask=shot.mask[side],group=photo_group(item);
+        if (!group) return DELETE_PROTECTED;
+        for (u32 type=0;type<2;++type) {
+            if (!(mask&(1u<<type))) continue;
+            if (!delete_cards_current()) return DELETE_PROTECTED;
+            u32 result=remove(item|type,0);
+            if (result) return result;
+            deletion.wrote=1;
+            DEL_CALL(0x1060b489u,void,u32)(item|type);
+            DEL_CALL(0x1065fe99u,void,u32)(item|type);
+        }
+        if (!delete_cards_current()) return DELETE_PROTECTED;
+        remove_member(index,group);
     }
-    remove_member(i);
     return 0;
 }
 
@@ -212,7 +275,7 @@ static u32 send_group_delete(u32 op,u32 size,const u32 *request,u32 *bytes,u32 *
 static u32 confirm_delete(u32 a,u32 b,u32 c,u32 d)
 {
     if (DEL_CALL(0x1063c2b3u,u32,void)()!=DELETE_PAGE ||
-        !deletion.count || !delete_card_current())
+        !deletion.count || !delete_cards_current())
         return DEL_CALL(0x10723aebu,u32,u32,u32,u32,u32)(a,b,c,d);
 
     deletion.wrote=0;
@@ -248,6 +311,8 @@ static u32 delete_label(int verified)
             u"無法確認組內相片" : u"Cannot verify burst photos");
     } else {
         int zh=edit.language==8 || edit.language==9;
+        if (deletion.cards==3)
+            out=copy_label(out,edit.language==8 ? u"双卡 " : edit.language==9 ? u"雙卡 " : u"Both cards - ");
         out=copy_label(out,edit.language==8 ? u"删除 " : edit.language==9 ? u"刪除 " : u"Delete ");
         out=label_number(out,deletion.count);
         out=copy_label(out,zh ? u"  保留 " : u" / Keep ");
@@ -276,21 +341,28 @@ static int prepare_delete_popup(int protected_only)
     if (!g || !burst_visible(image) || LOAD(groups[g].count)<2) return 0;
     if (protected_only && !(((const unsigned char *)tile)[8]&1u)) return 0;
     deletion.group=g;
-    deletion.card=mounted_card(image);
-    deletion.generation=LOAD(media_generation[dcim_id_card(image)]);
+    u32 card=dcim_id_card(image);
+    deletion.cards=1u<<card;
+    for (u32 k=0;k<DCIM_CARD_COUNT;++k) {
+        deletion.media[k].generation=LOAD(media_generation[k]);
+        deletion.media[k].handle=z72_ready_drive(k) ? mounted_card(k) : 0;
+    }
     deletion.count=deletion.kept=0;
     u32 n=LOAD(used);
-    int verified=deletion.card!=0;
+    int verified=delete_medium_current(card);
     for (u32 i=0;i<n && i<LIMIT && verified;++i) {
-        u32 key=LOAD(notices[i].key),mask;
+        u32 key=LOAD(notices[i].key);
         if (!key || photo_group(key)!=g || photos[slot(key)].notice!=i) continue;
-        int locked=inspect_member(i,&mask);
+        struct delete_exposure shot;
+        int locked=inspect_exposure(i,&shot);
+        if (shot.peer) deletion.cards|=1u<<(card^1u);
         if (locked<0) verified=0;
         else if (locked) ++deletion.kept;
-        else if (mask) deletion.members[deletion.count++]=(unsigned short)i;
+        else if (shot.id) deletion.members[deletion.count++]=(struct delete_member_plan){i,shot.peer};
     }
-    if (!verified || deletion.card!=mounted_card(image) ||
-        deletion.generation!=LOAD(media_generation[dcim_id_card(image)])) {
+    for (u32 k=0;k<DCIM_CARD_COUNT;++k)
+        if ((deletion.cards&(1u<<k)) && !delete_medium_current(k)) verified=0;
+    if (!verified) {
         verified=0;
         deletion.count=0;
     }
@@ -356,8 +428,17 @@ static int prepare_group_delete(void)
     deletion.header[4]=(u32)&deletion.map;
     return z72_playback_patch_call(0x1063dda2u,(u32)delete_selected) &&
         z72_playback_patch_call(0x106707ceu,(u32)delete_count) &&
-        z72_playback_patch_call(0x106707ecu,(u32)delete_next) &&
-        z72_playback_patch_call(0x1067080au,(u32)delete_member);
+        z72_playback_patch_call(0x106707ecu,(u32)delete_next);
+}
+
+static int prepare_stock_delete(void)
+{
+    /* C 1.70 playback callers of 1063f28a. The selected-picture worker
+     * at 1067080a also services the private group request. */
+    static const u32 sites[]={0x1065fdd6u,0x1066eda6u,0x1066ee18u,0x1066ee26u,
+                              0x1066ee46u,0x1066ee6eu,0x1066ee86u,0x106700e6u,
+                              0x10670730u,0x1067080au,0x106709b8u,0x10670b0cu};
+    return z72_playback_patch_calls(sites,sizeof(sites)/sizeof(*sites),(u32)delete_member);
 }
 
 static void install_group_delete(void)

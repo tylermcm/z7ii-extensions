@@ -5,11 +5,13 @@
 | 菜单 | 随 U 档保存的设置 |
 | --- | --- |
 | 照片拍摄 | 像素变化拍摄、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、星光视图、[自拍指示灯](self-timer-lamp.md) |
-| 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate |
+| 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate、[录制正计时](movie-record-countup.md) |
 | 自定义设定 | 陷阱对焦、遮挡后找回主体、预拍摄、照片拍摄加亮显示、构图辅助、双击 ISO 快捷切换 |
 | 设定 | 静音拍摄快门声音 |
 
 每个功能单独保存一份 CFG，位置是实际加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/U1/`、`EXTENSIONS/U2/` 或 `EXTENSIONS/U3/`。FAT32 卡使用 `Z72EXT/`。普通档和全局选项使用顶层设置目录。缺少 CFG 的 U 档沿用普通档的功能设置及 C1／C2 的尺寸和主体定义，当前 AF 区域由机身保存的设定决定。选好扩展 AF 区域后，通过「保存用户设定」把扩展选项和对应的机身 AF 设置一起保存到所选档位。
+
+从 v0.47.0 起，视频和照片的增强人脸与增强动物开关各自写入 U 档。独立鸟类、飞机、车辆、外接识别与主体跟踪的照片和视频选择分开保存。视频 C1／C2 的尺寸与主体由顶层目录的 MOVWIDE.CFG 管理。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
 
 原厂「设定菜单 → 重设用户设定」会清除所选档目录下的模块 CFG 和对应的临时文件与备份。其他 U 档和普通档的设置保留。
 
@@ -18,6 +20,10 @@
 **实机验证。** 在 Z 7II 上确认预拍摄和 RAW 内录可以随 U 档切换，重设 U1 只清理 U1 的模块 CFG。
 
 ### 释放模式
+
+**设定菜单 → 操作改进 → 释放模式自动确认**（默认关闭）。开启后，在照片 i 菜单或通过释放模式按钮打开五档选择界面，把黄色选框移到单张、L、H、H+ 或自拍即可应用，无需按 OK。可以继续移动选框，最后选中的档位生效。低速连拍速度和自拍延迟仍在「详情」里按原厂方式设定。
+
+开关单独保存在模块卡的 `EXTENSIONS/RELAUTO.CFG`（FAT32 为 `Z72EXT/RELAUTO.CFG`），各模式共用。
 
 **AUTO、P、S、A、M** 共用一份释放模式设置。在照片 i 菜单或用释放模式按钮选择单张、低速连拍 L、高速连拍 H、高速连拍（延长）或自拍，返回取景后，模块会在拍摄空闲时自动保存。比如选择 2 秒自拍，下次用同一张模块卡开机仍为 2 秒自拍。改回单张后，下次开机就是单张。
 
@@ -32,11 +38,13 @@ Starting with v0.35.0, **Setup Menu → Save user settings** also saves extensio
 | Menu | Settings that follow U modes |
 | --- | --- |
 | Photo Shooting | Pixel shift shooting, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, Starlight view, and [Self-timer lamp](self-timer-lamp.md#english) |
-| Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, and Open Gate under frame size |
+| Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, Open Gate under frame size, and [Recording count-up timer](movie-record-countup.md#english) |
 | Custom Settings | Trap focus, reacquire after occlusion, pre-capture, photo highlight display, composition reference, and double-press ISO shortcut |
 | Setup | Silent shutter sound |
 
 Each extension has a separate CFG under `EXTENSIONS/U1/`, `EXTENSIONS/U2/`, or `EXTENSIONS/U3/` on the card that loaded `Z72APP.BIN`. FAT32 cards use `Z72EXT/`. Regular modes and global options use the top-level settings folder. A U mode with a missing CFG inherits the regular-mode settings, including C1 and C2 dimensions and subject definitions. The camera's saved AF-area mode controls which area is selected when the extension record is missing. After choosing an extended AF area, use **Save user settings** to store it together with its corresponding camera AF settings.
+
+Starting with v0.47.0, U modes store separate photo and movie switches for face and animal enhancement. Standalone bird, aircraft, vehicle and USB areas and Subject tracking store separate photo and movie selections. Movie C1/C2 size and subject are stored in MOVWIDE.CFG in the top-level settings folder. [Movie AF areas](photo-af-area.md#movie-af-area-mode)
 
 **Setup Menu → Reset user settings** clears the selected slot’s module CFGs and their temporary and backup files. The other U slots and regular-mode settings are preserved.
 
@@ -45,6 +53,10 @@ Pre-capture and pixel shift wait for the current capture to finish. RAW video, m
 **Hardware verified.** A Z 7II test confirmed that pre-capture and RAW video follow U modes, and resetting U1 clears only the U1 module settings.
 
 ### Release mode
+
+**Setup Menu → Operation improvements → Auto apply release mode** is off by default. Turn it on to apply S, L, H, H extended or Self-timer as you move the highlight in the five-option selector. Open the selector from the photo i menu or with the release mode button. You can keep moving through the options without pressing OK. Use the native details screen to adjust continuous low speed or the self-timer delay.
+
+All modes share `EXTENSIONS/RELAUTO.CFG` on the module card (`Z72EXT/RELAUTO.CFG` on FAT32).
 
 **AUTO, P, S, A, and M** share one release mode. Choose Single frame, Continuous L, Continuous H, Continuous H (extended), or Self-timer from the photo **i menu** or with the release-mode button. Return to live view and the module saves the choice when shooting is idle. For example, choose the 2-second self-timer and it returns the next time you power on with the same module card. Choose Single frame again to start up in Single frame.
 

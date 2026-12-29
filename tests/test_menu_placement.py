@@ -29,24 +29,70 @@ HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
 # Features with root rows, grouped exactly as upstream v0.33.0.
 GROUPS = {0: [0, 9, 14, 16, 18, 19, 28, 29, 30, 38], 5: [20, 21],
           4: [12, 13, 15, 22, 23, 27, 32, 33], 1: [3, 4], 6: [6], 3: [8], 2: [7]}
-LATER = ('z72_starlight_view', 'z72_screenshots', 'z72_people_af',  # v0.34.0
-         'z72_open_gate_playback',  # v0.35.0
-         'z72_burst_playback', 'z72_film_simulation', 'z72_soft_glow',
-         'z72_release_mode', 'z72_shoulder_countdown',
-         'z72_lcd_playback', 'z72_lcd_menus', 'z72_focus_distance',
-         'z72_non_cpu_focus', 'z72_subject_boxes', 'z72_photo_xpan',
-         'z72_date_stamp', 'z72_pet_af', 'z72_subject_shield',
-         'z72_control_panel_battery', 'z72_lens_exif', 'z72_menu_scroll',  # up to v0.44.0
-         'z72_skin_softening',
-         'z72_android_mta_send', 'z72_self_timer_lamp', 'z72_dynamic_area_af',  # v0.45.0
-         'z72_custom_movie_disp', 'z72_ev_display', 'z72_af_toggle', 'z72_movie_af', 'z72_movie_wide')  # v0.46.0
+# Registry order these tests use. Features added later follow without root rows.
+FIRST = ('iso_double_click', 'movie_limit', 'movie_rotation', 'movie_raw', 'slow_shutter', 'open_gate',
+         'movie_bitrate', 'inverted_playback', 'filtered_playback', 'portrait_display',
+         'flexible_color', 'pixel_merge', 'pixel_shift', 'pre_capture', 'custom_disp',
+         'photo_highlights', 'focal_length', 'framing_grid', 'histogram_horizon', 'new_horizon',
+         'firmware_info', 'diagnostics', 'shutter_sound', 'trap_focus', 'afc_feedback',
+         'af_area_shortcut', 'f2_controls', 'composition_reference', 'wifi_settings', 'ftp_upload',
+         'browser_gallery', 'subject_tracking', 'tracking_reacquire', 'custom_wide_af', 'bird_af',
+         'aircraft_af', 'vehicle_af', 'usb_af', 'battery_percent', 'photo_orientation', 'custom_reset',
+         'auto_capture')
 HELP_FEATURE = 22  # declares root-row help (label offset 1)
 EMPTY_HELP = 23    # the same, with an empty help text: no ? on that row
 HIDDEN_FEATURE = 19  # its row can be hidden for a whole boot
 POLICY = sum(1 for line in (ROOT/'extensions/sdk/menu/menu_placement.c').read_text().splitlines()
              if line.startswith('    P('))
 
-class PlacementTests(unittest.TestCase):
+# The layout as shipped: the setup group of every feature with a root row, and the
+# blocks of rows with the stock row above each one (-1: top).
+SHIPPED_GROUPS = {
+    0: ('portrait_display', 'custom_disp', 'custom_movie_disp', 'operation_improvements', 'iso_double_click',
+        'screenshots', 'wifi_settings', 'ftp_upload',
+        'android_mta_send', 'browser_gallery', 'control_panel_battery'),
+    5: ('firmware_info', 'diagnostics'),
+    4: ('flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'pixel_shift',
+        'pre_capture', 'photo_highlights', 'shutter_sound', 'trap_focus', 'non_cpu_focus',
+        'subject_boxes', 'photo_xpan', 'date_stamp', 'composition_reference', 'tracking_reacquire', 'people_af',
+        'pet_af', 'subject_shield', 'custom_wide_af', 'self_timer_lamp', 'auto_capture', 'lens_exif'),
+    1: ('movie_raw', 'slow_shutter', 'movie_nlog'),
+    6: ('movie_bitrate', 'movie_record_countup', 'movie_af', 'movie_wide'),
+    3: ('filtered_playback',), 2: ('inverted_playback',)}
+# Photo features with a second row in the Movie Shooting Menu.
+SHIPPED_MOVIE_ROWS = ('non_cpu_focus', 'tracking_reacquire', 'people_af', 'pet_af', 'subject_shield')
+INDEX = {name[4:]: i for i, name in enumerate(build_modules.FEATURES)}
+SHIPPED_LABELS = {0: {11: 0x724, 22: 0x517, 30: 0x75b, 35: 0x3fe, 38: 0x795}, 1: {27: 0x22a, 34: 0x673},
+                  2: {5: 0x3e1, 6: 0x5f9}, 3: {3: 0x7b9, 7: 0x178}}
+SHIPPED_BLOCKS = {
+    0: ((-1, 'operation_improvements', 'android_mta_send'),
+        (11, 'portrait_display'),                                  # Limit monitor mode selection
+        (22, 'shutter_sound'),                                     # Beep options
+        (30, 'ftp_upload', 'browser_gallery', 'wifi_settings'),    # Connect to PC
+        (35, 'control_panel_battery'),                             # Battery info
+        (38, 'screenshots'),                                       # Save/load menu settings
+        (41, 'firmware_info', 'diagnostics')),
+    1: ((27, 'custom_wide_af', 'people_af'),                       # AF-area mode
+        (34, 'pixel_shift', 'auto_capture'),                       # Focus shift shooting
+        (35, 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view',
+         'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'date_stamp', 'pet_af',
+         'subject_shield', 'self_timer_lamp', 'lens_exif')),
+    2: ((5, 'movie_bitrate'),                                      # Movie quality
+        (6, 'movie_raw', 'slow_shutter', 'movie_nlog'),            # Movie file type
+        (28, 'movie_record_countup', 'movie_af', 'movie_wide', *SHIPPED_MOVIE_ROWS)),
+    3: ((3, 'filtered_playback'), (7, 'inverted_playback'))}
+SHIPPED_CODES = {4: {13: 'trap_focus', 14: 'tracking_reacquire'},
+                 5: {3: 'pre_capture', 16: 'photo_highlights', 17: 'composition_reference',
+                     18: 'custom_disp', 19: 'custom_movie_disp'},
+                 6: {13: 'iso_double_click'}}
+
+class Fixture(unittest.TestCase):
+    """Builds the placement code with a registry of root rows and synthetic stock tables."""
+    groups, first = GROUPS, FIRST
+    extras = {HELP_FEATURE: ',.label_count=2,.label=label,.help=1',
+              EMPTY_HELP: ',.label_count=2,.label=empty_label,.help=1',
+              HIDDEN_FEATURE: ',.visible=visible'}
+
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
@@ -54,17 +100,15 @@ class PlacementTests(unittest.TestCase):
         # The fixture keeps the v0.33.0 registry order (indices in GROUPS).
         # Features added upstream later get IDs after it, without root rows,
         # so their policy entries compile but take no part in these checks.
-        names = [n for n in build_modules.FEATURES if n not in LATER]
-        names += [n for n in build_modules.FEATURES if n in LATER]
+        names = ['z72_'+n for n in cls.first]
+        names += [n for n in build_modules.FEATURES if n not in names]
         (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {len(names)}u\n' + ''.join(
             f'#define Z72_ID_{name} {i}u\n' for i, name in enumerate(names)))
         registry = []
         for i in range(len(names)):
-            group = next((g for g, members in GROUPS.items() if i in members), None)
+            group = next((g for g, members in cls.groups.items() if i in members), None)
             if group is not None:
-                extra = {HELP_FEATURE: ',.label_count=2,.label=label,.help=1',
-                         EMPTY_HELP: ',.label_count=2,.label=empty_label,.help=1',
-                         HIDDEN_FEATURE: ',.visible=visible'}.get(i, '')
+                extra = cls.extras.get(i, '')
                 registry.append(f'static const struct z72_feature_setup s{i}={{.group={group},.value=value,.prepare=prepare{extra}}};\n'
                                 f'static const struct z72_feature f{i}={{.setup=&s{i}}};\n')
             else:
@@ -79,11 +123,14 @@ class PlacementTests(unittest.TestCase):
 static struct z72_menu_back_patch patch;
 static struct setup_switch_menu choice;
 static z72_u32 value(void) { return 0xd2; }
+__attribute__((unused)) static z72_u32 movie_value(void) { return 0xd1; }
+__attribute__((unused)) static const struct z72_feature_setup movie_row={.value=movie_value};
+static z72_u32 prepared;
 static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
-    (void)cell; (void)row; (void)open; choice.header[0]=label; return &choice;
+    (void)cell; (void)row; (void)open; choice.header[0]=label; ++prepared; return &choice;
 }
-static const unsigned short *label(z72_u32 language,z72_u32 offset) { (void)language; (void)offset; return u"Text"; }
-static const unsigned short *empty_label(z72_u32 language,z72_u32 offset) { (void)language; return offset ? u"" : u"Text"; }
+__attribute__((unused)) static const unsigned short *label(z72_u32 language,z72_u32 offset) { (void)language; (void)offset; return u"Text"; }
+__attribute__((unused)) static const unsigned short *empty_label(z72_u32 language,z72_u32 offset) { (void)language; return offset ? u"" : u"Text"; }
 static int hidden;
 static int visible(void) { return !hidden; }
 z72_u32 z72_feature_icon_limit(void) { return 5683; }
@@ -115,6 +162,8 @@ z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     if (op==5) return z72_menu_patch_back(&patch,(const z72_u32 *)a,(z72_menu_callback)b);
     if (op==3) { z72_placement_refresh(z72_feature_registry[a]->setup); return 0; }
     if (op==6) return z72_title_add_code((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,Z72_TITLE_ENTRIES,c,0x28a);
+    if (op==10) return prepared;
+    if (op==11) { z72_menu_restore_back(&patch); return 0; }
     if (op==7) return z72_title_copy((z72_u32 (*)[8])a,(const z72_u32 (*)[8])b,c);
     return 1;
 }
@@ -166,17 +215,8 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.write(HOSTS[0][1]+35*28, 0x3fe)
         self.write(HOSTS[2][1]+6*28, 0x5f9)
         self.write(HOSTS[3][1]+7*28, 0x178)
-        # Tests start with the complete upstream policy, then mutate table entries
-        # in guest memory to exercise the very same compiled code as later moves.
         self.table = BASE+self.report['symbols']['placements']
         self.original_policy = self.uc.mem_read(self.table, POLICY*16)
-        for pos in range(POLICY):
-            feature, host, anchor, order = struct.unpack_from('<4I', self.original_policy, pos*16)
-            group = next((g for g, members in GROUPS.items() if feature in members), None)
-            if group is None: continue  # added after v0.33.0: no root row here
-            host = {0:0,5:0,4:1,1:2,6:2,3:3,2:3}[group]
-            anchor = {0:0,5:0xffff,4:0xffff,1:0x5f9,6:0xffff,3:0,2:0x178}[group]
-            self.write(self.table+pos*16, feature, host, anchor, GROUPS[group].index(feature))
 
     def write(self, address, *words):
         self.uc.mem_write(address, struct.pack('<'+'I'*len(words), *words))
@@ -196,6 +236,20 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
     def rows(self, host):
         n = self.call('z72_placement_count', host)
         return dict((r>>16, r&0xffff) for r in [self.call('test_call', 1, host, j, 0) for j in range(n)])
+
+class PlacementTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        # Tests start with the complete upstream policy, then mutate table entries
+        # in guest memory to exercise the very same compiled code as later moves.
+        for pos in range(POLICY):
+            feature, host, anchor, order = struct.unpack_from('<4I', self.original_policy, pos*16)
+            group = next((g for g, members in GROUPS.items() if feature in members), None)
+            if group is None: continue  # added after v0.33.0: no root row here
+            host = {0:0,5:0,4:1,1:2,6:2,3:3,2:3}[group]
+            anchor = {0:0,5:0xffff,4:0xffff,1:0x5f9,6:0xffff,3:0,2:0x178}[group]
+            self.write(self.table+pos*16, feature, host, anchor, GROUPS[group].index(feature))
+
     def move(self, feature, host, anchor, order=0):
         # Some features of the fixture have no entry of their own (any more). They
         # take one from a later feature, which has no row in the fixture.
@@ -461,6 +515,11 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         self.assertEqual(bytes(self.uc.mem_read(events,256)),original)
         self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
         self.assertEqual(self.read(header+16)[0],patched_maps)
+        # Another menu opens the same page with its own Back, then Custom Settings again.
+        self.call('test_call',11,0,0,0)
+        self.assertEqual(self.read(header+16)[0],maps)
+        self.assertEqual(self.call('test_call',5,header,0x100007,0),1)
+        self.assertEqual(self.read(header+16)[0],patched_maps)
 
     def test_child_back_patch_covers_rows_added_to_the_same_list_later(self):
         """The viewfinder and the monitor display list share a header with 4 and 7 rows."""
@@ -555,5 +614,79 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         for png in [valid[:40],bytes(corrupt),oversized]:
             self.uc.mem_write(BUFFER,png)
             self.assertEqual(self.call('z72_code_decode',BUFFER,len(png),BUFFER+0x4000),0)
+
+class ShippedLayoutTests(Fixture):
+    """The placement table of this build, unchanged, with every feature that has a root row."""
+    groups = {g: [INDEX[name] for name in names] for g, names in SHIPPED_GROUPS.items()}
+    first, extras = (), {INDEX['control_panel_battery']: ',.visible=visible',
+                         **{INDEX[name]: f',.movie=&s{INDEX[name]}' for name in SHIPPED_MOVIE_ROWS},
+                         **{INDEX[name]: ',.movie=&movie_row' for name in ('people_af', 'pet_af')}}
+    count = sum(map(len, SHIPPED_GROUPS.values()))+len(SHIPPED_MOVIE_ROWS)
+
+    def setUp(self):
+        super().setUp()
+        for host, labels in SHIPPED_LABELS.items():
+            for row in range(HOSTS[host][3]): self.write(HOSTS[host][1]+row*28, labels.get(row, 0x900+row))
+        self.write(0xb1850564+12, 0x116e0130, 0x1171e4e8, 0x8003d)
+        for row, label in ((20, 0x26c), (30, 0x707)): self.write(0x116e0130+row*28, label)
+        self.call('test_call', 4, 1, 0, 0)
+
+    def expected(self, host, hidden=()):
+        rows, above = {}, 0
+        for stock, *names in SHIPPED_BLOCKS[host]:
+            for name in names:
+                if name in hidden: continue
+                rows[INDEX[name]] = stock+1+above; above += 1
+        return rows
+
+    def test_every_row_sits_at_its_native_place(self):
+        self.init()
+        for host in SHIPPED_BLOCKS: self.assertEqual(self.rows(host), self.expected(host), host)
+        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), self.count)
+
+    def test_movie_rows_of_photo_features(self):
+        """Their page is bound once, IDs are unique and a change shows in both menus."""
+        self.init()
+        for host in range(4): self.call('test_call', 2, host, BUFFER+0x2000*host, 0)
+        bound = sum(len(self.rows(h)) for h in range(4))-len(SHIPPED_MOVIE_ROWS)
+        self.assertEqual(self.call('test_call', 10, 0, 0, 0), bound)
+        rows, locations = self.rows(2), BASE+self.report['symbols']['locations']
+        count = len(build_modules.FEATURES)
+        ids = [self.read(locations+f*24+16)[0] for f in rows if f not in {INDEX[n] for n in SHIPPED_MOVIE_ROWS}]
+        ids += [self.read(locations+(count+INDEX[n])*24+16)[0] for n in SHIPPED_MOVIE_ROWS]
+        self.assertEqual(sorted(ids), list(range(0x3270, 0x3270+len(rows))))
+        for name in SHIPPED_MOVIE_ROWS:
+            feature = INDEX[name]
+            host = self.call('z72_placement_feature_host', feature)
+            movie = BUFFER+0x4000+28*rows[feature]
+            self.assertGreater(self.read(movie)[0], 0x9e4)
+            if host < 4: self.assertEqual(self.read(BUFFER+0x2000*host+28*self.rows(host)[feature])[0], self.read(movie)[0])
+            self.write(movie+20, 0)
+            self.call('test_call', 3, feature, 0, 0)
+            self.assertEqual(self.read(movie+20)[0], 0xd1 if name in ('people_af', 'pet_af') else 0xd2)
+            if host < 4: self.assertEqual(self.read(BUFFER+0x2000*host+28*self.rows(host)[feature]+20)[0], 0xd2)
+            self.write(BUFFER+0x8000, 0, 0)
+            self.call('z72_placement_status_parent', movie+20, BUFFER+0x8000, BUFFER+0x8004)
+            self.assertEqual(self.read(BUFFER+0x8000, 2), (HOSTS[2][4], rows[feature]))
+
+    def test_custom_settings_codes_and_renumbered_stock_items(self):
+        self.init()
+        for host, codes in SHIPPED_CODES.items():
+            got = {self.call('z72_placement_code', host, i): feature
+                   for i, feature in enumerate(self.rows(host))}
+            self.assertEqual(got, {n: INDEX[name] for n, name in codes.items()})
+        stock = lambda host, first, count: [self.call('z72_placement_stock_code', host, first+i) for i in range(count)]
+        self.assertEqual(stock(4, 0, 12), list(range(1, 13)))
+        self.assertEqual(stock(5, 19, 14), [1, 2, *range(4, 16)])
+        self.assertEqual(stock(6, 40, 12), list(range(1, 13)))
+
+    def test_hidden_row_and_unknown_custom_menu(self):
+        self.call('test_call', 8, 1, 0, 0)
+        self.init()
+        self.assertEqual(self.rows(0), self.expected(0, ('control_panel_battery',)))
+        self.call('test_call', 4, 0, 0, 0)  # Custom Settings tables not recognized: Setup and Photo slots
+        self.init()
+        self.assertEqual([len(self.rows(h)) for h in (4, 5, 6)], [0, 0, 0])
+        self.assertEqual(sum(len(self.rows(h)) for h in range(7)), self.count-1)
 
 if __name__=='__main__': unittest.main(verbosity=2)

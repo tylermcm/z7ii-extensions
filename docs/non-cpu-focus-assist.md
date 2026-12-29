@@ -2,6 +2,8 @@
 
 在 Z 7II 的「照片拍摄菜单 → 非 CPU 镜头合焦辅助 → 合焦辅助」选择 ON 或 OFF，默认 ON。装上没有 CPU 触点的镜头后，使用后屏或电子取景器正常倍率的照片取景。
 
+从 v0.47.0 起，视频拍摄菜单也可打开这套设置，用于正常倍率的视频手动对焦。
+
 同一菜单里的「电子测距」默认 ON。合焦辅助开启时，可用它控制近／远箭头和原厂合焦绿框。关闭电子测距后，仍可使用清晰度条。
 
 1. 将单个对焦框放在有纹理的目标上。清晰度条随对焦框移动。原厂未显示对焦框时，使用屏幕中央的小青色框。
@@ -19,6 +21,8 @@
 ## English
 
 Open **Photo Shooting Menu → Non-CPU lens focus assist → Focus assist** to turn the feature on or off. It defaults to on. With a lens that has no CPU contacts, use the rear monitor or EVF in photo live view at normal magnification.
+
+Starting with v0.47.0, the Movie Shooting Menu offers the same settings for manual focusing in movie live view at normal magnification.
 
 **Electronic rangefinder** in the same menu defaults to on. With focus assist enabled, it controls the near/far arrows and the camera's green focus point. The sharpness bar remains available when electronic rangefinding is off.
 

@@ -31,6 +31,8 @@
 
 **设置和日志保存在哪里？** 保存在实际加载模块的那张卡上。exFAT 卡使用 `EXTENSIONS/`，FAT32 卡使用 `Z72EXT/`。更新时保留这个目录。
 
+**如何启用开发者模式？** 从 v0.47.0 起，在设定菜单最下面选择「开发者模式」。默认 OFF。开关和 USB 上传的试启动包保存在启动卡上。 [使用说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md)
+
 **怎么退回上一个版本？** 等待写卡结束，关机并取出电池。移走这次安装的四个 BIN，再把备份的上一版文件恢复到卡根目录。
 
 ## English
@@ -61,5 +63,7 @@ Starting with v0.46.0, if opening either main or secondary module file on SD fai
 **Why is the extension menu missing or the version still old?** Check that all four BIN files come from the same release and are in the root of the same card. When both cards are ready and contain `Z72APP.BIN`, the camera loads from SD first. On the version screen, `BIN: SD` means SD and `BIN: CFB` means CFexpress or XQD.
 
 **Where are settings and logs stored?** They stay on the card that loaded the module, in `EXTENSIONS/` on exFAT cards or `Z72EXT/` on FAT32 cards. Keep that folder when updating.
+
+**How do I enable Developer mode?** Starting with v0.47.0, select **开发者模式** at the bottom of the Setup Menu. It defaults to OFF. The startup card holds the setting and trial pairs staged over USB. [Developer mode guide](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md#english)
 
 **How do I go back to the previous version?** Wait for card activity to stop, turn off the camera, and remove the battery. Remove the four BIN files you just installed and restore the previous files from your backup to the card root.

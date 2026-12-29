@@ -87,7 +87,11 @@ static z72_u32 dispatch_i_input(z72_u32 key)
             z72_u32 result=0;
             if (client->consume_input && client->consume_input(key,&result)) return result;
         }
-    z72_u32 result=mode<2 && clients[mode] ? clients[mode]->input(key) : Z72_I_NATIVE_INPUT(key);
+    /* AF owns only its tile, picker and wheel. The movie client keeps
+     * frame-size controls and all unrelated input, including Open Gate. */
+    const struct z72_i_menu_client *client=mode==1 ? clients[1] : 0;
+    if (mode<2 && clients[0] && z72_af_i_handles(key)) client=clients[0];
+    z72_u32 result=client ? client->input(key) : Z72_I_NATIVE_INPUT(key);
     if (!mode) notify_photo(Z72_PHOTO_I_INPUT_DONE);
     return result;
 }
@@ -95,7 +99,8 @@ static z72_u32 dispatch_i_input(z72_u32 key)
 static z72_u32 dispatch_i_event(z72_u32 code)
 {
     z72_u32 mode=WORD(0xb25519b8u);
-    return mode<2 && clients[mode] ? clients[mode]->event(code) : Z72_I_NATIVE_EVENT(code);
+    if (mode<2 && clients[0] && z72_af_i_open()) return clients[0]->event(code);
+    return mode==1 && clients[1] ? clients[1]->event(code) : Z72_I_NATIVE_EVENT(code);
 }
 
 int z72_i_rebuild_allowed(void)

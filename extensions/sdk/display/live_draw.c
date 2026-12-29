@@ -405,7 +405,7 @@ void z72_live_draw_begin(void)
     live_output=arming_output=0;
     cleared_output=combined_request=bind_request=0;
     queued=widget_only=0;
-    if (z72_photo_af_movie() || Z72_DISPLAY_BYTE(0xb202beb0u)) {
+    if (z72_af_selector()!=Z72_AF_PHOTO || Z72_DISPLAY_BYTE(0xb202beb0u)) {
         STORE(photo_ready,0);
         presented_output=0;
     } else if (!LOAD(photo_ready)) {
@@ -427,7 +427,7 @@ void z72_live_draw_end(void)
     pass.id=0;
     pass.redraw=0;
     queued=widget_only=0;
-    if (arming_output && !z72_photo_af_movie() && !Z72_DISPLAY_BYTE(0xb202beb0u) &&
+    if (arming_output && z72_af_selector()==Z72_AF_PHOTO && !Z72_DISPLAY_BYTE(0xb202beb0u) &&
         photo_live_output()==arming_output)
         STORE(photo_ready,1);
 }

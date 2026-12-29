@@ -8,6 +8,7 @@
 #define Z72_ACTIVE_OUTPUT_BITS 0xb181d3a4u
 enum { Z72_LCD_OUTPUT=1, Z72_EVF_OUTPUT=4 };
 enum { Z72_PHOTO_LCD_PAGE=0x3b15u, Z72_PHOTO_EVF_PAGE=0x3b16u };
+enum { Z72_LIVE_AF_ADJUST=0x0bu, Z72_LIVE_METERING_ADJUST=0x0cu };
 
 /* The GUI adopts the new scene in its next draw. The physical target
  * and native page selector can already agree before that pass. */
@@ -47,6 +48,22 @@ static inline z72_u32 z72_active_live_output(void)
     if (scene==2u && outputs==Z72_EVF_OUTPUT &&
         ((z72_u32 (*)(void))0x10631947u)()==Z72_EVF_OUTPUT) return Z72_EVF_OUTPUT;
     return 0;
+}
+
+static inline int z72_live_display_state(z72_u32 mode)
+{
+    z72_u32 state=*(const volatile unsigned short *)0xb202c016u;
+    /* Movie live view uses display states 0 through 3, including recording. */
+    return mode==1u ? !(state&0xffu) && (state>>8)<4u : !mode && !state;
+}
+
+/* Focus controls operate only in the live app, outside review and overlays. */
+static inline int z72_focus_live_view(z72_u32 bank)
+{
+    z72_u32 menu=Z72_DISPLAY_BYTE(0xb1824f0cu),playback=Z72_DISPLAY_BYTE(0xb1828174u);
+    return !Z72_DISPLAY_BYTE(0xb1821b18u) && Z72_DISPLAY_WORD(0xb202f728u)==0xb1821b1cu &&
+        !Z72_DISPLAY_BYTE(0xb202be70u) && !Z72_DISPLAY_WORD(0xb181dabcu) &&
+        z72_live_display_state(bank) && !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
 }
 
 static inline z72_u32 z72_active_photo_output(void)

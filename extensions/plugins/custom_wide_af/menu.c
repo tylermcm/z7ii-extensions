@@ -119,7 +119,6 @@ static z72_u32 wide_open(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
     (void)a; (void)b; (void)c; (void)d;
     if (WORD(ROTATION_PAGE+0x24)) return 1;
     movie_editor=0;
-    if (wide_subject_count>3) wide_views[WIDE_SUBJECT_VIEW].header[5]=(8u<<16)|wide_subject_count;
     wide_editing=0;
     wide_view=WIDE_ROOT;
     return open_page(wide_views[WIDE_ROOT].header,wide_callbacks);
@@ -131,7 +130,6 @@ static u32 wide_movie_open(u32 a,u32 b,u32 c,u32 d)
     (void)a; (void)b; (void)c; (void)d;
     if (WORD(ROTATION_PAGE+0x24)) return 1;
     movie_editor=1;
-    if (wide_subject_count>3) wide_views[WIDE_SUBJECT_VIEW].header[5]=(8u<<16)|3u;
     wide_editing=0;
     wide_view=WIDE_ROOT;
     return open_page(wide_views[WIDE_ROOT].header,wide_callbacks);

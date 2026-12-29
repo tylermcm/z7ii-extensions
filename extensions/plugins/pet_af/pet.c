@@ -15,7 +15,7 @@ enum { IDLE, FILLING, READY, BUSY };
 enum { INTERVAL_MS=65u, MAX_AGE_MS=180u };
 struct pet_sample {
     struct z72_subject_af_roi roi;
-    u32 epoch,native_generation,focus,area,tick;
+    u32 epoch,native_generation,focus,area,tick,height;
 };
 struct pet_result {
     struct pet_sample sample;
@@ -36,25 +36,25 @@ static u32 valid_heads;
 static int same_view(const struct pet_sample *a,const struct pet_sample *b)
 {
     return a->epoch==b->epoch && a->native_generation==b->native_generation &&
-        a->focus==b->focus && a->area==b->area &&
+        a->focus==b->focus && a->area==b->area && a->height==b->height &&
         a->roi.left==b->roi.left && a->roi.top==b->roi.top &&
         a->roi.right==b->roi.right && a->roi.bottom==b->roi.bottom;
 }
 
 static int current(const struct pet_sample *sample)
 {
-    u32 focus=CALL(0x1063c7d5u,u32,u32)(Z72_SUBJECT_AF_FOCUS);
+    u32 focus=z72_face_focus();
     return sample->epoch==pet_af_enabled_epoch() && sample->native_generation==LOAD(native_generation) &&
         sample->focus==focus && z72_face_area(focus,Z72_FACE_ANIMALS)==sample->area &&
         z72_subject_af_tick()-sample->tick<=MAX_AGE_MS;
 }
 
-static int clamp_box(unsigned x,unsigned y,struct z72_subject_af_box *box)
+static int clamp_box(unsigned x,unsigned y,struct z72_subject_af_box *box,u32 height)
 {
-    if (x>=Z72_SUBJECT_AF_WIDTH || y>=Z72_SUBJECT_AF_HEIGHT || box->width<12u || box->height<12u)
+    if (x>=Z72_SUBJECT_AF_WIDTH || y>=height || box->width<12u || box->height<12u)
         return 0;
     unsigned max_w=2u*(x<Z72_SUBJECT_AF_WIDTH-1u-x ? x : Z72_SUBJECT_AF_WIDTH-1u-x);
-    unsigned max_h=2u*(y<Z72_SUBJECT_AF_HEIGHT-1u-y ? y : Z72_SUBJECT_AF_HEIGHT-1u-y);
+    unsigned max_h=2u*(y<height-1u-y ? y : height-1u-y);
     if (box->width>max_w) box->width=max_w;
     if (box->height>max_h) box->height=max_h;
     box->x=x;
@@ -85,12 +85,14 @@ static int infer(struct pet_result *next)
         (hit.width*Z72_SUBJECT_AF_WIDTH)>>16,(hit.height*Z72_SUBJECT_AF_HEIGHT)>>16
     };
     struct z72_subject_af_box *box=&next->box;
-    if (!clamp_box(box->x,box->y,box)) return 1;
+    if (!z72_subject_af_contains(&next->sample.roi,box->x,box->y) ||
+        !clamp_box(box->x,box->y,box,next->sample.height)) return 1;
     unsigned short_side=box->width<box->height ? box->width : box->height;
     next->patch.x=box->x;
     next->patch.y=box->y;
     next->patch.side=short_side>40u ? 40u : short_side;
-    next->valid=subject_patch_sample(pixels,box->x,box->y,next->patch.side,next->patch.pixels);
+    const struct subject_plane plane={pixels,Z72_SUBJECT_AF_WIDTH,next->sample.height};
+    next->valid=subject_patch_sample_in(&plane,box->x,box->y,next->patch.side,next->patch.pixels);
     if (next->valid) INC(valid_heads);
     return 1;
 }
@@ -115,7 +117,7 @@ static void worker(void *unused)
                     next.box.y=(dy>=-2 && dy<=2) ? recent.box.y : (3u*recent.box.y+next.box.y+2u)>>2;
                     next.box.width=(dw>=-2 && dw<=2) ? recent.box.width : (3u*recent.box.width+next.box.width+2u)>>2;
                     next.box.height=(dh>=-2 && dh<=2) ? recent.box.height : (3u*recent.box.height+next.box.height+2u)>>2;
-                    clamp_box(next.box.x,next.box.y,&next.box);
+                    clamp_box(next.box.x,next.box.y,&next.box,next.sample.height);
                     INC(confirmed);
                 }
                 recent=next;
@@ -135,7 +137,7 @@ static void capture(const unsigned char *image,const struct pet_sample *sample)
     last_epoch=sample->epoch;
     last_tick=sample->tick;
     snapshot=*sample;
-    CALL(0x10360f44u,void,void *,const void *,u32)(pixels,image,sizeof(pixels));
+    z72_face_copy_luma(pixels,image,sample->height);
     STORE(snapshot_state,READY);
 }
 
@@ -151,7 +153,7 @@ static void supplement(u32 job,u32 focus,u32 area)
     default: return;
     }
     struct pet_sample sample={.epoch=epoch,.focus=focus,.area=area,.tick=z72_subject_af_tick()};
-    const unsigned char *image=z72_face_input(job,area,&sample.roi);
+    const unsigned char *image=z72_face_input(job,focus,area,&sample.roi,&sample.height);
     if (!image) {
         INC(invalid_frame);
         return;
@@ -163,12 +165,13 @@ static void supplement(u32 job,u32 focus,u32 area)
     }
     sample.native_generation=LOAD(native_generation);
     if (!__atomic_exchange_n(&result_lock,1u,__ATOMIC_ACQUIRE)) {
+        const struct subject_plane plane={image,Z72_SUBJECT_AF_WIDTH,sample.height};
         struct subject_patch_match match;
         const struct z72_subject_af_box *box=&recent.box;
         struct z72_subject_af_box out=*box;
         if (recent.confirmed && same_view(&recent.sample,&sample) && sample.tick-recent.sample.tick<=MAX_AGE_MS &&
-            subject_patch_track(image,&recent.patch,0,0,0,8,&match) &&
-            z72_subject_af_contains(&sample.roi,match.x,match.y) && clamp_box(match.x,match.y,&out) && current(&sample)) {
+            subject_patch_track_in(&plane,&recent.patch,0,0,0,8,&match) &&
+            z72_subject_af_contains(&sample.roi,match.x,match.y) && clamp_box(match.x,match.y,&out,sample.height) && current(&sample)) {
             z72_face_write(job,out.x,out.y,out.width,out.height);
             WORD(job+Z72_FACE_COUNT)=1;
             INC(applied);

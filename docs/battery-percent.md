@@ -64,6 +64,11 @@ Local checks cover default-off behavior, menu selection and cancellation, persis
 
 ## 版本更新 / Version history
 
+### v0.47.0
+
+- 修复照片后屏使用对焦组合快捷键时电量百分比退回电量格的问题。已通过 Z 7 II 实机验证。 [自定义 DISP](custom-disp.md#v0470)
+- Fixed the photo monitor battery percentage reverting to charge bars while using the focus shortcut. Verified on a Z 7 II. [Custom DISP](custom-disp.md#v0470)
+
 ### v0.35.0
 
 - 修复安装电池手柄后，开启电量百分比却显示 0% 或原厂电量条的问题。后屏显示当前供电槽的百分比，保留原厂 A／B 标记。 [实机记录](#battery-grip--手柄电量)

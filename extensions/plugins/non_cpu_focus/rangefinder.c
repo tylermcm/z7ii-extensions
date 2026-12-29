@@ -10,7 +10,7 @@ typedef z72_u32 u32;
 enum {
     PHASE_WORK=0xb21ade80u, PHASE_MEASUREMENT=PHASE_WORK+0xfb90u,
     PHASE_RESIDUAL=0xb1864560u, PHASE_INVALID=0x7fffffffu,
-    CONTAF_OWNER=0xb1862dc4u, MOVIE_MODE=0xb25519b8u,
+    CONTAF_OWNER=0xb1862dc4u, SHOOTING_MODE=0xb25519b8u,
     MEASURED_STATE=0xeaa8u, CONFIRMATION_MAX_AGE_MS=100
 };
 
@@ -22,7 +22,7 @@ static u32 now(void) { return CALL(0x1062e59du,u32,void)(); }
 static int manual_owner(void)
 {
     return WORD(CONTAF_OWNER)==PHASE_WORK && !WORD(PHASE_WORK+0xcu) &&
-           !WORD(PHASE_WORK+0x38u) && !WORD(MOVIE_MODE) && !z72_photo_powering_off();
+           !WORD(PHASE_WORK+0x38u) && WORD(SHOOTING_MODE)<=1u && !z72_photo_powering_off();
 }
 
 int mf_rangefinder_confirmed(u32 time)

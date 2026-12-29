@@ -4,6 +4,8 @@
 
 在「设定菜单 → 蜂鸣音选项」开启蜂鸣音后，合焦时会播放一次原厂提示音。持续合焦时保持安静，短暂失焦也不会连续响。音量和音调沿用机身设置。启用静音拍摄时，合焦只显示绿框。
 
+从 v0.47.0 起，视频 AF-C 和 AF-F 在合焦时也可以显示绿框。合焦提示音用于照片拍摄。
+
 ## 对焦提示音 / Focus beep
 
 自 v0.35.0 起，可在「设定菜单 → 蜂鸣音选项 → 对焦提示音」选择「仅 AF-S」「仅 AF-C」或「全部」。默认是「全部」。父菜单右侧用 `AF-S`、`AF-C` 或 `ALL` 显示当前档位。按 OK 保存到加载模块的卡，返回键可取消选择。
@@ -37,6 +39,8 @@ Enable the beep in **Setup Menu → Beep options** to hear the camera's focus-co
 Starting with v0.35.0, choose **AF-S only**, **AF-C only**, or **All** under **Setup Menu → Beep options → Focus beep**. The default is **All**. The parent menu shows `AF-S`, `AF-C`, or `ALL`. Press OK to save the setting on the module card, or go back to cancel. AF-C still shows the green focus frame in all three modes.
 
 Verified on a Z 7II on December 10, 2026. The green box in the photo above shows the active AF-C focus point.
+
+Starting with v0.47.0, movie AF-C and AF-F can also show a green focus box when focus is confirmed. The focus beep applies to photo shooting.
 
 ### AF-C beep once
 

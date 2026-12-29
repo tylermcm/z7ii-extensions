@@ -13,10 +13,17 @@ from extensions.tools.module import build
 
 
 def build_card_host():
-    abi = ROOT / 'extensions/sdk/abi'
-    defines = ('Z72_CARD_LOADER', 'Z72_MENU_EXTRA_ROWS=1', 'Z72_CARD_DUAL_PRIVATE')
-    return build(ROOT / 'host/host.c', target_cpu='cortex-a7', include_dirs=(abi, ROOT / 'extensions/sdk/menu'),
-                 defines=defines)
+    sdk = ROOT / 'extensions/sdk'
+    host = ROOT / 'host/host.c'
+    defines = ('Z72_CARD_LOADER', 'Z72_CARD_DUAL_PRIVATE', 'Z72_CARD_DEV_PAIR')
+    sources = (host, ROOT / 'host/dev_pair.c', ROOT / 'host/dev_menu.c',
+               ROOT / 'tools/usb_gdb/stage.c', sdk / 'core/inline_call.c',
+               sdk / 'core/runtime.c', sdk / 'settings/extension_settings.c')
+    includes = (sdk / 'abi', sdk / 'menu', sdk / 'core', sdk / 'settings', sdk / 'storage',
+                ROOT / 'host', ROOT / 'tools/usb_gdb')
+    # Keep space for the load failure row and Developer mode on the loader's own Setup menu.
+    return build(*sources, target_cpu='cortex-a7', include_dirs=includes, defines=defines,
+                 source_flags=((host, ('-DZ72_MENU_EXTRA_ROWS=2',)),))
 
 
 def stage_companion(files):

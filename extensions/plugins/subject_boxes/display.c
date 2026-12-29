@@ -521,17 +521,15 @@ void movie_boxes_update(void)
     if (!LOAD(enabled)) return;
     if (LOAD(wide_hook)==Z72_INLINE_BUSY)
         STORE(wide_hook,z72_inline_call_install(&wide_site,(u32)submit_wide));
-    u32 bank=WORD(0xb25519b8u,0) ? MOVIE : 0;
+    u32 af_bank=z72_af_bank(),bank=af_bank==Z72_AF_MOVIE ? MOVIE : 0;
     if (switching(bank) && LOAD(wide_hook)==Z72_INLINE_READY && LOAD(selection_hook)==Z72_INLINE_BUSY)
         STORE(selection_hook,z72_inline_call_install(&selection_site,(u32)select_hook));
     u32 mode=0;
-    u32 area=property(bank ? MOVIE_AF_AREA : Z72_SUBJECT_AF_AREA);
+    u32 area=z72_af_area(af_bank);
     int wide=area==Z72_SUBJECT_AF_WIDE;
     if ((area==Z72_SUBJECT_AF_AUTO || (wide && LOAD(wide_hook)==Z72_INLINE_READY)) &&
-        (bank ? movie_boxes_view() && property(0x168c)==1 && movie_af_focus_supported(property(MOVIE_AF_FOCUS)) :
-                z72_f2_photo_view() && z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS)))) {
-        u32 subject=property(bank ? (wide ? MOVIE_AF_WIDE : MOVIE_AF_AUTO) :
-                                   (wide ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT));
+        z72_af_available(af_bank) && (bank ? movie_boxes_view() : z72_f2_photo_view())) {
+        u32 subject=z72_af_subject(af_bank,area);
         /* Never match history, directional picks or eye anchors across banks. */
         if ((!bank && !wide) || subject==1u || subject==2u)
             mode=area|(subject<<3)|bank|(bank && wide ? wide_movie_active()<<9 : 0u);

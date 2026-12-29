@@ -26,7 +26,11 @@ static inline int z72_menu_patch_back_events(struct z72_menu_back_patch *patch,c
     /* One list can be opened with more rows later (monitor and viewfinder displays). */
     const z72_u32 first=patch->rows;
     const z72_u32 *maps=patch->header ? patch->source : (const z72_u32 *)header[4];
-    if (count<=first) return 1;
+    if (count<=first) {
+        /* Again after z72_menu_restore_back(). */
+        if (header[4]==(z72_u32)patch->source) ((z72_u32 *)header)[4]=(z72_u32)patch->maps;
+        return 1;
+    }
     for (z72_u32 row=first;row<count;++row)
         if (!z72_menu_child_events((const z72_u32 (*)[4])maps[row])) return 0;
     for (z72_u32 row=first;row<count;++row) {
@@ -57,5 +61,10 @@ static inline int z72_menu_patch_nested_back(struct z72_menu_back_patch *patch,c
                                            z72_menu_callback back)
 {
     return z72_menu_patch_back_events(patch,header,back,1);
+}
+/* The page keeps its own Back until the next patch. */
+static inline void z72_menu_restore_back(const struct z72_menu_back_patch *patch)
+{
+    if (patch->header[4]==(z72_u32)patch->maps) ((z72_u32 *)patch->header)[4]=(z72_u32)patch->source;
 }
 #endif

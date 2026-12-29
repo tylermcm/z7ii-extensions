@@ -18,8 +18,12 @@
 #define DISP_COUNT_WIDGET 16u
 #define DISP_WB_WIDGET 38u
 #define DISP_COUNT_CONTROLS 0xb2bb1f88u
-#define DISP_COUNT_PAINTER 0x10650bd1u
 static enum z72_inline_result movie_time_hook;
+
+static const struct z72_inline_site count_brackets_site={
+    .site=0x10524924u,.original=0xbcb2f004u,.continuation=0x2011bd70u,.island=0x100ffb30u
+};
+static enum z72_inline_result count_brackets_hook;
 
 static const struct z72_inline_site page3_draw_site={
     .site=0x104e1864u,.original=0xff6bf040u,.continuation=0xd0e52800u,.island=0x100ffb60u
@@ -99,11 +103,12 @@ static z72_u32 live_context(enum disp_mode mode,z72_u32 output)
         (menu>=1 && menu<=3) || (playback>=1 && playback<=3)) return 0;
     if (mode==DISP_PHOTO && output==Z72_LCD_OUTPUT && disp_information_visible()) return output;
     z72_u32 op=DISP_BYTE(0xb202be70u),state=DISP_BYTE(0xb202c017u);
-    /* In movie live view the highlighted AF controls still leave the
-     * exposure row visible. Keep the EV readout through that transition. */
-    int movie_af=mode==DISP_MOVIE && op==0x0b;
+    /* Keep the LCD preset's widget masks while the native Fn/dial
+     * adjustments highlight AF or metering in the live view. */
+    int adjustment=(op==Z72_LIVE_AF_ADJUST && (mode==DISP_MOVIE || output==Z72_LCD_OUTPUT)) ||
+        (op==Z72_LIVE_METERING_ADJUST && mode==DISP_PHOTO && output==Z72_LCD_OUTPUT);
     if (DISP_BYTE(0xb1821b18u) || DISP_WORD(0xb202f728u)!=0xb1821b1cu ||
-        (op!=0 && op!=2 && op!=5 && !movie_af) || DISP_BYTE(0xb202c016u) ||
+        (op!=0 && op!=2 && op!=5 && !adjustment) || DISP_BYTE(0xb202c016u) ||
         (mode==DISP_MOVIE ? state>3 : state!=0)) return 0;
     return output;
 }
@@ -167,33 +172,24 @@ static int disp_overlays(void)
            (layout&DISP_HIGHLIGHTS ? Z72_LCD_HIGHLIGHTS : 0);
 }
 
-static void disp_count_bracket_paint(z72_u32 object,z72_u32 check_pending)
-{
-    enum disp_target target=__atomic_load_n(&active_target,__ATOMIC_ACQUIRE);
-    if (target<DISP_MOVIE_LCD && disp_context()==target && !disp_information_visible()) {
-        z72_u32 page=__atomic_load_n(&selections[target].preset,__ATOMIC_ACQUIRE);
-        if (page<DISP_LIVE_PAGES && !(disp_components(target,page)&DISP_STATUS))
-            DISP_CALL(0x106361b7u,void,z72_u32,z72_u32)(object,0);
-    }
-    DISP_CALL(DISP_COUNT_PAINTER,void,z72_u32,z72_u32)(object,check_pending);
-}
-
-static void disp_count_brackets(int hide)
+static void disp_count_brackets(void)
 {
     /* The native count callback still enables subcontrols 1-4 when the
-     * count is masked out. Hide them in the native dirty-list pass so the
-     * original painter clears their previous pixels. */
+     * count is masked out. Hide them after the producer, including on
+     * the first draw with newly created controls. */
+    DISP_CALL(0x1052928du,void,void)();
+    enum disp_target target=__atomic_load_n(&active_target,__ATOMIC_ACQUIRE);
+    if (target>=DISP_MOVIE_LCD || disp_context()!=target || disp_information_visible()) return;
+    z72_u32 page=__atomic_load_n(&selections[target].preset,__ATOMIC_ACQUIRE);
+    if (page>=DISP_LIVE_PAGES || !(disp_settings(target)&DISP_MASTER) ||
+        (disp_components(target,page)&DISP_STATUS)) return;
+
     z72_u32 descriptor=DISP_WORD(0x1094aa24u+4*DISP_COUNT_WIDGET);
     if (DISP_WORD(descriptor+0x2c)!=DISP_COUNT_CONTROLS) return;
-    z72_u32 expected=hide ? DISP_COUNT_PAINTER : (z72_u32)disp_count_bracket_paint;
-    z72_u32 replacement=hide ? (z72_u32)disp_count_bracket_paint : DISP_COUNT_PAINTER;
     for (z72_u32 i=1;i<=4;++i) {
         z72_u32 object=DISP_WORD(DISP_COUNT_CONTROLS+48*i+0x24);
-        if (object<0xb1800000u || object>0xc0000000u-0x50u || (object&3u) ||
-            DISP_WORD(object+0x4c)!=expected) continue;
-        DISP_WORD(object+0x4c)=replacement;
-        /* A rebuilt object may already have painted before it was bound. */
-        if (hide) DISP_CALL(0x106361b7u,void,z72_u32,z72_u32)(object,0);
+        if (object>=0xb1800000u && object<=0xc0000000u-0x50u && !(object&3u))
+            DISP_CALL(0x106361b7u,void,z72_u32,z72_u32)(object,0);
     }
 }
 
@@ -292,7 +288,6 @@ static z72_u32 mask_bits(enum disp_mode mode)
 static void deactivate(void)
 {
     page3_repaint_output=0;
-    if (active_target<DISP_MOVIE_LCD) disp_count_brackets(0);
     __atomic_store_n(&active_target,DISP_TARGETS,__ATOMIC_RELEASE);
 }
 
@@ -400,10 +395,8 @@ static void disp_update(void)
         native->owned_page=page;
         native->key=0xffffffffu;
     }
-    if (arriving) {
-        if (previous<DISP_MOVIE_LCD) disp_count_brackets(0);
+    if (arriving)
         __atomic_store_n(&active_target,target,__ATOMIC_RELEASE);
-    }
     z72_u32 preset=selections[target].preset;
     z72_u32 bit=disp_page_bit(preset);
     if (!(disp_settings(target)&bit)) {
@@ -511,7 +504,6 @@ static void disp_update(void)
     }
     if (arriving) page3_repaint_output=handoff && base==3 ? z72_routed_output() : 0;
     if (disp_context()!=target) return;
-    disp_count_brackets(!information && !(groups&DISP_STATUS) && !disp_information_visible());
     if (target!=DISP_LCD) return;
     /* Page four is a native app transition, not just an OSD property. Retry on
      * the next idle update if the stock controller is temporarily blocked. */
@@ -682,6 +674,8 @@ static z72_u32 disp_movie_time_row(void)
 
 static void disp_before_live(void)
 {
+    if (count_brackets_hook==Z72_INLINE_BUSY)
+        count_brackets_hook=z72_inline_entry_install(&count_brackets_site,(z72_u32)disp_count_brackets);
     if (wb_visibility_hook==Z72_INLINE_BUSY)
         wb_visibility_hook=z72_inline_call_install(&wb_visibility_site,(z72_u32)disp_wb_visibility);
     if (movie_time_hook==Z72_INLINE_BUSY && disp_context()==DISP_MOVIE_LCD &&

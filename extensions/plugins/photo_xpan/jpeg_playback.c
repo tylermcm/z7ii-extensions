@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "inline_call.h"
-#include "aspect.h"
+#include "playback.h"
+#include "xpan.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -8,20 +9,24 @@ typedef unsigned char u8;
 
 enum {
     JPEG_DCF_TYPE=0, NEF_DCF_TYPE=1, DCF_TYPE_MASK=15,
-    FULL_PREVIEW=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5,
+    /* Stream 1 is the photo itself: the JPEG, or in a NEF the RAW picture with its
+     * border, 8288 x 5520. A camera log shows the full JPEG of a NEF as stream 6. */
+    MAIN_PICTURE=1, SMALL_PREVIEW=4, LARGE_PREVIEW=5, NEF_FULL_JPEG=6,
     IMAGE_SIZE=0x398, PREVIEW_SIZE=0x39c,
-    DECODE_RECORDS=6, DECODE_WORDS=6
+    DECODE_RECORDS=6, DECODE_WORDS=6, KNOWN_CROPS=8, READ_TRIES=3,
+    CROP_WAITING=1 /* Instead of a crop: the camera could not read the file yet. */
 };
 
 static u32 installing,ready;
-static enum z72_inline_result size_hook,decode_hook;
-
-__attribute__((naked)) static u32 native_size(u8 *file __attribute__((unused)))
+static enum z72_inline_result size_hook,decode_hook,shot_size_hook,saved_size_hook,draw_hook;
+/* Only the first argument is known. The others must arrive as they came. */
+#define UNUSED __attribute__((unused))
+__attribute__((naked)) static u32 native_size(u8 *file UNUSED,u32 b UNUSED,u32 c UNUSED,u32 d UNUSED)
 {
     __asm__ volatile("push.w {r2-r8,r9,r10,lr}\n ldr.w pc,1f\n .balign 4\n 1: .word 0x1055f0bb");
 }
 
-__attribute__((naked)) static u32 native_decode(u8 *file __attribute__((unused)))
+__attribute__((naked)) static u32 native_decode(u8 *file UNUSED,u32 b UNUSED,u32 c UNUSED,u32 d UNUSED)
 {
     __asm__ volatile("push.w {r4-r8,lr}\n ldr.w pc,1f\n .balign 4\n 1: .word 0x1056587b");
 }
@@ -32,18 +37,217 @@ static int ram(const void *p,u32 bytes)
     return address>=0xb0000000u && address<=0xc0000000u-bytes && !(address&3u);
 }
 
-static int cropped_full_size(const u16 image[2])
+/* Large JPEG sizes in the FX and 16:9 image areas. */
+static const u16 stock_heights[]={Z72_XPAN_FX_HEIGHT,Z72_XPAN_WIDE_HEIGHT};
+enum { STOCK_SIZES=sizeof(stock_heights)/sizeof(*stock_heights) };
+
+static int whole_photo(u32 width,u32 height)
 {
-    static const u16 stock_heights[]={Z72_XPAN_FX_HEIGHT,Z72_XPAN_WIDE_HEIGHT};
-    for (u32 i=0;i<sizeof(stock_heights)/sizeof(*stock_heights);++i) {
-        for (u32 area=1;area<Z72_VIEW_COUNT;++area) {
-            struct z72_aspect_crop window;
-            if (z72_aspect_crop(area,Z72_XPAN_SOURCE_WIDTH,stock_heights[i],&window) &&
-                (window.top || window.left) && image[0]==window.width && image[1]==window.height)
-                return 1;
-        }
+    return width==Z72_XPAN_SOURCE_WIDTH && (height==stock_heights[0] || height==stock_heights[1]);
+}
+
+/* Is this the size of one of our crops of a photo with this height? */
+static int crop_of(u32 height,const u16 image[2])
+{
+    for (u32 area=1;area<Z72_VIEW_COUNT;++area) {
+        struct z72_aspect_crop window;
+        if (z72_aspect_crop(area,Z72_XPAN_SOURCE_WIDTH,height,&window) &&
+            (window.top || window.left) && image[0]==window.width && image[1]==window.height)
+            return 1;
     }
     return 0;
+}
+
+/* Does this size describe the whole photo of which "full" is one of our crops? */
+static int whole_of(u32 width,u32 height,const u16 full[2])
+{
+    return whole_photo(width,height) && crop_of(height,full);
+}
+
+static int cropped_full_size(const u16 image[2])
+{
+    for (u32 i=0;i<STOCK_SIZES;++i)
+        if (crop_of(stock_heights[i],image)) return 1;
+    return 0;
+}
+
+static int review_full_aspect(u32 width,u32 height,u32 full_height)
+{
+    if (width<320u || height<216u || width>4096u || height>4096u) return 0;
+    const int difference=(int)(width*full_height)-(int)(height*Z72_XPAN_SOURCE_WIDTH);
+    return difference>=-6*Z72_XPAN_SOURCE_WIDTH && difference<=6*Z72_XPAN_SOURCE_WIDTH;
+}
+
+static int jpeg_file(u32 file) { return file && (file&DCF_TYPE_MASK)==JPEG_DCF_TYPE; }
+
+enum { SHOT_CROPS=16 };
+static u32 shot_crops[SHOT_CROPS];
+
+static u32 *shot_crop_slot(u32 file) { return &shot_crops[(file>>5)&(SHOT_CROPS-1u)]; }
+
+static void commit_photo_info(u32 entry)
+{
+    ((void (*)(u32))0x105294b5u)(entry);
+}
+
+/* The physical DCF entry is populated from shooting settings before the shot
+ * is written. Immediate playback reads this entry for both the overlay and
+ * decoder geometry. Use the same active crop as the preview encoder. */
+__attribute__((used,noinline)) static void publish_shot_jpeg_size(u32 entry,u32 file,u32 *info)
+{
+    struct z72_aspect_crop crop;
+    const u32 size=info[3];
+    if (jpeg_file(file)) {
+        const u32 area=z72_xpan_capture_area(),height=size>>16;
+        u32 key=0;
+        if (z72_aspect_crop(area,size&0xffffu,height,&crop) && (crop.left || crop.top)) {
+            info[3]=crop.width|((u32)crop.height<<16);
+            key=file|area|(height==Z72_XPAN_WIDE_HEIGHT ? 8u : 0u);
+        }
+        __atomic_store_n(shot_crop_slot(file),key,__ATOMIC_RELEASE);
+    }
+    commit_photo_info(entry);
+}
+
+__attribute__((naked)) static void shot_jpeg_size_entry(void)
+{
+    __asm__ volatile("mov r1,sl\n ldr r2,[sp,#4]\n b.w publish_shot_jpeg_size");
+}
+
+/* The file task later republishes dimensions from the uncropped input.
+ * At that point the encoded main JPEG supplies the actual dimensions. */
+__attribute__((used,noinline)) static void publish_saved_jpeg_size(u32 entry,const u32 *request,u32 *info)
+{
+    if (ram(request,0x10) && jpeg_file(request[0])) {
+        const u32 *parts=(const u32 *)request[3];
+        if (ram(parts,0x2c)) {
+            const u16 *jpeg=(const u16 *)parts[0x28/4];
+            const u32 size=info[3];
+            if (ram(jpeg,0x10) && ((const u32 *)jpeg)[3]) {
+                if (whole_of(size&0xffffu,size>>16,jpeg+1))
+                    info[3]=jpeg[1]|((u32)jpeg[2]<<16);
+                else if (whole_photo(jpeg[1],jpeg[2]))
+                    __atomic_store_n(shot_crop_slot(request[0]),0,__ATOMIC_RELEASE);
+            }
+        }
+    }
+    commit_photo_info(entry);
+}
+
+__attribute__((naked)) static void saved_jpeg_size_entry(void)
+{
+    __asm__ volatile("mov r1,r5\n mov r2,r8\n b.w publish_saved_jpeg_size");
+}
+
+__attribute__((naked)) static void native_review_draw(const u32 *view UNUSED,const u32 *image UNUSED)
+{
+    __asm__ volatile("push {r4-r7,lr}\n sub sp,#0x44\n ldr.w pc,1f\n .balign 4\n 1: .word 0x1055e501");
+}
+
+/* The immediate review can still offer the full FX raster from the capture
+ * pipeline. Its source and destination rectangles both have the stock aspect.
+ * Clip that raster centrally using the crop recorded for this DCF entry. A
+ * later file-backed preview already has its own aspect and passes through. */
+static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,const u32 *image)
+{
+    if (!ram(view,0x30) || !ram(image,0x38) || !jpeg_file(view[0])) goto stock;
+    const u32 key=__atomic_load_n(shot_crop_slot(view[0]),__ATOMIC_ACQUIRE);
+    if ((key&~DCF_TYPE_MASK)!=view[0]) goto stock;
+    const u32 full_height=key&8u ? Z72_XPAN_WIDE_HEIGHT : Z72_XPAN_FX_HEIGHT;
+    struct z72_aspect_crop crop;
+    if (!z72_aspect_crop(key&7u,Z72_XPAN_SOURCE_WIDTH,full_height,&crop)) goto stock;
+
+    const u16 *geometry=(const u16 *)view,*surface=(const u16 *)image;
+    const u32 rotation=geometry[0x28/2],mode=geometry[0xc/2];
+    const u32 width=surface[0x32/2],height=surface[0x34/2];
+    const u32 dest_w=geometry[0x22/2],dest_h=geometry[0x24/2];
+    const u32 x=surface[0x28/2],y=surface[0x2a/2];
+    if (rotation>3u || (mode!=0u && mode!=2u && mode!=3u) ||
+        x+width>surface[0x2e/2] || y+height>surface[0x30/2] ||
+        !review_full_aspect(width,height,full_height) ||
+        !review_full_aspect(rotation&1u ? dest_h : dest_w,rotation&1u ? dest_w : dest_h,full_height))
+        goto stock;
+
+    union { u32 words[0x38/4]; u16 half[0x38/2]; } image_copy;
+    union { u32 words[0x30/4]; u16 half[0x30/2]; } view_copy;
+    for (u32 i=0;i<0x38/4;++i) image_copy.words[i]=image[i];
+    for (u32 i=0;i<0x30/4;++i) view_copy.words[i]=view[i];
+    u16 *src=image_copy.half,*dst=view_copy.half;
+    /* Match the four-pixel width and eight-row height alignment of the
+     * embedded preview encoder. Keep the chroma origin aligned as well. */
+    const u32 cropped_w=((width*crop.width+Z72_XPAN_SOURCE_WIDTH/2u)/Z72_XPAN_SOURCE_WIDTH)&~3u;
+    const u32 cropped_h=((height*crop.height+full_height/2u)/full_height)&~7u;
+    const u32 left=((width-cropped_w)/2u)&~1u;
+    const u32 top=((height-cropped_h)/2u)&~1u;
+    src[0x28/2]=x+left;
+    src[0x2a/2]=y+top;
+    src[0x32/2]=cropped_w;
+    src[0x34/2]=cropped_h;
+
+    const u32 ratio_w=rotation&1u ? crop.height : crop.width;
+    const u32 ratio_h=rotation&1u ? crop.width : crop.height;
+    u32 fitted_w=dest_w,fitted_h=dest_h;
+    if (dest_w*ratio_h>dest_h*ratio_w) fitted_w=(dest_h*ratio_w/ratio_h)&~1u;
+    else fitted_h=(dest_w*ratio_h/ratio_w)&~1u;
+    const u32 left_margin=((dest_w-fitted_w)/2u)&~1u;
+    const u32 top_margin=((dest_h-fitted_h)/2u)&~1u;
+    dst[0x18/2]+=left_margin;
+    dst[0x1a/2]+=top_margin;
+    dst[0x22/2]=dest_w-2u*left_margin;
+    dst[0x24/2]=dest_h-2u*top_margin;
+    native_review_draw(view_copy.words,image_copy.words);
+    return;
+stock:
+    native_review_draw(view,image);
+}
+
+/* For a photo taken since power-on, the camera remembers the size of the whole
+ * photo. Native decode takes it from there every time, and zooming in then looks for
+ * the picture in the wrong place. Read from the card, the size is the real one. So the
+ * metadata hook of Open Gate has a photo noted here read again. A log showed that it
+ * does not help to write the size into the metadata: the camera restores the old one. */
+static struct { u32 file,crop,tries; } known_crops[KNOWN_CROPS];
+static u32 known_busy,known_next;
+
+static u32 known_slot(u32 file)
+{
+    u32 slot=0;
+    while (slot<KNOWN_CROPS && __atomic_load_n(&known_crops[slot].file,__ATOMIC_ACQUIRE)!=file) ++slot;
+    return slot;
+}
+
+/* The size of the full JPEG, zero for a photo that is not cropped, or CROP_WAITING. */
+static void note_crop(u32 file,u32 crop)
+{
+    u32 slot=known_slot(file);
+    if ((slot<KNOWN_CROPS ? known_crops[slot].crop : 0)==crop ||
+        __atomic_exchange_n(&known_busy,1,__ATOMIC_ACQUIRE)) return;
+    if (slot==KNOWN_CROPS) {
+        slot=known_next;
+        known_next=(known_next+1u)%KNOWN_CROPS;
+    }
+    __atomic_store_n(&known_crops[slot].file,0,__ATOMIC_SEQ_CST);
+    known_crops[slot].crop=crop;
+    known_crops[slot].tries=0;
+    if (crop) __atomic_store_n(&known_crops[slot].file,file,__ATOMIC_RELEASE);
+    __atomic_store_n(&known_busy,0,__ATOMIC_RELEASE);
+}
+
+/* Playback asks for the metadata of a file, and the camera has it in memory. Must it be
+ * read from the card again? If that does not help, only a few times. */
+int z72_xpan_stale_metadata(u32 file,const u32 *info)
+{
+    const u32 slot=file ? known_slot(file) : KNOWN_CROPS;
+    /* Before the size query can read a file, neither can the camera, and it would keep the error. */
+    if (slot==KNOWN_CROPS || known_crops[slot].crop==CROP_WAITING) return 0;
+    const u32 size=info[3];
+    const u16 full[2]={(u16)known_crops[slot].crop,(u16)(known_crops[slot].crop>>16)};
+    /* No size: the camera could not read the file the last time. */
+    const int stale=!size || whole_of(size&0xffffu,size>>16,full);
+    if (!stale) known_crops[slot].tries=0;
+    if (!stale || known_crops[slot].tries>=READ_TRIES) return 0;
+    ++known_crops[slot].tries;
+    return 1;
 }
 
 static u8 *playback_photo_size(const u8 *file)
@@ -57,26 +261,37 @@ static u8 *playback_photo_size(const u8 *file)
     return 0;
 }
 
+static u32 full_stream(const u8 *file) { return file[4]==NEF_DCF_TYPE ? NEF_FULL_JPEG : MAIN_PICTURE; }
+
+static u32 size_query(u32 stream,u32 type,u32 file,u16 size[2])
+{
+    return ((u32 (*)(u32,u32,u32,u16 *))0x1055dd59u)(stream,type,file,size);
+}
+
+static int query_size(const u8 *file,u32 stream,u16 size[2])
+{
+    return !size_query(stream,file[4],*(const u32 *)file,size);
+}
+
 static int preview_size(const u8 *file,u32 stream,u16 size[2])
 {
-    u32 (*query)(u32,u32,u32,u16 *)=(void *)0x1055dd59u;
-    if (query(stream,file[4],*(const u32 *)file,size)) return 0;
-    if (stream==FULL_PREVIEW) return cropped_full_size(size);
+    if (!query_size(file,stream,size)) return 0;
+    if (stream==full_stream(file)) return cropped_full_size(size);
     return size[0] && size[1] &&
         size[0]<=(stream==SMALL_PREVIEW ? 640u : 1920u) &&
         size[1]<=(stream==SMALL_PREVIEW ? 480u : 1080u);
 }
 
-static u32 playback_size(u8 *file)
+static u32 playback_size(u8 *file,u32 b,u32 c,u32 d)
 {
-    const u32 result=native_size(file);
+    const u32 result=native_size(file,b,c,d);
     u8 *size=playback_photo_size(file);
     if (!size) return result;
     const u32 request=*(const u16 *)(file+6);
     if (request>2 || (!request && file[4]==JPEG_DCF_TYPE)) return result;
     /* Playback ordinarily infers previews from a fixed aspect table. */
     u16 actual[2]={0};
-    if (preview_size(file,request ? request+3u : FULL_PREVIEW,actual)) {
+    if (preview_size(file,request ? request+3u : full_stream(file),actual)) {
         u16 *expected=(u16 *)(size+(request ? PREVIEW_SIZE : IMAGE_SIZE));
         expected[0]=actual[0];
         expected[1]=actual[1];
@@ -84,24 +299,90 @@ static u32 playback_size(u8 *file)
     return result;
 }
 
-static u32 playback_decode(u8 *file)
+/* A NEF describes the whole photo, but the full JPEG in it holds just our crop.
+ * Zooming in shows that JPEG. With the size of the whole photo, old memory shows
+ * around the crop, on the whole screen or in the overview map. JPEG files have
+ * the right size already.
+ * Not inlined, to leave more of the stack to native code. */
+__attribute__((noinline)) static void correct_decode(const u8 *file)
 {
-    const u32 result=native_decode(file);
-    if (!playback_photo_size(file)) return result;
-    u32 (*records)[DECODE_WORDS]=*(u32 (**)[DECODE_WORDS])(file+0x1c);
-    if (!ram(records,DECODE_RECORDS*sizeof(*records))) return result;
-    for (u32 i=0;i<DECODE_RECORDS;++i) {
-        const u32 stream=(u8)records[i][0];
-        if (records[i][1]!=1 || (stream!=SMALL_PREVIEW && stream!=LARGE_PREVIEW &&
-            (stream!=FULL_PREVIEW || file[4]==JPEG_DCF_TYPE))) continue;
-        u16 actual[2]={0};
-        if (preview_size(file,stream,actual)) {
-            records[i][2]=actual[0];
-            records[i][3]=actual[1];
+    u8 *size=playback_photo_size(file);
+    if (!size) return;
+    u32 (*records)[DECODE_WORDS]=*(u32 (*const *)[DECODE_WORDS])(file+0x1c);
+    if (!ram(records,DECODE_RECORDS*sizeof(*records))) return;
+    u16 *image=(u16 *)(size+IMAGE_SIZE);
+    const int nef=file[4]==NEF_DCF_TYPE;
+    int whole=nef && whole_photo(image[0],image[1]);
+    for (u32 i=0;nef && i<DECODE_RECORDS;++i)
+        whole|=(u8)records[i][0]==NEF_FULL_JPEG && whole_photo(records[i][2],records[i][3]);
+    u16 full[2]={0};
+    if (whole && !query_size(file,NEF_FULL_JPEG,full)) {
+        /* Right after the shot the file is still being written. A crop known for this
+         * number can be that of a deleted photo. */
+        note_crop(*(const u32 *)file,CROP_WAITING);
+    } else if (whole) {
+        const int cropped=cropped_full_size(full);
+        note_crop(*(const u32 *)file,cropped ? full[0]|((u32)full[1]<<16) : 0);
+        if (cropped && whole_of(image[0],image[1],full)) {
+            image[0]=full[0];
+            image[1]=full[1];
         }
     }
+    for (u32 i=0;i<DECODE_RECORDS;++i) {
+        const u32 stream=(u8)records[i][0];
+        u16 actual[2]={full[0],full[1]};
+        int real;
+        if (records[i][1]==1 && (stream==SMALL_PREVIEW || stream==LARGE_PREVIEW ||
+            (stream==MAIN_PICTURE && !nef && file[4]!=JPEG_DCF_TYPE)))
+            real=preview_size(file,stream,actual);
+        else real=stream==NEF_FULL_JPEG && whole_of(records[i][2],records[i][3],full);
+        if (!real) continue;
+        records[i][2]=actual[0];
+        records[i][3]=actual[1];
+    }
+}
+
+static u32 playback_decode(u8 *file,u32 b,u32 c,u32 d)
+{
+    const u32 result=native_decode(file,b,c,d);
+    correct_decode(file);
     return result;
 }
+
+enum { OPEN_CALL=0x1066dcecu, REOPEN_CALL=0x1066e2f6u, ZOOM_CALL=0x10672b00u, METADATA=0x1060bf2bu };
+
+/* Playback is about to ask for the metadata of a photo. If the camera could not read
+ * the file at the last decode, it may now: look for a crop before the zoom, not after
+ * it. When a photo is opened, also check the crop known for its number. Not in the
+ * metadata hook, because the camera's locks there are not known. */
+__attribute__((used,noinline)) static void before_metadata(u32 file,u32 caller)
+{
+    const u32 slot=file ? known_slot(file) : KNOWN_CROPS;
+    if (!__atomic_load_n(&ready,__ATOMIC_ACQUIRE) || slot==KNOWN_CROPS) return;
+    const int zoom=caller==ZOOM_CALL+5u || caller==z72_playback_translate(ZOOM_CALL+5u);
+    if (zoom && known_crops[slot].crop!=CROP_WAITING) return;
+    u16 full[2]={0};
+    const u32 error=size_query(NEF_FULL_JPEG,NEF_DCF_TYPE,file,full);
+    const u32 size=full[0]|((u32)full[1]<<16);
+    note_crop(file,error ? (u32)CROP_WAITING : cropped_full_size(full) ? size : 0);
+}
+
+/* Registers and LR go on as they came: the metadata hook knows playback by LR. */
+__attribute__((naked)) static void photo_metadata(void)
+{
+    __asm__ volatile("push.w {r0-r3,r12,lr}\n mov r1, lr\n bl before_metadata\n pop.w {r0-r3,r12,lr}\n"
+                     " ldr.w pc,1f\n .balign 4\n 1: .word 0x1060bf2b");
+}
+
+static u32 playback_target(u32 site,u32 target)
+{
+    return target==METADATA && (site==OPEN_CALL || site==REOPEN_CALL || site==ZOOM_CALL) ? (u32)photo_metadata : target;
+}
+
+static int playback_configure(void) { return 1; }
+__attribute__((visibility("hidden"))) const struct z72_playback_client z72_xpan_playback_client={
+    playback_target,playback_configure
+};
 
 int z72_xpan_jpeg_playback_ready(void)
 {
@@ -111,13 +392,27 @@ int z72_xpan_jpeg_playback_ready(void)
     static const struct z72_inline_site decode_site={
         .site=0x10565876u,.original=0x41f0e92du,.continuation=0x4604b086u,.island=0x100ffd40u
     };
+    static const struct z72_inline_site shot_size_site={
+        .site=0x104efcf6u,.original=0xfbddf039u,.continuation=0xf0774630u,.island=0x100ffed0u
+    },saved_size_site={
+        .site=0x104efdc4u,.original=0xfb76f039u,.continuation=0xf0774638u,.island=0x100ffed8u
+    },draw_site={
+        .site=0x1055e4fcu,.original=0xb091b5f0u,.continuation=0xe01f04fu,.island=0x100ffee0u
+    };
     if (__atomic_load_n(&ready,__ATOMIC_ACQUIRE)) return 1;
     if (__atomic_exchange_n(&installing,1,__ATOMIC_ACQUIRE)) return 0;
     if (size_hook==Z72_INLINE_BUSY)
         size_hook=z72_inline_entry_install(&size_site,(u32)playback_size);
     if (size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_BUSY)
         decode_hook=z72_inline_entry_install(&decode_site,(u32)playback_decode);
-    const int installed=size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_READY;
+    if (decode_hook==Z72_INLINE_READY && shot_size_hook==Z72_INLINE_BUSY)
+        shot_size_hook=z72_inline_call_install(&shot_size_site,(u32)shot_jpeg_size_entry);
+    if (shot_size_hook==Z72_INLINE_READY && saved_size_hook==Z72_INLINE_BUSY)
+        saved_size_hook=z72_inline_call_install(&saved_size_site,(u32)saved_jpeg_size_entry);
+    if (saved_size_hook==Z72_INLINE_READY && draw_hook==Z72_INLINE_BUSY)
+        draw_hook=z72_inline_replace_install(&draw_site,(u32)draw_review_jpeg);
+    const int installed=size_hook==Z72_INLINE_READY && decode_hook==Z72_INLINE_READY &&
+        shot_size_hook==Z72_INLINE_READY && saved_size_hook==Z72_INLINE_READY && draw_hook==Z72_INLINE_READY;
     if (installed) __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
     __atomic_store_n(&installing,0,__ATOMIC_RELEASE);
     return installed;

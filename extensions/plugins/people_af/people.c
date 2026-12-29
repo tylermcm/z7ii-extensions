@@ -26,7 +26,7 @@ struct people_sample {
     struct face_hit box;
     struct z72_subject_af_roi roi;
     int known_x,known_y;
-    u32 epoch,focus,area,tick,is_face,generation;
+    u32 epoch,focus,area,tick,is_face,generation,height;
 };
 struct people_result {
     struct people_sample sample;
@@ -51,12 +51,10 @@ static struct people_lane search,detail;
 static u32 local_busy,generation,last_source;
 static u32 single_frames,head_runs,peer_hits,head_boxes,eye_boxes;
 
-static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
-
 static int same_mode(const struct people_sample *sample)
 {
     return sample->epoch==people_af_enabled_epoch() &&
-        property(Z72_SUBJECT_AF_FOCUS)==sample->focus && z72_face_area(sample->focus,Z72_FACE_PEOPLE)==sample->area;
+        z72_face_focus()==sample->focus && z72_face_area(sample->focus,Z72_FACE_PEOPLE)==sample->area;
 }
 
 static int current(const struct people_sample *sample)
@@ -68,23 +66,23 @@ static int current(const struct people_sample *sample)
  * mode before dispatch and publication; the callback checks it on use. */
 static int peer_current(u32 epoch)
 {
-    return epoch==people_af_enabled_epoch() &&
+    return people_af_poll_current(search.snapshot.focus,epoch) &&
         z72_subject_af_tick()-search.snapshot.tick<=MAX_AGE_MS;
 }
 
-static int box_valid(const struct face_hit *b)
+static int box_valid(const struct face_hit *b,u32 height)
 {
     return b->width>=16u && b->width<=248u && b->height>=2u && b->height<=252u &&
-           b->x<FACE_IMAGE_WIDTH && b->y<FACE_IMAGE_HEIGHT;
+           b->x<FACE_IMAGE_WIDTH && b->y<height;
 }
 
 static int abs_int(int x) { return x<0 ? -x : x; }
 
-static int patch(const unsigned char *frame,const struct face_hit *box,unsigned char *output)
+static int patch(const unsigned char *frame,const struct face_hit *box,u32 height,unsigned char *output)
 {
     int w=face_clamp(box->width,12,40),h=face_clamp(box->height,12,40);
     int left=face_clamp((int)box->x-w/2,0,FACE_IMAGE_WIDTH-w-1);
-    int top=face_clamp((int)box->y-h/2,0,FACE_IMAGE_HEIGHT-h-1);
+    int top=face_clamp((int)box->y-h/2,0,(int)height-h-1);
     int low=255,high=0;
     for (unsigned y=0;y<PATCH_SIDE;++y) {
         const unsigned char *row=frame+(top+(2*y+1)*h/(2*PATCH_SIDE))*FACE_IMAGE_WIDTH+left;
@@ -102,7 +100,7 @@ static int patch(const unsigned char *frame,const struct face_hit *box,unsigned 
 static int same_patch(const unsigned char *image,const struct people_result *result,const struct face_hit *box)
 {
     unsigned char probe[PATCH_BYTES];
-    if (!patch(image,box,probe)) return 0;
+    if (!patch(image,box,result->sample.height,probe)) return 0;
     unsigned error=0;
     for (unsigned i=0;i<PATCH_BYTES;++i) error+=abs_int((int)probe[i]-result->patch[i]);
     return error<=12*PATCH_BYTES;
@@ -115,20 +113,21 @@ static void seed_head(const unsigned char *pixels,struct people_result *result)
     seed->x=(int)box->x;
     seed->y=(int)box->y;
     seed->side=face_clamp(box->width,16,40);
-    if (!subject_patch_sample(pixels,seed->x,seed->y,seed->side,seed->pixels)) seed->side=0;
+    const struct subject_plane plane={pixels,FACE_IMAGE_WIDTH,result->sample.height};
+    if (!subject_patch_sample_in(&plane,seed->x,seed->y,seed->side,seed->pixels)) seed->side=0;
 }
 
-static int clamp_box(int x,int y,struct face_hit *box)
+static int clamp_box(int x,int y,struct face_hit *box,u32 height)
 {
-    if (x<0 || x>=FACE_IMAGE_WIDTH || y<0 || y>=FACE_IMAGE_HEIGHT) return 0;
+    if (x<0 || x>=FACE_IMAGE_WIDTH || y<0 || (u32)y>=height) return 0;
     unsigned ux=(unsigned)x,uy=(unsigned)y;
     unsigned max_w=2u*(ux<FACE_IMAGE_WIDTH-1u-ux ? ux : FACE_IMAGE_WIDTH-1u-ux);
-    unsigned max_h=2u*(uy<FACE_IMAGE_HEIGHT-1u-uy ? uy : FACE_IMAGE_HEIGHT-1u-uy);
+    unsigned max_h=2u*(uy<height-1u-uy ? uy : height-1u-uy);
     if (box->width>max_w) box->width=max_w;
     if (box->height>max_h) box->height=max_h;
     box->x=ux;
     box->y=uy;
-    return box_valid(box);
+    return box_valid(box,height);
 }
 
 static int locate(const unsigned char *image,const struct people_result *result,const struct people_sample *sample,
@@ -155,9 +154,10 @@ static int locate(const unsigned char *image,const struct people_result *result,
     const struct subject_patch *seed=&result->seed;
     int wide=from->area==Z72_SUBJECT_AF_WIDE;
     if (!wide && same_patch(image,result,box)) return 1;
-    if (!seed->side || !subject_patch_track(image,seed,0,0,0,wide ? 8 : 4,&m))
+    const struct subject_plane plane={image,FACE_IMAGE_WIDTH,sample->height};
+    if (!seed->side || !subject_patch_track_in(&plane,seed,0,0,0,wide ? 8 : 4,&m))
         return wide && same_patch(image,result,box);
-    if (!clamp_box(m.x,m.y,box) || !z72_subject_af_contains(&from->roi,box->x,box->y)) return 0;
+    if (!clamp_box(m.x,m.y,box,sample->height) || !z72_subject_af_contains(&from->roi,box->x,box->y)) return 0;
     *dx=m.x-seed->x;
     *dy=m.y-seed->y;
     return wide || same_patch(image,result,box);
@@ -175,12 +175,12 @@ static void record_duration(struct portrait_duration *duration,u32 elapsed)
 }
 
 /* Sample raw luma to compute the two-tier low-light gain curve. */
-static unsigned portrait_scene_mean(const unsigned char *raw)
+static unsigned portrait_scene_mean(const unsigned char *raw,u32 height)
 {
     unsigned sum=0;
-    for (unsigned y=8;y<256;y+=16)
+    for (unsigned y=8;y<height;y+=16)
         for (unsigned x=8;x<384;x+=16) sum+=raw[y*384+x];
-    return sum/384u;
+    return z72_subject_af_div(sum,24u*((height+7u)/16u));
 }
 
 static unsigned portrait_gain(unsigned mean)
@@ -227,7 +227,7 @@ static unsigned unpack_eyes(const struct z72_subject_af_work *work,struct eye_pa
 static int eye_current(u32 epoch)
 {
     const struct people_sample *sample=detail.task.started ? &detail.snapshot : &search.snapshot;
-    return epoch==people_af_enabled_epoch() && sample->generation==LOAD(generation) &&
+    return people_af_poll_current(sample->focus,epoch) && sample->generation==LOAD(generation) &&
         z72_subject_af_tick()-sample->tick<=MAX_AGE_MS;
 }
 #endif
@@ -302,7 +302,7 @@ static int find_person(struct people_sample *job,const unsigned char *input,
 static void portrait_refresh(struct people_result *next,const unsigned char *pixels)
 {
     struct people_sample *job=&next->sample;
-    unsigned gain=portrait_gain(portrait_scene_mean(pixels));
+    unsigned gain=portrait_gain(portrait_scene_mean(pixels,job->height));
     unsigned char curve[256];
     if (gain!=256u) portrait_curve(curve,gain);
     const unsigned char *lut=gain==256u ? 0 : curve;
@@ -316,8 +316,9 @@ static void portrait_refresh(struct people_result *next,const unsigned char *pix
         if (!found || z72_subject_af_tick()-job->tick>MAX_AGE_MS) return;
     }
     struct face_hit *box=&job->box;
-    if (!box_valid(box) || !z72_subject_af_contains(&job->roi,box->x,box->y) ||
-        !patch(pixels,box,next->patch)) return;
+    if (!box_valid(box,job->height) || !z72_subject_af_contains(&job->roi,box->x,box->y) ||
+        (job->height!=FACE_IMAGE_HEIGHT && !job->is_face && !clamp_box(box->x,box->y,box,job->height)) ||
+        !patch(pixels,box,job->height,next->patch)) return;
     if (!have_eyes) {
         u32 start=z72_subject_af_tick();
         if (!localize(next,input,job->is_face ? lut : 0)) return;
@@ -401,7 +402,7 @@ static void capture(const unsigned char *image,const struct people_sample *sampl
     lane->last_generation=sample->generation;
     lane->last_tick=sample->tick;
     CALL(0x10360f44u,void,void *,const void *,u32)(&lane->snapshot,sample,sizeof(*sample));
-    CALL(0x10360f44u,void,void *,const void *,u32)(lane->pixels,image,sizeof(lane->pixels));
+    z72_face_copy_luma(lane->pixels,image,sample->height);
     STORE(lane->state,SNAPSHOT_READY);
     if ((int)lane->event>0)
         CALL(0x103610cdu,void,u32 *,u32)(&lane->event,SNAPSHOT_EVENT);
@@ -410,7 +411,7 @@ static void capture(const unsigned char *image,const struct people_sample *sampl
 static int has_eye(const volatile u16 *eye) { return eye[2]!=0 && eye[3]!=0; }
 
 static u32 write_eyes(volatile u16 *entry,const struct eye_pair *eyes,u32 mask,u32 width,
-                      const struct z72_subject_af_roi *roi)
+                      const struct z72_subject_af_roi *roi,u32 height)
 {
     u32 added=0;
     for (unsigned i=0;i<2;++i) {
@@ -424,7 +425,8 @@ static u32 write_eyes(volatile u16 *entry,const struct eye_pair *eyes,u32 mask,u
         if (!z72_subject_af_contains(roi,point->x,point->y)) continue;
         u32 side=(u32)face_clamp((int)(width*22u+50u)/100,4,28);
         unsigned edge_x=point->x<192 ? (unsigned)point->x : 383u-point->x;
-        unsigned edge_y=point->y<128 ? (unsigned)point->y : 255u-point->y;
+        unsigned y=(unsigned)point->y;
+        unsigned edge_y=y<height/2u ? y : height-1u-y;
         unsigned max_side=2u*(edge_x<edge_y ? edge_x : edge_y);
         if (side>max_side) side=max_side;
         if (side<4u) continue;
@@ -469,10 +471,10 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
     struct face_hit box;
     int dx=0,dy=0;
     if (!result->valid || age>MAX_AGE_MS || from->epoch!=sample->epoch || from->focus!=sample->focus ||
-        from->area!=sample->area || !same_roi(&from->roi,&sample->roi) ||
+        from->area!=sample->area || from->height!=sample->height || !same_roi(&from->roi,&sample->roi) ||
         (handoff ? (sample->generation-from->generation!=1u || !result->raw_mask) :
                    (from->generation!=sample->generation || from->is_face!=sample->is_face)) ||
-        people_af_enabled_epoch()!=sample->epoch) goto done;
+        people_af_enabled_epoch()!=sample->epoch || sample->focus!=z72_face_focus()) goto done;
     if (!locate(image,result,sample,&box,&dx,&dy)) goto done;
     volatile u16 *entry=(volatile u16 *)(job+Z72_FACE_ENTRIES);
     if (!native) {
@@ -494,7 +496,7 @@ static void apply(u32 job,const unsigned char *image,const struct people_sample 
         if (sample->known_x<0 && from->known_x>=0) goto finish;
         mask=people_twostage_filter_known(&eyes,mask,(int)box.width,sample->known_x,sample->known_y);
     }
-    if (write_eyes(entry,&eyes,mask,box.width,&sample->roi)) {
+    if (write_eyes(entry,&eyes,mask,box.width,&sample->roi,sample->height)) {
         INC(eye_boxes);
         if (mask!=3 && sample->known_x<0) INC(single_frames);
     }
@@ -520,7 +522,7 @@ static void people_supplement(u32 job,u32 focus,u32 area)
     struct people_sample sample={.epoch=epoch,.focus=focus,.area=area,
                                  .generation=LOAD(generation),
                                  .tick=z72_subject_af_tick(),.is_face=faces,.known_x=-1,.known_y=-1};
-    const unsigned char *image=z72_face_input(job,area,&sample.roi);
+    const unsigned char *image=z72_face_input(job,focus,area,&sample.roi,&sample.height);
     if (!image) return;
     if (faces) {
         if (!eye_stage) return;
@@ -528,7 +530,7 @@ static void people_supplement(u32 job,u32 focus,u32 area)
         const volatile u16 *first=entry+EYE_WORD,*second=first+EYE_STRIDE;
         if ((entry[4]&255u) || (has_eye(first) && has_eye(second))) return;
         sample.box=(struct face_hit){entry[0],entry[1],entry[2],entry[3],0};
-        if (!box_valid(&sample.box) || !z72_subject_af_contains(&sample.roi,sample.box.x,sample.box.y)) return;
+        if (!box_valid(&sample.box,sample.height) || !z72_subject_af_contains(&sample.roi,sample.box.x,sample.box.y)) return;
         if (has_eye(first) || has_eye(second)) {
             const volatile u16 *known=has_eye(first) ? first : second;
             sample.known_x=known[0]; sample.known_y=known[1];

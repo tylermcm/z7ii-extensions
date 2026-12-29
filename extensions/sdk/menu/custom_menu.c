@@ -10,7 +10,7 @@
 #include "menu_title.h"
 #include "stock_value.h"
 typedef z72_u32 u32;
-enum { HEADER=0xb1850564u, PAGE=0xb2bbad00u, STOCK=61, CALLBACKS=0x10968954u };
+enum { HEADER=0xb1850564u, PAGE=0xb2bbad00u, MOVIE_PAGE=0xb2bb9d88u, STOCK=61, CALLBACKS=0x10968954u };
 static struct {
     u32 rows[STOCK+Z72_FEATURE_COUNT][7],maps[STOCK+Z72_FEATURE_COUNT];
     u32 events[Z72_FEATURE_COUNT][Z72_MENU_EVENTS+Z72_HELP_EXTRA_EVENTS][4],stock_events[STOCK][34][4],callbacks[5],added,ready;
@@ -164,7 +164,7 @@ static u32 paint(const u32 *page)
         u32 color=Z72_SWITCH_CALL(0x106ce8bfu,u32,u32,u32)(host==Z72_HOST_A ? 0x1d : host==Z72_HOST_D ? 0x20 : 0x22,theme);
         for (u32 i=0;i<z72_placement_count(host);++i) {
             struct z72_placed_row p=z72_placement_row(host,i);
-            const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+            const struct z72_feature_setup *s=p.setup;
             z72_placement_refresh(s);
             u32 changed=s->changed ? s->changed() : s->value()==0xd2;
             if (p.feature==Z72_ID_z72_portrait_display) changed=!changed; /* native default On */
@@ -243,6 +243,15 @@ static u32 return_to_custom(u32 a,u32 b,u32 c,u32 d)
 }
 static u32 open_custom_child(const u32 *header,const u32 *callbacks)
 {
+    if (Z72_SWITCH_CALL(0x1063c2b3u,u32,void)()==MOVIE_PAGE) {
+        /* The feature's movie row opens the same page (Reacquire after
+         * occlusion). Back leads to that menu, and the title has no code. */
+        for (u32 i=0;i<Z72_FEATURE_COUNT;++i) if (children[i].header==header) z72_menu_restore_back(&children[i]);
+        for (u32 i=0;i<MODULE_TITLES;++i)
+            if (module_titles[i].header==header && header[2]==(u32)module_titles[i].entries)
+                ((u32 *)header)[2]=module_titles[i].original;
+        return z72_setup_menu_open(header,callbacks);
+    }
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i) if (!children[i].header || children[i].header==header) {
         if (!z72_menu_patch_back(&children[i],header,return_to_custom)) return 1;
         add_module_code(header);
@@ -294,7 +303,7 @@ int z72_custom_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *fir
     for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h) {
         for (u32 i=0;i<z72_placement_count(h);++i) {
             struct z72_placed_row p=z72_placement_row(h,i);
-            const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+            const struct z72_feature_setup *s=p.setup;
             const u32 *template=(const u32 *)0x117d2e48u+41*7;
             for (u32 c=0;c<7;++c) custom.rows[p.row][c]=template[c];
             custom.rows[p.row][3]=1;

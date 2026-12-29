@@ -50,8 +50,8 @@ static u32 pick_row(u32 row,u32 a,u32 b,u32 c,u32 d)
 PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6)
 PICK(7) PICK(8) PICK(9) PICK(10) PICK(11) PICK(12)
 #undef PICK
-static const action actions[MAX_ROWS]={pick0,pick1,pick2,pick3,pick4,pick5,pick6,
-                                       pick7,pick8,pick9,pick10,pick11,pick12};
+static const action picks[MAX_ROWS]={pick0,pick1,pick2,pick3,pick4,pick5,pick6,
+                                     pick7,pick8,pick9,pick10,pick11,pick12};
 
 static u32 init(u32 current,u32 b,u32 c,u32 d)
 {
@@ -85,7 +85,7 @@ int grid_menu_prepare(void)
         for (u32 n=0;n<EVENTS;++n) {
             u32 *event=menu.events[r][n];
             for (u32 k=0;k<4;++k) event[k]=events[n*4+k];
-            if (event[0]==0x257 || event[0]==0x27d) event[1]=(u32)actions[r];
+            if (event[0]==0x257 || event[0]==0x27d) event[1]=(u32)picks[r];
         }
         menu.maps[r]=(u32)menu.events[r];
     }

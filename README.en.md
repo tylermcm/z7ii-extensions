@@ -55,7 +55,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 
 | Feature                                                                          | Description                                                                                                                                                          |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Photo AF-area mode](docs/photo-af-area.md#english) | Choose the area and subject on separate i-menu rows. Wide-area S supports detection, and AF-C offers Dynamic-area S and M |
+| [Photo AF-area mode](docs/photo-af-area.md#english) | Choose the area and subject on separate i-menu rows. Wide-area S supports detection, and AF-C offers Dynamic-area S, M and L |
 | [Bird AF](docs/bird-af.md#english)                                                | Detects birds in auto-area and wide-area AF. Falls back to the head when eye detection is uncertain                                                                  |
 | [Enhanced face detection](docs/enhanced-face-detection.md#english)                | Supplements Nikon’s detection with head, face, and eye detection in people modes and C1/C2                                                                          |
 | [Enhanced animal detection](docs/enhanced-animal-detection.md#english)            | One switch enables supplementary head and eye detection for cats and dogs. Nikon detection takes priority.                                                                        |
@@ -74,7 +74,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | Feature                                                               | Description                                                                                                                                                                                                           |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Pre-capture](docs/jpeg-pre-capture.md)                                | Half-press the shutter or press AF-ON to buffer 0.3, 0.5, 0.7, or 1 second of JPEG, RAW+JPEG, or RAW images before a full press                                                                                       |
-| [Release mode](docs/user-settings.md#release-mode)                     | Remembers Single frame, Continuous L, H or H extended, or Self-timer and its delay across power cycles in AUTO, P, S, A, and M. |
+| [Release mode](docs/user-settings.md#release-mode)                     | Remembers the release mode and self-timer delay across power cycles in AUTO, P, S, A, and M. Enable **Auto apply release mode** under **Setup Menu → Operation improvements** to switch modes without pressing OK. |
 | [Control-panel exposure countdown](docs/shoulder-countdown.md#english) | Automatically shows remaining seconds from 1″ to 30″ during standard timed exposures on host `1.70-r5`                                                                                                            |
 | [Self-timer lamp](docs/self-timer-lamp.md#english)                     | Turn off the green countdown light without changing AF assist, red-eye reduction, or the self-timer beep. On by default.                                                                                          |
 | [Trap focus](docs/trap-focus.md#english)                               | Releases on focus confirmation, with button or continuous detection and a selectable shot count. Non-CPU lenses can trigger it via the electronic rangefinder.                                                        |
@@ -101,6 +101,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | [Virtual horizon style](docs/virtual-horizon.md#english) | Select the central Type A, edge scales Type B or native Type C horizon per DISP page. |
 | [Framing grid](docs/framing-grid.md)                              | Off, 2×2, 3×3, 4×4, and Golden ratio, with persistent settings                                                                                                                                                                                                                                     |
 | [Portrait display](docs/portrait-ui.md)                           | Photo and movie i menus rotate on the rear screen and in the EVF. Rear-screen shooting information, audio meters and the histogram also rotate                                                                                                                                                        |
+| [Keep EVF on](docs/lcd-hold.md#english) | In **Viewfinder only** mode, the EVF stays on when you move your eye away and turns off at the usual timeout. Enable it under **Setup Menu → Operation improvements**. |
 | [Custom DISP pages](docs/custom-disp.md#english) | Customize five pages per display, separately for photos and movies, with a preview and touch scrolling. The photo monitor also supports the native information display. |
 | [Simple exposure comp display](docs/custom-disp.md#simple-exposure-comp-display) | Enable per DISP page to show compensation beside ±, including `0.0`. |
 | [Focal length display](docs/focal-length.md) | Show live focal length per page for lenses that report it electronically, including manual zoom lenses. |
@@ -115,6 +116,7 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | Feature                                                      | Description                                                                                                        |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | [Open Gate video](docs/movie-open-gate.md#english)            | In-camera 2058×1372, 3:2 FX video at 25, 29.97, or 50 fps. Select 1372P in the Movie Shooting Menu or the i menu. |
+| [1080P25P Internal N-Log](docs/movie-nlog.md#english)          | Record 12-bit 4:2:2 NLC without HDMI and use [ztools](https://github.com/JKWTCN/ztools) to export lossless MKV. |
 | [RAW video recording](docs/movie-raw.md#english)              | In-camera RAW12 ZRV, with optional simultaneous standard video recording, file splitting, and CinemaDNG export     |
 | [Movie slow shutter](docs/movie-slow-shutter.md#english)      | Extends shutter speeds up to one second in movie mode M for supported FX 1080p and 4K settings                     |
 | [Extended movie recording](docs/movie-recording-limit.md)     | Record beyond 29:59. On-camera testing reached 38:52 of continuous recording at 1080/60p                           |
@@ -127,23 +129,25 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Photo f2 Custom controls](docs/f2-custom-controls.md#english)     | Assign functions to the multi-selector directions, OK, playback, release mode, and delete buttons. The camera diagram highlights the selected button. |
 | [Photo AF shortcuts](docs/f2-custom-controls.md#af-saf-c-toggle-and-tracking-frame) | Toggle AF-S/AF-C with any of 13 buttons. In Auto-area AF, press the sub-selector center to show or recenter the tracking frame. |
+| [Movie AF areas and subject detection](docs/photo-af-area.md#movie-af-area-mode) | Choose areas in the Shooting Menu, two-row i menu, or with the command dial. Movie AF-S, AF-C and AF-F use independent face and animal enhancement settings and C1/C2 presets. |
 | [Movie g2 Custom controls](docs/g2-custom-controls.md#english) | Choose which modes to cycle through (AF-S, AF-C, AF-F) for each of 12 buttons independently of photo f2. In Auto-area AF, press the sub-selector center to show or recenter the tracking frame. |
-| [AF-area shortcuts](docs/af-area-shortcut.md) | Assign a fixed area or a separate cycle to each photo f2 or movie g2 button |
+| [AF-area and subject shortcuts](docs/af-area-shortcut.md) | Assign a fixed area or area cycle to each photo f2 or movie g2 button. Photo f2 can also cycle subject detection |
 | Double-press ISO shortcut                                         | Enable at custom setting f13, then press ISO twice within 350 ms to switch between auto and manual ISO                                                    |
 | [Menu locations and codes](docs/native-menu-placement.md)          | Extension rows sit beside related Nikon items. Rows in Custom Settings have Nikon-style codes, and the items below them are renumbered.               |
 | [My Menu](docs/my-menu.md#english)                                 | Add, remove, and rank extension favorites in Nikon My Menu. The module card stores the list and its order.                                            |
 | [U1, U2, and U3 extension settings](docs/user-settings.md#english) | Save and reset photo and movie extension settings per slot through the camera menus. Each extension has its own CFG on the module card.               |
 | [Screen capture](docs/screen-capture.md#english) | Capture photo live view, menus and playback with f2, or movie standby and menus with g2. Supports Open Gate, JPEG and BMP |
-| [Inertial menu scrolling](docs/menu-scroll.md#english)             | Enable **Elegant animation** in the Setup Menu to flick through vertical lists and tap to stop. Off by default.                                              |
+| [Inertial menu scrolling](docs/menu-scroll.md#english)             | Enable **Setup Menu → Operation improvements → Elegant animation** to flick through vertical lists and tap to stop. Off by default. |
 | [Menu help and values](docs/menu-help.md#english)                  | Press `?` for help in the Photo Shooting, Custom Settings, and Setup menus. Some settings show their current values as Nikon-style pictures.                            |
 | [Menu localization](docs/menu-localization.md)                     | English, Simplified Chinese, and Traditional Chinese labels for the extension settings                                                                |
 | [Export log](docs/firmware-version.md#导出日志--export-log)        | Save startup, focus box, and recording diagnostics to the module card from the Setup Menu                                                             |
+| [Developer mode](docs/developer-mode.md#english) | Off by default. Upload and verify a paired E6 build over USB, then run a one-time startup trial with rollback. |
 
 ### Playback and transfer
 
 | Feature                                                | Description                                                                                                                        |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [Keep playback and menus on LCD](docs/lcd-hold.md#english) | Two Setup Menu switches keep playback or full menus on the LCD when you cover the eye sensor. Press `?` for help.                  |
+| [Keep playback and menus on LCD](docs/lcd-hold.md#english) | Under **Setup Menu → Operation improvements**, choose whether playback and full menus stay on the LCD when you cover the eye sensor in **Automatic display switch** mode. |
 | [Upside-down photo playback](docs/inverted-playback.md) | Automatically rotates JPG and NEF photos upright. The dedicated Playback Menu switch is on by default.                             |
 | [Burst playback](docs/burst-playback.md#english)        | Group bursts in thumbnails, use the sub-selector to move between and within bursts in full frame, and keep groups across restarts. |
 | [Filtered playback](docs/filtered-playback.md)          | Filter full-frame and thumbnail playback by protection, image type, rating, and date                                               |
@@ -185,7 +189,7 @@ Merge the images in-camera to TIF, NEFX, JPEG, or DNG. On a computer, you can al
 
 ### What are the video recording and playback limits?
 
-- **Open Gate** uses FX. Stop recording, disable RAW video and movie slow shutter, then select a 1372P rate under **Frame size/frame rate**. The camera plays Open Gate MOV files at 25p, 29.97p, and 50p, and Open Gate MP4 files at 25p. [Recording at 50p](docs/movie-open-gate.md#recording-at-50p) · [In-camera playback](docs/movie-open-gate.md#in-camera-playback)
+- **Open Gate** uses FX. Stop recording, disable RAW video, internal N-Log and movie slow shutter, then select a 1372P rate under **Frame size/frame rate**. The camera plays Open Gate MOV files at 25p, 29.97p, and 50p, and Open Gate MP4 files at 25p. [Recording at 50p](docs/movie-open-gate.md#recording-at-50p) · [In-camera playback](docs/movie-open-gate.md#in-camera-playback)
 - **RAW video** depends on scene complexity and sustained card write speed. By default, the camera repeats the previous frame on timeout. Drag the first `.ZRV` segment into the [Windows converter](releases/ZRV-CinemaDNG.exe) to join the segments and export CinemaDNG.
 - **Slow-shutter footage** may play too fast in-camera at 4K. At 1080p it plays at the intended speed. The camera also ignores orientation metadata during playback. Use an external player that supports [video orientation](docs/video-rotation.md#english).
 - **Extended recording** can still stop if the camera overheats, and the camera may shut down. Review the [recording precautions](docs/movie-recording-limit.md) before shooting.

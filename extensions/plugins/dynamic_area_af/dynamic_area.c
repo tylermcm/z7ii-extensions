@@ -15,8 +15,8 @@ enum {
     STOCK_FALLBACK_SIZE=0xb186362eu
 };
 enum {
-    SMALL_RADIUS=2, MEDIUM_RADIUS=3,
-    SMALL_SIDE=2*SMALL_RADIUS+1, MEDIUM_SIDE=2*MEDIUM_RADIUS+1
+    SMALL_RADIUS=2, MEDIUM_RADIUS=3, LARGE_RADIUS=4,
+    SMALL_SIDE=2*SMALL_RADIUS+1
 };
 
 struct phase_point { short x,y; };
@@ -31,20 +31,21 @@ static const struct z72_inline_site select_window={
     .site=0x1025ad38u,.original=0xfdd2f14cu,.continuation=0xf106aa10u,.island=0x100ffc08u
 };
 
-static u32 medium;
+static u32 active_radius;
 static enum z72_inline_result prepare_status,select_status;
-static u32 prepared_medium,selected_medium,drawn_medium;
+static u32 medium_prepare_frames,medium_select_frames,medium_display_frames;
 
 static void assist_rectangle(const struct phase_point *center,const struct phase_point *size,
                              struct phase_rect *rect,u32 *expansions)
 {
     const u32 control=WORD(FRAME_CONTROL);
-    const struct phase_point expanded={MEDIUM_SIDE,MEDIUM_SIDE};
-    if (__atomic_load_n(&medium,__ATOMIC_ACQUIRE) && !WORD(MOVIE_STATE) && control &&
+    u32 radius=__atomic_load_n(&active_radius,__ATOMIC_ACQUIRE);
+    const struct phase_point expanded={2*radius+1,2*radius+1};
+    if (radius && !WORD(MOVIE_STATE) && control &&
         WORD(control+8u)==AF_C && WORD(control+0x10u)==FRAME_DYNAMIC &&
         size->x==SMALL_SIDE && size->y==SMALL_SIDE) {
         size=&expanded;
-        __atomic_fetch_add(expansions,1u,__ATOMIC_RELAXED);
+        if (radius==MEDIUM_RADIUS) __atomic_fetch_add(expansions,1u,__ATOMIC_RELAXED);
     }
     CALL(0x103a78e1u,void,const struct phase_point *,const struct phase_point *,struct phase_rect *)(
         center,size,rect);
@@ -52,12 +53,12 @@ static void assist_rectangle(const struct phase_point *center,const struct phase
 
 static void prepare_rectangle(const struct phase_point *center,const struct phase_point *size,struct phase_rect *rect)
 {
-    assist_rectangle(center,size,rect,&prepared_medium);
+    assist_rectangle(center,size,rect,&medium_prepare_frames);
 }
 
 static void select_rectangle(const struct phase_point *center,const struct phase_point *size,struct phase_rect *rect)
 {
-    assist_rectangle(center,size,rect,&selected_medium);
+    assist_rectangle(center,size,rect,&medium_select_frames);
 }
 
 static void install(void)
@@ -75,43 +76,58 @@ static void install(void)
 
 static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
 
-static int available(void)
+static int available(u32 bank)
 {
-    return __atomic_load_n(&prepare_status,__ATOMIC_RELAXED)==Z72_INLINE_READY &&
+    return bank==Z72_AF_PHOTO && __atomic_load_n(&prepare_status,__ATOMIC_RELAXED)==Z72_INLINE_READY &&
         __atomic_load_n(&select_status,__ATOMIC_RELAXED)==Z72_INLINE_READY &&
-        !z72_photo_af_movie() && property(PHOTO_FOCUS)==AF_C;
+        z72_af_bank()==Z72_AF_PHOTO && property(PHOTO_FOCUS)==AF_C;
 }
 
-static int select_medium(void)
+static int select_radius(u32 bank,u32 radius)
 {
-    if (!available()) return 0;
+    if (!available(bank)) return 0;
     if (property(PHOTO_AREA)!=DYNAMIC_AREA)
         CALL(0x1063c7e1u,void,u32,u32)(PHOTO_AREA,DYNAMIC_AREA);
     if (property(PHOTO_AREA)!=DYNAMIC_AREA) return 0;
-    __atomic_store_n(&medium,1u,__ATOMIC_RELEASE);
+    __atomic_store_n(&active_radius,radius,__ATOMIC_RELEASE);
     return 1;
 }
 
-static int leave(void)
+static int leave(u32 bank)
 {
-    __atomic_store_n(&medium,0u,__ATOMIC_RELEASE);
+    if (bank!=Z72_AF_PHOTO) return 1;
+    __atomic_store_n(&active_radius,0u,__ATOMIC_RELEASE);
     return 1;
 }
 
-static int selected(void)
+static int expanded_active(u32 bank)
 {
-    return __atomic_load_n(&medium,__ATOMIC_ACQUIRE) && available() && property(PHOTO_AREA)==DYNAMIC_AREA;
+    return available(bank) && property(PHOTO_AREA)==DYNAMIC_AREA;
+}
+
+static int select_medium(u32 bank) { return select_radius(bank,MEDIUM_RADIUS); }
+static int select_large(u32 bank) { return select_radius(bank,LARGE_RADIUS); }
+
+static int selected_medium(u32 bank)
+{
+    return __atomic_load_n(&active_radius,__ATOMIC_ACQUIRE)==MEDIUM_RADIUS && expanded_active(bank);
+}
+
+static int selected_large(u32 bank)
+{
+    return __atomic_load_n(&active_radius,__ATOMIC_ACQUIRE)==LARGE_RADIUS && expanded_active(bank);
 }
 
 static int selected_small(void)
 {
-    return property(PHOTO_AREA)==DYNAMIC_AREA && property(PHOTO_FOCUS)==AF_C && !z72_photo_af_movie();
+    return property(PHOTO_AREA)==DYNAMIC_AREA && property(PHOTO_FOCUS)==AF_C && z72_af_bank()==Z72_AF_PHOTO;
 }
 
 static void update(void)
 {
     install();
-    if (__atomic_load_n(&medium,__ATOMIC_ACQUIRE) && !selected()) leave();
+    if (__atomic_load_n(&active_radius,__ATOMIC_ACQUIRE) && !expanded_active(Z72_AF_PHOTO))
+        leave(Z72_AF_PHOTO);
 }
 
 static int prepare(void)
@@ -124,52 +140,54 @@ static int prepare(void)
     return 1;
 }
 
-static u32 backing_row(void) { return DYNAMIC_ROW; }
+static u32 backing_row(u32 bank) { (void)bank; return DYNAMIC_ROW; }
 
 /* 106dce5e packs the center first, then the enabled dots. Coordinates
  * have already been translated to the viewport by 106dccbc. Measure in
  * half pixels so unequal center/dot sizes do not shift the primary point. */
-static int dot_origin(int primary,int extent,int dot,int size)
+static int dot_origin(int primary,int extent,int dot,int size,int radius)
 {
     int delta=2*(dot-primary)+size-extent;
-    const int radius=SMALL_RADIUS;
-    int offset=delta*((int)MEDIUM_RADIUS-radius);
-    return dot+(offset+(offset<0 ? -radius : radius))/(2*radius);
+    int offset=delta*(radius-SMALL_RADIUS);
+    return dot+(offset+(offset<0 ? -SMALL_RADIUS : SMALL_RADIUS))/(2*SMALL_RADIUS);
 }
 
 static u32 assist_points(const struct z72_af_display_rect *rect,u32 count,const short *viewport,
                          struct z72_af_display_rect *out)
 {
-    if (!__atomic_load_n(&medium,__ATOMIC_ACQUIRE) || WORD(MOVIE_STATE) ||
+    u32 radius=__atomic_load_n(&active_radius,__ATOMIC_ACQUIRE);
+    if (!radius || WORD(MOVIE_STATE) ||
         viewport[0]>=viewport[2] || viewport[1]>=viewport[3]) return 0;
     out[0]=rect[0];
     u32 n=1;
     for (u32 i=1;i<count;++i) {
         const struct z72_af_display_rect *p=&rect[i];
-        int x=dot_origin(rect->x,rect->width,p->x,p->width);
-        int y=dot_origin(rect->y,rect->height,p->y,p->height);
+        int x=dot_origin(rect->x,rect->width,p->x,p->width,radius);
+        int y=dot_origin(rect->y,rect->height,p->y,p->height,radius);
         if (x<viewport[0] || y<viewport[1] || x+p->width>viewport[2] || y+p->height>viewport[3]) continue;
         out[n]=*p;
         out[n].x=x;
         out[n++].y=y;
     }
-    __atomic_fetch_add(&drawn_medium,1u,__ATOMIC_RELAXED);
+    if (radius==MEDIUM_RADIUS) __atomic_fetch_add(&medium_display_frames,1u,__ATOMIC_RELAXED);
     return n;
 }
 
 static struct z72_photo_af_area areas[]={
-    {.target=Z72_AF_DYNAMIC_M,.base_row=DYNAMIC_ROW,.available=available,.selected=selected,
+    {.target=Z72_AF_DYNAMIC_M,.base_row=DYNAMIC_ROW,.available=available,.selected=selected_medium,
      .select=select_medium,.leave=leave,.backing_row=backing_row,.base_selected=selected_small,
      .assist_points=assist_points},
+    {.target=Z72_AF_DYNAMIC_L,.base_row=DYNAMIC_ROW,.available=available,.selected=selected_large,
+     .select=select_large,.leave=leave,.backing_row=backing_row,.assist_points=assist_points},
     {0}
 };
 
 static const unsigned short *label(u32 language,u32 offset)
 {
-    static const unsigned short *const labels[][2]={
-        {u"Dynamic-area AF (S)",u"Dynamic-area AF (M)"},
-        {u"动态区域 AF (S)",u"动态区域 AF (M)"},
-        {u"動態區域 AF (S)",u"動態區域 AF (M)"}
+    static const unsigned short *const labels[][3]={
+        {u"Dynamic-area AF (S)",u"Dynamic-area AF (M)",u"Dynamic-area AF (L)"},
+        {u"动态区域 AF (S)",u"动态区域 AF (M)",u"动态区域 AF (L)"},
+        {u"動態區域 AF (S)",u"動態區域 AF (M)",u"動態區域 AF (L)"}
     };
     return labels[language][offset];
 }
@@ -182,24 +200,31 @@ static void bind(u32 first,u32 icon)
     areas[0].base_outline=icon+1;
     areas[0].icon=icon+2;
     areas[0].outline=icon+3;
+    areas[1].label=first+2;
+    areas[1].icon=icon+4;
+    areas[1].outline=icon+5;
 }
 
 static const struct z72_icon_resource images[]={
     {0x100,sizeof(dynamic_small_foreground),{0,0},dynamic_small_foreground},
     {0x100,sizeof(dynamic_small_outline),{0,0},dynamic_small_outline},
     {0x100,sizeof(dynamic_medium_foreground),{0,0},dynamic_medium_foreground},
-    {0x100,sizeof(dynamic_medium_outline),{0,0},dynamic_medium_outline}
+    {0x100,sizeof(dynamic_medium_outline),{0,0},dynamic_medium_outline},
+    {0x100,sizeof(dynamic_large_foreground),{0,0},dynamic_large_foreground},
+    {0x100,sizeof(dynamic_large_outline),{0,0},dynamic_large_outline}
 };
-static const struct z72_menu_resources resources={.labels=2,.icons=4,.label=label,.images=images,.bind=bind};
+static const struct z72_menu_resources resources={.labels=3,.icons=6,.label=label,.images=images,.bind=bind};
 
 static void collect(struct z72_diagnostic_log *log)
 {
-    z72_diagnostics_u32(log,"medium_selected",__atomic_load_n(&medium,__ATOMIC_ACQUIRE));
+    u32 radius=__atomic_load_n(&active_radius,__ATOMIC_ACQUIRE);
+    z72_diagnostics_u32(log,"medium_selected",radius==MEDIUM_RADIUS);
+    z72_diagnostics_u32(log,"large_selected",radius==LARGE_RADIUS);
     z72_diagnostics_u32(log,"prepare_hook",__atomic_load_n(&prepare_status,__ATOMIC_RELAXED));
     z72_diagnostics_u32(log,"select_hook",__atomic_load_n(&select_status,__ATOMIC_RELAXED));
-    z72_diagnostics_u32(log,"medium_prepare_frames",__atomic_load_n(&prepared_medium,__ATOMIC_RELAXED));
-    z72_diagnostics_u32(log,"medium_select_frames",__atomic_load_n(&selected_medium,__ATOMIC_RELAXED));
-    z72_diagnostics_u32(log,"medium_display_frames",__atomic_load_n(&drawn_medium,__ATOMIC_RELAXED));
+    z72_diagnostics_u32(log,"medium_prepare_frames",__atomic_load_n(&medium_prepare_frames,__ATOMIC_RELAXED));
+    z72_diagnostics_u32(log,"medium_select_frames",__atomic_load_n(&medium_select_frames,__ATOMIC_RELAXED));
+    z72_diagnostics_u32(log,"medium_display_frames",__atomic_load_n(&medium_display_frames,__ATOMIC_RELAXED));
 }
 
 static const struct z72_diagnostics_source diagnostics={"dynamic_area_af",collect};

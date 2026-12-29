@@ -9,23 +9,25 @@ typedef z72_u32 u32;
 #define BYTE Z72_DISPLAY_BYTE
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 enum {
-    TRACK_MODE=0x56b, TRACK_AF_C=2, TRACK_AREA=0x56c, TRACK_AUTO=6,
     TRACK_STATE=0x1061dcbfu, TRACK_ENTER=0x10633291u, TRACK_EXIT=0x10553eedu,
     TRACK_CANCEL=0x106332ffu, TRACK_OK_KEY=0x1b, TRACK_EXIT_KEY=0x19,
     TRACK_HINT_WIDGET=30, TRACK_HINT_DESCRIPTOR=0xb181f81cu, TRACK_HINT_CONTROL=0xb181f72cu
 };
-static int valid(u32 value) { return value<=1; }
+static int valid(u32 value) { return value<=3; }
 static struct extension_settings_file cfg=Z72_EXTENSION_SETTINGS("TRACKDEV",0x314b5254u,valid);
-static u32 stored,resume_pending,owned_reticle,poll_after;
+static u32 stored,resume_pending,owned_reticle,poll_after,active_bank;
 static u32 session;
 
 static u32 is_selected(void) { return __atomic_load_n(&session,__ATOMIC_ACQUIRE)&1u; }
 
-/* GUI owns the selection. An off/on transition between two worker frames
- * must invalidate any saved position, even on the same AF area and lens. */
+/* Only the GUI reads active_bank. Publish its value together with the
+ * generation and armed flag so the worker never combines two sessions. */
 static void set_selected(int value)
 {
-    if (is_selected()!=(u32)value) __atomic_add_fetch(&session,1u,__ATOMIC_RELEASE);
+    u32 token=__atomic_load_n(&session,__ATOMIC_RELAXED);
+    if ((token&1u)==(u32)value) return;
+    token=((token&~3u)+4u)|(active_bank<<1)|(u32)value;
+    __atomic_store_n(&session,token,__ATOMIC_RELEASE);
 }
 
 /* C 1.70 widget 30 draws the tracking key legends. Its descriptor has three
@@ -46,49 +48,50 @@ static void hide_tracking_hints(int hide)
     CALL(0x10554cf9u,void,void)(); /* Invalidate the native display snapshot. */
 }
 
-static int remember(u32 value)
+static int remember(u32 bank,u32 enabled)
 {
+    u32 value=(stored&~(1u<<bank))|(enabled<<bank);
     if (stored==value) return 1;
     if (!extension_settings_save(&cfg,value)) return 0;
     stored=value;
     return 1;
 }
 
-static int available(void)
+static int available(u32 bank)
 {
-    return !WORD(0xb25519b8u) && CALL(0x1063c7d5u,u32,u32)(TRACK_MODE)==TRACK_AF_C;
+    return z72_af_continuous(bank,z72_af_focus(bank));
 }
-static int backed(void) { return CALL(0x1063c7d5u,u32,u32)(TRACK_AREA)==TRACK_AUTO; }
-static int active(void) { return is_selected() && available() && backed(); }
-static u32 backing_row(void)
+static int backed(u32 bank) { return z72_af_area(bank)==Z72_SUBJECT_AF_AUTO; }
+static int active(u32 bank) { return is_selected() && active_bank==bank && available(bank) && backed(bank); }
+static u32 backing_row(u32 bank)
 {
-    u32 subtype=CALL(0x1063c7d5u,u32,u32)(0x58b);
+    u32 subtype=z72_af_subject(bank,Z72_SUBJECT_AF_AUTO);
     return subtype==1 || subtype==2 ? 7u+subtype : 7u;
 }
-static z72_u32 tracking_live(void)
+
+static int tracking_live(u32 bank)
 {
-    z72_u32 output=WORD(0xb181d3a4u)&7u,scene=BYTE(0xb181da91u);
-    z72_u32 menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
-    return ((output==1 && !scene) || (output==4 && scene==2)) &&
-        !BYTE(0xb1821b18u) && WORD(0xb202f728u)==0xb1821b1cu &&
-        !BYTE(0xb202be70u) &&
-        !BYTE(0xb202c016u) && !BYTE(0xb202c017u) && !WORD(0xb181dabcu) &&
-        !(menu>=1 && menu<=3) && !(playback>=1 && playback<=3);
+    u32 output=WORD(0xb181d3a4u)&7u,scene=BYTE(0xb181da91u);
+    return ((output==1 && !scene) || (output==4 && scene==2)) && z72_focus_live_view(bank);
 }
 
 u32 subject_tracking_live_session(void)
 {
     u32 token=__atomic_load_n(&session,__ATOMIC_ACQUIRE);
-    return (token&1u) && tracking_live() && available() && backed() ? token : 0;
+    if (!(token&1u)) return 0;
+    u32 bank=(token>>1)&1u;
+    if (bank!=z72_af_bank() || !tracking_live(bank) || !available(bank) || !backed(bank)) return 0;
+    return token==__atomic_load_n(&session,__ATOMIC_ACQUIRE) ? token : 0;
 }
 
-static void disarm(void)
+static void disarm(int exit_reticle)
 {
     u32 was_selected=is_selected(),owned=owned_reticle;
     set_selected(0);
-    owned_reticle=resume_pending=poll_after=0;
-    if (was_selected && !z72_photo_af_movie()) {
-        if (backed()) CALL(TRACK_EXIT,u32,u32)(TRACK_EXIT_KEY);
+    owned_reticle=poll_after=0;
+    hide_tracking_hints(0);
+    if (exit_reticle && was_selected && active_bank==z72_af_bank()) {
+        if (backed(active_bank)) CALL(TRACK_EXIT,u32,u32)(TRACK_EXIT_KEY);
         else if (owned) CALL(TRACK_CANCEL,u32,void)();
     }
 }
@@ -96,66 +99,71 @@ static void disarm(void)
 static int restore(const u32 *words,u32 count)
 {
     (void)count;
-    disarm();
+    disarm(1);
     stored=resume_pending=words[0];
     return 1;
 }
 
 static const u32 defaults[]={0};
 static const struct extension_settings_profile profiles[]={
-    {.file=&cfg,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=1u},
+    {.file=&cfg,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=3u},
     {0},
 };
 
-static int leave(void)
+static int leave(u32 bank)
 {
-    if (!is_selected() && !resume_pending) return 1;
-    if (!remember(0)) return 0;
-    disarm();
+    if (!remember(bank,0)) return 0;
+    resume_pending&=~(1u<<bank);
+    if (active_bank==bank) disarm(1);
     return 1;
 }
 
-static int select_tracking(void)
+static void arm(u32 bank)
 {
-    if (!available() || !remember(1)) return 0;
-    if (!backed()) {
-        CALL(0x1063c7e1u,u32,u32,u32)(TRACK_AREA,TRACK_AUTO);
-        if (!backed()) {
-            remember(0);
-            disarm();
-            return 0;
-        }
+    if (is_selected() && active_bank!=bank) {
+        resume_pending|=1u<<active_bank;
+        disarm(0);
     }
     if (!is_selected()) poll_after=0;
-    resume_pending=0;
+    resume_pending&=~(1u<<bank);
+    active_bank=bank;
     set_selected(1);
+}
+
+static int select_tracking(u32 bank)
+{
+    if (!available(bank) || z72_af_bank()!=bank) return 0;
+    u32 prop=z72_af_area_property(bank),old=z72_af_read(prop);
+    if (!z72_af_write(prop,Z72_SUBJECT_AF_AUTO) || z72_af_bank()!=bank || !remember(bank,1)) {
+        z72_af_write(prop,old);
+        return 0;
+    }
+    arm(bank);
     return 1;
 }
 
 static void update(void)
 {
-    if ((is_selected() || resume_pending) && z72_photo_af_movie()) {
-        /* The movie transition owns the native reticle. End only our session. */
-        set_selected(0);
-        owned_reticle=poll_after=0;
-        resume_pending=1;
+    if (!is_selected() && !resume_pending) return;
+    u32 bank=z72_af_bank();
+    if (is_selected() && active_bank!=bank) {
+        /* The selector transition owns the native reticle. */
+        resume_pending|=1u<<active_bank;
+        disarm(0);
+    }
+    if (bank==Z72_AF_SWITCHING || !tracking_live(bank)) {
         hide_tracking_hints(0);
         return;
     }
-    if ((!is_selected() && !resume_pending) || !tracking_live()) {
-        hide_tracking_hints(0);
-        return;
+    if (resume_pending&(1u<<bank)) {
+        if (!z72_photo_af_live_ready() || !available(bank) || !backed(bank) || z72_photo_af_selected_target()) return;
+        arm(bank);
     }
-    if (resume_pending) {
-        /* Wait for a live photo GUI and the camera's own AF settings. */
-        if (!z72_photo_af_live_ready() || !available() || !backed() || z72_photo_af_selected_target()) return;
-        resume_pending=0;
-        set_selected(1);
-    }
-    if (!available() || !backed()) {
-        hide_tracking_hints(0);
-        disarm();
-        remember(0);
+    if (!is_selected()) return;
+    if (!available(bank) || !backed(bank)) {
+        if (z72_af_bank()!=bank) return;
+        disarm(1);
+        remember(bank,0);
         return;
     }
     u32 now=CALL(0x1062e59du,u32,void)();
@@ -168,18 +176,23 @@ static void update(void)
         } else if (state<=3u) owned_reticle=1;
     }
     /* The alternate native "Adjust" presentation also uses this widget. */
-    hide_tracking_hints(owned_reticle && BYTE(0xb202be70u+0x2d2)!=5);
+    hide_tracking_hints(bank==Z72_AF_PHOTO && owned_reticle && BYTE(0xb202be70u+0x2d2)!=5);
 }
 
 static int handle_key(u32 key,u32 *result)
 {
-    if ((key!=TRACK_OK_KEY && key!=TRACK_EXIT_KEY) || !active() || !tracking_live()) return 0;
-    if (key==TRACK_OK_KEY) { *result=0; return 1; }
+    if (key!=TRACK_OK_KEY && key!=TRACK_EXIT_KEY) return 0;
+    u32 bank=z72_af_bank();
+    if (!active(bank) || !tracking_live(bank)) return 0;
+    if (key==TRACK_OK_KEY) {
+        if (bank==Z72_AF_MOVIE) return 0; /* Native movie OK latches/releases tracking. */
+        *result=0;
+        return 1;
+    }
     /* W(Q) itself takes the stock exit path after the shared dispatcher returns. */
-    set_selected(0);
-    owned_reticle=resume_pending=poll_after=0;
+    disarm(0);
     z72_photo_af_sync_icon();
-    remember(0);
+    remember(bank,0);
     return 0;
 }
 

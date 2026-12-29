@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* C 1.70 photo i-menu routines copied into module RAM at runtime.
+/* C 1.70 shared i-menu routines copied into module RAM at runtime.
  * The original internal branches and PC-relative literals retain their offsets. */
 #define WIDE_I_CODE_START 0x105c1214u
 #define WIDE_I_CODE_END 0x105c26e0u

@@ -39,13 +39,13 @@ int z72_photo_menu_prepare(z72_open_setup_choice open,struct z72_menu_page *firs
     z72_placement_copy_stock(Z72_HOST_PHOTO,photo.rows,photo.maps,rows,maps,STOCK_ROWS);
     for (u32 i=0;i<photo.added;++i) {
         struct z72_placed_row p=z72_placement_row(Z72_HOST_PHOTO,i);
-        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        const struct z72_feature_setup *s=p.setup;
         const u32 row=p.row;
         copy(photo.rows[row],rows[STOCK_ROWS-1],sizeof(*rows));
         photo.rows[row][5]=s->value();
         photo.rows[row][6]=p.id;
         photo.maps[row]=(u32)photo.events[i];
-        copy(photo.events[i],(const void *)LAST_MAP,EVENTS*sizeof(photo.events[i][0]));
+        copy(photo.events[i],(const void *)LAST_MAP,EVENTS * sizeof(photo.events[i][0]));
         for (u32 n=0;n<EVENTS;++n) {
             u32 *event=photo.events[i][n];
             if (event[0]==0x257 || event[0]==0x25c || event[0]==0x270 || event[0]==0x27d) {

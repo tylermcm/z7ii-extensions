@@ -126,7 +126,7 @@ z72_u32 z72_main(const struct z72_api *api)
         (const z72_u32 (*)[7])0x117d2e48u,(const z72_u32 *)0x11810d08u,Z72_MENU_ROWS);
     for (z72_u32 i=0;i<count;++i) {
         struct z72_placed_row p=z72_placement_row(Z72_HOST_SETUP,i);
-        const struct z72_feature_setup *s=z72_feature_registry[p.feature]->setup;
+        const struct z72_feature_setup *s=p.setup;
         z72_menu_prepare_row(&menu,p.row,i,s->open,s->value());
         menu.rows[p.row][6]=p.id;
     }

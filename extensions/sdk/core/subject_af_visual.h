@@ -9,7 +9,7 @@ struct meter_key {
 };
 struct meter_feedback {
     struct meter_key key;
-    u32 contrast,line,fading,paired;
+    u32 contrast,line,fading,paired,recognition_frame;
 };
 static struct meter_key meter_request;
 static struct meter_feedback meter_view;
@@ -26,6 +26,40 @@ static int meter_same(const struct meter_key *a,const struct meter_key *b)
         meter_delta(a->aim>>16,b->aim>>16)<=43u;
 }
 
+static inline int meter_occluded_refined(
+    int best_line_idx,
+    int best_slot,
+    const u32 line_sums[40],
+    const signed char line_pol[40],
+    struct meter_line best_line,
+    u32 ends_lo,
+    u32 ends_hi)
+{
+    /* 1. Dual-end penetration gate: occluder must cross both sides of 31x31 patch. */
+    if (ends_lo < 22u || ends_hi < 22u) {
+        return 0;
+    }
+
+    /* 2. Same-polarity adjacent parallel-line consensus (50% threshold for thin branches). */
+    int base = best_line_idx - best_slot;
+    signed char pol = line_pol[best_line_idx];
+    int hits = 1;
+    u32 thr = best_line.sum >> 1;
+
+    if (best_slot > 0 && line_pol[base + best_slot - 1] == pol && line_sums[base + best_slot - 1] >= thr) {
+        hits++;
+    }
+    if (best_slot < 4 && line_pol[base + best_slot + 1] == pol && line_sums[base + best_slot + 1] >= thr) {
+        hits++;
+    }
+    if (hits < 2) {
+        return 0;
+    }
+
+    /* 3. Final check by the offline-fitted decision tree. */
+    return meter_occluded(best_line);
+}
+
 /* Eight directions through a five-pixel strip. Sample the center of a
  * possible ridge and both flanks. Training uses the same order for ties. */
 static int meter_line_test(const unsigned char *p)
@@ -33,8 +67,10 @@ static int meter_line_test(const unsigned char *p)
     /* Only the sum ranks the 40 lines. Compute the remaining descriptors
      * once, on the winner. Light precedes dark for equal sums. */
     struct meter_line best={0};
+    u32 line_sums[40];
+    signed char line_pol[40];
     const unsigned char *winner=p;
-    int advance=0,flank=0,polarity=1;
+    int advance=0,flank=0,polarity=1,idx=0,best_idx=0,best_slot=0;
     for (int swap=0;swap<2;++swap) {
         int across=swap ? 1 : FACE_WIDTH,along=swap ? FACE_WIDTH : 1;
         for (int slope=-2+swap;slope<=2-swap;++slope) {
@@ -50,16 +86,24 @@ static int meter_line_test(const unsigned char *p)
                     else if (m<lo) dark+=lo-m>80 ? 80 : lo-m;
                 }
                 u32 sum=light>=dark ? light : dark;
-                if (sum<=best.sum) continue;
-                best.sum=sum;
-                winner=center;
-                advance=step;
-                flank=3*across;
-                polarity=light>=dark ? 1 : -1;
+                signed char pol=light>=dark ? 1 : -1;
+                line_sums[idx]=sum;
+                line_pol[idx]=pol;
+                if (sum>best.sum) {
+                    best.sum=sum;
+                    best_idx=idx;
+                    best_slot=offset+2;
+                    winner=center;
+                    advance=step;
+                    flank=3*across;
+                    polarity=pol;
+                }
+                ++idx;
             }
         }
     }
     int last=0,left=0,right=0;
+    u32 ends_lo=0,ends_hi=0;
     for (int i=-4;i<=4;++i) {
         const unsigned char *q=winner+i*advance;
         int m=*q,a=q[-flank],b=q[flank];
@@ -73,10 +117,11 @@ static int meter_line_test(const unsigned char *p)
         if (z<=0) continue;
         if (z>80) z=80;
         best.hits+=z>=14;
-        if (i<=-3 || i>=3) best.ends+=z;
+        if (i<=-3) { best.ends+=z; ends_lo+=(u32)z; }
+        else if (i>=3) { best.ends+=z; ends_hi+=(u32)z; }
         if (i>=-1 && i<=1) best.middle+=z;
     }
-    return meter_occluded(best);
+    return meter_occluded_refined(best_idx,best_slot,line_sums,line_pol,best,ends_lo,ends_hi);
 }
 
 /* Sharpness proxy outside the central strip. A decrease after a lens
@@ -149,7 +194,9 @@ static int meter_pair_matches(const struct meter_key *k,u32 source,const unsigne
 static enum meter_outcome meter_inspect(u32 job,struct meter_key k,const struct meter_feedback *prev,
                                          struct meter_image_cost *cost)
 {
-    u32 image=subject_image(job,k.mode&AREA_MASK);
+    u32 height=z72_af_luma_height(job,(k.mode>>3)&1u);
+    u32 frame=WORD(job+0x180u),sequence=WORD(job);
+    u32 image=subject_gray(job,k.mode&AREA_MASK,height);
     if (!image) return METER_IMAGE;
     u32 tick=z72_subject_af_tick();
     if (k.epoch!=LOAD(generation) || tick-k.tick>CAPTURE_INTERVAL_MS) return METER_STALE;
@@ -189,9 +236,8 @@ static enum meter_outcome meter_inspect(u32 job,struct meter_key k,const struct 
     }
     u32 x=z72_subject_af_div(2u*(k.aim&65535u)+21u,43u);
     u32 y=z72_subject_af_div(2u*(k.aim>>16)+21u,43u);
-    if (x<15u || y<15u || x>=FACE_WIDTH-15u || y>=FACE_HEIGHT-15u) return METER_BORDER;
+    if (x<15u || y<15u || x>=FACE_WIDTH-15u || y>=height-15u) return METER_BORDER;
     k.tick=tick;
-    u32 frame=WORD(job+0x180u);
     unsigned char patch[SUBJECT_TRACK_POINTS];
     int sampled=continuous && subject_patch_sample((const unsigned char *)image,x,y,16,patch);
     if (!matches) {
@@ -199,7 +245,7 @@ static enum meter_outcome meter_inspect(u32 job,struct meter_key k,const struct 
         if (meter_patch_matches(&k,patch)) cost->patch=1;
         else {
             if (WORD(RECOGNITION_FRAME)!=frame || WORD(LENS_POSITION)!=lens ||
-                !meter_pair_matches(&k,WORD(job),patch,cost)) return METER_EMPTY;
+                !meter_pair_matches(&k,sequence,patch,cost)) return METER_EMPTY;
             cost->paired=1;
         }
     }
@@ -217,12 +263,13 @@ static enum meter_outcome meter_inspect(u32 job,struct meter_key k,const struct 
     cost->measured=1;
     cost->detail=middle-start;
     cost->model=stop-middle;
-    struct meter_feedback v={k,detail,line,0,cost->paired};
+    /* The frame descriptor is recycled. Nikon copies its sequence to job[0]. */
+    struct meter_feedback v={k,detail,line,0,cost->paired,sequence};
     if (!v.paired && !prev->paired && prev->key.lens!=k.lens && tick-prev->key.tick<=FRESH_SOURCE_MS &&
         meter_same(&k,&prev->key) && prev->contrast>=480u && v.contrast*3u<prev->contrast*2u)
         v.fading=1;
     if (WORD(LENS_POSITION)!=k.lens || WORD(RECOGNITION_FRAME)!=frame ||
-        k.epoch!=LOAD(generation)) return METER_CHANGED;
+        WORD(frame+8u)!=sequence || k.epoch!=LOAD(generation)) return METER_CHANGED;
     if (__atomic_exchange_n(&meter_view_lock,1,__ATOMIC_ACQUIRE)) return METER_BUSY;
     if (matches) meter_probe.key.mode=0;
     if (matches && sampled) {
@@ -243,7 +290,8 @@ static void meter_capture(u32 job)
     meter_request.mode=0;
     STORE(meter_view_lock,0);
     u32 focus=k.mode>>12;
-    if (!z72_subject_af_focus_supported(focus) || k.session!=LOAD(meter_session)) return;
+    if ((focus!=1u && focus!=2u) || ((k.mode>>3)&1u)!=z72_af_bank() ||
+        k.session!=LOAD(meter_session)) return;
     struct meter_times *t=&meter_times[focus-1u];
     struct meter_image_cost cost={0};
     u32 start=meter_us();
@@ -287,7 +335,32 @@ static void meter_capture(u32 job)
     }
 }
 
-static int meter_visual(const struct meter_key *k)
+/* The AF worker may consume or request the same recognition frame more
+ * than once. Keep the recognition counter separate from the AF request key. */
+static struct {
+    struct meter_key key;
+    u32 recognition_frame,count;
+} meter_occlusion;
+
+static u32 meter_count_occlusion(const struct meter_feedback *v)
+{
+    if (!v->line || !meter_same(&v->key,&meter_occlusion.key) ||
+        v->key.tick-meter_occlusion.key.tick>CAPTURE_INTERVAL_MS)
+        meter_occlusion.count=0;
+
+    if (meter_occlusion.key.mode && v->key.session==meter_occlusion.key.session &&
+        v->key.epoch==meter_occlusion.key.epoch) {
+        u32 advance=v->recognition_frame-meter_occlusion.recognition_frame;
+        if (!advance || advance>=0x80000000u) return meter_occlusion.count;
+    }
+
+    meter_occlusion.key=v->key;
+    meter_occlusion.recognition_frame=v->recognition_frame;
+    if (v->line && meter_occlusion.count<2u) ++meter_occlusion.count;
+    return meter_occlusion.count;
+}
+
+static int meter_visual(const struct meter_key *k,u32 *occluded_frames)
 {
     if (__atomic_exchange_n(&meter_view_lock,1,__ATOMIC_ACQUIRE)) return 0;
     meter_request=*k;
@@ -295,8 +368,11 @@ static int meter_visual(const struct meter_key *k)
     struct meter_feedback v=meter_view;
     STORE(meter_view_lock,0);
     if (k->tick-v.key.tick>CAPTURE_INTERVAL_MS || k->lens!=v.key.lens ||
-        !meter_same(k,&v.key)) return 0;
-    if (v.paired && (k->frame==v.key.frame || k->frame-v.key.frame>3u)) return 0;
+        !meter_same(k,&v.key) || (v.paired && (k->frame==v.key.frame || k->frame-v.key.frame>3u))) {
+        meter_occlusion.count=0;
+        return 0;
+    }
+    *occluded_frames=meter_count_occlusion(&v);
     struct meter_times *t=&meter_times[(k->mode>>12)-1u];
     STORE(t->matched,LOAD(t->matched)+1u);
     return v.line ? (v.fading ? 2 : 1) : 0;

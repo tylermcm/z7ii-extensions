@@ -160,6 +160,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 
 ## 版本更新 / Version history
 
+### v0.47.0
+
+- 照片后屏使用测光或对焦组合快捷键时保留当前 DISP 预设。关闭该页的「其他信息」后，调整测光或从 i 菜单返回取景时，右下角的张数和括号保持隐藏。启用「电池电量 (%)」的页面在调整对焦模式时继续显示百分比。已通过 Z 7 II 实机验证。
+- The photo monitor keeps the selected DISP preset while you use the metering or focus shortcut. With **Other information** off, the shot count and brackets stay hidden during metering adjustments and when returning from the i menu. With **Battery percentage** enabled, the percentage remains visible during focus adjustments. Verified on a Z 7 II.
+
 ### v0.46.0
 
 - 照片和视频各自为后屏和取景器提供 5 个可编辑的 DISP 页面。左侧预览布局，右侧可触摸滚动、逐项勾选。焦距、简易曝光补偿、后屏电量百分比、水平仪和曝光图表均可按页设置。修复视频取景网格可能回到 4×4 的问题。

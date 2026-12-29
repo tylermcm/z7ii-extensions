@@ -128,9 +128,20 @@ static int read_favorites(void)
     for (u32 i=0;i<LIMIT && words[i];++i) {
         if (!(words[i]&0x80000000u)) state.favorites.ids[dest++]=words[i];
         else {
-            for (u32 j=0;j<Z72_FEATURE_COUNT;++j)
-                if (feature_keys[j]==words[i] && extension_item(EXTENSION_ID+j))
-                    state.favorites.ids[dest++]=EXTENSION_ID+j;
+            /* Multiple former rows can now point to one submenu. Keep its
+             * first position without rewriting the card during startup. */
+            static const struct { u32 old,key; } aliases[]=Z72_FEATURE_MENU_ALIASES;
+            u32 key=words[i];
+            for (u32 j=0;j<sizeof(aliases)/sizeof(*aliases);++j)
+                if (key==aliases[j].old) key=aliases[j].key;
+            for (u32 j=0;j<Z72_FEATURE_COUNT;++j) {
+                u32 id=EXTENSION_ID+j;
+                if (feature_keys[j]!=key || !extension_item(id)) continue;
+                u32 k=0;
+                while (k<dest && state.favorites.ids[k]!=id) ++k;
+                if (k==dest) state.favorites.ids[dest++]=id;
+                break;
+            }
         }
     }
     return 1;

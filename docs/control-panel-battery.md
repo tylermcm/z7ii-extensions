@@ -2,7 +2,7 @@
 
 [English](#english)
 
-需要 Nikon Z 7II 和 `1.70-r5` 宿主。在「设定菜单 → 控制面板电量显示」中选择「启用」后，肩屏（控制面板）的电池图标左侧显示电量百分比。**默认关闭**，与后屏的[电量百分比显示](battery-percent.md)分别设置。设置保存在模块加载卡的 `EXTENSIONS/PANELBAT.CFG`（FAT32 使用 `Z72EXT` 目录）。`1.70-r4` 宿主隐藏该菜单项。
+需要 Nikon Z 7II 和 `1.70-r5` 宿主。在「设定菜单 → 控制面板电量显示」（「电池信息」的下一项）中选择「启用」后，肩屏（控制面板）的电池图标左侧显示电量百分比。**默认关闭**，与后屏的[电量百分比显示](battery-percent.md)分别设置。设置保存在模块加载卡的 `EXTENSIONS/PANELBAT.CFG`（FAT32 使用 `Z72EXT` 目录）。`1.70-r4` 宿主隐藏该菜单项。
 
 <img src="images/z7ii-control-panel-battery-camera.png" alt="Z 7 II 实机满电时，后屏显示 100%，肩屏显示 99 / Z 7 II at full charge with 100% on the rear screen and 99 on the top panel" width="480">
 
@@ -12,7 +12,7 @@ Z 7 II hardware check for v0.43.0. At full charge, the rear screen reads 100% an
 
 <img src="images/z7ii-control-panel-battery-camera-menu-zh.png" alt="Z 7 II 设定菜单中的后屏电量和控制面板电量均为 ON / Both battery display switches are On in the Z 7 II Setup Menu" width="480">
 
-Z 7 II 实机设定菜单，后屏和肩屏电量开关均已开启。 / Both battery display switches are enabled in the camera’s Setup Menu.
+旧版设定菜单实机截图，后屏和肩屏电量开关均已开启。 / Both battery display switches are enabled in the camera’s Setup Menu.
 
 <details>
 <summary>菜单与肩屏模拟图 / Emulated menu and panel views</summary>
@@ -34,7 +34,7 @@ Z 7 II 实机设定菜单，后屏和肩屏电量开关均已开启。 / Both ba
 
 ## English
 
-Requires a Nikon Z 7II with host firmware `1.70-r5`. Set **Setup Menu → Control panel battery %** to **Enable** to show the battery percentage to the left of the battery icon on the control panel (top display). The setting is **off by default** and separate from the rear-screen [Battery percentage display](battery-percent.md). It is saved in `EXTENSIONS/PANELBAT.CFG` on the module card, under `Z72EXT` on FAT32. The menu item is hidden on `1.70-r4`.
+Requires a Nikon Z 7II with host firmware `1.70-r5`. Set **Setup Menu → Control panel battery %** (right after **Battery info**) to **Enable** to show the battery percentage to the left of the battery icon on the control panel (top display). The setting is **off by default** and separate from the rear-screen [Battery percentage display](battery-percent.md). It is saved in `EXTENSIONS/PANELBAT.CFG` on the module card, under `Z72EXT` on FAT32. The menu item is hidden on `1.70-r4`.
 
 - The number runs from 1 to 99, so a full battery also reads 99. It uses the two digits of Nikon's exposure compensation display, and the gap between them is where the decimal point goes. The panel's chip has no percent sign, so only the number appears.
 - When exposure compensation is set, Nikon's value takes this spot. In video mode, only Nikon's ± icon appears. The battery number returns when compensation is back at 0. The number also disappears whenever Nikon hides the battery icon, for example while you hold the ISO or release mode button.

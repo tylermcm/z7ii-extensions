@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Photo subject AF on C 1.70. Recognition and phase selection are different
+/* Subject AF on C 1.70. Recognition and phase selection are different
  * tasks. Keep their samples separate and only format them on manual export. */
 #include "diagnostics.h"
 

@@ -22,17 +22,21 @@ struct setup_switch_menu {
     z72_u32 events[2][ROTATION_EVENTS][4], callbacks[5];
 };
 
-static inline void setup_switch_page_init(const z72_u32 *page,z72_u32 text,z72_u32 id)
+static inline void setup_switch_page_init_text(const z72_u32 *page,z72_u32 text,z72_u32 type,z72_u32 id)
 {
     z72_u32 title=Z72_SWITCH_CALL(0x10634623u,z72_u32,z72_u32,z72_u32,z72_u32)(page[9],0,ROTATION_TITLE_WIDGET);
     if (title && Z72_SWITCH_WORD(title)==ROTATION_TITLE_ID) {
         Z72_SWITCH_CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(title,0,0);
-        if (text) Z72_SWITCH_CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(title,text,1);
-        else Z72_SWITCH_CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(title,Z72_MENU_SLOT,2);
+        Z72_SWITCH_CALL(0x106361c9u,void,z72_u32,z72_u32,z72_u32)(title,text,type);
     }
     if (Z72_SWITCH_CALL(0x1063bf77u,z72_u32,void)()!=1)
         Z72_SWITCH_CALL(0x10638983u,void,const z72_u32 *,z72_u32)(page,id);
     Z72_SWITCH_CALL(0x1063ac0du,void,const z72_u32 *,z72_u32,z72_u32)(page,id,1);
+}
+
+static inline void setup_switch_page_init(const z72_u32 *page,z72_u32 text,z72_u32 id)
+{
+    setup_switch_page_init_text(page,text ? text : Z72_MENU_SLOT,text ? 1 : 2,id);
 }
 
 static inline int setup_switch_slot_busy(void)
@@ -105,11 +109,17 @@ static inline void setup_switch_publish_slot(const z72_u32 *header,const z72_u32
     page[0]=2;
 }
 
+/* Module rows can sit in another menu or row than the caller knows. The card
+ * loader shares this file for Developer mode and has no placement table. */
+#ifndef Z72_CARD_LOADER
 void z72_placement_status_parent(z72_u32 *cell,z72_u32 *parent,z72_u32 *row);
+#endif
 
 static inline void setup_set_row_status(z72_u32 parent,z72_u32 *cell,z72_u32 row,z72_u32 value)
 {
+#ifndef Z72_CARD_LOADER
     z72_placement_status_parent(cell,&parent,&row);
+#endif
     *cell=value;
     z72_u32 widgets=parent ? Z72_SWITCH_WORD(parent+0x24) : 0;
     if (widgets && Z72_SWITCH_CALL(0x1063464fu,z72_u32,z72_u32,z72_u32,z72_u32)(widgets,row,0)) {

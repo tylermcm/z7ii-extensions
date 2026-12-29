@@ -57,36 +57,55 @@ static const struct { z72_u32 first,end; } groups[3]={{0,12},{19,33},{40,52}};
 static z72_u32 disp_header;
 void z72_placement_submenu(const z72_u32 *header) { disp_header=(z72_u32)header; }
 
+/* Each feature's own row, then the movie rows of photo features in the same order. */
+enum { LOCATIONS=2*Z72_FEATURE_COUNT };
 static struct location {
     z72_u32 host,boundary,order,row,id,*cell;
-} locations[Z72_FEATURE_COUNT];
+} locations[LOCATIONS];
 
-static int in_group(z72_u32 feature,enum z72_menu_group group)
+static z72_u32 feature_of(z72_u32 i) { return i<Z72_FEATURE_COUNT ? i : i-Z72_FEATURE_COUNT; }
+static const struct z72_feature_setup *row_setup(z72_u32 i)
 {
-    const struct z72_feature_setup *s=z72_feature_visible_menu(feature);
-    return s && s->group==group;
+    const struct z72_feature_setup *s=z72_feature_visible_menu(feature_of(i));
+    if (i<Z72_FEATURE_COUNT) return s;
+    return s && s->group==Z72_PHOTO_GROUP ? s->movie : 0;
 }
 
-static void upstream(z72_u32 i,z72_u32 ordinal)
+static int in_group(z72_u32 i,enum z72_menu_group group)
+{
+    const struct z72_feature_setup *s=row_setup(i);
+    return s && (i<Z72_FEATURE_COUNT ? s->group : Z72_MOVIE_AF_GROUP)==group;
+}
+
+static z72_u32 before_in_group(z72_u32 end,enum z72_menu_group group)
+{
+    z72_u32 n=0;
+    for (z72_u32 i=0;i<end;++i) if (in_group(i,group)) ++n;
+    return n;
+}
+
+/* The slot of a row's setup group. */
+static void default_slot(z72_u32 i,enum z72_menu_group group)
 {
     struct location *l=&locations[i];
-    const enum z72_menu_group group=z72_feature_registry[i]->setup->group;
+    const z72_u32 ordinal=before_in_group(i,group);
     l->order=ordinal;
     switch (group) {
     case Z72_SETUP_GROUP: l->host=Z72_HOST_SETUP; l->boundary=0; l->id=0x2fff-ordinal; break;
     case Z72_SETUP_BOTTOM_GROUP: {
-        z72_u32 leading=0;
-        for (z72_u32 j=0;j<Z72_FEATURE_COUNT;++j)
-            if (in_group(j,Z72_SETUP_GROUP)) ++leading;
+        const z72_u32 leading=before_in_group(LOCATIONS,Z72_SETUP_GROUP);
         l->host=Z72_HOST_SETUP; l->boundary=42; l->id=0x2fff-leading-ordinal; break;
     }
     case Z72_PHOTO_GROUP: l->host=Z72_HOST_PHOTO; l->boundary=36; l->id=0x3320+ordinal; break;
     case Z72_MOVIE_GROUP: l->host=Z72_HOST_MOVIE; l->boundary=7; l->id=0x3270+ordinal; break;
     case Z72_MOVIE_BOTTOM_GROUP: {
-        z72_u32 leading=0;
-        for (z72_u32 j=0;j<Z72_FEATURE_COUNT;++j)
-            if (in_group(j,Z72_MOVIE_GROUP)) ++leading;
+        const z72_u32 leading=before_in_group(LOCATIONS,Z72_MOVIE_GROUP);
         l->host=Z72_HOST_MOVIE; l->boundary=29; l->id=0x3270+leading+ordinal; break;
+    }
+    case Z72_MOVIE_AF_GROUP: {
+        /* Below every other row at the end of the menu. */
+        const z72_u32 leading=before_in_group(LOCATIONS,Z72_MOVIE_GROUP)+before_in_group(LOCATIONS,Z72_MOVIE_BOTTOM_GROUP);
+        l->host=Z72_HOST_MOVIE; l->boundary=29; l->order=Z72_FEATURE_COUNT+ordinal; l->id=0x3270+leading+ordinal; break;
     }
     case Z72_PLAYBACK_TOP_GROUP: l->host=Z72_HOST_PLAYBACK; l->boundary=0; l->id=0x2e3f-ordinal; break;
     default: l->host=Z72_HOST_PLAYBACK; l->boundary=8; l->id=0x2e3c-ordinal; break;
@@ -107,15 +126,12 @@ static int before(z72_u32 a,z72_u32 b)
 
 void z72_placement_init(void)
 {
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+    for (z72_u32 i=0;i<LOCATIONS;++i) {
         struct location *l=&locations[i];
         l->host=Z72_HOST_COUNT; l->cell=0;
-        const struct z72_feature_setup *s=z72_feature_visible_menu(i);
+        const struct z72_feature_setup *s=row_setup(i);
         if (!s) continue; /* Hidden for this boot: no row, number or image. */
-        z72_u32 ordinal=0;
-        for (z72_u32 j=0;j<i;++j)
-            if (in_group(j,s->group)) ++ordinal;
-        upstream(i,ordinal);
+        default_slot(i,i<Z72_FEATURE_COUNT ? s->group : Z72_MOVIE_AF_GROUP);
         for (z72_u32 p=0;p<sizeof(placements)/sizeof(*placements);++p) {
             const struct z72_placement *target=&placements[p];
             if (target->feature!=i || target->host>=Z72_HOST_COUNT) continue;
@@ -148,10 +164,10 @@ void z72_placement_init(void)
             if (found==1) { l->host=target->host; l->boundary=boundary; l->order=target->order; }
         }
     }
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+    for (z72_u32 i=0;i<LOCATIONS;++i) {
         struct location *l=&locations[i];
         l->row=l->boundary;
-        for (z72_u32 j=0;j<Z72_FEATURE_COUNT;++j)
+        for (z72_u32 j=0;j<LOCATIONS;++j)
             if (same_page(locations[j].host,l->host) && before(j,i)) ++l->row;
     }
 }
@@ -166,7 +182,7 @@ z72_u32 z72_placement_planned(z72_u32 host)
 z72_u32 z72_placement_count(z72_u32 host)
 {
     z72_u32 n=0;
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) if (locations[i].host==host) ++n;
+    for (z72_u32 i=0;i<LOCATIONS;++i) if (locations[i].host==host) ++n;
     return n;
 }
 
@@ -174,9 +190,10 @@ struct z72_placed_row z72_placement_row(z72_u32 host,z72_u32 ordinal)
 {
     /* Ordinals retain registry order: event buffers and feature IDs are stable
      * even when the display order changes. */
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
-        if (locations[i].host==host && !ordinal--) return (struct z72_placed_row){i,locations[i].row,locations[i].id};
-    return (struct z72_placed_row){Z72_FEATURE_COUNT,0,0};
+    for (z72_u32 i=0;i<LOCATIONS;++i)
+        if (locations[i].host==host && !ordinal--)
+            return (struct z72_placed_row){feature_of(i),locations[i].row,locations[i].id,row_setup(i)};
+    return (struct z72_placed_row){Z72_FEATURE_COUNT,0,0,0};
 }
 
 void z72_placement_copy_stock(z72_u32 host,z72_u32 dest[][7],z72_u32 *maps,
@@ -184,7 +201,7 @@ void z72_placement_copy_stock(z72_u32 host,z72_u32 dest[][7],z72_u32 *maps,
 {
     for (z72_u32 r=0;r<count;++r) {
         z72_u32 at=r;
-        for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
+        for (z72_u32 i=0;i<LOCATIONS;++i)
             if (same_page(locations[i].host,host) && locations[i].boundary<=r) ++at;
         for (z72_u32 c=0;c<7;++c) dest[at][c]=source[r][c];
         maps[at]=source_maps[r];
@@ -195,10 +212,11 @@ struct z72_menu_page z72_placement_bind(z72_u32 host,z72_u32 rows[][7],const z72
                                         z72_u32 events,z72_open_setup_choice open)
 {
     struct z72_menu_page first={0};
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) if (locations[i].host==host) {
+    for (z72_u32 i=0;i<LOCATIONS;++i) if (locations[i].host==host) {
         struct location *l=&locations[i];
         l->cell=&rows[l->row][5];
-        struct z72_menu_page p=z72_feature_menu_bind_one(i,rows[l->row],(z72_u32 (*)[4])maps[l->row],events,l->row,open);
+        struct z72_menu_page p=z72_feature_menu_bind_one(feature_of(i),i>=Z72_FEATURE_COUNT,rows[l->row],
+                                                         (z72_u32 (*)[4])maps[l->row],events,l->row,open);
         if (!first.header) first=p;
     }
     return first;
@@ -206,7 +224,7 @@ struct z72_menu_page z72_placement_bind(z72_u32 host,z72_u32 rows[][7],const z72
 
 void z72_placement_status_parent(z72_u32 *cell,z72_u32 *parent,z72_u32 *row)
 {
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) if (locations[i].cell==cell) {
+    for (z72_u32 i=0;i<LOCATIONS;++i) if (locations[i].cell==cell) {
         *parent=hosts[locations[i].host].page; *row=locations[i].row;
         if (locations[i].host==Z72_HOST_DISP && Z72_SWITCH_WORD(ROTATION_PAGE+0x28)!=disp_header) *parent=0;
         return;
@@ -215,20 +233,16 @@ void z72_placement_status_parent(z72_u32 *cell,z72_u32 *parent,z72_u32 *row)
 
 void z72_placement_refresh(const struct z72_feature_setup *setup)
 {
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) if (z72_feature_registry[i]->setup==setup && locations[i].cell) {
+    /* The feature's own row, and its movie row if it has one. */
+    for (z72_u32 i=0;i<LOCATIONS;++i) if (z72_feature_registry[feature_of(i)]->setup==setup && locations[i].cell) {
         struct location *l=&locations[i];
-        z72_u32 value=setup->value();
-        if ((l->cell[-1]&8u) && setup->value_text_slot) {
-            value=setup->value_text_slot(); if (!value) return;
+        const struct z72_feature_setup *s=i<Z72_FEATURE_COUNT ? setup : setup->movie;
+        z72_u32 value=s->value();
+        if ((l->cell[-1]&8u) && s->value_text_slot) {
+            value=s->value_text_slot(); if (!value) continue;
         }
         setup_set_row_status(hosts[l->host].page,l->cell,l->row,value);
-        return;
     }
-}
-
-z72_u32 z72_placement_feature_row(z72_u32 feature)
-{
-    return locations[feature].row;
 }
 
 z72_u32 z72_placement_feature_host(z72_u32 feature)
@@ -267,7 +281,7 @@ z72_u32 z72_placement_stock_row(z72_u32 host,z72_u32 stock_row)
 {
     /* Display index of a stock row on the shared (or single) native page. */
     z72_u32 at=stock_row;
-    for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
+    for (z72_u32 i=0;i<LOCATIONS;++i)
         if (same_page(locations[i].host,host) && locations[i].boundary<=stock_row) ++at;
     return at;
 }

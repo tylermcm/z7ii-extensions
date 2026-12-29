@@ -36,17 +36,35 @@ The cycle follows the order shown in the area list, starting after the current a
 
 按下按钮后，从当前区域开始按列表顺序循环，自动跳过当前对焦模式不可用的区域。微点 AF 仅用于 AF-S，动态区域 AF 和主体跟踪仅用于 AF-C。若没有其他可用选项则保持原区域。
 
+<a id="subject-cycle"></a>
+### 循环切换主体识别 / Cycle subject detection · v0.47.0
+
+在照片 **f2 自定义控制**中选一颗按键，在「按下」中打开「循环切换主体识别」。勾选人物、动物、鸟类、车辆、飞机或外接识别中需要的项目，至少保留一项。按左键或点右上角返回箭头保存。每颗按键的列表独立保存在模块加载卡的 `EXTENSIONS/AFSUBJ.CFG`，FAT32 卡使用 `Z72EXT`。
+
+在照片 **AF-S** 或 **AF-C** 的宽区域 S、L、C1、C2 或自动区域取景时，每按一下切到下一个勾选的主体，保留当前 AF 区域和焦点位置。重新选入 C1/C2 时恢复该预设保存的主体。选中单点等区域时，按键保持当前设置。
+
+<a id="subject-cycle-english"></a>
+In photo **f2 Custom controls**, choose a button and open **Press → Cycle subject detection**. Check one or more subjects from People, Animals, Birds, Vehicles, Aircraft and External recognition. Press Left or tap the top-right back arrow to save. Each button has its own list in `EXTENSIONS/AFSUBJ.CFG` on the module card (`Z72EXT` on FAT32).
+
+In photo **AF-S** or **AF-C** with Wide-area S, L, C1, C2 or Auto-area, each press selects the next checked subject while keeping the AF area and focus point in place. Reselecting C1 or C2 restores the preset's saved subject. In areas such as Single-point AF, the button leaves the current selection in place.
+
+实机确认通过。 / Verified on a Z 7 II.
+
+| Fn2 按键分配 / Fn2 assignment | 主体勾选 / Subject checklist |
+| --- | --- |
+| ![Fn2 已分配循环切换主体识别](images/af-area-shortcut/subject-cycle-fn2.jpg) | ![主体列表勾选人物和动物](images/af-area-shortcut/subject-cycle-checklist.jpg) |
+
 ### Available areas / 可选区域
 
-The **Wide-area AF (S)** shortcut selects standard S. To enable detection in S, choose a subject in the [photo i menu](photo-af-area.md#english).
+The fixed **Wide-area AF (S)** shortcut selects standard S. To enable detection in S, choose a subject in the photo i menu or use the f2 subject cycle. [Photo i menu](photo-af-area.md#english) · [Cycle subject detection](#subject-cycle-english)
 
-快捷键中的 **宽区域 AF（S）** 选择普通 S。需要识别主体时，请在[照片 i 菜单](photo-af-area.md)中为 S 选择主体。
+固定快捷键中的 **宽区域 AF（S）** 选择普通 S。可通过照片 i 菜单或 f2 主体循环为 S 启用识别。 [照片 i 菜单](photo-af-area.md) · [循环切换主体识别](#subject-cycle)
 
 | AF area / 区域 | Choices / 选项 |
 | --- | --- |
 | Pinpoint / 微点 | Pinpoint AF / 微点 AF |
 | Single-point / 单点 | Single-point AF / 单点 AF |
-| Dynamic-area / 动态区域 | [S, M (AF-C) / S、M（仅 AF-C）](photo-af-area.md) |
+| Dynamic-area / 动态区域 | [S, M, L (AF-C) / S、M、L（仅 AF-C）](photo-af-area.md) |
 | Wide-area / 宽区域 | S and L, including separate subject variants for L / S、L，L 可按主体分别选择 |
 | Custom wide-area / 自定义宽区域 | [C1, C2 / C1、C2](custom-wide-area-af.md) |
 | Subject tracking / 主体跟踪 | [Subject tracking in photo AF-C / 照片 AF-C 主体跟踪](subject-tracking.md) |

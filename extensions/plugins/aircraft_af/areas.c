@@ -1,135 +1,45 @@
 /* SPDX-License-Identifier: MIT */
 #include "aircraft_af.h"
 #include "photo_af.h"
-#include "extension_settings.h"
+#include "subject_areas.h"
 #include "../custom_wide_af/subject.h"
-#include "display_state.h"
 #include "menu_font.h"
 #include "glyphs.h"
 #include "icons.h"
 
 typedef z72_u32 u32;
-#define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
-enum { AIRCRAFT_AUTO=1, AIRCRAFT_WIDE=2 }; /* Keep 1 for earlier AIRDEV.CFG files. */
-static u32 saved,pending,active;
-static int changing;
-
-static int valid(u32 value) { return value<=AIRCRAFT_WIDE; }
-static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("AIRDEV",0x31524941u,valid);
-
+static int valid(u32 value);
+static struct extension_settings_file cfg=Z72_EXTENSION_SETTINGS("AIRDEV",0x31524941u,valid);
+static struct z72_subject_areas pair={
+    .file=&cfg,.detector=&aircraft_detector,.prepare=z72_subject_af_prepare,.wide=2,.automatic=1
+};
+static int valid(u32 value) { return z72_subject_areas_valid(&pair,value); }
 static int restore(const u32 *words,u32 count)
 {
     (void)count;
-    if (changing) return 0;
-    if (active) z72_subject_af_set(&aircraft_detector,0);
-    active=0;
-    pending=saved=words[0];
-    return 1;
+    return z72_subject_areas_restore(&pair,words[0]);
 }
 
 static const u32 defaults[]={0};
 static const struct extension_settings_profile profiles[]={
-    {.file=&file,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=~0u},
+    {.file=&cfg,.defaults=defaults,.count=1,.restore=restore,.user_slot_selection_mask=Z72_AF_SELECTION_MASK},
     {0},
 };
 
-static int remember(u32 value)
-{
-    if (saved!=value && !extension_settings_save(&file,value)) return 0;
-    saved=value;
-    return 1;
-}
-
-static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
-static int set_property(u32 id,u32 value)
-{
-    if (property(id)!=value) CALL(0x1063c7e1u,void,u32,u32)(id,value);
-    return property(id)==value;
-}
-
-static int available(void)
-{
-    return !Z72_DISPLAY_WORD(0xb25519b8u) && z72_subject_af_focus_supported(property(Z72_SUBJECT_AF_FOCUS));
-}
-
-static u32 native_area(u32 mode) { return mode==AIRCRAFT_WIDE ? Z72_SUBJECT_AF_WIDE : Z72_SUBJECT_AF_AUTO; }
-static u32 subject_property(u32 area)
-{
-    return area==Z72_SUBJECT_AF_WIDE ? Z72_SUBJECT_AF_WIDE_SUBJECT : Z72_SUBJECT_AF_AUTO_SUBJECT;
-}
-
-static int matches(u32 mode)
-{
-    u32 area=native_area(mode);
-    return available() && property(Z72_SUBJECT_AF_AREA)==area && property(subject_property(area))==Z72_SUBJECT_AF_BACKING;
-}
-
-static int select_aircraft(u32 mode)
-{
-    if (changing || !available() || !z72_subject_af_prepare()) return 0;
-    u32 area=native_area(mode),prop=subject_property(area);
-    u32 old_area=property(Z72_SUBJECT_AF_AREA),old_subject=property(prop);
-    changing=1;
-    int ok=set_property(Z72_SUBJECT_AF_AREA,area) && set_property(prop,Z72_SUBJECT_AF_BACKING) && remember(mode);
-    if (ok) {
-        pending=0;
-        active=mode;
-        z72_subject_af_set(&aircraft_detector,area);
-    } else {
-        set_property(prop,old_subject);
-        set_property(Z72_SUBJECT_AF_AREA,old_area);
-    }
-    changing=0;
-    return ok;
-}
-
-static int leave(void)
-{
-    if (changing || !remember(0)) return 0;
-    if (active) z72_subject_af_set(&aircraft_detector,0);
-    active=pending=0;
-    return 1;
-}
-
-static void update(void)
-{
-    if (changing) return;
-    int movie=(active || pending) && z72_photo_af_movie();
-    if (active && (movie || !matches(active))) {
-        z72_subject_af_set(&aircraft_detector,0);
-        if (movie) pending=active;
-        active=0;
-        if (!movie) remember(0);
-    }
-    if (!pending || movie || !z72_photo_af_live_ready() ||
-        !matches(pending) || z72_photo_af_selected_target()) return;
-    if (z72_subject_af_prepare()) {
-        active=pending;
-        pending=0;
-        z72_subject_af_set(&aircraft_detector,native_area(active));
-    }
-}
-
-static int wide_select(void) { return select_aircraft(AIRCRAFT_WIDE); }
-static int auto_select(void) { return select_aircraft(AIRCRAFT_AUTO); }
-static int wide_selected(void) { return !changing && active==AIRCRAFT_WIDE && matches(active); }
-static int auto_selected(void) { return !changing && active==AIRCRAFT_AUTO && matches(active); }
-static u32 wide_row(void) { return 5; }
-static u32 auto_row(void) { return 8; }
+static void update(void) { z72_subject_areas_update(&pair); }
+static int leave(u32 bank) { return z72_subject_areas_leave(&pair,bank); }
+static int select_wide(u32 bank) { return z72_subject_areas_select(&pair,bank,Z72_SUBJECT_AF_WIDE); }
+static int select_auto(u32 bank) { return z72_subject_areas_select(&pair,bank,Z72_SUBJECT_AF_AUTO); }
+static int wide_selected(u32 bank) { return z72_subject_areas_selected(&pair,bank,Z72_SUBJECT_AF_WIDE); }
+static int auto_selected(u32 bank) { return z72_subject_areas_selected(&pair,bank,Z72_SUBJECT_AF_AUTO); }
 static struct z72_photo_af_area areas[]={
-    {.target=Z72_AF_AIRCRAFT_WIDE,.base_row=5,.available=available,.selected=wide_selected,
-     .select=wide_select,.leave=leave,.backing_row=wide_row},
-    {.target=Z72_AF_AIRCRAFT,.base_row=8,.available=available,.selected=auto_selected,
-     .select=auto_select,.leave=leave,.backing_row=auto_row},
+    {.target=Z72_AF_AIRCRAFT_WIDE,.base_row=5,.available=z72_af_available,.selected=wide_selected,.select=select_wide,.leave=leave},
+    {.target=Z72_AF_AIRCRAFT,.base_row=8,.available=z72_af_available,.selected=auto_selected,.select=select_auto,.leave=leave},
     {0}
 };
 
-static void preset_active(int enabled)
-{
-    z72_subject_af_set(&aircraft_detector,enabled ? Z72_SUBJECT_AF_WIDE : 0);
-}
 static struct wide_subject_provider subject={
-    .backing_subject=Z72_SUBJECT_AF_BACKING,.prepare=z72_subject_af_prepare,.set_active=preset_active
+    .backing_subject=Z72_SUBJECT_AF_BACKING,.prepare=z72_subject_af_prepare,.detector=&aircraft_detector
 };
 static int register_subject(void) { return wide_register_subject(WIDE_SUBJECT_AIRCRAFT,&subject); }
 
