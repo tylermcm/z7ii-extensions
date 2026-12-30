@@ -469,6 +469,8 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
   short text.
 - Each of d15 to d19 has one picture, with or without the asterisk. It keeps the one that
   is shown first, so the asterisk can be out of date until the next start.
+- The title of Nikon's d15 page no longer takes that picture at start-up. It follows the
+  one in the list, so d15 gets its asterisk too.
 - One more upstream picture takes the place of the 32. With two more, the extension rows
   go back to upstream's places.
 - Checked with the tests in `tests/` and `extensions/tests/` and in the emulator. Not yet

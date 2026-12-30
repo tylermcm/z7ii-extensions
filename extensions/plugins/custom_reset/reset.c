@@ -91,7 +91,7 @@ done:
 
 static u32 reset_yes(u32 a,u32 b,u32 c,u32 d)
 {
-    /* Returning failure keeps the confirmation open, like other menu saves. */
+    /* On failure nothing is reset. Nikon's event still closes the page. */
     if (!z72_custom_reset_run()) return 1;
     return Z72_SWITCH_CALL(YES,u32,u32,u32,u32,u32)(a,b,c,d);
 }
