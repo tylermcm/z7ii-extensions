@@ -8,6 +8,12 @@
 #include "../photo_xpan/jpeg_crop.h"
 #ifdef Z72_PHOTO_XPAN
 #include "../photo_xpan/preview_crop.h"
+#ifndef Z72_ISP_SLAVE_SERVICE
+#include "../photo_xpan/xpan.h"
+#endif
+#endif
+#ifdef Z72_DATE_STAMP
+#include "../date_stamp/stamp.h"
 #endif
 
 typedef uint32_t u32;
@@ -16,9 +22,6 @@ typedef unsigned char byte;
 
 #ifdef Z72_ISP_SLAVE_SERVICE
 #include "../../sdk/core/code_copy.h"
-#ifdef Z72_DATE_STAMP
-#include "../date_stamp/stamp.h"
-#endif
 enum { CONTEXT_BASE=0xc1000000u, CONTEXT_END=0xc8200000u, PLANE_BASE=0xc8000000u,
        PAGE_TABLE=0xc18e4000u, ENCODE=0x1011600fu };
 #else
@@ -154,14 +157,35 @@ static void grade_grain_row(byte *row,u32 width,struct film_grain grain,u32 weig
     copy_pixels(row,grain_buffer,width);
 }
 
+#ifdef Z72_PHOTO_XPAN
+static int teleconverter(void)
+{
+#ifdef Z72_ISP_SLAVE_SERVICE
+    return z72_crop_is_teleconverter(z72_xpan_slave_crop_area());
+#else
+    return z72_crop_is_teleconverter(z72_xpan_capture_area());
+#endif
+}
+#endif
+
 static u32 submit_preview(u32 request,u32 owner)
 {
-    u32 (*native)(u32)=(void *)ENCODE;
 #ifdef Z72_PHOTO_XPAN
-    return z72_xpan_encode_preview(request,owner,native);
+#ifdef Z72_DATE_STAMP
+    struct stamp_jpeg stamp;
+    stamp.encoder=ENCODE;
+    stamp.owner=owner;
+#ifdef Z72_ISP_SLAVE_SERVICE
+    const int dated=teleconverter() && z72_stamp_slave_snapshot(&stamp.style);
+#else
+    const int dated=teleconverter() && z72_stamp_master_snapshot(&stamp.style);
+#endif
+    if (dated) return z72_xpan_encode_preview(request,owner,z72_stamp_encode_preview,&stamp);
+#endif
+    return z72_xpan_encode_preview(request,owner,z72_native_jpeg_encode,(void *)ENCODE);
 #else
     (void)owner;
-    return native(request);
+    return z72_native_jpeg_encode(request,(void *)ENCODE);
 #endif
 }
 
@@ -297,6 +321,10 @@ static u32 preview(u32 request)
 {
 #ifdef Z72_DATE_STAMP
     struct stamp_style style;
+#ifdef Z72_PHOTO_XPAN
+    /* Drawn after the crop instead, in submit_preview. */
+    if (teleconverter()) return encode_action(request);
+#endif
     if (z72_stamp_slave_snapshot(&style)) return z72_stamp_encode_previews(request,encode_action,&style);
 #endif
     return encode_action(request);

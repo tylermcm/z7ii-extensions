@@ -267,11 +267,21 @@ static void command(void *task,u32 events)
     NATIVE(USB_COMMAND_NATIVE,void,void *,u32)(task,events);
 }
 
+/* The developer manager installs after the features and chains the
+ * existing command handler. Register before it wraps the native slot.
+ * Starting the detector still requires the user to select an area. */
+static u32 registered;
+void z72_usb_af_install(void)
+{
+    u32 expected=USB_COMMAND_NATIVE;
+    if (!LOAD(registered) &&
+        (__atomic_compare_exchange_n(&WORD(USB_COMMAND_SLOT),&expected,(u32)command,0,
+                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE) || expected==(u32)command))
+        STORE(registered,1);
+}
+
 int z72_usb_af_prepare(void)
 {
-    u32 stock=LOAD(WORD(USB_COMMAND_SLOT));
-    if (stock==(u32)command) return 1;
-    if (stock!=USB_COMMAND_NATIVE || !z72_subject_af_prepare()) return 0;
-    return __atomic_compare_exchange_n(&WORD(USB_COMMAND_SLOT),&stock,(u32)command,0,
-        __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE) || stock==(u32)command;
+    z72_usb_af_install();
+    return LOAD(registered) && z72_subject_af_prepare();
 }

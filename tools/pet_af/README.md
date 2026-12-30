@@ -1,10 +1,18 @@
 # 猫狗识别模型 / Pet AF models
 
+## v0.48.0 · Gen4 R2
+
+第一阶段使用 v8，第二阶段使用 PR #79 的 17 层双分支权重。R2 调整眼距、倾斜和连续帧检查，模型输出的双眼中点用于生成候选框。 [两阶段推理](../../extensions/plugins/pet_af/pet_twostage_infer.h) · [机内回放](../../docs/enhanced-animal-detection.md)
+
+PR 和日志把第二阶段标为 v9b，生成文件的注释写着 `v9c ep12`。实机对照和 R2 使用同一份权重，可按原提交核对。 [权重源文件](https://github.com/JKWTCN/z7ii-extensions/blob/8f029fad271b0fd6e591bcc2dc69820de73ee57b/extensions/plugins/pet_af/pet_twostage_s2_weights.h)
+
+Stage 1 uses v8. Stage 2 uses the 17-layer dual-head weights from PR #79. R2 adjusts eye spacing, tilt and consecutive-frame checks. The PR and log identify Stage 2 as v9b, while the generated header says `v9c ep12`. Both replay builds used the same weights from commit `8f029fad`. [Camera results](../../docs/enhanced-animal-detection.md#english)
+
 ## v0.45.0 · Gen4 V8
 
-机内使用 [#61](https://github.com/JKWTCN/z7ii-extensions/pull/61) 的统一猫狗模型。副 E6 的[两阶段推理](../../extensions/plugins/pet_af/pet_twostage_infer.h)使用[第一阶段权重](../../extensions/plugins/pet_af/pet_twostage_s1_weights.h)和[第二阶段权重](../../extensions/plugins/pet_af/pet_twostage_s2_weights.h)。菜单、配置迁移和实机数据见[增强动物识别](../../docs/enhanced-animal-detection.md)。
+v0.45.0 使用 [#61](https://github.com/JKWTCN/z7ii-extensions/pull/61) 的统一猫狗模型。副 E6 的[两阶段推理](../../extensions/plugins/pet_af/pet_twostage_infer.h)使用[第一阶段权重](../../extensions/plugins/pet_af/pet_twostage_s1_weights.h)和[第二阶段权重](https://github.com/JKWTCN/z7ii-extensions/blob/388ce3377fb6deb6998591e77e6bc26cf6346aec/extensions/plugins/pet_af/pet_twostage_s2_weights.h)。菜单、配置迁移和实机数据见[增强动物识别](../../docs/enhanced-animal-detection.md)。
 
-The camera uses one Gen4 V8 model for cats and dogs. The training scripts and Gen3 measurements below cover earlier models. [Camera setup and results](../../docs/enhanced-animal-detection.md#english)
+Version 0.45.0 used one Gen4 V8 model for cats and dogs. The training scripts and Gen3 measurements below cover earlier models. [Camera setup and results](../../docs/enhanced-animal-detection.md#english)
 
 ## v0.44.0 · Gen3 串联模型（`gen3_cascade_s8_w16`）
 

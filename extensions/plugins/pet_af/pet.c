@@ -190,7 +190,7 @@ void pet_af_install(void)
 
 static void collect(struct z72_diagnostic_log *log)
 {
-    z72_diagnostics_text(log,"model","gen4_twostage_s1v8_s2v8");
+    z72_diagnostics_text(log,"model","gen4_twostage_s1v8_s2v9b_r2");
     u32 m=pet_af_mode();
     z72_diagnostics_text(log,"mode",m ? "on" : "off");
     z72_diagnostics_u32(log,"enabled",!!pet_af_enabled_epoch());

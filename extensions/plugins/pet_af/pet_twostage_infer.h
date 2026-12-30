@@ -39,18 +39,20 @@ struct pet_ts_gates {
     int32_t s2_eye_lock_q9;     /* Enter dual-eye lock threshold */
     int32_t s2_eye_hold_q9;     /* Hold dual-eye lock hysteresis threshold */
     int32_t s2_eye_head_dist_q8;/* Max eye-to-head-center distance as Q8 ratio of head_side (243 ~= 0.95x) */
+    int32_t s2_vis_gate_q9;     /* Min per-eye visibility Q9 (head_eye ch 6/7) to allow dual-eye lock */
 };
 
-/* Calibrated from Gen4 S1 v7/v8 Q9 sweep (head=-400, small=+100 -> COCO s_only FPR 4.2-4.4%). */
+/* Calibrated from Gen4 S1 v8 + S2 v9b Q9 sweep (val 2,673): POS p50=+404.5, DFLW p50=+263.0, VIS p10=+1691.4. */
 static const struct pet_ts_gates pet_ts_default_gates = {
-    -400,  /* s1_head_roi_q9 (was -900 on v6 ROI; v7/v8 full-frame sits ~380 LSB higher) */
-     100,  /* s1_small_roi_q9 (was -500 which leaked 45% COCO; +100 aligns with bird_twostage +150) */
+    -400,  /* s1_head_roi_q9 */
+    -200,  /* s1_small_roi_q9 */
      140,  /* joint_w1_q8 */
      116,  /* joint_w2_q8 */
-    -140,  /* joint_gate_q9 (was -260 in r3) */
-     280,  /* s2_eye_lock_q9 (enter lock, guarded by min inter-eye distance) */
-     180,  /* s2_eye_hold_q9 (Schmitt hysteresis hold threshold to prevent twitching) */
-     243   /* s2_eye_head_dist_q8 (max eye-to-head-center distance ~= 0.95 * head_side) */
+    -140,  /* joint_gate_q9 (restored for S2 v9b higher positive margin) */
+     240,  /* s2_eye_lock_q9 (enter lock, matched to S2 v9b scale) */
+     150,  /* s2_eye_hold_q9 (Schmitt hysteresis hold threshold) */
+     243,  /* s2_eye_head_dist_q8 (max eye-to-head-center distance ~= 0.95 * head_side) */
+    1650   /* s2_vis_gate_q9 (matched to S2 v9b POS p10=+1691.4) */
 };
 
 struct pet_ts_result {
@@ -65,7 +67,7 @@ struct pet_ts_result {
     int     accepted;
 };
 
-/* Disjoint-lifetime union BSS: max(218,112 B, 63,360 B) = 218,112 B (0 heap). */
+/* Disjoint-lifetime union BSS: max(218,112 B, 86,400 B) = 218,112 B (0 heap). */
 static _Alignas(4) union {
     struct {
         int16_t p3[PET_TS_P3_N * 20];
@@ -76,12 +78,13 @@ static _Alignas(4) union {
         int16_t out[PET_TS_P3_N * 12];
     } s1;
     struct {
-        int16_t p1[PET_TS_S2_P1_N * 12];
+        int16_t p1[PET_TS_S2_P1_N * 16];
         int16_t p2[PET_TS_S2_P2_N * 24];
         int16_t p3[PET_TS_S2_P3_N * 48];
-        int16_t scratch0[PET_TS_S2_P1_N * 12];
-        int16_t scratch1[PET_TS_S2_P1_N * 12];
-        int16_t out[PET_TS_S2_P1_N * 12];
+        int16_t scratch0[PET_TS_S2_P1_N * 16];
+        int16_t scratch1[PET_TS_S2_P1_N * 16];
+        int16_t out_box[PET_TS_S2_P1_N * 8];
+        int16_t out_eye[PET_TS_S2_P1_N * 8];
         uint8_t roi48[48 * 48];
     } s2;
 } pet_ts_buf;
@@ -288,14 +291,44 @@ static inline void pet_ts_stage2_infer(const uint8_t *roi48)
     bird_ts_conv_dw(pet_ts_buf.s2.p2,       pet_ts_buf.s2.scratch0, 12u, 12u, &L[11]);
 
     bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.scratch1, 12u, 12u, &L[12], 1);
-    bird_ts_upadd_sat(pet_ts_buf.s2.p1,     pet_ts_buf.s2.scratch1, 24u, 24u, 12u);
-    bird_ts_conv_dw(pet_ts_buf.s2.p1,       pet_ts_buf.s2.scratch0, 24u, 24u, &L[13]);
+    bird_ts_upadd_sat(pet_ts_buf.s2.p1,     pet_ts_buf.s2.scratch1, 24u, 24u, 16u);
 
-    bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.out,      24u, 24u, &L[14], 0);
+    /* Decoupled dual heads (PR #70): L13-14 head_box (5->8ch), L15-16 head_eye (8ch). */
+    bird_ts_conv_dw(pet_ts_buf.s2.p1,       pet_ts_buf.s2.scratch0, 24u, 24u, &L[13]);
+    bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.out_box,  24u, 24u, &L[14], 0);
+
+    bird_ts_conv_dw(pet_ts_buf.s2.p1,       pet_ts_buf.s2.scratch0, 24u, 24u, &L[15]);
+    bird_ts_conv_pw(pet_ts_buf.s2.scratch0, pet_ts_buf.s2.out_eye,  24u, 24u, &L[16], 0);
 }
 
-/* Pure-integer local 3x3 peak soft-argmax refinement with optional exclusion disc (returns frame px coords + peak Q9). */
-static inline int32_t pet_ts_decode_eye_local3x3(const int16_t *map_hwc12, int ch,
+/* Exact rounded (32 * num / den) for |num| <= den without hardware/libgcc division (from PR #70). */
+static inline int pet_ts_lin3x3_shift_q4(int num, int den)
+{
+    if (den <= 0 || num == 0) return 0;
+    int neg = num < 0;
+    uint32_t a = (uint32_t)(neg ? -num : num);
+    uint32_t d = (uint32_t)den;
+    uint32_t rem = (a << 5u) + (d >> 1u);
+    uint32_t q = 0u;
+    for (int bit = 5; bit >= 0; --bit) {
+        uint32_t sh = d << (unsigned)bit;
+        if (rem >= sh) {
+            rem -= sh;
+            q |= (1u << (unsigned)bit);
+        }
+    }
+    return neg ? -(int)q : (int)q;
+}
+
+/* Division-free Q4 [0..768] -> ROI px: val_q4 * side / 768 ~= (val_q4 * side * 2731) >> 21 (PR #70). */
+static inline int32_t pet_ts_roi_q4_to_px(int val_q4, int side)
+{
+    return (int32_t)(((int32_t)val_q4 * (int32_t)side * 2731 + (1 << 20)) >> 21);
+}
+
+/* Full PR #70 50/50 wide-offset + 3x3 linear margin-512 sub-pixel eye center on 24x24x8 head_eye map. */
+static inline int32_t pet_ts_decode_eye_local3x3(const int16_t *map_hwc8,
+                                                 int hm_ch, int dx_ch, int dy_ch,
                                                  int left, int top, int side,
                                                  int excl_x, int excl_y, int excl_r2,
                                                  int32_t *out_x, int32_t *out_y,
@@ -310,43 +343,57 @@ static inline int32_t pet_ts_decode_eye_local3x3(const int16_t *map_hwc12, int c
                 int ey = y - excl_y;
                 if (ex * ex + ey * ey < excl_r2) continue;
             }
-            int32_t v = map_hwc12[(y * 24 + x) * 12 + ch];
+            int32_t v = map_hwc8[(y * 24 + x) * 8 + hm_ch];
             if (v > best) { best = v; bx = x; by = y; }
         }
     }
-    int32_t wsum = 0, xsum = 0, ysum = 0;
+    const int16_t *ep = map_hwc8 + (by * 24 + bx) * 8;
+    int off_x = bird_ts_clamp(bx * 32 + ((pet_ts_sigmoid_q8((int32_t)ep[dx_ch]) >> 2) - 16), 0, 768);
+    int off_y = bird_ts_clamp(by * 32 + ((pet_ts_sigmoid_q8((int32_t)ep[dy_ch]) >> 2) - 16), 0, 768);
+
+    int32_t thr = best - 512;
+    int32_t ws = 0, wx = 0, wy = 0;
     for (int dy = -1; dy <= 1; ++dy) {
         int yy = by + dy;
         if (yy < 0 || yy >= 24) continue;
         for (int dx = -1; dx <= 1; ++dx) {
             int xx = bx + dx;
             if (xx < 0 || xx >= 24) continue;
-            int32_t d = map_hwc12[(yy * 24 + xx) * 12 + ch] - best + 1024;
-            int32_t w = d > 0 ? (d >> 2) : 0;
-            wsum += w;
-            xsum += w * (2 * xx + 1);
-            ysum += w * (2 * yy + 1);
+            int32_t v = map_hwc8[(yy * 24 + xx) * 8 + hm_ch];
+            if (v > thr) {
+                int32_t w = v - thr;
+                ws += w;
+                wx += w * dx;
+                wy += w * dy;
+            }
         }
     }
-    /* Division-free integer reciprocal for 3x3 weighted centroid (0 __aeabi_idiv). */
-    int32_t nx_48 = (2 * bx + 1);
-    int32_t ny_48 = (2 * by + 1);
-    if (wsum > 0) {
-        int32_t qx = 0, qy = 0, remx = xsum, remy = ysum;
-        for (int s = 5; s >= 0; --s) {
-            int32_t d = wsum << s;
-            if (remx >= d) { remx -= d; qx |= (1 << s); }
-            if (remy >= d) { remy -= d; qy |= (1 << s); }
-        }
-        nx_48 = qx;
-        ny_48 = qy;
-    }
-    /* Division-free: side * n / 48 ~= (side * n * 1365) >> 16 */
-    *out_x = bird_ts_clamp(left + (((nx_48 * side) * 1365 + 32768) >> 16), 0, PET_TS_FRAME_W - 1);
-    *out_y = bird_ts_clamp(top  + (((ny_48 * side) * 1365 + 32768) >> 16), 0, PET_TS_FRAME_H - 1);
+    int lx_q4 = bird_ts_clamp(bx * 32 + 16 + pet_ts_lin3x3_shift_q4(wx, ws), 0, 768);
+    int ly_q4 = bird_ts_clamp(by * 32 + 16 + pet_ts_lin3x3_shift_q4(wy, ws), 0, 768);
+    int x_q4 = (off_x + lx_q4 + 1) >> 1;
+    int y_q4 = (off_y + ly_q4 + 1) >> 1;
+    *out_x = bird_ts_clamp(left + pet_ts_roi_q4_to_px(x_q4, side), 0, PET_TS_FRAME_W - 1);
+    *out_y = bird_ts_clamp(top  + pet_ts_roi_q4_to_px(y_q4, side), 0, PET_TS_FRAME_H - 1);
     if (out_bx) *out_bx = bx;
     if (out_by) *out_by = by;
     return best;
+}
+
+static struct {
+    struct z72_subject_af_roi area;
+    int locked, miss, pending;
+    int32_t lx, ly, rx, ry;
+    int32_t plx, ply, prx, pry;
+} pet_ts_eye_state;
+
+static inline void pet_ts_eye_miss(void)
+{
+    /* A pending jump needs two consecutive observations. */
+    pet_ts_eye_state.pending = 0;
+    if (++pet_ts_eye_state.miss > 2) {
+        pet_ts_eye_state.locked = 0;
+        pet_ts_eye_state.miss = 0;
+    }
 }
 
 /* Complete Gen4 two-stage inference with ROI-aware S1 peak selection & strict S1+S2 joint gating. */
@@ -361,6 +408,15 @@ static inline int pet_ts_run(const uint8_t *frame,
     res->joint_q9 = -32768;
     res->eye_lock = 0;
     res->accepted = 0;
+
+    /* A new AF area or frame height starts a new coordinate history. */
+    const struct z72_subject_af_roi full = {0, 0, PET_TS_FRAME_W, PET_TS_FRAME_H};
+    const struct z72_subject_af_roi *area = roi ? roi : &full;
+    if (area->left != pet_ts_eye_state.area.left || area->top != pet_ts_eye_state.area.top ||
+        area->right != pet_ts_eye_state.area.right || area->bottom != pet_ts_eye_state.area.bottom) {
+        pet_ts_eye_state.area = *area;
+        pet_ts_eye_state.locked = pet_ts_eye_state.miss = pet_ts_eye_state.pending = 0;
+    }
 
     pet_ts_stage1_infer(frame);
 
@@ -407,17 +463,19 @@ static inline int pet_ts_run(const uint8_t *frame,
     res->head_side = roi_s;
 
     /* STRICT S1+S2 JOINT GATE: abort immediately if S1 sees no plausible pet head! */
-    if (s1_score < (use_small ? g->s1_small_roi_q9 : g->s1_head_roi_q9))
+    if (s1_score < (use_small ? g->s1_small_roi_q9 : g->s1_head_roi_q9)) {
+        pet_ts_eye_miss();
         return 0;
+    }
 
     int left = 0, top = 0, side = 48;
     pet_ts_crop_roi_48(frame, roi_cx, roi_cy, roi_s, pet_ts_buf.s2.roi48, &left, &top, &side);
     pet_ts_stage2_infer(pet_ts_buf.s2.roi48);
 
     int lbx = 12, lby = 12, rbx = 12, rby = 12;
-    int32_t el_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out, 4, left, top, side,
+    int32_t el_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 0, 1, 2, left, top, side,
                                                  0, 0, 0, &res->eye_lx, &res->eye_ly, &lbx, &lby);
-    int32_t er_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out, 7, left, top, side,
+    int32_t er_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 3, 4, 5, left, top, side,
                                                  0, 0, 0, &res->eye_rx, &res->eye_ry, &rbx, &rby);
 
     /* Minimum inter-eye distance & overlap suppression: prevent both channels from collapsing onto one eye. */
@@ -426,12 +484,12 @@ static inline int pet_ts_run(const uint8_t *frame,
     int32_t dx = res->eye_lx - res->eye_rx;
     int32_t dy = res->eye_ly - res->eye_ry;
     int32_t d2 = dx * dx + dy * dy;
+    const int excl_r2 = 25;
     if (d2 < min_d2) {
         /* Suppress weaker eye inside a 5-cell disc (~21% of S2 ROI) around stronger eye peak and retry. */
-        const int excl_r2 = 25;
         if (el_q9 >= er_q9) {
             int32_t r2_x = 0, r2_y = 0;
-            int32_t r2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out, 7, left, top, side,
+            int32_t r2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 3, 4, 5, left, top, side,
                                                        lbx, lby, excl_r2, &r2_x, &r2_y, &rbx, &rby);
             if (r2_q9 > -32768) {
                 res->eye_rx = r2_x;
@@ -440,7 +498,7 @@ static inline int pet_ts_run(const uint8_t *frame,
             }
         } else {
             int32_t l2_x = 0, l2_y = 0;
-            int32_t l2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out, 4, left, top, side,
+            int32_t l2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 0, 1, 2, left, top, side,
                                                        rbx, rby, excl_r2, &l2_x, &l2_y, &lbx, &lby);
             if (l2_q9 > -32768) {
                 res->eye_lx = l2_x;
@@ -458,25 +516,29 @@ static inline int pet_ts_run(const uint8_t *frame,
     int32_t lhx = res->eye_lx - res->head_x, lhy = res->eye_ly - res->head_y;
     int32_t rhx = res->eye_rx - res->head_x, rhy = res->eye_ry - res->head_y;
     int eye_in_head = (lhx * lhx + lhy * lhy <= max_eh_d2) && (rhx * rhx + rhy * rhy <= max_eh_d2);
-    int eye_geom_ok = (d2 >= min_d2) && eye_in_head;
+    int32_t el_vis = pet_ts_buf.s2.out_eye[(lby * 24 + lbx) * 8 + 6];
+    int32_t er_vis = pet_ts_buf.s2.out_eye[(rby * 24 + rbx) * 8 + 7];
+    int eye_vis_ok = (el_vis >= g->s2_vis_gate_q9) && (er_vis >= g->s2_vis_gate_q9);
+    int32_t adx = dx < 0 ? -dx : dx;
+    int32_t ady = dy < 0 ? -dy : dy;
+    /* Reject pairs that are more vertical than horizontal. */
+    int eye_tilt_ok = (ady <= adx);
+    /* Allow a fifth of the crop for two confident, separate peaks on the
+     * 24x24 map. Subpixel offsets can bring them closer than a quarter. */
+    int peak_dx = lbx - rbx, peak_dy = lby - rby;
+    int close_pair = el_q9 >= g->s2_eye_lock_q9 && er_q9 >= g->s2_eye_lock_q9 &&
+                     peak_dx * peak_dx + peak_dy * peak_dy >= excl_r2 &&
+                     d2 >= 10 * 10 && 25 * d2 >= side * side;
+    int eye_geom_ok = (d2 >= min_d2 || close_pair) && eye_in_head && eye_vis_ok && eye_tilt_ok;
     int32_t mean_eye_q9 = (el_q9 + er_q9) >> 1;
 
     res->s2_eye_l_q9 = el_q9;
     res->s2_eye_r_q9 = er_q9;
     res->joint_q9 = (g->joint_w1_q8 * s1_score + g->joint_w2_q8 * mean_eye_q9) >> 8;
 
-    /* Schmitt-trigger hysteresis + temporal eye-pair smoothing to suppress lock twitch/jitter. */
-    static struct {
-        int locked;
-        int miss;
-        int32_t lx, ly, rx, ry;
-    } pet_ts_eye_state;
-
+    /* Schmitt-trigger hysteresis + 2-frame jump confirmation + EMA to stop ~2s outlier jumps. */
     if (res->joint_q9 < g->joint_gate_q9) {
-        if (++pet_ts_eye_state.miss > 2) {
-            pet_ts_eye_state.locked = 0;
-            pet_ts_eye_state.miss = 0;
-        }
+        pet_ts_eye_miss();
         return 0;
     }
 
@@ -484,28 +546,52 @@ static inline int pet_ts_run(const uint8_t *frame,
     int32_t lock_thr = pet_ts_eye_state.locked ? g->s2_eye_hold_q9 : g->s2_eye_lock_q9;
     if (eye_geom_ok && mean_eye_q9 >= lock_thr) {
         if (pet_ts_eye_state.locked) {
-            /* Apply gentle EMA (3/4 prev + 1/4 cur) with 2px deadband on eye coords while holding lock. */
             int32_t dlx = res->eye_lx - pet_ts_eye_state.lx;
             int32_t dly = res->eye_ly - pet_ts_eye_state.ly;
             int32_t drx = res->eye_rx - pet_ts_eye_state.rx;
             int32_t dry = res->eye_ry - pet_ts_eye_state.ry;
-            if (dlx * dlx + dly * dly <= 900 && drx * drx + dry * dry <= 900) {
+            if (dlx * dlx + dly * dly <= 576 && drx * drx + dry * dry <= 576) {
+                /* Within 24px: gentle EMA (3/4 prev + 1/4 cur) with 2px deadband. */
                 res->eye_lx = (dlx >= -2 && dlx <= 2) ? pet_ts_eye_state.lx : ((3 * pet_ts_eye_state.lx + res->eye_lx + 2) >> 2);
                 res->eye_ly = (dly >= -2 && dly <= 2) ? pet_ts_eye_state.ly : ((3 * pet_ts_eye_state.ly + res->eye_ly + 2) >> 2);
                 res->eye_rx = (drx >= -2 && drx <= 2) ? pet_ts_eye_state.rx : ((3 * pet_ts_eye_state.rx + res->eye_rx + 2) >> 2);
                 res->eye_ry = (dry >= -2 && dry <= 2) ? pet_ts_eye_state.ry : ((3 * pet_ts_eye_state.ry + res->eye_ry + 2) >> 2);
+                pet_ts_eye_state.pending = 0;
+            } else {
+                /* Large jump (>24px): require 2 consecutive agreeing frames before moving lock. */
+                int32_t pdlx = res->eye_lx - pet_ts_eye_state.plx;
+                int32_t pdly = res->eye_ly - pet_ts_eye_state.ply;
+                int32_t pdrx = res->eye_rx - pet_ts_eye_state.prx;
+                int32_t pdry = res->eye_ry - pet_ts_eye_state.pry;
+                if (pet_ts_eye_state.pending &&
+                    pdlx * pdlx + pdly * pdly <= 576 && pdrx * pdrx + pdry * pdry <= 576) {
+                    pet_ts_eye_state.pending = 0;
+                } else {
+                    pet_ts_eye_state.pending = 1;
+                    pet_ts_eye_state.plx = res->eye_lx;
+                    pet_ts_eye_state.ply = res->eye_ly;
+                    pet_ts_eye_state.prx = res->eye_rx;
+                    pet_ts_eye_state.pry = res->eye_ry;
+                    res->eye_lx = pet_ts_eye_state.lx;
+                    res->eye_ly = pet_ts_eye_state.ly;
+                    res->eye_rx = pet_ts_eye_state.rx;
+                    res->eye_ry = pet_ts_eye_state.ry;
+                    res->eye_lock = 1;
+                    pet_ts_eye_state.miss = 0;
+                    return 1;
+                }
             }
         }
         pet_ts_eye_state.locked = 1;
         pet_ts_eye_state.miss = 0;
+        pet_ts_eye_state.pending = 0;
         pet_ts_eye_state.lx = res->eye_lx;
         pet_ts_eye_state.ly = res->eye_ly;
         pet_ts_eye_state.rx = res->eye_rx;
         pet_ts_eye_state.ry = res->eye_ry;
         res->eye_lock = 1;
-    } else if (++pet_ts_eye_state.miss > 2) {
-        pet_ts_eye_state.locked = 0;
-        pet_ts_eye_state.miss = 0;
+    } else {
+        pet_ts_eye_miss();
     }
     return 1;
 }

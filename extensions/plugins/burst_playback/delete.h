@@ -145,14 +145,15 @@ static void replace_card_catalog(u32 instance,u32 card_handle)
     DEL_CALL(0x1048e9ebu,void,u32,u32)(instance,card_handle);
 }
 
-static void remove_member(u32 index,u32 g)
+static void retire_member(u32 index,u32 g)
 {
     u32 key=LOAD(notices[index].key);
     u32 first=LOAD(groups[g].cover),last=LOAD(groups[g].last),count=LOAD(groups[g].count);
-    u32 peer=paired_notice(index,LOAD(capture_peer[index]));
-    if (peer) STORE(capture_peer[peer-1],0);
     STORE(confirmed[index],BURST_REMOVED);
-    if (key==first || key==last) {
+    if (count==1) {
+        STORE(groups[g].cover,0);
+        STORE(groups[g].last,0);
+    } else if (key==first || key==last) {
         first=last=0;
         u32 n=LOAD(used);
         for (u32 i=0;i<n && i<LIMIT;++i) {
@@ -166,6 +167,13 @@ static void remove_member(u32 index,u32 g)
     }
     STORE(groups[g].count,count-1);
     if (count==2) __atomic_sub_fetch(&bursts,1,__ATOMIC_RELEASE);
+}
+
+static void remove_member(u32 index,u32 g)
+{
+    u32 peer=paired_notice(index,LOAD(capture_peer[index]));
+    if (peer) STORE(capture_peer[peer-1],0);
+    retire_member(index,g);
     __atomic_add_fetch(&revision,1,__ATOMIC_RELEASE);
 }
 

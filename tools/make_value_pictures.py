@@ -50,6 +50,9 @@ def piece(source, first, last=None, x=0):
 
 # Name, text, pieces. Source pictures (Nikon IDs) and why each position:
 RECIPES = [
+    # First, so it always gets a place in the image table: the N-Log page has no
+    # text for 32 GiB. Digit pair cut from Nikon's 320, first digit as in 30.
+    ('32', '32', [piece(0x11c, 0, 1, x=19)]),
     # Start modes. Letters from SKIP, LOW, ALL, ON, D/M/Y and AF-C; spaced like
     # Nikon's three-letter values (OFF, ALL: 3-4 px between letters, centred).
     ('SW1', 'SW1', [piece(0x12ec, 0, x=9), piece(0xcf, 2, x=28), piece(0xe9, 0, x=54)]),
@@ -63,10 +66,9 @@ RECIPES = [
     ('0.7s', '0.7s', [piece(0xa96, 0, 1, x=10), piece(0xa96, 2, x=35), piece(0x120, 1, x=52)]),
     # 0 from Nikon's 0, s from 3s, at the positions of Nikon's 2s/3s.
     ('0s', '0s', [piece(0xe8, 0, x=22), piece(0x120, 1, x=40)]),
-    # Two-digit counts: digit pairs cut from Nikon's 320, 1100, 125 and
-    # 140 (Nikon's own step between those two digits), first digit where
-    # Nikon's two-digit 15 / 30 / 10 put it.
-    ('32', '32', [piece(0x11c, 0, 1, x=19)]),
+    # Two-digit counts, as 32 above: digit pairs cut from Nikon's 1100, 125
+    # and 140 (Nikon's own step between those two digits), first digit where
+    # Nikon's two-digit 15 / 10 put it.
     ('11', '11', [piece(0xf1, 0, 1, x=21)]),
     ('12', '12', [piece(0xf3, 0, 1, x=21)]),
     ('14', '14', [piece(0xf8, 0, 1, x=21)]),

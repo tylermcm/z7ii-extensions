@@ -52,10 +52,11 @@ SHIPPED_GROUPS = {
         'screenshots', 'wifi_settings', 'ftp_upload',
         'android_mta_send', 'browser_gallery', 'control_panel_battery'),
     5: ('firmware_info', 'diagnostics'),
-    4: ('flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'pixel_shift',
+    4: ('hplus', 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'pixel_shift',
         'pre_capture', 'photo_highlights', 'shutter_sound', 'trap_focus', 'non_cpu_focus',
-        'subject_boxes', 'photo_xpan', 'date_stamp', 'composition_reference', 'tracking_reacquire', 'people_af',
-        'pet_af', 'subject_shield', 'custom_wide_af', 'self_timer_lamp', 'auto_capture', 'lens_exif'),
+        'subject_boxes', 'photo_xpan', 'digital_teleconverter', 'date_stamp', 'composition_reference',
+        'tracking_reacquire', 'people_af', 'pet_af', 'afc_tracking', 'subject_shield', 'custom_wide_af',
+        'self_timer_lamp', 'auto_capture', 'lens_exif'),
     1: ('movie_raw', 'slow_shutter', 'movie_nlog'),
     6: ('movie_bitrate', 'movie_record_countup', 'movie_af', 'movie_wide'),
     3: ('filtered_playback',), 2: ('inverted_playback',)}
@@ -74,9 +75,9 @@ SHIPPED_BLOCKS = {
         (41, 'firmware_info', 'diagnostics')),
     1: ((27, 'custom_wide_af', 'people_af'),                       # AF-area mode
         (34, 'pixel_shift', 'auto_capture'),                       # Focus shift shooting
-        (35, 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view',
-         'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'date_stamp', 'pet_af',
-         'subject_shield', 'self_timer_lamp', 'lens_exif')),
+        (35, 'hplus', 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view',
+         'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'digital_teleconverter', 'date_stamp', 'pet_af',
+         'afc_tracking', 'subject_shield', 'self_timer_lamp', 'lens_exif')),
     2: ((5, 'movie_bitrate'),                                      # Movie quality
         (6, 'movie_raw', 'slow_shutter', 'movie_nlog'),            # Movie file type
         (28, 'movie_record_countup', 'movie_af', 'movie_wide', *SHIPPED_MOVIE_ROWS)),

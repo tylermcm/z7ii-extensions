@@ -102,11 +102,11 @@ In v0.46.0, `worker` and `eye_worker` in `[people_af]` show whether the search a
 
 In `[bird_eye]`, `model=bird_twostage` identifies the two-stage bird detector. The `peer_*` and `local_*` durations measure companion round trips and main-processor inference in milliseconds. `applied` counts detections with a valid eye point. `eye_submitted` counts eye points written to camera AF at a later stage. v0.45.0 does not count fast-path uses separately. [Bird AF camera results](bird-af.md#v0450)
 
-v0.45.0 的 `[pet_af]` 使用 `model=gen4_twostage_s1v8_s2v8`，`mode=on/off` 表示导出时的增强开关。原厂已有候选时，`native_faces` 增加，跳过本次补检。`slave_*` 和 `peer_*` 的耗时分别表示副核推理和主副核往返，单位为微秒。
+v0.48.0 的 `[pet_af]` 使用 `model=gen4_twostage_s1v8_s2v9b_r2`，`mode=on/off` 表示导出时的增强开关。原厂已有候选时，`native_faces` 增加，跳过本次补检。`slave_*` 和 `peer_*` 的耗时分别表示副核推理和主副核往返，单位为微秒。
 
 `valid_heads`、`confirmed` 和 `applied` 依次记录单帧有效候选、两帧确认和提交原厂 AF 的次数。`dbg_eye_ran` 和 `dbg_eye_lock` 记录眼部模型运行和锁定次数。眼部锁定后仍需通过确认和当前画面复核。比较同次开机的两份日志时，对各计数取差值。 [增强动物识别](enhanced-animal-detection.md)
 
-In v0.45.0, `[pet_af]` reports `model=gen4_twostage_s1v8_s2v8` and the switch state at export as `mode=on/off`. When Nikon supplies a candidate, `native_faces` increases and the module skips that detection. The `slave_*` and `peer_*` durations measure inference and round trips in microseconds.
+In v0.48.0, `[pet_af]` reports `model=gen4_twostage_s1v8_s2v9b_r2` and the switch state at export as `mode=on/off`. When Nikon supplies a candidate, `native_faces` increases and the module skips that detection. The `slave_*` and `peer_*` durations measure inference and round trips in microseconds.
 
 `valid_heads`, `confirmed` and `applied` count valid single-frame candidates, two-frame confirmations and submissions to Nikon AF. `dbg_eye_ran` and `dbg_eye_lock` count eye-stage runs and model eye locks. A lock still requires confirmation and a check against the current frame. Subtract successive counters within one session to measure an interval. [Enhanced animal detection](enhanced-animal-detection.md#english)
 

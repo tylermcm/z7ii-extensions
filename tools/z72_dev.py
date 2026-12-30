@@ -14,6 +14,7 @@ import sys
 import time
 
 from z72_usb import Camera
+from usb_scheduler import progress, usb_operation, usb_status
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from extensions.tools import module
@@ -28,6 +29,7 @@ STAGE_IDLE, STAGE_WRITING, STAGE_READING, STAGE_STAGED = range(4)
 STAGE_REPLY = struct.Struct('<4s7I')
 STAGE_CHUNK = 65536
 BOOT_STATUS, BOOT_SELECT, BOOT_ROLLBACK = range(4, 7)
+RESTART_CHECK, RESTART = 7, 8
 
 
 def device_info(data):
@@ -73,7 +75,7 @@ def usb_port(camera):
 
 
 def status():
-    with Camera() as camera:
+    with usb_operation('status'), Camera() as camera:
         result = device_info(camera.request(DEVICE_INFO, data_in=True))
         result['gphoto2_port'] = usb_port(camera)
         try:
@@ -134,6 +136,7 @@ def capture(tool, port, output):
                 raise RuntimeError(message) from error
 
 
+@usb_operation('imaging')
 def imaging(action, output, tool):
     executable = shutil.which(tool)
     if executable is None:
@@ -143,6 +146,7 @@ def imaging(action, output, tool):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     try:
+        progress(action)
         if action == 'preview':
             gphoto(executable, port, '--filename', 'preview.jpg', '--capture-preview', cwd=output)
         else:
@@ -209,7 +213,7 @@ def stage(directory, card):
     drive = 'B' if slot else 'A'
     intended = f'{drive}:\\Z72DEV\\{stage_id:08X}.PAK'
 
-    with Camera() as camera:
+    with usb_operation('stage'), Camera() as camera:
         try:
             state = stage_status(camera)
         except RuntimeError as error:
@@ -221,6 +225,7 @@ def stage(directory, card):
 
         begun = False
         try:
+            progress(f'upload {stage_id:08X}')
             state = stage_status(camera, STAGE_BEGIN, slot, stage_id, len(bundle), checksum)
             begun = True
             if state != (STAGE_WRITING, stage_id, len(bundle), 0, 0, ord(drive)):
@@ -228,6 +233,7 @@ def stage(directory, card):
             for offset in range(0, len(bundle), STAGE_CHUNK):
                 chunk = bundle[offset:offset + STAGE_CHUNK]
                 camera.request(STAGE_PUT, (offset, len(chunk)), data_in=False, data_out=chunk)
+            progress(f'verify {stage_id:08X}')
             for offset in range(0, len(bundle), STAGE_CHUNK):
                 phase, received_id, size, checked, actual_crc, read_drive = stage_status(camera, STAGE_VERIFY)
                 expected = min(offset + STAGE_CHUNK, len(bundle))
@@ -248,10 +254,18 @@ def stage(directory, card):
 
 
 def boot_status(action=BOOT_STATUS, *params):
-    with Camera() as camera:
+    task = {BOOT_SELECT: 'activate', BOOT_ROLLBACK: 'rollback'}.get(action, 'boot-status')
+    with usb_operation(task), Camera() as camera:
         try:
             raw = camera.request(STAGE_CONTROL, (action, *params), data_in=True)
         except RuntimeError as error:
+            if action in (RESTART_CHECK, RESTART):
+                if str(error) == 'Unexpected MTP reply size 0.':
+                    raise RuntimeError('No restart acknowledgement. Check the auto-restart manager, camera activity and boot-status.') from error
+                if str(error) == 'PTP 0x94E4 returned 0x201D.':
+                    raise RuntimeError('Install the auto-restart card manager before using deploy or restart.') from error
+                if str(error) == 'PTP 0x94E4 returned 0x2019.':
+                    raise RuntimeError('Restart unavailable. Check boot-status, camera activity and scheduled wake-ups.') from error
             if str(error) in ('PTP 0x94E4 returned 0x2005.', 'PTP 0x94E4 returned 0x201D.'):
                 raise RuntimeError('The developer trial boot manager is unavailable.') from error
             raise
@@ -293,10 +307,103 @@ def wait_boot(expected, timeout):
         time.sleep(min(1, remaining))
 
 
+@usb_operation('restart')
+def restart(current=None):
+    if current is None:
+        current = boot_status()
+    expected = current['queued']
+    if expected is None and current['running'] is None:
+        raise RuntimeError('Already running the stable pair with no trial queued.')
+    try:
+        progress(f'restart {expected or "stable"}')
+        accepted = boot_status(RESTART, package_id(expected) if expected else 0)
+        if accepted != current:
+            raise RuntimeError('Boot state changed at restart.')
+        time.sleep(4)
+        progress('wait for both E6 modules')
+        result = wait_boot(expected, 90)
+        if result['card'] != current['card'] or result['trial'] != expected:
+            raise RuntimeError(f'Unexpected boot after restart: {result}')
+        return result
+    except (RuntimeError, OSError) as error:
+        raise RuntimeError(f'{error} Check boot-status before retrying. Expected {expected or "stable"}.') from error
+
+
+def select_and_restart(before, token):
+    progress(f'select {token}')
+    queued = boot_status(BOOT_SELECT, package_id(token))
+    if queued != {**before, 'queued': token}:
+        raise RuntimeError(f'Unexpected selection for {token}: {queued}')
+    return restart(queued)
+
+
+@usb_operation('deploy')
+def deploy(directory):
+    if (directory / 'Z72MAIN.BIN').exists() or (directory / 'Z72SMAIN.BIN').exists():
+        raise RuntimeError('Supply a feature pair, not the card manager installation folder.')
+    before = boot_status(RESTART_CHECK)
+    if before['queued'] or not (before['main_ready'] and before['slave_ready']):
+        raise RuntimeError(f'Camera is not ready for a new trial: {before}')
+    upload = stage(directory, {'A': 'cfb', 'B': 'sd'}[before['card']])
+    token = upload['package_id']
+    if boot_status() != before:
+        raise RuntimeError(f'Boot status changed during upload of {token}. No trial selected.')
+    return {**upload, **select_and_restart(before, token)}
+
+
+def expected_package(value):
+    return None if value == 'stable' else f'{package_id(value):08X}'
+
+
+def ensure_package(expected, restore=False):
+    """Call within the same usb_operation as the dependent measurement."""
+    progress('check running package')
+    state = boot_status()
+    if state['queued'] or not (state['main_ready'] and state['slave_ready']):
+        raise RuntimeError(f'Camera not ready or another trial is queued: {state}')
+    if state['running'] == expected and state['trial'] == expected:
+        return state
+    if not restore or not expected:
+        raise RuntimeError(f'Expected {expected or "stable"}, found {state}.')
+    if boot_status(RESTART_CHECK) != state:
+        raise RuntimeError('Boot state changed before selecting the trial.')
+    return select_and_restart(state, expected)
+
+
+def run_usb(args):
+    command = args.command
+    if command[:1] == ['--']:
+        command = command[1:]
+    if not command:
+        raise RuntimeError('Supply a foreground command after --.')
+    if not shutil.which(command[0]):
+        raise RuntimeError(f'Command not found: {command[0]}')
+    if args.restore and args.expect in (None, 'stable'):
+        raise RuntimeError('--restore requires --expect with a staged package ID.')
+    expected = expected_package(args.expect) if args.expect is not None else None
+    with usb_operation(args.task or Path(command[0]).name):
+        if args.deploy:
+            result = deploy(args.deploy)
+            print(json.dumps(result), file=sys.stderr, flush=True)
+        elif args.expect is not None:
+            ensure_package(expected, args.restore)
+        progress(args.task or Path(command[0]).name)
+        return subprocess.run(command, env={**os.environ, 'Z72_USB_PARENT': str(os.getpid())}).returncode
+
+
 def main():
+    global Camera
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--gphoto2', default='gphoto2', help='Path to the gphoto2 executable.')
     commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('usb-status', help='Show the local USB owner and FIFO queue without contacting the camera.')
+    run = commands.add_parser('usb-run', help='Reserve USB for one foreground measurement command.')
+    run.add_argument('--task', help='Label shown in usb-status.')
+    target = run.add_mutually_exclusive_group()
+    target.add_argument('--expect', help='Require this active package ID or stable before running.')
+    target.add_argument('--deploy', type=Path, help='Deploy a pair and run the command without releasing USB.')
+    run.add_argument('--restore', action='store_true', help='Allow selecting and restarting the expected staged package.')
+    run.add_argument('command', nargs=argparse.REMAINDER)
     commands.add_parser('status', help='Read camera identity, PTP capabilities and GDB targets.')
     pair = commands.add_parser('check-pair', help='Validate an r5 main/slave module pair locally.')
     pair.add_argument('directory', type=Path, help='Directory containing Z72APP.BIN and Z72SLV.BIN.')
@@ -304,6 +411,9 @@ def main():
     upload.add_argument('directory', type=Path, help='Directory containing Z72APP.BIN and Z72SLV.BIN.')
     upload.add_argument('--card', choices=('sd', 'cfb'), required=True)
     commands.add_parser('boot-status', help='Read queued and running developer package IDs.')
+    deploy_pair = commands.add_parser('deploy', help='Upload to the boot card, restart once and verify both E6 modules.')
+    deploy_pair.add_argument('directory', type=Path)
+    commands.add_parser('restart', help='Boot the queued trial or return from the running trial to stable.')
     activate = commands.add_parser('activate', help='Queue a staged pair for a single startup trial.')
     activate.add_argument('package_id', type=package_id)
     commands.add_parser('rollback', help='Cancel a queued trial and report whether a restart is needed.')
@@ -316,7 +426,19 @@ def main():
         command.add_argument('output', type=Path, help='New output directory.')
     args = parser.parse_args()
     try:
-        if args.action == 'status':
+        if os.name == 'nt' and (args.action in ('deploy', 'restart', 'boot-status', 'wait-boot', 'stage', 'activate', 'rollback')
+                                or args.action == 'usb-run' and (args.expect or args.deploy)):
+            try:
+                from z72_wpd import Camera
+            except ModuleNotFoundError as error:
+                if error.name != 'comtypes':
+                    raise
+                # Windows installations using libusb can still use PyUSB.
+        if args.action == 'usb-status':
+            result = usb_status()
+        elif args.action == 'usb-run':
+            return run_usb(args)
+        elif args.action == 'status':
             result = status()
         elif args.action == 'check-pair':
             _, _, result = read_pair(args.directory)
@@ -324,14 +446,17 @@ def main():
             result = stage(args.directory, args.card)
         elif args.action == 'boot-status':
             result = boot_status()
+        elif args.action == 'deploy':
+            result = deploy(args.directory)
+        elif args.action == 'restart':
+            result = restart()
         elif args.action == 'activate':
             result = {**boot_status(BOOT_SELECT, args.package_id), 'restart_required': True}
         elif args.action == 'rollback':
             result = boot_status(BOOT_ROLLBACK)
             result['restart_required'] = result['running'] is not None or not (result['main_ready'] and result['slave_ready'])
         elif args.action == 'wait-boot':
-            expected = None if args.expected == 'stable' else f'{package_id(args.expected):08X}'
-            result = wait_boot(expected, args.timeout)
+            result = wait_boot(expected_package(args.expected), args.timeout)
         else:
             result = imaging(args.action, args.output, args.gphoto2)
     except (RuntimeError, OSError, ImportError, UnicodeError, argparse.ArgumentTypeError) as error:

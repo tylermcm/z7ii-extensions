@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
 #include "movie.h"
+#include "../digital_teleconverter/live_zoom.h"
 #include "photo_af.h"
 #include "subject_af.h"
 #include "extension_settings.h"
@@ -12,7 +13,7 @@ enum { SMALL=3, WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=
            ((WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(2u<<SUBJECT_SHIFT))<<PRESET_BITS) };
 static u32 configuration[2]={DEFAULT_PRESETS,DEFAULT_PRESETS};
 static u32 active,active_bank,active_subject,pending[2],live_size;
-static u32 small_subject[2];
+static u32 small_subject[2],applied_crop;
 static int changing,geometry_pending;
 static const struct wide_subject_provider *providers[WIDE_SUBJECT_COUNT-WIDE_SUBJECT_BIRDS];
 static const struct wide_subject_provider *active_provider;
@@ -80,7 +81,7 @@ static void deactivate(void)
     active_subject=0;
     wide_geometry_cancel_focus_transfer();
     activate_subject(active_bank,0);
-    __atomic_store_n(&live_size,0,__ATOMIC_RELEASE);
+    __atomic_fetch_and(&live_size,~(u32)WIDE_SIZE_BITS,__ATOMIC_RELEASE);
     geometry_pending=1;
 }
 
@@ -202,17 +203,33 @@ static int save_selection(u32 bank,u32 preset,u32 subject,u32 next)
 
 /* The GUI owns the AF banks. The draw task only reads the size after the
  * corresponding banks have been published. A busy AF lock is retried on GUI. */
+enum { WIDE_LIVE_BANK_SHIFT=19 };
+
+static u32 crop_for_bank(u32 bank)
+{
+    return bank==Z72_AF_PHOTO && z72_af_selector()==Z72_AF_PHOTO ? tele_zoom_crop() : ZOOM_OFF;
+}
+
+static void publish_size(u32 bank,u32 size,u32 crop)
+{
+    applied_crop=crop;
+    __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
+                     (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0)|(bank<<WIDE_LIVE_BANK_SHIFT),
+                     __ATOMIC_RELEASE);
+}
+
 static int apply_size(u32 bank,u32 size)
 {
-    int failed=size ? wide_geometry_set(size&255u,size>>8) : wide_geometry_clear();
-    if (!failed) __atomic_store_n(&live_size,size|(bank<<16),__ATOMIC_RELEASE);
-    return !failed;
+    const u32 crop=crop_for_bank(bank),shape=size ? size : WIDE_DEFAULT_SIZE;
+    if (size || crop ? wide_geometry_set(shape&255u,shape>>8,crop) : wide_geometry_clear()) return 0;
+    publish_size(bank,size,crop);
+    return 1;
 }
 
 u32 wide_af_live_scale(void)
 {
-    u32 value=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
-    return (value>>16)==z72_af_selector() ? value&65535u : 0;
+    const u32 value=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
+    return (value>>WIDE_LIVE_BANK_SHIFT)==z72_af_selector() ? value&((1u<<WIDE_LIVE_BANK_SHIFT)-1u) : 0;
 }
 
 enum { RESTORE,SELECT,EDIT };
@@ -326,13 +343,14 @@ static int switch_subject(u32 target,u32 subject)
     changing=1;
     int ok=z72_af_write(prop,backing_subject(subject));
     if (ok && from_native_small) {
-        ok=wide_geometry_transfer_small() && z72_af_write(z72_af_area_property(bank),Z72_SUBJECT_AF_WIDE);
+        const u32 crop=crop_for_bank(bank);
+        ok=wide_geometry_transfer_small(crop) && z72_af_write(z72_af_area_property(bank),Z72_SUBJECT_AF_WIDE);
         if (ok) {
             active_bank=bank;
             active=SMALL;
             pending[bank]=0;
             geometry_pending=0;
-            __atomic_store_n(&live_size,WIDE_SMALL_SIZE,__ATOMIC_RELEASE);
+            publish_size(bank,WIDE_SMALL_SIZE,crop);
         } else geometry_pending=!apply_size(bank,0);
     }
     if (ok) {
@@ -370,7 +388,10 @@ static void update_presets(void)
         deactivate();
         save_selection(bank,0,0,configuration[bank]);
     }
-    if (geometry_pending) geometry_pending=!apply_size(active_bank,active ? preset_size(active_bank,active-1) : 0);
+    if (geometry_pending || crop_for_bank(bank)!=applied_crop) {
+        const u32 size=active ? preset_size(active_bank,active-1) : 0;
+        if (apply_size(bank,size)) geometry_pending=0;
+    }
     if (bank==Z72_AF_SWITCHING || !pending[bank] || !z72_photo_af_live_ready() ||
         z72_photo_af_selected_target()) return;
     u32 preset=pending[bank];

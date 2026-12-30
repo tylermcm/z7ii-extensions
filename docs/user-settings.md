@@ -4,7 +4,7 @@
 
 | 菜单 | 随 U 档保存的设置 |
 | --- | --- |
-| 照片拍摄 | 像素变化拍摄、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、星光视图、[自拍指示灯](self-timer-lamp.md) |
+| 照片拍摄 | 像素变化拍摄、[非 CPU 镜头合焦辅助](non-cpu-focus-assist.md)、增强人脸识别、[主体识别 AF 防遮挡](subject-af-shield.md)、自定义宽区域 AF、独立鸟类／飞机／车辆／外接识别 AF、对象跟踪、星光视图、[自拍指示灯](self-timer-lamp.md)、[数码增距](digital-teleconverter.md)、[追焦优化](afc-tracking.md) |
 | 视频拍摄 | RAW 视频录制及其子项、视频慢门、提升视频码率、画面尺寸中的 Open Gate、[录制正计时](movie-record-countup.md) |
 | 自定义设定 | 陷阱对焦、遮挡后找回主体、预拍摄、照片拍摄加亮显示、构图辅助、按两次 ISO 切换 |
 | 设定 | 静音拍摄快门声音 |
@@ -37,7 +37,7 @@ Starting with v0.35.0, **Setup Menu → Save user settings** also saves extensio
 
 | Menu | Settings that follow U modes |
 | --- | --- |
-| Photo Shooting | Pixel shift shooting, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, Starlight view, and [Self-timer lamp](self-timer-lamp.md#english) |
+| Photo Shooting | Pixel shift shooting, [Non-CPU lens focus assist](non-cpu-focus-assist.md#english), enhanced face detection, [Subject AF occlusion guard](subject-af-shield.md#english), custom wide-area AF, standalone bird, aircraft, vehicle and external recognition AF, subject tracking, Starlight view, [Self-timer lamp](self-timer-lamp.md#english), [Digital teleconverter](digital-teleconverter.md#english), and [AF-C tracking optimization](afc-tracking.md#english) |
 | Movie Shooting | RAW video recording and its options, movie slow shutter, increased video bitrate, Open Gate under frame size, and [Recording count-up timer](movie-record-countup.md#english) |
 | Custom Settings | Trap focus, reacquire after occlusion, pre-capture, photo highlight display, composition reference, and double-press ISO shortcut |
 | Setup | Silent shutter sound |

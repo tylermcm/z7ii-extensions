@@ -38,6 +38,9 @@ struct stamp_jpeg {
 };
 
 uint32_t z72_stamp_encode(uint32_t request,void *context);
+/* For one preview, after the crop that it gets on its way to the encoder. */
+__attribute__((visibility("hidden")))
+uint32_t z72_stamp_encode_preview(uint32_t request,void *context);
 uint32_t z72_stamp_encode_previews(uint32_t request,uint32_t (*native)(uint32_t),
                                    const struct stamp_style *style);
 int z72_stamp_master_preview_install(void);

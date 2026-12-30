@@ -37,45 +37,45 @@ static int ram(const void *p,u32 bytes)
     return address>=0xb0000000u && address<=0xc0000000u-bytes && !(address&3u);
 }
 
-/* Large JPEG sizes in the FX and 16:9 image areas. */
-static const u16 stock_heights[]={Z72_XPAN_FX_HEIGHT,Z72_XPAN_WIDE_HEIGHT};
-enum { STOCK_SIZES=sizeof(stock_heights)/sizeof(*stock_heights) };
-
-static int whole_photo(u32 width,u32 height)
+/* Match each full size with its own crops, including the teleconverter's
+ * DX sizes. Unrelated JPEG dimensions still take the native path. */
+static const struct z72_crop_source *whole_photo(u32 width,u32 height)
 {
-    return width==Z72_XPAN_SOURCE_WIDTH && (height==stock_heights[0] || height==stock_heights[1]);
+    for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
+        if (z72_crop_sources[i].width==width && z72_crop_sources[i].height==height)
+            return &z72_crop_sources[i];
+    return 0;
 }
 
-/* Is this the size of one of our crops of a photo with this height? */
-static int crop_of(u32 height,const u16 image[2])
+static int crop_of(const struct z72_crop_source *source,const u16 image[2])
 {
-    for (u32 area=1;area<Z72_VIEW_COUNT;++area) {
+    for (u32 area=1;area<Z72_CROP_COUNT;++area) {
         struct z72_aspect_crop window;
-        if (z72_aspect_crop(area,Z72_XPAN_SOURCE_WIDTH,height,&window) &&
+        if (z72_aspect_crop(area,source->width,source->height,&window) &&
             (window.top || window.left) && image[0]==window.width && image[1]==window.height)
             return 1;
     }
     return 0;
 }
 
-/* Does this size describe the whole photo of which "full" is one of our crops? */
 static int whole_of(u32 width,u32 height,const u16 full[2])
 {
-    return whole_photo(width,height) && crop_of(height,full);
+    const struct z72_crop_source *source=whole_photo(width,height);
+    return source && crop_of(source,full);
 }
 
 static int cropped_full_size(const u16 image[2])
 {
-    for (u32 i=0;i<STOCK_SIZES;++i)
-        if (crop_of(stock_heights[i],image)) return 1;
+    for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
+        if (crop_of(&z72_crop_sources[i],image)) return 1;
     return 0;
 }
 
-static int review_full_aspect(u32 width,u32 height,u32 full_height)
+static int review_full_aspect(u32 width,u32 height,const struct z72_crop_source *source)
 {
     if (width<320u || height<216u || width>4096u || height>4096u) return 0;
-    const int difference=(int)(width*full_height)-(int)(height*Z72_XPAN_SOURCE_WIDTH);
-    return difference>=-6*Z72_XPAN_SOURCE_WIDTH && difference<=6*Z72_XPAN_SOURCE_WIDTH;
+    const int difference=(int)(width*source->height)-(int)(height*source->width);
+    return difference>=-6*source->width && difference<=6*source->width;
 }
 
 static int jpeg_file(u32 file) { return file && (file&DCF_TYPE_MASK)==JPEG_DCF_TYPE; }
@@ -102,7 +102,10 @@ __attribute__((used,noinline)) static void publish_shot_jpeg_size(u32 entry,u32 
         u32 key=0;
         if (z72_aspect_crop(area,size&0xffffu,height,&crop) && (crop.left || crop.top)) {
             info[3]=crop.width|((u32)crop.height<<16);
-            key=file|area|(height==Z72_XPAN_WIDE_HEIGHT ? 8u : 0u);
+            /* A rescaled teleconverter preview can have the original
+             * aspect and dimensions. Do not crop it a second time here. */
+            if (area<Z72_VIEW_COUNT)
+                key=file|area|(height==z72_crop_sources[Z72_SOURCE_WIDE].height ? 8u : 0u);
         }
         __atomic_store_n(shot_crop_slot(file),key,__ATOMIC_RELEASE);
     }
@@ -153,9 +156,9 @@ static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,co
     if (!ram(view,0x30) || !ram(image,0x38) || !jpeg_file(view[0])) goto stock;
     const u32 key=__atomic_load_n(shot_crop_slot(view[0]),__ATOMIC_ACQUIRE);
     if ((key&~DCF_TYPE_MASK)!=view[0]) goto stock;
-    const u32 full_height=key&8u ? Z72_XPAN_WIDE_HEIGHT : Z72_XPAN_FX_HEIGHT;
+    const struct z72_crop_source *source=&z72_crop_sources[key&8u ? Z72_SOURCE_WIDE : Z72_SOURCE_FX];
     struct z72_aspect_crop crop;
-    if (!z72_aspect_crop(key&7u,Z72_XPAN_SOURCE_WIDTH,full_height,&crop)) goto stock;
+    if (!z72_aspect_crop(key&7u,source->width,source->height,&crop)) goto stock;
 
     const u16 *geometry=(const u16 *)view,*surface=(const u16 *)image;
     const u32 rotation=geometry[0x28/2],mode=geometry[0xc/2];
@@ -164,8 +167,8 @@ static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,co
     const u32 x=surface[0x28/2],y=surface[0x2a/2];
     if (rotation>3u || (mode!=0u && mode!=2u && mode!=3u) ||
         x+width>surface[0x2e/2] || y+height>surface[0x30/2] ||
-        !review_full_aspect(width,height,full_height) ||
-        !review_full_aspect(rotation&1u ? dest_h : dest_w,rotation&1u ? dest_w : dest_h,full_height))
+        !review_full_aspect(width,height,source) ||
+        !review_full_aspect(rotation&1u ? dest_h : dest_w,rotation&1u ? dest_w : dest_h,source))
         goto stock;
 
     union { u32 words[0x38/4]; u16 half[0x38/2]; } image_copy;
@@ -175,8 +178,8 @@ static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,co
     u16 *src=image_copy.half,*dst=view_copy.half;
     /* Match the four-pixel width and eight-row height alignment of the
      * embedded preview encoder. Keep the chroma origin aligned as well. */
-    const u32 cropped_w=((width*crop.width+Z72_XPAN_SOURCE_WIDTH/2u)/Z72_XPAN_SOURCE_WIDTH)&~3u;
-    const u32 cropped_h=((height*crop.height+full_height/2u)/full_height)&~7u;
+    const u32 cropped_w=((width*crop.width+source->width/2u)/source->width)&~3u;
+    const u32 cropped_h=((height*crop.height+source->height/2u)/source->height)&~7u;
     const u32 left=((width-cropped_w)/2u)&~1u;
     const u32 top=((height-cropped_h)/2u)&~1u;
     src[0x28/2]=x+left;

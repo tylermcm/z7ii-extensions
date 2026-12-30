@@ -41,7 +41,8 @@ def main():
             copyfile(elf, pc / elf.name)
             print(f'{name}.BIN {len(binary)} bytes, BSS {report["bss_bytes"]} bytes')
         copyfile(HERE / 'bridge.py', pc / 'bridge.py')
-        copyfile(ROOT / 'tools' / 'z72_usb.py', pc / 'z72_usb.py')
+        for name in ('z72_usb.py', 'z72_wpd.py', 'usb_scheduler.py'):
+            copyfile(ROOT / 'tools' / name, pc / name)
         copyfile(HERE / 'README.md', out / 'README.md')
         for unit in map(Path, units.values()):
             copy2(unit, pc / 'source' / unit.name)

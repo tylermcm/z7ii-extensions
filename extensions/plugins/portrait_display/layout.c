@@ -172,6 +172,11 @@ enum placement relocate_live(struct z72_lcd_box *box)
         box->y=128;
         return NORMAL;
     }
+    if (z72_photo_status_left_box(*box)) {
+        /* DLY takes the matching place in portrait. Move between it and the silent photography icon. */
+        box->x=7; box->y=372;
+        return NORMAL;
+    }
     /* Keep the compensation icon, its outline and text together above
      * the portrait meter, including the font's tighter glyph bounds. */
     /* A full clear can still refer to the previous mode's rectangle. */

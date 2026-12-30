@@ -44,7 +44,7 @@ static __attribute__((target("hwdiv"))) void fraction(u8 *text,u32 coord,u32 ext
 
 /* Retain the packet capacity and its end processing instruction. Move only
  * the RDF and xmpmeta closing tags into the stock whitespace reserve. */
-static int add_crop(u8 *part,u32 bytes,u32 area,u32 height,u32 *first,u32 *last)
+static int add_crop(u8 *part,u32 bytes,u32 area,const struct z72_crop_source *source,u32 *first,u32 *last)
 {
     static const char packet[]="<?xpacket begin=";
     static const char raw_settings[]="http://ns.adobe.com/camera-raw-settings/1.0/";
@@ -54,7 +54,7 @@ static int add_crop(u8 *part,u32 bytes,u32 area,u32 height,u32 *first,u32 *last)
         "<rdf:Description rdf:about=\"\" xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\""
         " crs:HasSettings=\"True\" crs:HasCrop=\"True\" crs:CropAngle=\"0\" crs:CropConstrainToWarp=\"0\""
         " crs:CropLeft=\"????????\" crs:CropTop=\"????????\" crs:CropRight=\"????????\" crs:CropBottom=\"????????\"/>\n";
-    const u32 width=Z72_XPAN_SOURCE_WIDTH,length=sizeof(crop)-1;
+    const u32 width=source->width,height=source->height,length=sizeof(crop)-1;
     struct z72_aspect_crop window;
     if (bytes<sizeof(packet)-1 || !equal(part,packet,sizeof(packet)-1) ||
         !z72_aspect_crop(area,width,height,&window) || (!window.left && !window.top)) return 0;
@@ -93,10 +93,9 @@ static u32 write_nef_xmp(u32 kind,u32 source,const u8 *settings,u32 bytes,u8 *pa
     if (!area || (kind!=1 && kind!=2) || bytes!=XMP_BYTES || written!=bytes ||
         pointer<0xb0000000u || pointer>0xc0000000u-bytes ||
         context<0xb0000000u || context>0xc0000000u-0x223u || settings[0x222]) return written;
-    const u32 native_area=settings[0x200];
+    const struct z72_crop_source *image=z72_crop_image_area(settings[0x200]);
     u32 first,last;
-    if (native_area==0 || native_area==4)
-        add_crop(packet,XMP_PREFIX,area,native_area ? Z72_XPAN_WIDE_HEIGHT : Z72_XPAN_FX_HEIGHT,&first,&last);
+    if (image) add_crop(packet,XMP_PREFIX,area,image,&first,&last);
     return written;
 }
 
@@ -168,7 +167,20 @@ static u32 tiff_scalar(struct peer_header *h,u32 ifd,u32 tag)
     return type==3 || type==4 ? tiff_uint(entry+8,type==3 ? 2 : 4,h->big) : 0;
 }
 
-static u32 peer_source_height(struct peer_header *h,u32 ifd)
+/* RAW frames carry a small margin around the image, 32 x 16 pixels in FX and
+ * 16:9. No two supported image areas are close enough to share this range. */
+static const struct z72_crop_source *raw_source(u32 width,u32 height)
+{
+    enum { MAX_MARGIN=64 };
+    for (u32 i=0;i<Z72_SOURCE_COUNT;++i) {
+        const struct z72_crop_source *source=&z72_crop_sources[i];
+        if (width>=source->width && width-source->width<=MAX_MARGIN &&
+            height>=source->height && height-source->height<=MAX_MARGIN) return source;
+    }
+    return 0;
+}
+
+static const struct z72_crop_source *peer_source(struct peer_header *h,u32 ifd)
 {
     const u8 *entry=tiff_tag(h,ifd,0x14a);
     if (!entry || tiff_uint(entry+2,2,h->big)!=4u) return 0;
@@ -178,10 +190,9 @@ static u32 peer_source_height(struct peer_header *h,u32 ifd)
         entry=count==1 ? 0 : peer_bytes(h,table+4*n,4);
         if (count!=1 && !entry) return 0;
         const u32 child=count==1 ? table : tiff_uint(entry,4,h->big);
-        if (tiff_scalar(h,child,0x106)!=32803u || tiff_scalar(h,child,0x100)!=8288u) continue;
-        const u32 height=tiff_scalar(h,child,0x101);
-        if (height==5520u) return Z72_XPAN_FX_HEIGHT;
-        if (height==4656u) return Z72_XPAN_WIDE_HEIGHT;
+        if (tiff_scalar(h,child,0x106)!=32803u) continue;
+        const struct z72_crop_source *source=raw_source(tiff_scalar(h,child,0x100),tiff_scalar(h,child,0x101));
+        if (source) return source;
     }
     return 0;
 }
@@ -208,8 +219,8 @@ void z72_xpan_nef_xmp_peer(u32 event,u32 packet)
     header.big=entry[0]=='M';
     if (tiff_uint(entry+2,2,header.big)!=42) return;
     const u32 ifd=tiff_uint(entry+4,4,header.big);
-    const u32 height=peer_source_height(&header,ifd);
-    if (!height) return;
+    const struct z72_crop_source *source=peer_source(&header,ifd);
+    if (!source) return;
     entry=tiff_tag(&header,ifd,700);
     if (!entry || tiff_uint(entry+2,2,header.big)!=1 ||
         tiff_uint(entry+4,4,header.big)!=XMP_BYTES) return;
@@ -219,7 +230,7 @@ void z72_xpan_nef_xmp_peer(u32 event,u32 packet)
     if (__atomic_exchange_n(&peer_busy,1,__ATOMIC_ACQUIRE)) return;
     if (peer_read(peer_xmp,address+aligned,sizeof(peer_xmp))) {
         u32 first,last;
-        if (add_crop(peer_xmp+lead,XMP_PREFIX,area,height,&first,&last)) {
+        if (add_crop(peer_xmp+lead,XMP_PREFIX,area,source,&first,&last)) {
             first=(first+lead)&~7u;
             last=(last+lead+7u)&~7u;
             if (CALL(0x105bf507u,u32,u32,const void *,u32)(address+aligned+first,peer_xmp+first,last-first))

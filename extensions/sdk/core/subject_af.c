@@ -110,6 +110,7 @@ static void copy(void *out,const void *in,u32 count)
 }
 
 #include "subject_af_follow.h"
+#include "subject_af_interframe.h"
 
 static unsigned clipped_size(unsigned size,unsigned center,unsigned extent)
 {
@@ -298,7 +299,7 @@ static int subject_read(const struct z72_subject_af_detector *detector,u32 epoch
                         struct z72_subject_af_eye *eye)
 {
     if (detector->read) return detector->read(epoch,tick,image,roi,hit,source_tick);
-    return subject_follow_read(detector,epoch,tick,image,roi,hit,eye);
+    return subject_follow_read(detector,epoch,tick,image,roi,hit,eye,source_tick);
 }
 
 static u32 subject_gray(u32 job,u32 area,u32 height)
@@ -332,27 +333,28 @@ void z72_subject_af_meter_set(u32 enabled)
 #include "subject_af_meter.h"
 #endif
 
-static void subject_apply(u32 job,u32 epoch)
+static u32 subject_apply(u32 job,u32 epoch)
 {
     u32 area=epoch&AREA_MASK,rows=z72_af_luma_height(job,epoch_bank(epoch));
     u32 image=subject_image(job,area,rows);
-    if (!image) return;
+    if (!image) return 0;
     /* Reject detector replies and texture matches from the previous layout,
      * even when the selector and AF area have stayed in the same mode. */
     u32 layout=rows==Z72_MOVIE_AF_HEIGHT ? SHORT_LUMA : 0;
     if (layout!=(epoch&SHORT_LUMA)) {
         u32 replacement=((epoch+EPOCH_STEP)&~SHORT_LUMA)|layout;
         if (!__atomic_compare_exchange_n(&generation,&epoch,replacement,0,
-                                        __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
+                                        __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
         epoch=replacement;
     }
     u32 id=WORD(WORD(job+0x0cu)+4u);
     struct z72_subject_af_roi roi;
-    if (!subject_input_roi(epoch,&roi)) return;
-    if (area==Z72_SUBJECT_AF_WIDE && !z72_subject_af_contains(&roi,HALF(job+0x19au),HALF(job+0x19cu))) return;
+    if (!subject_input_roi(epoch,&roi)) return 0;
+    if (area==Z72_SUBJECT_AF_WIDE && !z72_subject_af_contains(&roi,HALF(job+0x19au),HALF(job+0x19cu))) return 0;
     u32 tick=z72_subject_af_tick(),source_tick=0;
     const struct z72_subject_af_detector *detector=detector_at(epoch);
     int bird=detector->peer_model==Z72_SUBJECT_AF_BIRD;
+    u32 tracking=LOAD(afc_session);
     int pipeline=subject_bird_pipeline(detector);
     const unsigned char *captured=pipeline ? 0 : subject_capture(image,epoch,tick,roi,CAPTURE_INTERVAL_MS);
     struct z72_subject_af_hit hit;
@@ -367,21 +369,31 @@ static void subject_apply(u32 job,u32 epoch)
 #ifdef Z72_BIRD_S4
         /* The slot is still INPUT_FILLING. Search only the cached copy,
          * and publish it to the worker before any possible early return. */
-        if (wide_afc) valid=wide_burst_match(captured,1,epoch,tick,&roi,&hit,&eye);
+        if (wide_afc) valid=wide_burst_match(captured,1,epoch,tick,&roi,&hit,&eye,&source_tick);
 #endif
         subject_publish(bird);
     }
     if (!valid) valid=subject_read(detector,epoch,tick,(const unsigned char *)image,&roi,&hit,&source_tick,&eye);
 #ifdef Z72_BIRD_S4
-    if (!valid && wide_afc && !captured)
-        valid=wide_burst_match((const unsigned char *)image,0,epoch,tick,&roi,&hit,&eye);
+    /* Reacquire a fresh head only when the primary match is unavailable.
+     * Let a valid Nikon match carry the track across a missed detection. */
+    int recover=(tracking&1u) && !valid && bird && area==Z72_SUBJECT_AF_AUTO &&
+        (id==0x200u || !WORD(job+0x708u) || WORD(job+0x718u)!=1u) &&
+        epoch_bank(epoch)==Z72_AF_PHOTO && z72_af_focus(Z72_AF_PHOTO)==Z72_AF_CONTINUOUS;
+    if (recover || (!valid && wide_afc && !captured))
+        valid=wide_burst_match((const unsigned char *)image,0,epoch,tick,&roi,&hit,&eye,&source_tick);
 #endif
-    if (!z72_subject_af_current(epoch)) return;
+    if (!z72_subject_af_current(epoch)) return 0;
     /* Only the selected detector publishes candidates on this backing mode. */
     WORD(job+0x1c4u)=0;
+    u32 yielded=0;
+    if ((tracking&1u) && valid && id==0x203u && (bird || detector->peer_model==Z72_SUBJECT_AF_AIRCRAFT) &&
+        epoch_bank(epoch)==Z72_AF_PHOTO && z72_af_focus(Z72_AF_PHOTO)==Z72_AF_CONTINUOUS)
+        yielded=afc_yield(job,epoch,tracking,source_tick,&hit,&roi,bird ? &afc_bird : &afc_aircraft);
+    else afc_previous.epoch=0;
     /* Idle recognition uses the same candidate table as active AF. The
      * camera still controls when the lens starts focusing. */
-    if (valid && (af_on || detector->preview_candidates)) {
+    if (valid && !yielded && (af_on || detector->preview_candidates)) {
         if (detector->candidate_limit) {
             u32 w=z72_subject_af_fraction(detector->candidate_limit,FACE_WIDTH);
             u32 h=z72_subject_af_fraction(detector->candidate_limit,FACE_HEIGHT);
@@ -389,6 +401,7 @@ static void subject_apply(u32 job,u32 epoch)
             if (hit.height>h) hit.height=h;
         }
         if (subject_set_candidate(job,&hit,&roi,&eye,detector->eye,rows)) {
+            afc_previous.frame=WORD(job);
 #ifdef Z72_BIRD_S4
             if (bird && detector->eye && area==Z72_SUBJECT_AF_AUTO &&
                 !__atomic_exchange_n(&result_lock,1,__ATOMIC_ACQUIRE)) {
@@ -405,16 +418,26 @@ static void subject_apply(u32 job,u32 epoch)
     /* Update the candidate table before copying another inference frame. */
     if (pipeline && subject_capture(image,epoch,tick,roi,valid ? CAPTURE_INTERVAL_MS : BIRD_SEARCH_INTERVAL_MS))
         subject_publish(bird);
+    return yielded;
 }
 
 static u32 subject_associate(u32 job)
 {
-    u32 epoch=LOAD(generation);
-    if (LOAD(installed) && subject_mode(epoch)) subject_apply(job,epoch);
+    u32 epoch=LOAD(generation),yielded=0;
+    if (LOAD(installed) && subject_mode(epoch)) yielded=subject_apply(job,epoch);
     /* Candidates are final here: Nikon's, or the module detector's above. */
     void (*watch)(u32)=LOAD(observer);
     if (watch) watch(job);
-    return NATIVE(ASSOCIATE_NATIVE,u32,u32)(job);
+    u32 status=NATIVE(ASSOCIATE_NATIVE,u32,u32)(job);
+    if (yielded && afc_selected()==yielded) {
+        u32 record=afc_record(yielded);
+        if (record && WORD(record)==WORD(job) && WORD(record+0xcu)==1) {
+            struct afc_counts *counts=detector_at(epoch)->peer_model==Z72_SUBJECT_AF_BIRD ?
+                &afc_bird : &afc_aircraft;
+            STORE(counts->advanced,LOAD(counts->advanced)+1u);
+        }
+    }
+    return status;
 }
 
 #ifdef Z72_BIRD_S4

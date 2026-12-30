@@ -31,7 +31,7 @@
 
 **设置和日志保存在哪里？** 保存在实际加载模块的那张卡上。exFAT 卡使用 `EXTENSIONS/`，FAT32 卡使用 `Z72EXT/`。更新时保留这个目录。
 
-**如何启用开发者模式？** 从 v0.47.0 起，在设定菜单最下面选择「开发者模式」。默认 OFF。开关和 USB 上传的试启动包保存在启动卡上。 [使用说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md)
+**如何启用开发者模式？** 从 v0.47.0 起，在设定菜单最下面选择「开发者模式」。默认 OFF。开关和 USB 上传的试启动包保存在启动卡上。v0.48.0 起可用 `deploy` 直接换包，只需重启一次。试用结束后，确认 `boot-status` 中的 `queued` 为空，再用 `restart` 回到稳定组合。 [使用说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md)
 
 **怎么退回上一个版本？** 等待写卡结束，关机并取出电池。移走这次安装的四个 BIN，再把备份的上一版文件恢复到卡根目录。
 
@@ -64,6 +64,6 @@ Starting with v0.46.0, if opening either main or secondary module file on SD fai
 
 **Where are settings and logs stored?** They stay on the card that loaded the module, in `EXTENSIONS/` on exFAT cards or `Z72EXT/` on FAT32 cards. Keep that folder when updating.
 
-**How do I enable Developer mode?** Starting with v0.47.0, select **开发者模式** at the bottom of the Setup Menu. It defaults to OFF. The startup card holds the setting and trial pairs staged over USB. [Developer mode guide](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md#english)
+**How do I enable Developer mode?** Starting with v0.47.0, select **开发者模式** at the bottom of the Setup Menu. It defaults to OFF. The startup card holds the setting and trial pairs staged over USB. From v0.48.0, use `deploy` to switch directly between trials with one restart. To return to the stable pair, check that `boot-status` shows an empty `queued` field, then run `restart`. [Developer mode guide](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md#english)
 
 **How do I go back to the previous version?** Wait for card activity to stop, turn off the camera, and remove the battery. Remove the four BIN files you just installed and restore the previous files from your backup to the card root.

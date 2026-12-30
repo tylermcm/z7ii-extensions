@@ -67,6 +67,11 @@ The USB icons and external recognition were verified on a Z 7II on December 8, 2
 
 ## 版本更新 / Version history
 
+### v0.48.0
+
+- 修复开启开发者模式后可能无法选择「宽区域 AF（外接）」和「自动区域 AF（外接）」的问题。仍需在 ZBridge 中启动 USB 识别。
+- Fixed a problem selecting Wide-area AF (external) and Auto-area AF (external) with developer mode enabled. Start USB recognition in ZBridge as usual.
+
 ### v0.31.0
 
 - 新增 USB 外接识别。ZBridge 在 Android 手机上本地识鸟，由相机执行对焦。照片 AF-S／AF-C 支持宽区域、自动区域、C1／C2 和 f2 快捷切换。USB 图标和外接识别已通过 Z 7II 实机验证。

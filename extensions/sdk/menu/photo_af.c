@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "photo_af.h"
+#include "photo_af_subject_icons.h"
 #include "setup_switch.h"
 
 typedef z72_u32 u32;
@@ -169,6 +170,11 @@ u32 z72_photo_af_current(void)
     return 0;
 }
 
+const u32 *z72_photo_af_subject_mask(u32 subject)
+{
+    return subject && subject<Z72_AF_SUBJECT_COUNT ? af_i_subject_masks[subject-1] : 0;
+}
+
 u32 z72_photo_af_subject_label(u32 subject)
 {
     const struct z72_photo_af_area *wide=extra[Z72_AF_C1];
@@ -225,11 +231,12 @@ static u32 backing_row(const struct z72_photo_af_area *area,u32 bank)
     return row-(Z72_AF_NATIVE-native[bank].stock);
 }
 
-u32 z72_photo_af_sync_icon(void)
+u32 z72_photo_af_sync_hud(u32 bank,u32 *target)
 {
     static volatile u32 *overridden;
     static u32 saved;
-    u32 bank=z72_af_bank(),id=selected_target(bank);
+    u32 id=selected_target(bank);
+    *target=id;
     volatile u32 *cell=0;
     if (id) {
         u32 row=backing_row(extra[id],bank);
@@ -251,6 +258,12 @@ u32 z72_photo_af_sync_icon(void)
     }
     if (cell && *cell!=icon) *cell=icon;
     return cell ? icon : 0;
+}
+
+u32 z72_photo_af_sync_icon(void)
+{
+    u32 target;
+    return z72_photo_af_sync_hud(z72_af_bank(),&target);
 }
 
 int z72_photo_af_leave_extensions(u32 bank)

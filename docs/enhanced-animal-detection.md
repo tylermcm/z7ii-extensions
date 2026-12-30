@@ -4,15 +4,32 @@
 
 ## 简体中文
 
-在「照片拍摄菜单 → **增强动物识别**」选择「开」，即可同时启用猫和狗的补检。v0.45.0 默认关闭。关闭后仍可使用原厂动物识别。使用 `1.70-r5` 宿主，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 放在同一张卡的根目录。 [安装说明](quick-start.md#复制模块)
+在「照片拍摄菜单 → **增强动物识别**」选择「开」，即可同时启用猫和狗的补检。默认关闭。关闭后仍可使用原厂动物识别。使用 `1.70-r5` 宿主，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 放在同一张卡的根目录。 [安装说明](quick-start.md#复制模块)
 
 1. 在照片模式选择 AF-S 或 AF-C，打开 **i 菜单 → AF 区域模式**。
 2. 上排选择自动区域或宽区域 S、L、C1、C2，下排选择「动物」，按 OK 确认。 [区域选择](photo-af-area.md)
-3. 半按快门或按 AF-ON 对焦。原厂候选优先。没有候选时，副 E6 的 Gen4 V8 模型先定位头部，再检查双眼。锁定双眼时取两眼中点附近作为候选位置。主 E6 要求相同取景区域内的两次有效检测在 180 ms 内位置和大小相近，再平滑候选框并用当前画面复核。 [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
+3. 半按快门或按 AF-ON 对焦。原厂候选优先。没有候选时，副 E6 的两阶段模型先定位头部，再检查双眼。锁定双眼时取两眼中点附近作为候选位置。主 E6 要求相同取景区域内的两次有效检测在 180 ms 内位置和大小相近，再平滑候选框并用当前画面复核。 [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
 
 开关保存在模块加载卡的 `EXTENSIONS/PETMODE.CFG`，FAT32 使用 `Z72EXT/PETMODE.CFG`。升级时原「猫」「狗」均读作「开」，原「关」保持关闭。若需降级后恢复原物种选择，请在重新保存开关前备份该文件。
 
 从 v0.47.0 起，视频拍摄菜单底部也可开启「增强动物识别」。视频默认关闭，独立保存在 `PETMOV.CFG`。使用视频 AF-S、AF-C 或 AF-F，在 i 菜单下排选择「动物」。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
+
+### v0.48.0 双眼锁定
+
+副 E6 用第一阶段 v8 寻找猫狗头部，再用第二阶段的两个分支分别预测头框和双眼。左右眼得分都达到锁定门槛、两个峰值相距至少 5 格时，眼距下限可从裁切边长的约 1/4 放宽至 1/5，仍须至少相隔 10 像素。两眼都要通过可见性检查，垂直间距不能大于水平间距。识别区域边界变化时会清空旧眼点。 [PR #79](https://github.com/JKWTCN/z7ii-extensions/pull/79)
+
+在「设定菜单 → 导出日志」的 `[pet_af]` 段查看 `model=gen4_twostage_s1v8_s2v9b_r2`。比较同次开机前后两份日志的计数差值，`dbg_eye_ran` 是眼部推理次数，`dbg_eye_lock` 是模型锁定双眼的次数，`applied` 是主核复核后提交给原厂 AF 的候选次数。
+
+#### Z 7 II 机内回放
+
+通过 USB 将同一批静态照片送进相机，比较 #79 原版与调整眼锁条件后的 R2。每种尺寸按输入内容去重后各有 21 个样本，包含原图、局部裁切和对照图。表中按不同输入计数。
+
+| 输入 | 两版均检出的样本数 | 原版眼锁 | R2 眼锁 |
+| --- | ---: | ---: | ---: |
+| 照片 384×256 | 7 | 2 | 2 |
+| 视频 384×216 | 5 | 0 | 3 |
+
+每版计时 220 次，均无超时或跳过。R2 平均副核推理 24.92 ms，主副核平均往返 29.77 ms。视频尺寸新增的 3 个眼锁来自同一张狗图的两种构图和一张猫图。静态回放只能验证模型输出和机内耗时，运动追焦和镜头合焦率仍需实拍评估。
 
 ### v0.45.0 实机记录
 
@@ -74,11 +91,28 @@ Choose **Photo Shooting Menu → Enhanced animal detection → On** to enable su
 
 1. In photo mode, select AF-S or AF-C and open **i menu → AF-area mode**.
 2. Select Auto-area or Wide-area S, L, C1 or C2 in the top row. Select Animals in the bottom row and press OK. [AF-area selection](photo-af-area.md#english)
-3. Half-press the shutter-release button or press AF-ON. Nikon candidates take priority. When there are none, the Gen4 V8 model on the second EXPEED 6 locates the head and checks both eyes. An eye lock places the candidate near their midpoint. The main processor requires two detections with similar positions and sizes in the same area within 180 ms. It smooths the box and checks it against the current frame before submission. [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
+3. Half-press the shutter-release button or press AF-ON. Nikon candidates take priority. When there are none, the two-stage model on the second EXPEED 6 locates the head and checks both eyes. An eye lock places the candidate near their midpoint. The main processor requires two detections with similar positions and sizes in the same area within 180 ms. It smooths the box and checks it against the current frame before submission. [PR #61](https://github.com/JKWTCN/z7ii-extensions/pull/61)
 
 The module card stores the switch in `EXTENSIONS/PETMODE.CFG` or `Z72EXT/PETMODE.CFG` on FAT32. Existing Cat and Dog settings both load as On. Off stays off. To preserve a species selection for an older version, back up this file before saving the switch again.
 
 Starting with v0.47.0, the Movie Shooting Menu also offers **Enhanced animal detection**. It defaults to Off and saves separately in `PETMOV.CFG`. In movie AF-S, AF-C or AF-F, select Animals in the bottom row of the i menu’s AF-area selector. [Movie AF areas](photo-af-area.md#movie-af-area-mode)
+
+### v0.48.0 eye lock
+
+The second EXPEED 6 uses v8 to locate a cat or dog head. Separate branches in the second stage predict the head box and eye positions. When both eyes meet the lock threshold and their peaks are at least five cells apart, the minimum spacing can drop from roughly one quarter to one fifth of the crop width, with a 10-pixel floor. Both eyes must pass the visibility check. Vertical separation must stay within the horizontal separation. Changing the detection area boundaries clears previous eye positions. [PR #79](https://github.com/JKWTCN/z7ii-extensions/pull/79)
+
+Choose **Setup Menu → Export log** and look for `model=gen4_twostage_s1v8_s2v9b_r2` in `[pet_af]`. Compare two snapshots from the same session. The changes in `dbg_eye_ran`, `dbg_eye_lock` and `applied` count eye-stage runs, model eye locks and candidates submitted to Nikon AF after validation, respectively.
+
+#### On-camera replay on a Z 7 II
+
+The camera replayed the same still images over USB with the original #79 model and the R2 eye-lock rules. Each resolution had 21 distinct inputs after deduplication, including full images, crops and controls. The table counts distinct inputs.
+
+| Input | Detected by both versions | Original eye locks | R2 eye locks |
+| --- | ---: | ---: | ---: |
+| Photo 384×256 | 7 | 2 | 2 |
+| Movie 384×216 | 5 | 0 | 3 |
+
+Each version completed 220 timed requests with zero skips or timeouts. R2 averaged 24.92 ms for inference and 29.77 ms for the round trip. The three new movie-size locks came from two views of one dog photo and one cat photo. This replay measures model output and timing. Tracking moving subjects and measuring focus accuracy require live shooting.
 
 ### v0.45.0 camera results
 

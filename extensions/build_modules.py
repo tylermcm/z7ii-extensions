@@ -75,6 +75,7 @@ CORE = (
 )
 # Keep accepted features here and add only the group currently under camera test.
 FEATURES = {
+    "z72_hplus": ("hplus/menu.c", "hplus/capture.c"),
     "z72_iso_double_click": ("iso_double_click/iso.c", "iso_double_click/menu.c"),
     "z72_movie_limit": ("movie_limit/movie_limit.c",),
     "z72_movie_rotation": ("movie_rotation/movie_rotation.c",),
@@ -140,7 +141,11 @@ FEATURES = {
     "z72_movie_af": ("subject_boxes/movie.c", "subject_boxes/g2.c"),
     "z72_movie_wide": (),
     "z72_photo_xpan": ("photo_xpan/xpan.c", "photo_xpan/menu.c", "photo_xpan/jpeg.c",
-                       "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c", "photo_xpan/preview_crop.c"),
+                       "photo_xpan/jpeg_playback.c", "photo_xpan/nef_xmp.c", "photo_xpan/preview_crop.c",
+                       "photo_xpan/preview_enlarge.c"),
+    # Uses the crop, frame and file tags of z72_photo_xpan.
+    "z72_digital_teleconverter": ("digital_teleconverter/control.c", "digital_teleconverter/menu.c",
+                                  "digital_teleconverter/last_factor.c", "digital_teleconverter/live_zoom.c"),
     # Uses the JPEG hooks shared by Film simulation, Flexible Color, and photo XPAN.
     "z72_date_stamp": ("date_stamp/menu.c", "date_stamp/style.c", "date_stamp/render.c",
                        "date_stamp/preview.c", "date_stamp/color_picker.c"),
@@ -160,6 +165,7 @@ FEATURES = {
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
     "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
     "z72_pet_af": ("pet_af/pet.c", "pet_af/menu.c"),
+    "z72_afc_tracking": ("afc_tracking/menu.c",),
     "z72_subject_shield": ("subject_shield/menu.c",),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),
@@ -344,7 +350,8 @@ def build_slave(*, defines=("Z72_BIRD_S4",)):
                            plugins / "live_lut/jpeg_preview.c")
             defines = (*defines, "Z72_ISP_SLAVE_SERVICE")
         if "z72_photo_xpan" in FEATURES:
-            isp_sources += (plugins / "photo_xpan/jpeg_slave.c", plugins / "photo_xpan/preview_crop.c")
+            isp_sources += (plugins / "photo_xpan/jpeg_slave.c", plugins / "photo_xpan/preview_crop.c",
+                            plugins / "photo_xpan/preview_enlarge.c")
             defines = (*defines, "Z72_PHOTO_XPAN")
         if "z72_date_stamp" in FEATURES:
             isp_sources += (plugins / "date_stamp/render.c",)

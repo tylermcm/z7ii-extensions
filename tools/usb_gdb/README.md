@@ -10,10 +10,12 @@
 python3 -B tools/usb_gdb/build.py --output-dir artifacts/usb-gdb-checkpoint
 ```
 
-1. 按[开发者模式说明](../../docs/developer-mode.md)上传 `artifacts/usb-gdb-checkpoint` 里的主副 BIN，在加载卡提交一次性试启动。手动关机重开并确认两个 E6 就绪。
+1. 按[开发者模式说明](../../docs/developer-mode.md)使用 `deploy artifacts/usb-gdb-checkpoint` 启动主副检查点模块，确认两个 E6 就绪。
 2. 在设定菜单选择 **USB GDB: Enable**，确认显示 **USB GDB: Ready**。若 USB 接通时机身菜单不可用，先拔线并启用，再接回。USB 端使用 MTP/PTP 模式，关闭占用相机的其他程序。
-3. 运行 `python3 -B artifacts/usb-gdb-checkpoint/PC/bridge.py`。Windows 可以用 usbipd 将相机接入 WSL，或在已配置 PyUSB 和 libusb 的 Windows 环境运行。
+3. 运行 `python3 -B artifacts/usb-gdb-checkpoint/PC/bridge.py`。Windows 使用系统 MTP 驱动和 `comtypes` 时，在命令末尾加 `--wpd`，无需将相机接入 WSL。默认使用 PyUSB 和 libusb。
 4. 在另一个终端启动 `gdb-multiarch` 或 `arm-none-eabi-gdb`。桥接脚本打印 **Main E6** 和 **Slave E6** 两组命令，端口默认为 `127.0.0.1:2331` 和 `127.0.0.1:2332`。运行整组命令，以本次开机的地址加载对应 ELF。
+
+桥接程序启动时查询加载地址，等待客户端时释放 USB。GDB 连接时重新排队并核对地址。若地址变化，请使用新打印的命令。执行 `detach`、断开连接或客户端连续 60 秒没有发送数据时，桥接程序释放相机并继续监听。请勿用 `usb-run` 包住整个监听进程。手动接入 WSL 的设备需执行 usbipd detach 才会交还 Windows。
 
 ## 验证主副切换
 

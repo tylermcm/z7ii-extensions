@@ -41,12 +41,12 @@ The cycle follows the order shown in the area list, starting after the current a
 
 在照片 **f2 自定义控制**中选一颗按键，在「按下」中打开「循环切换主体识别」。勾选人物、动物、鸟类、车辆、飞机或外接识别中需要的项目，至少保留一项。按左键或点右上角返回箭头保存。每颗按键的列表独立保存在模块加载卡的 `EXTENSIONS/AFSUBJ.CFG`，FAT32 卡使用 `Z72EXT`。
 
-在照片 **AF-S** 或 **AF-C** 的宽区域 S、L、C1、C2 或自动区域取景时，每按一下切到下一个勾选的主体，保留当前 AF 区域和焦点位置。重新选入 C1/C2 时恢复该预设保存的主体。选中单点等区域时，按键保持当前设置。
+在照片 **AF-S** 或 **AF-C** 的宽区域 S、L、C1、C2 或自动区域取景时，每按一下切到下一个勾选的主体，保留当前 AF 区域和焦点位置。[取景顶栏](photo-af-area.md#af-status)的区域标识保持不变，右侧图标显示切换后的主体。重新选入 C1/C2 时恢复该预设保存的主体。选中单点等区域时，按键保持当前设置。
 
 <a id="subject-cycle-english"></a>
 In photo **f2 Custom controls**, choose a button and open **Press → Cycle subject detection**. Check one or more subjects from People, Animals, Birds, Vehicles, Aircraft and External recognition. Press Left or tap the top-right back arrow to save. Each button has its own list in `EXTENSIONS/AFSUBJ.CFG` on the module card (`Z72EXT` on FAT32).
 
-In photo **AF-S** or **AF-C** with Wide-area S, L, C1, C2 or Auto-area, each press selects the next checked subject while keeping the AF area and focus point in place. Reselecting C1 or C2 restores the preset's saved subject. In areas such as Single-point AF, the button leaves the current selection in place.
+In photo **AF-S** or **AF-C** with Wide-area S, L, C1, C2 or Auto-area, each press selects the next checked subject while keeping the AF area and focus point in place. The [live-view icon](photo-af-area.md#af-status-english) shows the new subject beside the same area. Reselecting C1 or C2 restores the preset's saved subject. In areas such as Single-point AF, the button leaves the current selection in place.
 
 实机确认通过。 / Verified on a Z 7 II.
 

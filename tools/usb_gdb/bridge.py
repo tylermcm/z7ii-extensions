@@ -6,9 +6,13 @@ from pathlib import Path
 import select
 import socket
 import struct
+import sys
 import time
 
+if __name__ == '__main__' and not Path(__file__).with_name('z72_usb.py').exists():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from z72_usb import Camera
+from usb_scheduler import usb_operation
 
 
 OPCODE = 0x94E3
@@ -19,6 +23,7 @@ HEADER = struct.Struct('<9I')
 REGISTERS = struct.Struct('<17I')
 MEMORY_CHUNK = 256
 PACKET_SIZE = 1024
+CLIENT_IDLE = 60
 REG_NAMES = [*(f'r{i}' for i in range(13)), 'sp', 'lr', 'pc', 'cpsr']
 REG_TYPES = {'sp': 'data_ptr', 'pc': 'code_ptr'}
 TARGET_XML = ('<?xml version="1.0"?><!DOCTYPE target SYSTEM "gdb-target.dtd">'
@@ -142,8 +147,11 @@ def framed(payload):
 def serve(client, target):
     pending = bytearray()
     last_reply = b''
+    last_client = time.monotonic()
     next_poll = time.monotonic() + 1
     while True:
+        if time.monotonic() - last_client >= CLIENT_IDLE:
+            raise RuntimeError('Idle GDB client detached. Reconnect to resume debugging.')
         if time.monotonic() >= next_poll:
             if target.ticket and not target.poll():
                 raise RuntimeError('USB GDB checkpoint expired or USB disconnected.')
@@ -154,6 +162,7 @@ def serve(client, target):
         block = client.recv(4096)
         if not block:
             return
+        last_client = time.monotonic()
         pending.extend(block)
         while pending:
             if pending[0] != ord('$'):
@@ -197,17 +206,18 @@ def show_commands(target, port=None):
         print(f'target remote 127.0.0.1:{port}', flush=True)
 
 
-def serve_camera(camera, first_port):
+def serve_camera(first_port):
     with ExitStack() as stack:
         listeners = {}
-        for engine, name in enumerate(ENGINES):
-            port = first_port + engine
-            listener = stack.enter_context(socket.socket())
-            listener.bind(('127.0.0.1', port))
-            listener.listen(1)
-            target = Target(camera, engine)
-            listeners[listener] = engine, target.base
-            show_commands(target, port)
+        with usb_operation('GDB status'), Camera() as camera:
+            for engine in range(len(ENGINES)):
+                port = first_port + engine
+                listener = stack.enter_context(socket.socket())
+                listener.bind(('127.0.0.1', port))
+                listener.listen(1)
+                target = Target(camera, engine)
+                listeners[listener] = engine, target.base
+                show_commands(target, port)
         print('\nDetach in GDB before connecting to the other E6. Ctrl+C stops this bridge.', flush=True)
 
         while True:
@@ -215,7 +225,8 @@ def serve_camera(camera, first_port):
             listener = ready[0]
             engine, base = listeners[listener]
             client, _ = listener.accept()
-            with client:
+            with client, usb_operation(f'GDB {ENGINES[engine]}'), Camera() as camera:
+                client.settimeout(CLIENT_IDLE)
                 target = Target(camera, engine)
                 if not target.base or target.base != base:
                     listeners[listener] = engine, target.base
@@ -223,7 +234,7 @@ def serve_camera(camera, first_port):
                     continue
                 try:
                     serve(client, target)
-                except (ConnectionError, RuntimeError) as error:
+                except (ConnectionError, TimeoutError, RuntimeError) as error:
                     if not camera.synchronized:
                         raise
                     print(f'{ENGINES[engine]}: {error}', flush=True)
@@ -233,19 +244,23 @@ def serve_camera(camera, first_port):
 
 
 def main():
+    global Camera
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', default=2331, type=int, help='Main E6 port. Slave E6 uses the next port.')
     parser.add_argument('--status', action='store_true', help='Check both modules and print their load addresses.')
+    parser.add_argument('--wpd', action='store_true', help='Use Windows MTP directly without attaching USB to WSL.')
     args = parser.parse_args()
     if not 1 <= args.port < 65535:
         parser.error('--port must leave room for two ports in the range 1–65535.')
     try:
-        with Camera() as camera:
-            if args.status:
+        if args.wpd:
+            from z72_wpd import Camera
+        if args.status:
+            with Camera() as camera:
                 for engine in range(len(ENGINES)):
                     show_commands(Target(camera, engine))
-            else:
-                serve_camera(camera, args.port)
+        else:
+            serve_camera(args.port)
     except KeyboardInterrupt:
         return
     except (OSError, RuntimeError, ImportError) as error:
