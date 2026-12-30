@@ -62,9 +62,6 @@ STORAGE = r'''#include "host_version.h"
 #include "../sdk/settings/extension_settings.c"
 '''
 STUBS = r'''#include "../plugins/digital_teleconverter/teleconverter.h"
-/* The display itself is a test of its own, so its calls are never hooked here. */
-z72_u32 z72_inline_call_install_verified(const z72_u32 *site,z72_u32 target);
-z72_u32 z72_inline_call_install_verified(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 0; }
 #include "host_version.h"
 #include "photo_menu.h"
 #include "extension_settings_internal.h"
@@ -160,7 +157,9 @@ int z72_xpan_nef_preview_install(void) { ++preview_hooks; return (int)(preview_w
 z72_u32 encoder_ok=1;
 int full_xpan_jpeg_set(z72_u32 area) { if (encoder_ok) encoder_area=area; return (int)encoder_ok; }
 /* hook_result is the live view frame. The RAW tag writer has its own site and is always ready. */
-int z72_inline_call_install(const z72_u32 *site,z72_u32 target) { (void)target; return site[0]==0x104f70a0u ? 1 : (int)hook_result; }
+/* The display itself is a test of its own, so its calls (0x10269...) are never hooked here. */
+int z72_inline_call_install(const z72_u32 *site,z72_u32 target)
+{ (void)target; return site[0]==0x104f70a0u ? 1 : site[0]>>12==0x10269u ? 0 : (int)hook_result; }
 '''
 
 

@@ -55,6 +55,8 @@ struct z72_subject_af_detector {
 struct z72_subject_af_task { z72_u32 descriptor[7],control[8],started; };
 int z72_subject_af_start_task(struct z72_subject_af_task *task,unsigned affinity,void (*entry)(void *));
 int z72_subject_af_prepare(void);
+void z72_subject_af_tracking_set(z72_u32 enabled);
+int z72_subject_af_tracking_enabled(void);
 void z72_subject_af_meter_install(void);
 void z72_subject_af_meter_set(z72_u32 enabled);
 int z72_subject_af_meter_enabled(void);

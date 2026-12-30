@@ -48,7 +48,8 @@
 - 相机会记录使用本功能后新拍的连拍，无法仅凭旧照片还原以前的快门操作。同一卡、同一目录下同号的 RAW 和 JPEG 只计一张。两张卡和不同目录分别分组。
 - 分组索引在后台保存。拍完后等写卡灯熄灭，再留约 3 秒让索引写完，确认写卡灯不亮后再关机。重新开机直接回放即可。若连续两次全按间隔很短，上一组仍在写卡，组别可能不准。
 - 索引保存在实际加载 `Z72APP.BIN` 的卡上。`EXTENSIONS/BURST.IDX` 和 `EXTENSIONS/BURST.BAK` 轮流保存，开机读取最新的有效记录。备份时请同时保留两个文件。若机身不支持长目录名，目录为 `Z72EXT`。加载卡不可写时，不会转到另一张卡保存。
-- 索引最多保留近期 2048 条照片登记，单拍也占记录。超过容量时淘汰最早的记录，并略过容量边界上不完整的组。卡槽、文件夹和文件编号用于匹配照片。从电脑删除照片、换卡或重用文件编号后，组内张数或封面可能不准确。
+- 索引最多保留近期 2048 条照片登记，单拍也占记录。超过容量时淘汰最早的记录，并略过容量边界上不完整的组。
+- 从 v0.48.0 起，同一卡槽、同一文件夹内重用文件编号时，分组以最新确认的拍摄记录为准。无需删除 `BURST.IDX` 或 `BURST.BAK`。如果在电脑上删除照片或更换存储卡，模块没有收到相应的删除或新拍记录，组内张数或封面仍可能不准确。
 
 ## English
 
@@ -94,9 +95,16 @@ Starting with v0.47.0, when RAW and JPEG are recorded to separate cards, you can
 - The module records new bursts taken with the camera shutter button. It cannot reconstruct earlier bursts from existing files. A RAW and JPEG pair with the same number in the same folder on the same card counts once. Cards and folders are grouped separately.
 - The index saves in the background. Allow about three seconds after the card access lamp goes out, then check that it is off before switching the camera off. Open playback after restarting to see the saved groups. Starting another burst while the previous one is still being written can affect grouping.
 - The card that loaded `Z72APP.BIN` stores alternating copies in `EXTENSIONS/BURST.IDX` and `EXTENSIONS/BURST.BAK`. The newest valid copy is loaded at startup. Keep both files together when backing up. Cameras that reject long directory names use `Z72EXT`. If the module card is not writable, the camera does not save the index to a different card.
-- The index holds up to 2,048 recent photo records, including single shots. Older records expire, and a burst cut by the limit is omitted. Matching uses the card slot, folder and file number. Deleting photos from a computer, swapping cards or reusing numbers can affect covers and counts.
+- The index holds up to 2,048 recent photo records, including single shots. Older records expire, and a burst cut by the limit is omitted.
+- Starting with v0.48.0, when a file number is reused in the same folder and card slot, the latest confirmed shot determines its group. You can keep `BURST.IDX` and `BURST.BAK`. If you delete photos on a computer or swap cards, covers and counts can still be inaccurate when the module has no record of the change.
 
 ## 版本更新 / Version history
+
+### v0.48.0
+
+修复文件编号重用后，新拍的单张照片被误归入旧连拍组的问题。切换缩略图时，模块只核对当前文件夹首尾编号范围内需要折叠的照片，避免因逐个查询范围外的旧编号而长时间黑屏。已通过 Z 7II 实机验证。
+
+Fixed an issue where new single shots appeared in an older burst after file numbers were reused. When switching thumbnail views, the camera now skips burst records outside the folder’s first and last file numbers. This avoids a long black screen while the camera checks obsolete records. Verified on a Z 7II.
 
 ### v0.47.0
 

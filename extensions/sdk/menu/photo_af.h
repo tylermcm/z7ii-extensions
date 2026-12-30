@@ -59,9 +59,11 @@ void z72_photo_af_dial_order(unsigned char *order,z72_u32 stock,const z72_u32 *i
 z72_u32 z72_photo_af_cycle_targets(z72_u32 *ids);
 z72_u32 z72_photo_af_current(void); /* Target ID of the photo area in use, or zero. */
 z72_u32 z72_photo_af_subject_label(z72_u32 subject);
+const z72_u32 *z72_photo_af_subject_mask(z72_u32 subject);
 void z72_photo_af_cycle_subject(z72_u32 mask);
 z72_u32 z72_photo_af_selected_target(void);
 z72_u32 z72_photo_af_sync_icon(void);
+z72_u32 z72_photo_af_sync_hud(z72_u32 bank,z72_u32 *target);
 int z72_photo_af_hud_ready(void);
 void z72_photo_af_hud_before(void);
 int z72_photo_af_hud_queue(void);

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "photo_capture_hooks.h"
+#include "af_mode.h"
 #include "photo_capture_state.h"
 #include "xpan.h"
 #include "preview_crop.h"
@@ -63,12 +64,16 @@ void z72_xpan_jpeg_update(void)
         playback_ready=z72_xpan_jpeg_playback_ready();
     if (!nef_ready && z72_card_peer_active())
         nef_ready=z72_xpan_nef_xmp_ready();
-    const z72_u32 tele=z72_xpan_teleconverter();
+    const int photo=z72_af_selector()==Z72_AF_PHOTO;
+    const z72_u32 tele=photo ? z72_xpan_teleconverter() : Z72_VIEW_ORIGINAL;
     const z72_u32 area=tele ? tele : z72_xpan_crop_enabled() ? z72_xpan_selection() : Z72_VIEW_ORIGINAL;
     const z72_u32 previous=z72_xpan_capture_area();
-    const int idle=z72_photo_capture_idle();
-    if (!idle || full_jpeg_activity()!=FULL_JPEG_IDLE) note_activity();
-    const int quiet=(area<Z72_VIEW_COUNT && previous<Z72_VIEW_COUNT) || z72_xpan_photos_finished();
+    const int idle=z72_photo_capture_idle(),encoder_idle=full_jpeg_activity()==FULL_JPEG_IDLE;
+    if (!idle || !encoder_idle) note_activity();
+    /* Disarm the photo-only factor in the first idle movie pass, rather
+     * than holding it over the normal two-second factor-change delay. */
+    const int disarm=!photo && z72_crop_is_teleconverter(previous) && encoder_idle;
+    const int quiet=disarm || (area<Z72_VIEW_COUNT && previous<Z72_VIEW_COUNT) || z72_xpan_photos_finished();
     if (area!=previous && playback_ready && nef_ready && idle && quiet &&
         (!area || (full_master_grain_install() && z72_film_master_preview_install() &&
                    z72_xpan_rgb_preview_install() && z72_xpan_nef_preview_install())) &&

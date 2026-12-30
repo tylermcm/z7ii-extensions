@@ -4,6 +4,8 @@
 
 取景时黄色框标出模型检测到的飞机。半按快门或按 AF-ON 时，相机使用飞机中心附近的候选对焦。独立区域选择保存在加载模块的卡上的 `EXTENSIONS/AIRDEV.CFG`。
 
+在照片 AF-C 下，可打开 **照片拍摄菜单 → [追焦优化](afc-tracking.md)**。当原厂仍跟住同一架飞机时，此选项可减少旧识别坐标造成的对焦框回跳。默认关闭。
+
 使用副 E6 推理的条件及操作见[双 EXPEED 6 安装与构建](bird-af.md#v0320-双-expeed-6--dual-expeed-6)。
 
 从 v0.47.0 起，视频 AF-S、AF-C、AF-F 也可选择飞机识别。用视频 i 菜单选择自动区域、宽区域 S／L 或 C1／C2，再在下排选「飞机」。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
@@ -13,6 +15,8 @@
 In photo AF-S or AF-C, choose **Auto-area AF (aircraft)** or **Wide-area AF (aircraft)** from **Photo Shooting Menu → AF-area mode** or the **i** menu. Wide-area AF uses candidates whose centers are inside the selected area. For a resizable search area, set **Photo Shooting Menu → Custom wide-area AF → C1/C2 → Subject detection** to **Aircraft**. The aircraft modes also support command-dial selection and f2 AF-area shortcuts.
 
 The yellow box shows the aircraft detected in live view. Half-press the shutter-release button or press AF-ON to focus near its center. The dedicated AF area selection is stored in `EXTENSIONS/AIRDEV.CFG` on the module card.
+
+In photo AF-C, enable **Photo Shooting Menu → [AF-C tracking optimization](afc-tracking.md#english)** to reduce jumps back to an older detection while the camera is still tracking the same aircraft. This setting defaults to off.
 
 To run detection on the second processor, see [dual EXPEED 6 setup and build instructions](bird-af.md#v0320-双-expeed-6--dual-expeed-6).
 

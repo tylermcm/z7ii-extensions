@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
 #include "movie.h"
+#include "../digital_teleconverter/live_zoom.h"
 #include "photo_af.h"
 #include "subject_af.h"
 #include "extension_settings.h"
 #include "icons.h"
-#include "../digital_teleconverter/live_zoom.h"
 
 enum { SMALL=3, WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=28, SUBJECT_HIGH_SHIFT=30,
        PRESET_MASK=(1u<<PRESET_BITS)-1, SELECTION_MASK=3u<<SELECTION_SHIFT,
@@ -13,8 +13,7 @@ enum { SMALL=3, WIDTH_BITS=6, SUBJECT_SHIFT=12, PRESET_BITS=14, SELECTION_SHIFT=
            ((WIDE_STOCK|(WIDE_STOCK<<WIDTH_BITS)|(2u<<SUBJECT_SHIFT))<<PRESET_BITS) };
 static u32 configuration[2]={DEFAULT_PRESETS,DEFAULT_PRESETS};
 static u32 active,active_bank,active_subject,pending[2],live_size;
-static u32 small_subject[2];
-static u32 crop; /* Of the teleconverter, as applied. Movies have none. */
+static u32 small_subject[2],applied_crop;
 static int changing,geometry_pending;
 static const struct wide_subject_provider *providers[WIDE_SUBJECT_COUNT-WIDE_SUBJECT_BIRDS];
 static const struct wide_subject_provider *active_provider;
@@ -202,31 +201,35 @@ static int save_selection(u32 bank,u32 preset,u32 subject,u32 next)
     return 1;
 }
 
-enum { LIVE_BANK_SHIFT=24 }; /* Above what wide_af_live_scale() returns. */
-static void publish_size(u32 bank,u32 size)
-{
-    __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
-                     (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0)|(bank<<LIVE_BANK_SHIFT),__ATOMIC_RELEASE);
-}
-
 /* The GUI owns the AF banks. The draw task only reads the size after the
  * corresponding banks have been published. A busy AF lock is retried on GUI. */
+enum { WIDE_LIVE_BANK_SHIFT=19 };
+
+static u32 crop_for_bank(u32 bank)
+{
+    return bank==Z72_AF_PHOTO && z72_af_selector()==Z72_AF_PHOTO ? tele_zoom_crop() : ZOOM_OFF;
+}
+
+static void publish_size(u32 bank,u32 size,u32 crop)
+{
+    applied_crop=crop;
+    __atomic_store_n(&live_size,size|(crop<<WIDE_CROP_SHIFT)|
+                     (wide_geometry_small_cropped() ? WIDE_CROP_SMALL : 0)|(bank<<WIDE_LIVE_BANK_SHIFT),
+                     __ATOMIC_RELEASE);
+}
+
 static int apply_size(u32 bank,u32 size)
 {
-    /* Always the latest: a movie preset must not get the crop of a photo. */
-    const u32 shape=size ? size : WIDE_DEFAULT_SIZE,now=tele_zoom_crop();
-    const int failed=size || now ? wide_geometry_set(shape&255u,shape>>8,now) : wide_geometry_clear();
-    if (failed) return 0;
-    crop=now;
-    /* The bank of the last preset can still be the movie one. Only photos have a crop. */
-    publish_size(crop ? (u32)Z72_AF_PHOTO : bank,size);
+    const u32 crop=crop_for_bank(bank),shape=size ? size : WIDE_DEFAULT_SIZE;
+    if (size || crop ? wide_geometry_set(shape&255u,shape>>8,crop) : wide_geometry_clear()) return 0;
+    publish_size(bank,size,crop);
     return 1;
 }
 
 u32 wide_af_live_scale(void)
 {
-    u32 value=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
-    return (value>>LIVE_BANK_SHIFT)==z72_af_selector() ? value&((1u<<LIVE_BANK_SHIFT)-1u) : 0;
+    const u32 value=__atomic_load_n(&live_size,__ATOMIC_ACQUIRE);
+    return (value>>WIDE_LIVE_BANK_SHIFT)==z72_af_selector() ? value&((1u<<WIDE_LIVE_BANK_SHIFT)-1u) : 0;
 }
 
 enum { RESTORE,SELECT,EDIT };
@@ -340,13 +343,14 @@ static int switch_subject(u32 target,u32 subject)
     changing=1;
     int ok=z72_af_write(prop,backing_subject(subject));
     if (ok && from_native_small) {
+        const u32 crop=crop_for_bank(bank);
         ok=wide_geometry_transfer_small(crop) && z72_af_write(z72_af_area_property(bank),Z72_SUBJECT_AF_WIDE);
         if (ok) {
             active_bank=bank;
             active=SMALL;
             pending[bank]=0;
             geometry_pending=0;
-            publish_size(bank,WIDE_SMALL_SIZE);
+            publish_size(bank,WIDE_SMALL_SIZE,crop);
         } else geometry_pending=!apply_size(bank,0);
     }
     if (ok) {
@@ -384,9 +388,12 @@ static void update_presets(void)
         deactivate();
         save_selection(bank,0,0,configuration[bank]);
     }
-    /* A crop that waits for a busy AF is not a reason to refuse another area. */
-    if ((geometry_pending || tele_zoom_crop()!=crop) &&
-        apply_size(active_bank,active ? preset_size(active_bank,active-1) : 0)) geometry_pending=0;
+    /* An area borrowed by a held button pauses the presets, not the crop. */
+    const u32 live=z72_af_bank();
+    if (geometry_pending || crop_for_bank(live)!=applied_crop) {
+        const u32 size=active ? preset_size(active_bank,active-1) : 0;
+        if (apply_size(live,size)) geometry_pending=0;
+    }
     if (bank==Z72_AF_SWITCHING || !pending[bank] || !z72_photo_af_live_ready() ||
         z72_photo_af_selected_target()) return;
     u32 preset=pending[bank];

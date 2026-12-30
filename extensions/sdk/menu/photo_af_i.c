@@ -4,7 +4,6 @@
 #include "photo_af.h"
 #include "photo_af_i.h"
 #include "photo_af_picker.h"
-#include "photo_af_subject_icons.h"
 #include "setup_switch.h"
 #define WORD Z72_SWITCH_WORD
 #define HALF(a) (*(volatile unsigned short *)(a))
@@ -156,7 +155,7 @@ static z72_u32 af_i_title(z72_u32 row)
 static void af_i_subject_draw(z72_u32 widget,z72_u32 subject,int white)
 {
     static _Alignas(64) z72_u32 pixels[32*32];
-    const z72_u32 *mask=af_i_subject_masks[subject-1];
+    const z72_u32 *mask=z72_photo_af_subject_mask(subject);
     for (z72_u32 i=0;i<32*32;++i) {
         z72_u32 alpha=(mask[i/16]>>(2*(i%16)))&3u;
         pixels[i]=(white ? 0xffffffu : 0u)|(alpha*85u<<24);

@@ -59,6 +59,11 @@ void test_dispatch(u32 packet) { z72_f2_observe_input(packet); (void)z72_f2_rout
     'wide': '#include "../plugins/custom_wide_af/presets.c"\n',
     'dynamic': '#include "../plugins/dynamic_area_af/dynamic_area.c"\nu32 test_radius(void) { return active_radius; }\n',
     'tracking': '#include "../plugins/subject_tracking/tracking.c"\n',
+    'reset': '#include "../plugins/custom_reset/reset.c"\n',
+    'badge': r'''
+#include "photo_af_badge.h"
+z72_u32 test_badge(void) { z72_u32 bank=z72_af_bank(),target; z72_photo_af_sync_hud(bank,&target); return af_badge_selection(bank,target); }
+''',
     'engine': r'''
 #include "../plugins/trap_focus/capture.c"
 void test_poll(void) { trap_poll_input(0); }
@@ -139,7 +144,7 @@ enum z72_inline_result z72_raw_input_install(void) { return Z72_INLINE_READY; }
 void z72_raw_input_route(void (*map)(z72_u32)) { (void)map; }
 z72_u32 z72_setup_menu_open(const z72_u32 *h,const z72_u32 *c) { (void)c; return (z72_u32)h; }
 void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 value) { (void)log; (void)key; (void)value; }
-void test_start(void) { (void)z72_photo_af_prepare(); z72_dynamic_area_af.install_hooks(); z72_af_area_shortcut.load_settings(); }
+void test_start(void) { z72_custom_wide_af.resources->bind(0x5200,0x6200); (void)z72_photo_af_prepare(); z72_dynamic_area_af.install_hooks(); z72_af_area_shortcut.load_settings(); }
 void test_raw(z72_u32 packet) { z72_af_area_shortcut.observe_raw_input(packet); }
 void test_gui(void) { for (z72_u32 i=0;i<5;++i) z72_feature_registry[i]->update_live(); }
 extern __attribute__((visibility("hidden"))) const struct z72_f2_action z72_fn_action;
@@ -160,7 +165,7 @@ EXPORTS = ('test_start', 'test_cycle', 'test_subjects', 'test_radius', 'test_fix
            'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_remaining', 'trap_button_afon', 'ended_by_key', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
            'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
-           'geometry', 'area_crop', 'factor', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
+           'test_badge', 'z72_custom_reset_run', 'wide_af_live_scale', 'geometry', 'area_crop', 'factor', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
 
 
 class Camera:
@@ -517,9 +522,42 @@ class Hold(unittest.TestCase):
                         cam.set('factor', 2 - factor)  # changed with another button meanwhile
                         cam.steps(2)
                         self.assertEqual((cam.area(), cam.get('area_crop')), (target, 2 - factor))
+                        self.assertEqual(cam.call('wide_af_live_scale') >> 16 & 3, 2 - factor)  # the box in live view
                         cam.release(FN1)
                         self.rest(cam, home)
                         self.assertEqual(cam.get('area_crop'), 2 - factor)
+
+    def test_reset_custom_settings_clears_the_hold(self):
+        cam = Camera(SINGLE, AF_C, AUTO_PEOPLE, WIDE_L)
+        cam.call('test_fixed', PLAY, C1)
+        self.assertEqual([cam.call('test_bound', button) for button in (FN1, FN2, PLAY)], [AUTO_PEOPLE, WIDE_L, 0])
+        cam.set('save_ok', 0)
+        self.assertEqual(cam.call('z72_custom_reset_run'), 0)
+        self.assertEqual([cam.call('test_bound', button) for button in (FN1, FN2)], [AUTO_PEOPLE, WIDE_L])
+        cam.set('save_ok', 1)
+        self.assertEqual(cam.call('z72_custom_reset_run'), 1)
+        self.assertEqual([cam.call('test_bound', button) for button in range(13)], [0] * 13)
+        cam.set('saves', 0)
+        cam.press(FN1)
+        cam.steps(4)
+        self.rest(cam, SINGLE)
+
+    def test_the_live_view_badge_shows_the_held_area(self):
+        s, wide, c1, automatic = 1, 2, 3, 5
+        badges = {SINGLE: 0, WIDE_S: s << 8, WIDE_L: wide << 8, WIDE_ANIMALS: wide << 8 | 2, AUTO: automatic << 8,
+                  AUTO_PEOPLE: automatic << 8 | 1, C1: c1 << 8 | 1, BIRD_WIDE: wide << 8 | 3, BIRD_AUTO: automatic << 8 | 3}
+        for home in (SINGLE, C1, BIRD_WIDE, BIRD_AUTO, WIDE_L):
+            for target in (SINGLE, WIDE_S, WIDE_ANIMALS, AUTO, AUTO_PEOPLE):
+                with self.subTest(home=home, target=target):
+                    cam = Camera(home, AF_C, target)
+                    self.assertEqual(cam.call('test_badge'), badges[home])
+                    for _ in range(2):
+                        cam.press(FN1)
+                        cam.steps(4)
+                        self.assertEqual(cam.call('test_badge'), badges[target])
+                        cam.release(FN1)
+                        cam.steps(4)
+                        self.assertEqual(cam.call('test_badge'), badges[home])
 
     def test_a_waiting_extension_area_still_resumes(self):
         """Right after power-on the saved area may not be active yet."""

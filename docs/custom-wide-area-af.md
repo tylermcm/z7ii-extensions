@@ -16,7 +16,7 @@
 
 在[照片 i 菜单的双行选择页](photo-af-area.md)中，上排选 C1 或 C2，下排选主体，按 OK 只更新该预设的主体，保留宽高。宽区域 S 的主体识别使用独立的 `WIDES.CFG`。
 
-照片取景时，可通过 f2 暂时切换 C1/C2 的主体。重新选入预设时恢复已保存的主体。 [循环切换主体识别](af-area-shortcut.md#subject-cycle)
+照片取景时，可通过 f2 暂时切换 C1/C2 的主体。[取景顶栏](photo-af-area.md#af-status)中 C1 或 C2 右侧的图标显示当前生效的主体。重新选入预设时恢复已保存的主体。 [循环切换主体识别](af-area-shortcut.md#subject-cycle)
 
 可在照片拍摄菜单或照片 i 菜单的「AF 区域模式」中选择 C1/C2。高亮 i 菜单里的 AF 区域模式后，也可以用波轮切换。开启「自动旋转信息显示」时，i 菜单和取景状态栏中的 C1/C2 图标会随竖拍界面转正。
 
@@ -42,7 +42,7 @@ Starting with v0.43.0, C1/C2 with People or Animals can show multiple subjects w
 
 In the [two-row photo i menu](photo-af-area.md#english), choose C1 or C2 on the top row and a subject below. Press OK to update that preset’s subject while keeping its dimensions. Wide-area S stores its detection setting separately in `WIDES.CFG`.
 
-In photo live view, f2 can temporarily cycle the active subject for C1 or C2. Reselect the preset to restore its saved subject. [Cycle subject detection](af-area-shortcut.md#subject-cycle-english)
+In photo live view, f2 can temporarily cycle the active subject for C1 or C2. The [icon beside C1 or C2](photo-af-area.md#af-status-english) shows the active subject. Reselect the preset to restore its saved subject. [Cycle subject detection](af-area-shortcut.md#subject-cycle-english)
 
 Select C1/C2 under **AF-area mode** in the Photo Shooting Menu or the photo i menu. You can also turn a command dial while the i-menu AF-area tile is highlighted. With **Auto rotate info** enabled, the i-menu and live-view C1/C2 icons follow the portrait layout.
 

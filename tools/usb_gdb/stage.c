@@ -4,6 +4,7 @@
 #include "card_slots.h"
 #ifdef Z72_CARD_DEV_PAIR
 #include "dev_pair.h"
+#include "dev_restart.h"
 #endif
 
 typedef z72_u32 u32;
@@ -36,13 +37,14 @@ static void response(const u32 *packet,u32 code,u32 phase)
     NATIVE(0x1063c4fdu,void,const u32 *,u32,u32,const void *,u32)(packet,code,0,0,phase);
 }
 
-static void send_record(const u32 *packet)
+static int send_record(const u32 *packet)
 {
     publish(status,sizeof(status));
     struct { u32 size; const void *data; } part={sizeof(status),status};
     int sent=NATIVE(0x1063c5fdu,int,const u32 *,const void *,u32,u32)(packet,&part,1,2000);
     if (!sent) z72_stage_abort();
     response(packet,sent ? PTP_OK : PTP_INCOMPLETE,sent ? 0 : 1);
+    return sent;
 }
 
 static void send_status(const u32 *packet)
@@ -167,6 +169,14 @@ invalid:
 static int control_prepare(u32 context,const u32 *packet)
 {
     (void)context;
+#ifdef Z72_CARD_DEV_PAIR
+    if (packet[0]>=16 && z72_restart_pending() && packet[3]!=STATUS && packet[3]!=Z72_DEV_BOOT_STATUS) {
+        response(packet,0x2019,2);
+        return 0;
+    }
+    if ((packet[0]==16 && packet[3]==Z72_DEV_RESTART_CHECK) ||
+        (packet[0]==20 && packet[3]==Z72_DEV_RESTART)) return 1;
+#endif
     if (packet[0]>=16 && packet[3]<=ABORT && packet[0]==(packet[3]==BEGIN ? 32u : 16u)) return 1;
 #ifdef Z72_CARD_DEV_PAIR
     if (packet[0]>=16 && packet[3]>=Z72_DEV_BOOT_STATUS && packet[3]<=Z72_DEV_ROLLBACK &&
@@ -181,6 +191,17 @@ static int control(u32 context,const u32 *packet)
     (void)context;
     u32 action=packet[3];
 #ifdef Z72_CARD_DEV_PAIR
+    if (action==Z72_DEV_RESTART_CHECK || action==Z72_DEV_RESTART) {
+        if ((upload.phase!=IDLE && upload.phase!=STAGED) ||
+            !z72_dev_boot_control(Z72_DEV_BOOT_STATUS,0,status) ||
+            (action==Z72_DEV_RESTART && (packet[4]!=status[3] || (!status[3] && !status[5]))) ||
+            !z72_restart_ready()) {
+            response(packet,0x2019,2);
+            return 1;
+        }
+        if (send_record(packet) && action==Z72_DEV_RESTART) z72_restart_request();
+        return 1;
+    }
     if (action>=Z72_DEV_BOOT_STATUS) {
         if (z72_dev_boot_control(action,action==Z72_DEV_SELECT ? packet[4] : 0,status)) send_record(packet);
         else response(packet,PTP_ERROR,2);

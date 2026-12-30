@@ -102,6 +102,14 @@ static void meter_collect_time(struct z72_diagnostic_log *log)
     FIELD(prefix,"peak_pick_us",(t).peak_pick); \
     FIELD(prefix,"peak_cells",(t).peak_cells); \
 } while (0)
+    FIELD("bird_afc","locked",afc_bird.locked);
+    FIELD("bird_afc","repeated",afc_bird.repeated);
+    FIELD("bird_afc","yielded",afc_bird.yielded);
+    FIELD("bird_afc","advanced",afc_bird.advanced);
+    FIELD("aircraft_afc","locked",afc_aircraft.locked);
+    FIELD("aircraft_afc","repeated",afc_aircraft.repeated);
+    FIELD("aircraft_afc","yielded",afc_aircraft.yielded);
+    FIELD("aircraft_afc","advanced",afc_aircraft.advanced);
     DURATION("clock",meter_clock_cost);
     MODE("afs",meter_times[0]);
     MODE("afc",meter_times[1]);

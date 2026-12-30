@@ -43,7 +43,7 @@ int test_choose(u32 preset,u32 size) { if (preset<3) configuration[Z72_AF_PHOTO]
 int test_choose_movie(u32 preset) { return preset<3 ? select_preset(Z72_AF_MOVIE,preset) : select_subject(Z72_AF_MOVIE,Z72_AF_WIDE_S,1); }
 int test_cycle(u32 preset,u32 subject) { return switch_subject(preset<3 ? Z72_AF_C1-1u+preset : Z72_AF_WIDE_S,subject); }
 int test_leave(void) { return leave(z72_af_selector()); }
-u32 test_pending(void) { return (u32)(geometry_pending|(crop!=tele_zoom_crop())); }
+u32 test_pending(void) { return (u32)(geometry_pending|(applied_crop!=crop_for_bank(z72_af_bank()))); }
 u32 test_active(void) { return active | active_bank<<8; }
 ''',
     'dynamic': '''#include "../plugins/dynamic_area_af/dynamic_area.c"

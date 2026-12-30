@@ -53,7 +53,6 @@ enum {
     /* Time to enlarge the picture. The next GUI pass after it, on the camera
      * some 100 to 200 ms apart, shows normal frames with the dark frame instead. */
     START_MS=250,
-    TRACE_MESSAGES=12
 };
 enum { OURS=1, LEFT };  /* The scaler: on for our frame, or off for good although that frame is still on display. */
 
@@ -62,16 +61,16 @@ enum { OURS=1, LEFT };  /* The scaler: on for our frame, or off for good althoug
 static const struct { u32 start,bytes,hash; } native_code[]={
     {0x10269566u,0x124u,0xe5acc702u}, {0x10269a6eu,0x2c8u,0xeab9dcd3u}
 };
-enum { ISLAND=0x100ffa80u };  /* One for all: they call the same function, which knows the call by its return address. The build check knows the name. */
+enum { ISLAND=0x100ffa18u };  /* One for all: they call the same function, which knows the call by its return address. The build check knows the name. */
 static const struct z72_inline_site same_target_sites[ZOOM_SITES]={
-    {.site=0x1026961eu,.original=0xfe54f7ffu,.continuation=0,.island=ISLAND},
-    {.site=0x10269666u,.original=0xfe30f7ffu,.continuation=0,.island=ISLAND},
-    {.site=0x10269b82u,.original=0xfba2f7ffu,.continuation=0,.island=ISLAND},
-    {.site=0x10269bd4u,.original=0xfb79f7ffu,.continuation=0,.island=ISLAND},
-    {.site=0x10269cdcu,.original=0xfaf5f7ffu,.continuation=0,.island=ISLAND},
+    {.site=0x1026961eu,.original=0xfe54f7ffu,.continuation=0x68284606u,.island=ISLAND},
+    {.site=0x10269666u,.original=0xfe30f7ffu,.continuation=0x68284606u,.island=ISLAND},
+    {.site=0x10269b82u,.original=0xfba2f7ffu,.continuation=0x98024606u,.island=ISLAND},
+    {.site=0x10269bd4u,.original=0xfb79f7ffu,.continuation=0xe0004606u,.island=ISLAND},
+    {.site=0x10269cdcu,.original=0xfaf5f7ffu,.continuation=0x98024606u,.island=ISLAND},
     /* A log showed one more caller, but not when the camera uses it. The hashes do
      * not cover it, so the others work without it if its call looks different. */
-    {.site=0x10269a1eu,.original=0xfc54f7ffu,.continuation=0,.island=ISLAND}
+    {.site=0x10269a1eu,.original=0xfc54f7ffu,.continuation=0xf8d44605u,.island=ISLAND}
 };
 static struct zoom_log state;
 /* What the GUI task wants on the displays: step | size of the image area<<8,
@@ -115,7 +114,6 @@ static u32 missed[ZOOM_DISPLAYS];       /* Refreshes in a row in which our scale
 static u32 plain[ZOOM_DISPLAYS];        /* Number of the latest normal frame seen on display. */
 static u32 unseen[ZOOM_DISPLAYS];       /* The registers could not be read, or no picture was on display. */
 
-const struct zoom_log *tele_zoom_log(void) { return &state; }
 u32 tele_zoom_step(void) { return LOAD(state.step); }
 
 static u32 clock_ms(void) { return CALL(0x1062e59du,u32,void)(); }
@@ -559,7 +557,6 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
         still[to].when=clock_ms();
         still[to].seen=1;
         ++state.views[to].stills;
-        state.trace=TRACE_MESSAGES;
     }
     const u32 local=command&255u;
     /* The first refresh after such a message, with our scaler still set, maybe
@@ -596,7 +593,6 @@ void tele_zoom_before(enum z72_display_channel channel,void *message)
         forced[s].stay_since=clock_ms();
     }
     ++state.views[d].paused;
-    state.trace=TRACE_MESSAGES;
 }
 
 /* If it worked before, it no longer does. */
@@ -623,7 +619,6 @@ void tele_zoom_after(u32 command,u32 result)
     (void)result;
     if (!LOAD(sent_count[ZOOM_LCD]) && !LOAD(sent_count[ZOOM_EVF])) return;
     if (!zoom_picture_command(command)) return;
-    if (state.trace) --state.trace;
     u32 d=display_for(command);
     struct zoom_view *view=&state.views[d];
     if (BYTE(0xb180854cu)!=d) return;
@@ -714,7 +709,6 @@ void tele_zoom_after(u32 command,u32 result)
         forced[s].native_place=frame.native_place;
         forced[s].waiting=0;
         forced[s].paused=0;
-        state.trace=TRACE_MESSAGES;
     }
     forced[s].on=OURS;
     forced[s].shown=number;
@@ -763,7 +757,7 @@ static int hooks_ready(void)
     int ready=1;
     for (u32 i=0;i<ZOOM_SITES;++i) {
         if (state.hooks[i]==Z72_INLINE_BUSY)
-            state.hooks[i]=z72_inline_call_install_verified(&same_target_sites[i],(u32)frame_submit);
+            state.hooks[i]=z72_inline_call_install(&same_target_sites[i],(u32)frame_submit);
         if (state.hooks[i]!=Z72_INLINE_READY && i<ZOOM_SITES-1u) ready=0;
     }
     return ready;

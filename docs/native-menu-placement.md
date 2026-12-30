@@ -448,10 +448,32 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
   d19 use up to 10 of them and value pictures the other 5 (10 before). A value without a
   place shows its short text. The 32 of the N-Log page has no text, so it always keeps
   one of these places.
-- In this build the teleconverter's nine pictures leave only 6 places: one for each of d15
-  to d19 and one for the 32. Each of these codes keeps the picture that is shown first, so
-  its asterisk can be out of date until the next start.
 - With too few places for all codes, the extension rows now go back to upstream's places
   instead of stopping the module.
 - Checked with the compiled ARM tests in `tests/` and in the emulator. Not yet
+  camera-tested.
+
+## Upstream v0.48.0 merge (2026-12-30)
+
+- New rows stay where upstream put them, all in the Photo Shooting Menu: Electronic
+  shutter H+ boost right after Silent photography, Digital teleconverter after Viewfinder
+  area, AF-C tracking optimization after Enhanced animal detection. The codes in Custom
+  Settings are unchanged.
+- The teleconverter is now part of upstream. Reset custom settings also clears its three
+  functions from the f2 buttons.
+- One difference to upstream in `custom_wide_af/geometry.c`: a focus point that waits for a
+  new wide area is dropped when the factor changes. Upstream keeps it.
+- The image table is now full. Upstream's pictures use 73 of the 79 extra places. d15 to
+  d19 take one place each and the 32 of the N-Log page takes the last one.
+- All other composed values (SW1, 0.3s, 10%, 6X6, FIRE and so on) therefore show their
+  short text.
+- Each of d15 to d19 has one picture, with or without the asterisk. It keeps the one that
+  is shown first, so the asterisk can be out of date until the next start.
+- Hold: AF area + AF-ON is not in upstream. It needs no picture, but one more function in the
+  f2 table of `f2_menu.c`: 18 are used, 19 fit. With too little room the module does not
+  start, so `tests/test_f2_actions.py` counts them.
+- During a hold the wide areas keep the crop of the teleconverter (`custom_wide_af/presets.c`).
+- One more upstream picture takes the place of the 32. With two more, the extension rows
+  go back to upstream's places.
+- Checked with the tests in `tests/` and `extensions/tests/` and in the emulator. Not yet
   camera-tested.

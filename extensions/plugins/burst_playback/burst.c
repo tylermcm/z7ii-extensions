@@ -140,14 +140,29 @@ static u32 slot(u32 key)
     return i;
 }
 
+static void retire_member(u32 index,u32 g);
+
 int burst_snapshot(int allow)
 {
-    u32 n=LOAD(used);
+    u32 n=LOAD(used),retry=LIMIT;
     while (indexed<n && indexed<LIMIT) {
         u32 key=LOAD(notices[indexed].key);
         if (!key) break;
         u32 notice=indexed++,batch=notices[notice].press,i=slot(key);
-        if (photos[i].key && LOAD(confirmed[photos[i].notice])!=BURST_REMOVED) continue;
+        if (LOAD(confirmed[notice])==BURST_REMOVED) continue;
+        if (photos[i].key) {
+            u32 old=photos[i].notice;
+            if (old>=notice) continue;
+            if (LOAD(confirmed[old])!=BURST_REMOVED) {
+                /* A reused DCF number belongs to the newest confirmed shot.
+                 * Retry early file notices after image control confirms them. */
+                if (LOAD(confirmed[notice])!=BURST_CONFIRMED) {
+                    if (notice<retry) retry=notice;
+                    continue;
+                }
+                retire_member(old,photos[i].group);
+            }
+        }
         u32 g=group_count;
         while (g && (groups[g].batch!=batch || groups[g].cover>>19!=key>>19)) --g;
         if (!g) {
@@ -162,6 +177,7 @@ int burst_snapshot(int allow)
         photos[i].notice=notice;
         STORE(photos[i].key,key);
     }
+    if (retry<indexed) indexed=retry;
     STORE(grouping,allow && burst_playback_enabled() && LOAD(bursts));
     return LOAD(grouping);
 }

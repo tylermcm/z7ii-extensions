@@ -21,7 +21,7 @@ struct zoom_plan {
 enum { ZOOM_RUNNING, ZOOM_NO_FRAMES, ZOOM_NO_RATIO, ZOOM_NOT_SHOWN };
 enum { ZOOM_NO_OUTPUT=1, ZOOM_NO_SOURCE=2, ZOOM_NOT_CROPPED=4, ZOOM_NOT_LIVE=8, ZOOM_NO_HOOKS=16, ZOOM_REFUSED=32 };
 
-/* All words, so that the log can print them as a list. */
+/* Counters and registers of one attempt. */
 struct zoom_trial {
     z72_u32 tries,ended,asked,first,last;   /* Clock in ms: button, enlarged frames. */
     struct zoom_plan plan;
@@ -47,9 +47,7 @@ struct zoom_log {
     struct zoom_view views[ZOOM_DISPLAYS];
     /* The latest try, and of those before it the one with the most enlarged frames. */
     struct zoom_trial trials[ZOOM_DISPLAYS][ZOOM_STEPS-1],longest[ZOOM_DISPLAYS][ZOOM_STEPS-1];
-    z72_u32 trace;                          /* The next messages are worth a line in the log. */
 };
-const struct zoom_log *tele_zoom_log(void);
 
 /* Display messages with a picture. Only then are the display registers read. */
 static inline int zoom_picture_command(z72_u32 command)

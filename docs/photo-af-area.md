@@ -2,6 +2,21 @@
 
 [English](#english)
 
+<a id="af-status"></a>
+## 取景时查看 AF 区域和识别主体
+
+从 v0.48.0 起，照片和视频取景时，看后屏或电子取景器顶栏中对焦模式右侧的图标。**左边是 AF 区域，右边是当前选定的识别主体**。即使画面里暂时没有目标，也能确认相机正在寻找哪类主体。识别到目标后，画面中的对焦框会标出它的位置。
+
+下图从上到下依次为宽区域 **S、L**、自定义宽区域 **C1、C2** 和自动区域 **A**。每行从左到右依次为 **OFF**（关闭主体识别）、人物、动物、鸟类、飞机、车辆和 USB 外接识别。
+
+![五种 AF 区域与七种主体识别设置的图标对照](images/photo-af-area/hud-area-subject.png)
+
+下面两张 Z 7II 实机截图都使用 **AF-C** 和 **C2**。从人物切到动物后，C2 右侧的人像变成了动物图标。用照片 f2 临时切换主体时，顶栏也会跟着更新。重新选入 C1 或 C2 后，图标随预设恢复。
+
+| C2 · 人物 | C2 · 动物 |
+| --- | --- |
+| ![AF-C 右侧显示 C2 和人像图标](images/photo-af-area/hud-c2-people.png) | ![AF-C 右侧显示 C2 和动物图标](images/photo-af-area/hud-c2-animals.png) |
+
 ## 视频 AF 区域模式
 
 从 v0.47.0 起，在视频 **AF-S、AF-C 或 AF-F** 下，打开 **i → AF 区域模式**。上排选区域，下排选主体，按 OK 确认。视频拍摄菜单和对焦拨盘也可选择扩展区域。视频 AF-C 和 AF-F 提供主体跟踪。
@@ -79,6 +94,15 @@ In photo **AF-S** or **AF-C**, press **i**, highlight **AF-area mode** and press
 | Top row · Area | Bottom row · Subject |
 | --- | --- |
 | ![Auto-area AF highlighted with People selected below](images/photo-af-area/auto-people.png) | ![Aircraft highlighted under Auto-area AF](images/photo-af-area/auto-aircraft.png) |
+
+<a id="af-status-english"></a>
+### AF area and subject in live view
+
+Starting with v0.48.0, look next to the focus mode at the top of the monitor or viewfinder in photo or movie mode. **The left symbol shows the AF area. The right symbol shows the selected subject type**, even when the camera has yet to find a subject. A focus box in the scene marks a detected subject.
+
+In the [icon chart and Z 7II screenshots](#af-status), the rows show Wide-area **S**, **L**, **C1**, **C2** and Auto-area **A**. Each row reads from left to right as **OFF** (detection disabled), People, Animals, Birds, Aircraft, Vehicles and USB external recognition.
+
+Both screenshots show **AF-C** and **C2**. The symbol beside C2 changes from People to Animals. The display also follows temporary changes made with the photo f2 subject cycle. Reselecting C1 or C2 restores the saved subject and its icon.
 
 ### Subject detection
 

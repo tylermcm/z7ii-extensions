@@ -183,14 +183,26 @@ static int count_bursts(const unsigned char *descriptor,const unsigned short *fi
      * An old index can still contain a file that was deleted from the card. */
     z72_u32 total=NATIVE(0x106d32cdu,z72_u32,const void *,const unsigned short *)(descriptor,0);
     z72_u32 directory=((z72_u32)descriptor[0]<<29)|((z72_u32)folder<<19);
-    z72_u32 cursor=0,key,hidden=0;
-    while (hidden<total && (key=burst_next_hidden(directory,&cursor))) {
+    z72_u32 cursor=0,hidden=0;
+    z72_u32 key=total ? burst_next_hidden(directory,&cursor) : 0;
+    if (!key) { *count=total; return 1; }
+
+    /* A reused folder can have hundreds of obsolete burst numbers. Bound
+     * exact probes by the first and last entries of this same native query.
+     * Keep checking gaps and non-photo entries inside the range. */
+    z72_u32 first=0,last=0;
+    if (catalogue_seek(descriptor,0,0,&first)!=NATIVE_FOUND ||
+        catalogue_seek(descriptor,0,1,&last)!=NATIVE_FOUND ||
+        (first&~0x7ffffu)!=directory || (last&~0x7ffffu)!=directory || first>last)
+        return 0;
+    do {
+        if (key<(first&~31u) || key>(last&~31u)) continue;
         z72_u32 id=key;
         z72_u32 result=catalogue_seek(descriptor,0,2,&id);
         if (result==NATIVE_NO_MATCH) continue;
         if (result!=NATIVE_FOUND || (id&~31u)!=key) return 0;
         if ((id&15u)<=3) ++hidden;
-    }
+    } while (hidden<total && (key=burst_next_hidden(directory,&cursor)));
     *count=total-hidden;
     return 1;
 }

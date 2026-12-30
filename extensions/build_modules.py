@@ -76,6 +76,7 @@ CORE = (
 )
 # Keep accepted features here and add only the group currently under camera test.
 FEATURES = {
+    "z72_hplus": ("hplus/menu.c", "hplus/capture.c"),
     "z72_iso_double_click": ("iso_double_click/iso.c", "iso_double_click/menu.c"),
     "z72_movie_limit": ("movie_limit/movie_limit.c",),
     "z72_movie_rotation": ("movie_rotation/movie_rotation.c",),
@@ -166,6 +167,7 @@ FEATURES = {
     "z72_tracking_reacquire": ("tracking_reacquire/reacquire.c", "tracking_reacquire/menu.c"),
     "z72_people_af": ("people_af/people.c", "people_af/menu.c"),
     "z72_pet_af": ("pet_af/pet.c", "pet_af/menu.c"),
+    "z72_afc_tracking": ("afc_tracking/menu.c",),
     "z72_subject_shield": ("subject_shield/menu.c",),
     "z72_custom_wide_af": ("custom_wide_af/presets.c", "custom_wide_af/geometry.c",
                            "custom_wide_af/display.c", "custom_wide_af/menu.c"),

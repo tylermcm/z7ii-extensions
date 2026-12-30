@@ -54,14 +54,16 @@ static int readable(const void *p,u32 bytes)
     return 1;
 }
 
+/* Match each full size with its own crops, including the teleconverter's
+ * DX sizes. Unrelated JPEG dimensions still take the native path. */
 static const struct z72_crop_source *whole_photo(u32 width,u32 height)
 {
     for (u32 i=0;i<Z72_SOURCE_COUNT;++i)
-        if (width==z72_crop_sources[i].width && height==z72_crop_sources[i].height) return &z72_crop_sources[i];
+        if (z72_crop_sources[i].width==width && z72_crop_sources[i].height==height)
+            return &z72_crop_sources[i];
     return 0;
 }
 
-/* Is this the size of one of our crops of the photo? */
 static int crop_of(const struct z72_crop_source *source,const u16 image[2])
 {
     for (u32 area=1;area<Z72_CROP_COUNT;++area) {
@@ -73,7 +75,6 @@ static int crop_of(const struct z72_crop_source *source,const u16 image[2])
     return 0;
 }
 
-/* Does this size describe the whole photo of which "full" is one of our crops? */
 static int whole_of(u32 width,u32 height,const u16 full[2])
 {
     const struct z72_crop_source *source=whole_photo(width,height);
@@ -87,11 +88,11 @@ static int cropped_full_size(const u16 image[2])
     return 0;
 }
 
-static int review_full_aspect(u32 width,u32 height,const struct z72_crop_source *full)
+static int review_full_aspect(u32 width,u32 height,const struct z72_crop_source *source)
 {
     if (width<320u || height<216u || width>4096u || height>4096u) return 0;
-    const int difference=(int)(width*full->height)-(int)(height*full->width);
-    return difference>=-6*full->width && difference<=6*full->width;
+    const int difference=(int)(width*source->height)-(int)(height*source->width);
+    return difference>=-6*source->width && difference<=6*source->width;
 }
 
 static int jpeg_file(u32 file) { return file && (file&DCF_TYPE_MASK)==JPEG_DCF_TYPE; }
@@ -118,10 +119,9 @@ __attribute__((used,noinline)) static void publish_shot_jpeg_size(u32 entry,u32 
         u32 key=0;
         if (z72_aspect_crop(area,size&0xffffu,height,&crop) && (crop.left || crop.top)) {
             info[3]=crop.width|((u32)crop.height<<16);
-            /* The key has room for a Viewfinder area only. A preview with the crop of the
-             * teleconverter has the stock aspect, so the review could not tell it from
-             * the full raster and would crop it twice. */
-            if (!z72_crop_is_teleconverter(area))
+            /* A rescaled teleconverter preview can have the original
+             * aspect and dimensions. Do not crop it a second time here. */
+            if (area<Z72_VIEW_COUNT)
                 key=file|area|(height==z72_crop_sources[Z72_SOURCE_WIDE].height ? 8u : 0u);
         }
         __atomic_store_n(shot_crop_slot(file),key,__ATOMIC_RELEASE);
@@ -173,9 +173,9 @@ static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,co
     if (!ram(view,0x30) || !ram(image,0x38) || !jpeg_file(view[0])) goto stock;
     const u32 key=__atomic_load_n(shot_crop_slot(view[0]),__ATOMIC_ACQUIRE);
     if ((key&~DCF_TYPE_MASK)!=view[0]) goto stock;
-    const struct z72_crop_source *full=&z72_crop_sources[key&8u ? Z72_SOURCE_WIDE : Z72_SOURCE_FX];
+    const struct z72_crop_source *source=&z72_crop_sources[key&8u ? Z72_SOURCE_WIDE : Z72_SOURCE_FX];
     struct z72_aspect_crop crop;
-    if (!z72_aspect_crop(key&7u,full->width,full->height,&crop)) goto stock;
+    if (!z72_aspect_crop(key&7u,source->width,source->height,&crop)) goto stock;
 
     const u16 *geometry=(const u16 *)view,*surface=(const u16 *)image;
     const u32 rotation=geometry[0x28/2],mode=geometry[0xc/2];
@@ -184,8 +184,8 @@ static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,co
     const u32 x=surface[0x28/2],y=surface[0x2a/2];
     if (rotation>3u || (mode!=0u && mode!=2u && mode!=3u) ||
         x+width>surface[0x2e/2] || y+height>surface[0x30/2] ||
-        !review_full_aspect(width,height,full) ||
-        !review_full_aspect(rotation&1u ? dest_h : dest_w,rotation&1u ? dest_w : dest_h,full))
+        !review_full_aspect(width,height,source) ||
+        !review_full_aspect(rotation&1u ? dest_h : dest_w,rotation&1u ? dest_w : dest_h,source))
         goto stock;
 
     union { u32 words[0x38/4]; u16 half[0x38/2]; } image_copy;
@@ -195,8 +195,8 @@ static __attribute__((target("hwdiv"))) void draw_review_jpeg(const u32 *view,co
     u16 *src=image_copy.half,*dst=view_copy.half;
     /* Match the four-pixel width and eight-row height alignment of the
      * embedded preview encoder. Keep the chroma origin aligned as well. */
-    const u32 cropped_w=((width*crop.width+full->width/2u)/full->width)&~3u;
-    const u32 cropped_h=((height*crop.height+full->height/2u)/full->height)&~7u;
+    const u32 cropped_w=((width*crop.width+source->width/2u)/source->width)&~3u;
+    const u32 cropped_h=((height*crop.height+source->height/2u)/source->height)&~7u;
     const u32 left=((width-cropped_w)/2u)&~1u;
     const u32 top=((height-cropped_h)/2u)&~1u;
     src[0x28/2]=x+left;

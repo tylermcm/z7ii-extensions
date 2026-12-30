@@ -316,10 +316,10 @@ def replay(firmware, *, occlusion_only=False):
     assert call('z72_photo_af_prepare')
     assert call('z72_i_menu_prepare')
     call('z72_photo_af_publish')
-    assert call('z72_photo_af_count') == 22
+    assert call('z72_photo_af_count') == 23  # Dynamic-area M and L
     ids = [call('z72_photo_af_target', i) for i in range(10, 21)]
     assert sorted(ids) == list(range(11, 22))
-    assert call('z72_photo_af_target', 21) == 22
+    assert [call('z72_photo_af_target', i) for i in (21, 22)] == [22, 23]
     for bank, (page, stock) in enumerate([(0xb2bb8eec, 10), (0xb2bba8b4, 8)]):
         switch(bank)
         focus, area, wide, auto = PROPS[bank]
@@ -328,10 +328,10 @@ def replay(firmware, *, occlusion_only=False):
             expected = [] if not mode or mode == 4 and not bank else [
                 i for i in ids if mode != 1 or i != 13]
             if not bank and mode == 2:
-                expected.append(22)
+                expected += [22, 23]
             count = call('z72_photo_af_available_targets', BUFFER)
             assert [read(BUFFER+i*4) for i in range(count)] == expected
-            for target in set(ids + [22]) - set(expected):
+            for target in set(ids + [22, 23]) - set(expected):
                 assert not select(bank, target)
             # f2 cycling stays in photo mode and respects the native focus restrictions.
             count = call('z72_photo_af_cycle_targets', BUFFER)
@@ -343,11 +343,11 @@ def replay(firmware, *, occlusion_only=False):
         props[focus] = 4 if bank else 2
         other = [props.get(k) for k in PROPS[1-bank]]
         header = read(page+40)
-        assert read(header+20) == 0x80000 + stock + len(ids) + (not bank)
+        assert read(header+20) == 0x80000 + stock + len(ids) + 2*(not bank)
         rows, maps = read(header+12), read(header+16)
-        # Photo inserts Dynamic-area M immediately after S. Movies omit both.
-        entries = [] if bank else [(3, 22)]
-        entries.extend(enumerate(ids, stock + (not bank)))
+        # Photo inserts Dynamic-area M and L immediately after S. Movies omit them.
+        entries = [] if bank else [(3, 22), (4, 23)]
+        entries.extend(enumerate(ids, stock + 2*(not bank)))
         for index, target in entries:
             row = rows + 28*index
             assert read(row+24) == 0x3500 + target
@@ -357,7 +357,7 @@ def replay(firmware, *, occlusion_only=False):
             assert call(action, 0, 0, 0, 0) == 0
             assert selected() == target
             assert call('z72_photo_af_sync_icon') == read(row+20) != 0
-            if target == 22:
+            if target >= 22:
                 assert not bank and props[area] == 2
                 continue
             assert props[area] == (4 if target in (11, 12, 14, 18, 19, 20) else 6)
@@ -369,7 +369,7 @@ def replay(firmware, *, occlusion_only=False):
     print('PASS both shooting menus, OK/touch, AF-S, AF-C, movie AF-F and MF filtering')
 
     def profile(name, index=0):
-        return read(symbol('z72_'+name)+204) + 40*index
+        return read(symbol('z72_'+name)+208) + 40*index
 
     def restore(name, value, index=0):
         record = profile(name, index)
@@ -449,7 +449,7 @@ def replay(firmware, *, occlusion_only=False):
         # struct af_picker holds IDs independently from the four visible columns.
         area_count, subject_count = read(picker+4), read(picker+8)
         areas = list(cpu.mem_read(picker+36, area_count))
-        subjects = list(cpu.mem_read(picker+36+22, subject_count))
+        subjects = list(cpu.mem_read(picker+36+23, subject_count))
         return areas, subjects
 
     def dial_to(row, target):
@@ -475,7 +475,7 @@ def replay(firmware, *, occlusion_only=False):
         assert call('z72_af_i_handles', 0x1b)
         assert call('z72_af_i_handles', 0x41)
         areas = {0x47: [1, 2, 4, 5, 11, 12, 8],
-                 0x48: [2, 3, 22, 4, 5, 11, 12, 13, 8],
+                 0x48: [2, 3, 22, 23, 4, 5, 11, 12, 13, 8],
                  0x70: [2, 4, 5, 11, 12, 13, 8]}[scene]
         if bank and mode == 1:
             areas.remove(13)  # Movie AF-S omits tracking.

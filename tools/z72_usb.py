@@ -1,7 +1,14 @@
 """USB PTP transport shared by the Z 7II development tools."""
 
+from contextlib import contextmanager
 import os
 import struct
+
+if __package__:
+    from .usb_scheduler import progress, usb_operation
+else:
+    from usb_scheduler import progress, usb_operation
+
 
 DEVICE = (0x04B0, 0x044B)
 EXCHANGE = 0x94E0
@@ -10,7 +17,13 @@ CONTAINER = struct.Struct('<IHHI')
 MAX_PAYLOAD = 13 * 4 + 384 * 256
 
 
-class Camera:
+@contextmanager
+def Camera():
+    with usb_operation(), _Camera() as camera:
+        yield camera
+
+
+class _Camera:
     def __init__(self):
         import usb.core
         import usb.util
@@ -99,6 +112,7 @@ class Camera:
             raise RuntimeError(f'PTP 0x{opcode:04X} returned 0x{code:04X}.{hint}')
         if data_in and data is None:
             raise RuntimeError(f'PTP 0x{opcode:04X} omitted the data container.')
+        progress()
         return data
 
     def __enter__(self):

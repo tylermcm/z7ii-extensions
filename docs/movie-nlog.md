@@ -22,7 +22,7 @@
 ### 存储卡和分段
 
 - 录像保存到录像卡的 `NLOG/` 目录，首次使用时自动创建。按原厂主插槽优先选择可用卡，文件名为 `Z72NL000.NLC`、`Z72NL001.NLC` 等。设置保存在加载模块的卡上，exFAT 使用 `EXTENSIONS/NLOG.CFG`，FAT32 使用 `Z72EXT/NLOG.CFG`。
-- **文件分段 (GiB)** 默认不分段，菜单右侧显示 **OFF**。也可选 **4、8、16、32 GiB**。模块在达到上限前另开文件，保持每帧完整，计时跨段累计。FAT32 卡请选择 **4 GiB**。更大的单文件需要 exFAT。
+- **文件分段 (GiB)** 默认不分段，菜单右侧显示 **OFF**。也可选 **4、8、16、32 GiB**。从 v0.48.0 起，选择 **32 GiB** 后，返回上一级菜单可在「文件分段 (GiB)」右侧看到 **32**。模块在达到上限前另开文件，保持每帧完整，计时跨段累计。FAT32 卡请选择 **4 GiB**。更大的单文件需要 exFAT。
 - 建议使用持续写入速度足够的 CFexpress 卡。实机样片共 1,488 帧，片长 59.52 秒，约 5.13 GB，平均写入约 86 MB/s。画面内容和噪声会影响文件大小，写卡持续跟不上时录制可能提前停止。
 
 ### 用 ztools 转换 NLC
@@ -50,7 +50,7 @@
 
 The recorder prefers the primary slot and uses the other card if the primary is unavailable at startup. Files are numbered from `NLOG/Z72NL000.NLC`. Settings are stored on the module card in `EXTENSIONS/NLOG.CFG` on exFAT or `Z72EXT/NLOG.CFG` on FAT32.
 
-**File splitting (GiB)** defaults to **OFF**. Choose 4, 8, 16 or 32 GiB to start a new file before reaching the limit. The timer continues across files. Choose **4 GiB** for FAT32 or use exFAT for larger files. A 59.52-second camera sample occupied 5.13 GB, averaging about 86 MB/s. Data rate varies with the scene. Use a fast card with adequate sustained write speed.
+**File splitting (GiB)** defaults to **OFF**. Choose 4, 8, 16 or 32 GiB to start a new file before reaching the limit. Starting with v0.48.0, selecting **32 GiB** shows **32** beside **File splitting (GiB)** when you return to the parent menu. The timer continues across files. Choose **4 GiB** for FAT32 or use exFAT for larger files. A 59.52-second camera sample occupied 5.13 GB, averaging about 86 MB/s. Data rate varies with the scene. Use a fast card with adequate sustained write speed.
 
 Open **N-Log footage** in [ztools](https://github.com/JKWTCN/ztools), drop in one NLC segment and choose **Export lossless MKV**. Export each segment separately. Inspecting a clip requires no FFmpeg. For export, put FFmpeg on PATH or place `ffmpeg.exe` beside `ztools.exe` on Windows. On a Mac with Homebrew, run `brew install ffmpeg` and reselect the clip.
 

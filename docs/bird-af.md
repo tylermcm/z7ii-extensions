@@ -8,6 +8,8 @@
 
 鸟类 AF 先寻找鸟身和鸟头，再在鸟头附近定位眼睛。眼点置信度不足或超出对焦区域时沿用鸟头位置。识别框随取景更新，跟丢后重新搜索。目标过小、被遮挡或移出宽区域时，识别框可能消失。
 
+在照片 AF-C 下，可打开 **照片拍摄菜单 → [追焦优化](afc-tracking.md)**，让原厂在两次识别之间继续跟踪同一只鸟。自动区域跟丢时，扩展还会在上次识别到的鸟头附近重新查找。默认关闭。
+
 独立鸟类区域保存在模块加载卡上的 `EXTENSIONS/BIRDDEV.CFG`。C1／C2 的尺寸和主体保存在 `EXTENSIONS/WIDEAF.CFG`，f2 分配保存在 `EXTENSIONS/AFAREA.CFG`。
 
 从 v0.47.0 起，视频 AF-S、AF-C、AF-F 也可选择鸟类识别。用视频 i 菜单选择自动区域、宽区域 S／L 或 C1／C2，再在下排选「鸟类」。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
@@ -19,6 +21,8 @@
 3. The yellow detection box appears in live view. Press **AF-ON** to focus on the detected bird. AF-S focuses once and AF-C focuses continuously. You can also assign the bird AF areas to the existing AF-area shortcuts under f2 **Custom controls**.
 
 Bird AF finds the body and head, then looks for an eye near the head. It keeps the head position when the eye confidence is low or the eye falls outside the focus area. The box follows the target in live view, and the camera resumes searching if it loses the target. Small, obscured, or out-of-area targets may lose the box.
+
+In photo AF-C, enable **Photo Shooting Menu → [AF-C tracking optimization](afc-tracking.md#english)** to let the camera continue tracking the same bird between detections. If Auto-area AF loses the bird, the extension also searches near the last detected head. This setting defaults to off.
 
 The dedicated bird AF area is saved in `EXTENSIONS/BIRDDEV.CFG` on the module card. C1/C2 dimensions and subject choices use `EXTENSIONS/WIDEAF.CFG`. f2 mappings use `EXTENSIONS/AFAREA.CFG`.
 

@@ -17,7 +17,7 @@ def build_card_host():
     host = ROOT / 'host/host.c'
     defines = ('Z72_CARD_LOADER', 'Z72_CARD_DUAL_PRIVATE', 'Z72_CARD_DEV_PAIR')
     sources = (host, ROOT / 'host/dev_pair.c', ROOT / 'host/dev_menu.c',
-               ROOT / 'tools/usb_gdb/stage.c', sdk / 'core/inline_call.c',
+               ROOT / 'tools/usb_gdb/stage.c', ROOT / 'host/dev_restart.c', sdk / 'core/inline_call.c',
                sdk / 'core/runtime.c', sdk / 'settings/extension_settings.c')
     includes = (sdk / 'abi', sdk / 'menu', sdk / 'core', sdk / 'settings', sdk / 'storage',
                 ROOT / 'host', ROOT / 'tools/usb_gdb')

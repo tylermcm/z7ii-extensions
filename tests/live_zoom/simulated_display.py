@@ -64,7 +64,7 @@ const struct z72_feature *const z72_feature_registry[]={&one,&none};
 UNITS['stubs']='#include "photo_capture_hooks.h"\n#include "diagnostics.h"\n'+UNITS['stubs'].replace('const struct z72_photo_capture_events;','const struct z72_photo_capture_events z72_xpan_photo_events={0};')
 EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('choice','capture_area','live_source','parked','wide_scale','small_known','medium_on')
 T.Program.build(UNITS,EXPORTS,2)
-SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); ISL=(0x100ffa80,)*6
+SITES=(0x1026961e,0x10269666,0x10269b82,0x10269bd4,0x10269cdc,0x10269a1e); WORDS=(0xfe54f7ff,0xfe30f7ff,0xfba2f7ff,0xfb79f7ff,0xfaf5f7ff,0xfc54f7ff); AFTER=(0x68284606,0x68284606,0x98024606,0xe0004606,0x98024606,0xf8d44605); ISL=(0x100ffa18,)*6
 CODE=0x10000000; CB=0x900000; ALIAS=0xbaa00000; TABLE=0xb2b74000
 ROOT={0:0xb1d697dc,1:0xb1d6ad3c}; SPLIT='--split' in sys.argv  # Each display with its own registers. As logged, both used the same ones.
 P=16777619; PI=pow(P,-1,1<<32); M=0xffffffff
@@ -79,7 +79,7 @@ def forge(data,target):
     common,i,j=np.intersect1d(f,g,return_indices=True); i,j=int(i[0]),int(j[0])
     return data[:-6]+bytes([i>>16,i>>8&255,i&255,j&255,j>>8&255,j>>16])
 base=bytearray(CB)
-for s,w in zip(SITES,WORDS): base[s-CODE:s-CODE+4]=struct.pack('<I',w)
+for s,w,n in zip(SITES,WORDS,AFTER): base[s-CODE:s-CODE+8]=struct.pack('<2I',w,n)
 base[0x103e1dea-CODE:0x103e1dea-CODE+8]=struct.pack('<II',0xfbc0f0f5,0xf20d983d)
 for st,n,h in ((0x10269566,0x124,0xe5acc702),(0x10269a6e,0x2c8,0xeab9dcd3)): base[st-CODE:st-CODE+n]=forge(bytes(base[st-CODE:st-CODE+n]),h)
 LCD=dict(rows=704,pitch=1024,w=1024,h=682,l=0,t=0,x0=0,y0=0,x1=1024,y1=682)

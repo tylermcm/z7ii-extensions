@@ -183,6 +183,7 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
         const struct z72_photo_af_area *area=z72_photo_af_extension(z72_photo_af_selected_target());
         u32 n=area && area->assist_points ? area->assist_points(rect,count,viewport,points) : 0;
         if (n) {
+            if (!zoom) return draw(renderer,points,request,n,display);
             rect=points;
             count=n;
         }

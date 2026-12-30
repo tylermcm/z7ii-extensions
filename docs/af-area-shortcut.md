@@ -41,12 +41,12 @@ The cycle follows the order shown in the area list, starting after the current a
 
 在照片 **f2 自定义控制**中选一颗按键，在「按下」中打开「循环切换主体识别」。勾选人物、动物、鸟类、车辆、飞机或外接识别中需要的项目，至少保留一项。按左键或点右上角返回箭头保存。每颗按键的列表独立保存在模块加载卡的 `EXTENSIONS/AFSUBJ.CFG`，FAT32 卡使用 `Z72EXT`。
 
-在照片 **AF-S** 或 **AF-C** 的宽区域 S、L、C1、C2 或自动区域取景时，每按一下切到下一个勾选的主体，保留当前 AF 区域和焦点位置。重新选入 C1/C2 时恢复该预设保存的主体。选中单点等区域时，按键保持当前设置。
+在照片 **AF-S** 或 **AF-C** 的宽区域 S、L、C1、C2 或自动区域取景时，每按一下切到下一个勾选的主体，保留当前 AF 区域和焦点位置。[取景顶栏](photo-af-area.md#af-status)的区域标识保持不变，右侧图标显示切换后的主体。重新选入 C1/C2 时恢复该预设保存的主体。选中单点等区域时，按键保持当前设置。
 
 <a id="subject-cycle-english"></a>
 In photo **f2 Custom controls**, choose a button and open **Press → Cycle subject detection**. Check one or more subjects from People, Animals, Birds, Vehicles, Aircraft and External recognition. Press Left or tap the top-right back arrow to save. Each button has its own list in `EXTENSIONS/AFSUBJ.CFG` on the module card (`Z72EXT` on FAT32).
 
-In photo **AF-S** or **AF-C** with Wide-area S, L, C1, C2 or Auto-area, each press selects the next checked subject while keeping the AF area and focus point in place. Reselecting C1 or C2 restores the preset's saved subject. In areas such as Single-point AF, the button leaves the current selection in place.
+In photo **AF-S** or **AF-C** with Wide-area S, L, C1, C2 or Auto-area, each press selects the next checked subject while keeping the AF area and focus point in place. The [live-view icon](photo-af-area.md#af-status-english) shows the new subject beside the same area. Reselecting C1 or C2 restores the preset's saved subject. In areas such as Single-point AF, the button leaves the current selection in place.
 
 实机确认通过。 / Verified on a Z 7 II.
 
@@ -101,6 +101,7 @@ The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settin
 - It works in AF-S and AF-C, not in MF. Pinpoint needs AF-S and Dynamic-area needs AF-C. With the wrong focus mode the hold does nothing. It also does nothing while Auto capture or Pre-capture is on.
 - You can take pictures while holding. The area does not change during an exposure, so a hold that starts during a burst takes effect after it, and a release during a burst stops focusing at once and restores the area after it.
 - If you hold two such buttons, the one pressed last counts.
+- The area and subject icon in live view shows the held area. With the [Digital teleconverter](digital-teleconverter.md) on, held wide areas keep the size that fits the crop.
 - Opening the MENU or switching to movie mode ends the hold. Press again to continue. The i menu, the information display, and playback only pause focusing, and the i menu shows the temporary area until you release the button and close it. Image review after a shot does not stop focusing. A new press during image review takes effect when live view is back, if you still hold the button.
 - In magnified view a new press does nothing. If you zoom in during a hold and release the button there, focusing stops and your own area returns when the normal view is back.
 - If you choose another area or subject yourself during a hold, for example with **Cycle subject detection** on another button, that choice stays after release.
@@ -118,6 +119,7 @@ The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settin
 - 适用于 AF-S 和 AF-C，不适用于 MF。微点需要 AF-S，动态区域需要 AF-C。对焦模式不符时按住不起作用。自动拍摄或预拍摄开启时，按住也不起作用。
 - 按住时可以拍摄。曝光过程中不会切换区域：连拍中开始按住，会在连拍结束后生效；连拍中松开，会立即停止对焦，并在连拍结束后恢复区域。
 - 同时按住两个这样的按键时，以最后按下的为准。
+- 取景画面中的区域与主体图标显示按住时的区域。[数码增距](digital-teleconverter.md)开启时，按住使用的宽区域仍按裁切比例显示。
 - 按 MENU 打开菜单或切换到视频模式会结束按住，需要重新按下。i 菜单、信息显示和回放只会暂停对焦；松开按键并关闭 i 菜单之前，i 菜单显示临时区域。拍摄后的照片查看不会停止对焦。在照片查看期间新按下并保持按住，会在回到取景后生效。
 - 放大显示时按下不起作用。如果按住期间放大显示并在那里松开，会停止对焦，回到正常显示后恢复原来的区域。
 - 按住期间自行选择的其他区域或主体（例如用另一颗键「循环切换主体识别」），松开后会保留。

@@ -27,9 +27,9 @@ int wide_af_fit_start(int start,int low,int high);
 int wide_af_cropped_extent(int size,int stock,u32 crop);
 u32 wide_geometry_ready(void);
 u32 wide_geometry_set(u32 width,u32 height,u32 crop);
-u32 wide_geometry_small_cropped(void); /* The crop also applies to the native small area. */
 int wide_geometry_transfer_small(u32 crop);
 void wide_geometry_cancel_focus_transfer(void);
+u32 wide_geometry_small_cropped(void);
 int wide_small_display_size(int width,int height,short *w,short *h);
 u32 wide_geometry_clear(void);
 u32 wide_display_ready(void);

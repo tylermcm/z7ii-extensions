@@ -70,5 +70,5 @@ static const struct z72_menu_resources resources={.labels=3,.label=label,.icons=
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_usb_af={
     .resources=&resources,.photo_af=areas,.prepare_hooks=register_subject,.settings_profiles=profiles,.update_live=update,
-    .subject_af=&usb_detector
+    .subject_af=&usb_detector,.install_hooks=z72_usb_af_install
 };
