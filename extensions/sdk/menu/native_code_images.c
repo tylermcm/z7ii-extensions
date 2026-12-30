@@ -235,6 +235,7 @@ int z72_code_known(u32 host,u32 n)
     if (!own(host,n)) return z72_code_image(host,n,0) && z72_code_image(host,n,1);
     return planned && base && n<=last[host==Z72_HOST_D] && codes<=places;
 }
+int z72_code_single(u32 host,u32 n) { return own(host,n) && places<2*codes; }
 /* Codes that have no place yet, neither for their plain nor their changed picture. */
 static u32 waiting(void)
 {

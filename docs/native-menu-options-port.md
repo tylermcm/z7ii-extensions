@@ -109,7 +109,7 @@ as described. Chinese captures were not taken (no language switch in the driver)
 
 Reset hooks now snapshot all affected module values and f2 assignments before
 any write. Every save reports success/failure. A failed reset returns failure
-from the Yes callback, keeps the confirmation open for retry, and skips Nikon's
+from the Yes callback, restores the extension settings and skips Nikon's
 Yes handler. Attempted changes (including the failed operation) are restored in
 reverse order, best-effort; a continuing card failure can also prevent rollback.
 Pre-capture switch-off and Composition boot-flag cleanup wait until every save

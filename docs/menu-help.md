@@ -24,7 +24,7 @@
 | `AUTO` | 陷阱对焦持续检测 |
 | `RAW+J` | RAW＋JPEG |
 
-有对应的原厂图片时直接复用。合成图片不可用时，对应数值会回退到短文字。[图片表位置已用完](native-menu-placement.md#upstream-v0480-merge-2026-12-30)，因此目前合成图片中只有 N-Log 文件分段的 `32` 显示为图片。
+有对应的原厂图片时直接复用。合成图片不可用时，对应数值会回退到短文字。[图片表位置已用完](native-menu-placement.md#upstream-v0480-merge-2026-12-30)，因此目前合成图片中只有 `32`（N-Log 文件分段和像素偏移拍摄张数）显示为图片。
 
 在 Z 7 II C 1.70 上，R2 实机确认了繁体帮助的显示和滚动，以及取景时从 i 菜单切换 AF 区域的操作。
 
@@ -52,7 +52,7 @@ Menu rows show the current pre-capture time, pixel-shift shot count and interval
 | `AUTO` | Continuous detection in Trap focus |
 | `RAW+J` | RAW+JPEG |
 
-The module reuses the camera’s pictures where available. If a composed picture is unavailable, the value falls back to short text. [The picture table is full](native-menu-placement.md#upstream-v0480-merge-2026-12-30), so `32` for N-Log file splitting is currently the only composed value shown as a picture.
+The module reuses the camera’s pictures where available. If a composed picture is unavailable, the value falls back to short text. [The picture table is full](native-menu-placement.md#upstream-v0480-merge-2026-12-30), so `32` (N-Log file splitting and the number of Pixel shift shots) is currently the only composed value shown as a picture.
 
 Traditional Chinese help display and scrolling, as well as switching AF areas from the live-view i menu, were verified on a Z 7 II running C 1.70 with the R2 test build.
 

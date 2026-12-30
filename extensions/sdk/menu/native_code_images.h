@@ -19,6 +19,8 @@ void z72_code_images_set_base(z72_u32 first_icon);
 void z72_code_images_install(struct z72_icon_resource *atlas);
 /* Whether a code can be shown, without taking a place. */
 int z72_code_known(z72_u32 host,z72_u32 number);
+/* Whether a composed code may have to manage with one picture, plain or changed. */
+int z72_code_single(z72_u32 host,z72_u32 number);
 /* Menu task: the image to draw now. Once the places are used up, a code keeps
  * the picture it has, so only its asterisk can be out of date. */
 z72_u32 z72_code_image(z72_u32 host,z72_u32 number,z72_u32 changed);

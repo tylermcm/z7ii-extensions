@@ -469,6 +469,8 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
   short text.
 - Each of d15 to d19 has one picture, with or without the asterisk. It keeps the one that
   is shown first, so the asterisk can be out of date until the next start.
+- The title of Nikon's d15 page no longer takes that picture at start-up. It follows the
+  one in the list, so d15 gets its asterisk too.
 - Hold: AF area + AF-ON is not in upstream. It needs no picture, but one more function in the
   f2 table of `f2_menu.c`: 18 are used, 19 fit. With too little room the module does not
   start, so `tests/test_f2_actions.py` counts them.

@@ -24,6 +24,10 @@ static struct {
 enum { HEADER_SCAN=200, TEMPLATES=0x116d8978u, TEMPLATES_END=0x116e0130u, STOCK_TITLES=24, MODULE_TITLES=16 };
 static struct { u32 header,entries[Z72_TITLE_ENTRIES][8]; } stock_titles[STOCK_TITLES];
 static u32 stock_title_count;
+/* Titles whose code has only one picture. The list decides which one (plain or
+ * with asterisk) when it is first drawn; until then the title keeps Nikon's. */
+static struct { u32 *image,host,code; } late_titles[4];
+static u32 late_title_count;
 static struct { const u32 *header; u32 original,entries[Z72_TITLE_ENTRIES+1][8]; } module_titles[MODULE_TITLES];
 
 int z72_custom_menu_available(void) { return custom.ready; }
@@ -159,7 +163,11 @@ static u32 paint(const u32 *page)
             if (image==z72_code_image(host,native,0)) changed=0;
             else if (image==z72_code_image(host,native,1)) changed=1;
             const u32 code=changed<2 ? z72_code_image(host,shown,changed) : 0;
-            if (code) Z72_SWITCH_CALL(0x106361cdu,void,u32,u32)(widget,code);
+            if (code) {
+                Z72_SWITCH_CALL(0x106361cdu,void,u32,u32)(widget,code);
+                for (u32 i=0;i<late_title_count;++i)
+                    if (late_titles[i].host==host && late_titles[i].code==shown) *late_titles[i].image=code;
+            }
         }
         u32 color=Z72_SWITCH_CALL(0x106ce8bfu,u32,u32,u32)(host==Z72_HOST_A ? 0x1d : host==Z72_HOST_D ? 0x20 : 0x22,theme);
         for (u32 i=0;i<z72_placement_count(host);++i) {
@@ -182,15 +190,26 @@ static u32 paint(const u32 *page)
 }
 
 static u32 title_color(u32 host) { return host==Z72_HOST_A ? 0x287 : host==Z72_HOST_D ? 0x28a : 0x28c; }
-/* Native code image of a renumbered stock item -> image of its shown code. */
-static u32 renumbered_image(u32 image)
+/* Swap the native code image of a renumbered stock item for its shown code. */
+static int renumber_title(u32 *title)
 {
+    const u32 image=*title;
     for (u32 h=Z72_HOST_A;h<=Z72_HOST_F;++h)
         for (u32 r=z72_placement_group_first(h);r<z72_placement_group_end(h);++r) {
             const u32 native=r-z72_placement_group_first(h)+1,shown=z72_placement_stock_code(h,r);
             if (shown==native) continue;
             for (u32 changed=0;changed<2;++changed)
-                if (image==z72_code_image(h,native,changed)) return z72_code_image(h,shown,changed);
+                if (image==z72_code_image(h,native,changed)) {
+                    if (z72_code_single(h,shown) && late_title_count<sizeof(late_titles)/sizeof(*late_titles)) {
+                        late_titles[late_title_count].image=title;
+                        late_titles[late_title_count].host=h;
+                        late_titles[late_title_count++].code=shown;
+                        return 1;
+                    }
+                    const u32 code=z72_code_image(h,shown,changed);
+                    if (code) *title=code;
+                    return code!=0;
+                }
         }
     return 0;
 }
@@ -199,16 +218,14 @@ static void prepare_stock_titles(void)
     /* Custom page headers follow the list header in RAM; their layouts are
      * ROM tables between the list's layout and its row table. Only a code
      * image of a renumbered item in the layout's own entries changes. */
-    stock_title_count=0;
+    stock_title_count=late_title_count=0;
     for (u32 k=0;k<HEADER_SCAN && stock_title_count<STOCK_TITLES;++k) {
         const u32 header=HEADER+k*24,layout=Z72_SWITCH_WORD(header+8);
         if (layout<TEMPLATES || layout>=TEMPLATES_END || (layout&3)) continue;
         u32 (*copy)[8]=stock_titles[stock_title_count].entries,swapped=0;
         const u32 n=z72_title_copy(copy,(const u32 (*)[8])layout,Z72_TITLE_ENTRIES);
-        for (u32 e=0;e<n;++e) {
-            const u32 image=copy[e][1]==4 ? renumbered_image(copy[e][0]) : 0;
-            if (image) { copy[e][0]=image; swapped=1; }
-        }
+        for (u32 e=0;e<n;++e)
+            if (copy[e][1]==4 && renumber_title(&copy[e][0])) swapped=1;
         if (swapped) stock_titles[stock_title_count++].header=header;
     }
 }

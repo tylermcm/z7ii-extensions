@@ -416,6 +416,14 @@ class PlacementTests(Fixture):
         self.call('z72_code_images_reserve',room)
         return [n for n in range(15,30) if self.call('z72_code_known',5,n)]
 
+    def test_a_page_title_waits_while_codes_have_one_picture(self):
+        # The title must not take the only place of a code before the list shows its asterisk.
+        for room,places,single in ((9,7,1),(11,8,1),(79,14,0)):
+            self.place_six_codes(room)
+            self.assertEqual(self.call('z72_code_images_reserve',room),places)
+            self.assertEqual(self.call('z72_code_single',5,15),single,room)
+            self.assertEqual([self.call('z72_code_single',5,14),self.call('z72_code_single',7,15)],[0,0])
+
     def test_codes_take_a_place_when_first_shown(self):
         self.assertEqual(self.place_six_codes(11),[15,16,17,18,19,20])  # d1 to d14 are Nikon's own
         image = lambda n,changed: self.call('z72_code_image',5,n,changed)
