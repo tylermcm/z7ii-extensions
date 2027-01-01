@@ -19,9 +19,6 @@ enum {
 
 /* C 1.70 first clears dirty widgets, then submits their visible contents.
  * Keep both passes in the native draw batch, including during AF. */
-static const struct z72_inline_site layout_site={
-    .site=0x105232a2u,.original=0xfe11f7ffu,.continuation=0x2c401c64u,.island=0x100ffd00u
-};
 static const struct z72_inline_site text_site={
     .site=0x105291a4u,.original=0xfcf2f7fau,.continuation=0xf892bd38u,.island=0x100ffcf8u
 };
@@ -137,7 +134,7 @@ static void install(void)
         BYTE(EV_DESCRIPTOR+0x28)!=3) return;
     if (text_hook==Z72_INLINE_BUSY) text_hook=z72_inline_call_install(&text_site,(u32)submit_ev);
     if (text_hook==Z72_INLINE_READY)
-        layout_hook=z72_inline_call_install(&layout_site,(u32)layout_widget);
+        layout_hook=z72_live_layout_install(DISP_EV_WIDGET,layout_widget);
 }
 
 void disp_exposure_update(void)

@@ -9,7 +9,22 @@ inline=(EX/'sdk/core/inline_call.c').read_text()
 def body(src,head,new):
     a=src.index(head); b=src.index('\n}\n',a)+3; return src[:a]+new+src[b:]
 inline=body(inline,'static int code_table(void)','static int code_table(void) { return 1; }\n')
-inline=body(inline,'static int park(u32 token)','z72_u32 parked=1; static int park(u32 token) { (void)token; if (parked) __atomic_store_n(&state,token|FINISHED,__ATOMIC_RELEASE); return (int)parked; }\n')
+inline=body(inline,'static int park(u32 token)','z72_u32 parked=1; static int park(u32 token) { peer_ready=(u32)active_pool(); if (parked) __atomic_store_n(&state,token|FINISHED,__ATOMIC_RELEASE); return (int)parked; }\n')
+# The pool in the page table is the camera's own; here its slots are two fixed places of the old shared islands.
+inline=body(inline,'static int resident(u32 base)','')
+inline=body(inline,'static struct island_pool *active_pool(void)','static struct island_pool *active_pool(void) { static struct island_pool pool; (void)storage; return &pool; }\n')
+inline=body(inline,'static struct island_pool *prepare_pool(int install)','static struct island_pool *prepare_pool(int install) { (void)install; return active_pool(); }\n')
+inline=body(inline,'static u32 find_slot(struct island_pool *pool,u32 target,int install)','''static u32 find_slot(struct island_pool *pool,u32 target,int install)
+{
+    (void)pool;
+    static const u32 at[]={0x100ffa18u,0x100fff40u};
+    for (u32 i=0;i<2;++i) {
+        if (!WORD(at[i]) && install) { WORD(alias(at[i])+4u)=target; WORD(alias(at[i]))=LOAD_PC; }
+        if (WORD(at[i])==LOAD_PC && WORD(at[i]+4u)==target) return at[i];
+    }
+    return 0;
+}
+''')
 inline=inline.replace('__atomic_store_n(&state,token|RELEASE,__ATOMIC_RELEASE);','').replace('__attribute__((unused))','')
 inline=inline.replace('static u32 core_id(void)','__attribute__((unused)) static u32 core_id(void)').replace('static void park_peer(void *argument)','__attribute__((unused)) static void park_peer(void *argument)')
 UNITS={
@@ -45,8 +60,11 @@ void test_mask(u32 w,u32 h,u32 area,struct rect *m){struct viewport v={0,packed(
 #include "extension_settings.h"
 #include "graphics.h"
 #include "live_draw.h"
+#include "services.h"
 #include "../plugins/digital_teleconverter/live_zoom.h"
 z72_u32 choice,capture_area,live_source;
+static const struct z72_services services={.zoom_boxes=tele_zoom_boxes,.zoom_crop=tele_zoom_crop,.zoom_cropped=tele_zoom_cropped,.zoom_running=tele_zoom_running};
+const struct z72_services *const z72_services=&services;
 void z72_diagnostics_text(struct z72_diagnostic_log *l,const char *k,const char *v){(void)l;(void)k;(void)v;}
 void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v){(void)l;(void)k;(void)v;}
 int z72_live_photo_ready(void){return 1;} void z72_live_draw_background(z72_u32 o,z72_u32 p){(void)o;(void)p;}
@@ -59,7 +77,7 @@ void z72_xpan_nef_xmp_peer(z72_u32 e,z72_u32 p){(void)e;(void)p;}
 void z72_graphics_defer_completion(z72_u32 e,z72_u32 r){(void)e;(void)r;}
 int z72_graphics_draw_content_after(z72_u32 (*a)(volatile z72_u32*),volatile z72_u32 *m){(void)a;(void)m;return 0;}
 static const struct z72_feature one={.after_live=tele_zoom_update},none={0};
-const struct z72_feature *const z72_feature_registry[]={&one,&none};
+const struct z72_feature *z72_feature_registry[]={&one,&none};
 '''}
 UNITS['stubs']='#include "photo_capture_hooks.h"\n#include "diagnostics.h"\n'+UNITS['stubs'].replace('const struct z72_photo_capture_events;','const struct z72_photo_capture_events z72_xpan_photo_events={0};')
 EXPORTS=tuple(sorted(set(re.findall(r'\b(test_\w+)\(',''.join(UNITS.values())))))+('choice','capture_area','live_source','parked','wide_scale','small_known','medium_on')
@@ -125,7 +143,7 @@ class Cam(T.Program):
         for p in range(FRAMES>>20,(FRAMES+SLOT*SLOTS>>20)+1): s.poke(TABLE+4*p,p<<20|kind)
     def copy(s,r): s.uc.mem_write(r[0],bytes(s.uc.mem_read(r[1],r[2]))); return 0
     def _native(s,uc,a,size,u):
-        if any(a in (x,i,i+4) for x,i in zip(SITES+(0x103e1dea,),ISL+(0x100fff40,))): return
+        if a in SITES+(0x103e1dea,0x100ffa18,0x100ffa1c,0x100fff40,0x100fff44): return
         if a in [x+4 for x in SITES]+[0x103e1dee]: return
         super()._native(uc,a,size,u) if a in s.native else (_ for _ in ()).throw(SystemExit('unexpected native '+hex(a)))
     def peek(s,a,n=1):

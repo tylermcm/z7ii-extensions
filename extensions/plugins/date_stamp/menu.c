@@ -9,7 +9,7 @@
 #include "setup_switch.h"
 #include "value_images.h"
 #include "menu_glyphs.h"
-#include "../live_lut/full_master.h"
+#include "jpeg_pipeline.h"
 
 typedef z72_u32 u32;
 enum { FIRST_ROW=0x37d0u, ROOT_FIRST_ROW=0x37d8u, EDIT_FIRST_ROW=0x37e0u, OPTION_FIRST_ROW=0x37e8u,
@@ -128,9 +128,14 @@ int z72_stamp_master_snapshot(struct stamp_style *style)
     return z72_stamp_snapshot(&local,style,0);
 }
 
+int z72_stamp_enabled(void)
+{
+    return __atomic_load_n(&selected,__ATOMIC_ACQUIRE)!=STAMP_OFF;
+}
+
 static void update(void)
 {
-    if (!__atomic_load_n(&selected,__ATOMIC_ACQUIRE)) return;
+    if (!z72_stamp_enabled()) return;
     if (!__atomic_load_n(&master_ready,__ATOMIC_RELAXED))
         __atomic_store_n(&master_ready,full_master_grain_install(),__ATOMIC_RELAXED);
     if (!__atomic_load_n(&preview_ready,__ATOMIC_RELAXED))
@@ -169,7 +174,7 @@ static void load(void)
 
 static u32 status(void)
 {
-    return __atomic_load_n(&selected,__ATOMIC_ACQUIRE)==STAMP_OFF ? 0xd1u : 0xd7u;
+    return z72_stamp_enabled() ? 0xd7u : 0xd1u;
 }
 
 static u32 status_slot(void)
@@ -480,7 +485,12 @@ static const struct z72_menu_font font={
 
 static const struct z72_feature_setup menu={
     .group=Z72_PHOTO_GROUP,.label_count=LABEL_COUNT,.label=label,.open=open,
-    .label_styles=label_styles,.menu_font=&font,.value=status,.value_text_slot=status_slot,.bind_page=bind
+    .label_styles=label_styles,.menu_font=&font,.value=status,.value_text_slot=status_slot,.bind_page=bind,
+    .help_text={
+        u"Stamp new JPEGs and playback\npreviews. Turning this on switches\ncontinuous release to single frame.\nSelf-timer takes one shot per delay.",
+        u"为新拍 JPEG 和回放预览加水印。\n开启时连拍自动切为单张，自拍\n每次倒计时只拍一张。",
+        u"為新拍 JPEG 和重播預覽加浮水印。\n啟用後連拍自動切為單張，自拍\n每次倒數只拍一張。",
+    }
 };
 
 const struct z72_feature z72_date_stamp={

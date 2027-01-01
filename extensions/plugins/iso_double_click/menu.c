@@ -68,4 +68,9 @@ const struct z72_feature_setup iso_setup={
     .open=open_iso_shortcut,
     .value=iso_menu_value,
     .prepare=iso_menu_prepare,
+    .help_text={
+        u"Press ISO twice quickly to toggle\nauto ISO sensitivity control. Works\nin photo mode and movie mode M.",
+        u"快速按两次 ISO 键，切换自动 ISO\n感光度控制。适用于照片模式和\n视频 M 档。",
+        u"快速按兩次 ISO 鍵，切換自動 ISO\n感光度控制。適用於相片模式和\n短片 M 模式。",
+    }
 };

@@ -54,8 +54,10 @@ void test_dispatch(u32 packet) { z72_f2_observe_input(packet); (void)z72_f2_rout
     'input': '#include "../plugins/af_area_shortcut/input.c"\n',
     'hold': '#include "../plugins/af_area_shortcut/hold.c"\n',
     'settings': '#include "../plugins/af_area_shortcut/settings.c"\n',
-    'menu': '#include "../plugins/af_area_shortcut/menu.c"\n',
+    # The lists are not built here, so every area and subject counts as listed.
+    'menu': '#include "../plugins/af_area_shortcut/menu.c"\nvoid test_lists(void) { area_mask=subject_mask=~0u; }\n',
     'bird': '#include "../plugins/bird_af/areas.c"\n',
+    'subjects': '#include "../sdk/core/wide_subject.c"\n',
     'wide': '#include "../plugins/custom_wide_af/presets.c"\n',
     'dynamic': '#include "../plugins/dynamic_area_af/dynamic_area.c"\nu32 test_radius(void) { return active_radius; }\n',
     'tracking': '#include "../plugins/subject_tracking/tracking.c"\n',
@@ -65,7 +67,7 @@ void test_dispatch(u32 packet) { z72_f2_observe_input(packet); (void)z72_f2_rout
 z72_u32 test_badge(void) { z72_u32 bank=z72_af_bank(),target; z72_photo_af_sync_hud(bank,&target); return af_badge_selection(bank,target); }
 ''',
     'engine': r'''
-#include "../plugins/trap_focus/capture.c"
+#include "../sdk/core/photo_release.c"
 void test_poll(void) { trap_poll_input(0); }
 z72_u32 test_shutter(z72_u32 callback) { return (z72_u32)trap_shutter_event(callback); }
 void test_ready(void) { STORE(trap_ready,1); }
@@ -76,15 +78,19 @@ z72_u32 test_trap_focus(z72_u32 options) { return trap_detection_enabled(options
 #include "photo_af.h"
 #include "extension_settings.h"
 #include "../plugins/custom_wide_af/wide.h"
-#include "../plugins/custom_wide_af/subject.h"
-#include "../plugins/trap_focus/trap.h"
+#include "wide_subject.h"
+#include "photo_release.h"
+#include "services.h"
+#include "subject_af.h"
+#include "focus_feedback.h"
+#include "../plugins/afc_feedback/feedback.h"
 #include "../plugins/bird_af/bird_af.h"
 #include "diagnostics.h"
 #include "raw_input.h"
 #include "f2_menu.h"
-extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_dynamic_area_af,z72_f2_controls;
-const struct z72_feature *const z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_dynamic_area_af,&z72_f2_controls};
-z72_u32 saves,save_ok=1,armed,pre_capture,stored[16],stored_count,geometry,area_crop,factor,bird_area;
+extern __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut,z72_afc_feedback,z72_subject_tracking,z72_custom_wide_af,z72_bird_af,z72_dynamic_area_af,z72_f2_controls;
+const struct z72_feature *z72_feature_registry[]={&z72_af_area_shortcut,&z72_subject_tracking,&z72_custom_wide_af,&z72_bird_af,&z72_dynamic_area_af,&z72_f2_controls};
+z72_u32 saves,save_ok=1,armed,pre_capture,stored[16],stored_count,geometry,area_crop,factor,bird_area,c_burst;
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 v) { (void)s; (void)v; if (!save_ok) return 0; ++saves; return 1; }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid valid)
@@ -106,7 +112,7 @@ int bird_af_prepare(void) { return 1; }
 void z72_subject_af_set(const struct z72_subject_af_detector *d,z72_u32 area,z72_u32 bank) { (void)d; (void)bank; bird_area=area; }
 int z72_subject_af_active(const struct z72_subject_af_detector *d) { (void)d; return bird_area!=0; }
 /* The teleconverter crop. The stock size counts as no size of a preset. */
-z72_u32 tele_zoom_crop(void) { return factor; }
+static z72_u32 tele_zoom_crop(void) { return factor; }
 z72_u32 wide_geometry_set(z72_u32 w,z72_u32 h,z72_u32 crop) { geometry=crop && (w|(h<<8))==WIDE_DEFAULT_SIZE ? 0 : w|(h<<8); area_crop=crop; return 0; }
 z72_u32 wide_geometry_clear(void) { geometry=0; area_crop=0; return 0; }
 z72_u32 wide_geometry_small_cropped(void) { return area_crop!=0; }
@@ -115,6 +121,10 @@ void wide_geometry_cancel_focus_transfer(void) {}
 z72_u32 wide_geometry_ready(void) { return 1; }
 z72_u32 wide_display_ready(void) { return 1; }
 void wide_display_install(void) {}
+enum z72_inline_result z72_focus_feedback_install(enum z72_focus_feedback_mode c,const struct z72_focus_feedback *f) { (void)c; (void)f; return Z72_INLINE_READY; }
+int focus_beep_menu_prepare(void) { return 1; }
+int focus_beep_menu_publish(void) { return 1; }
+const struct z72_menu_resources focus_beep_resources={0};
 void wide_display_update(void) {}
 extern const struct z72_diagnostics_source wide_display_diagnostics;
 const struct z72_diagnostics_source wide_display_diagnostics={0};
@@ -122,17 +132,15 @@ void __aeabi_memclr8(void *to,z72_u32 n) { for (volatile unsigned char *p=to;n--
 extern __attribute__((visibility("hidden"))) const struct z72_feature_setup wide_menu;
 const struct z72_feature_setup wide_menu={0};
 int z72_photo_af_hud_ready(void) { return 1; }
-int auto_armed(void) { return (int)armed; }
-z72_u32 pre_capture_switch_on(void) { return pre_capture; }
-z72_u32 trap_options(void) { return TRAP_DEFAULT; }
-const struct z72_feature_setup trap_menu={0};
-int trap_reset_custom(enum z72_reset_phase p,z72_u32 s[Z72_RESET_WORDS]) { (void)p; (void)s; return 0; }
+static int auto_armed(void) { return (int)armed; }
+static z72_u32 pre_capture_on(void) { return pre_capture; }
+static z72_u32 trap_options(void) { return TRAP_DEFAULT; }
+struct z72_services services={.auto_armed=auto_armed,.pre_capture_on=pre_capture_on,.trap_options=trap_options,.zoom_crop=tele_zoom_crop};
+const struct z72_services *const z72_services=&services;
+int z72_feature_registered(z72_u32 index) { (void)index; return 1; }
+int z72_c_photo_settings(void) { return (int)c_burst; }
 void z72_placement_status_parent(z72_u32 *c,z72_u32 *p,z72_u32 *r) { (void)c; (void)p; (void)r; }
-const struct extension_settings_profile trap_settings_profiles[]={{0}};
-z72_u32 mf_session(void) { return 0; }
-int mf_rangefinder_state(z72_u32 t) { (void)t; return 0; }
 int z72_photo_capture_owned(const struct z72_feature *f) { (void)f; return 0; }
-void z72_photo_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
 void z72_shutter_notify(z72_u32 e) { (void)e; }
 int z72_shutter_input_ready(void) { return 1; }
 int z72_shutter_input_install(void) { return 1; }
@@ -144,7 +152,14 @@ enum z72_inline_result z72_raw_input_install(void) { return Z72_INLINE_READY; }
 void z72_raw_input_route(void (*map)(z72_u32)) { (void)map; }
 z72_u32 z72_setup_menu_open(const z72_u32 *h,const z72_u32 *c) { (void)c; return (z72_u32)h; }
 void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 value) { (void)log; (void)key; (void)value; }
-void test_start(void) { z72_custom_wide_af.resources->bind(0x5200,0x6200); (void)z72_photo_af_prepare(); z72_dynamic_area_af.install_hooks(); z72_af_area_shortcut.load_settings(); }
+/* Only the f2 controls are on: no Trap focus, Auto capture, Pre-capture, AF-C feedback or teleconverter. */
+void test_alone(void)
+{
+    services=(struct z72_services){0};
+    z72_af_area_shortcut.register_services(&services);
+}
+void test_lists(void);
+void test_start(void) { test_lists(); z72_af_area_shortcut.register_services(&services); z72_afc_feedback.register_services(&services); z72_custom_wide_af.resources->bind(0x5200,0x6200); (void)z72_photo_af_prepare(); z72_dynamic_area_af.install_hooks(); z72_af_area_shortcut.load_settings(); }
 void test_raw(z72_u32 packet) { z72_af_area_shortcut.observe_raw_input(packet); }
 void test_gui(void) { for (z72_u32 i=0;i<5;++i) z72_feature_registry[i]->update_live(); }
 extern __attribute__((visibility("hidden"))) const struct z72_f2_action z72_fn_action;
@@ -163,7 +178,7 @@ int test_tracking_saved(z72_u32 on) { return z72_subject_tracking.settings_profi
 }
 EXPORTS = ('test_start', 'test_cycle', 'test_subjects', 'test_radius', 'test_fixed', 'test_f2', 'test_controls', 'test_raw', 'test_map', 'test_dispatch', 'test_stock_role',
            'test_focus_hold', 'test_trap_focus', 'pre_capture', 'trap_remaining', 'trap_button_afon', 'ended_by_key', 'test_gui', 'test_poll', 'test_shutter', 'test_ready', 'test_claimed', 'test_bind',
-           'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
+           'test_alone', 'c_burst', 'test_bound', 'test_bird_saved', 'test_tracking_saved', 'z72_photo_af_select', 'z72_photo_af_current', 'z72_photo_af_borrowed',
            'z72_photo_af_borrow_menu', 'z72_photo_af_leave_extensions', 'saves', 'save_ok', 'armed', 'stored', 'stored_count',
            'test_badge', 'z72_custom_reset_run', 'wide_af_live_scale', 'geometry', 'area_crop', 'factor', 'bird_area', 'refused_reason', 'af_hold_load', 'af_hold_down', 'af_hold_action')
 
@@ -179,6 +194,7 @@ class Camera:
                  *(f'-I{path}' for path in sorted(SDK.iterdir()) if path.is_dir())]
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, 'feature_registry.h').write_text('#define Z72_FEATURE_COUNT 6u\n')
+            Path(folder, 'module_ids.h').write_text('enum { Z72_INDEX_f2_controls=5 };\n')
             jobs, objects = [], []
             for name, text in UNITS.items():
                 source, out = Path(folder, name + '.c'), Path(folder, name + '.o')
@@ -365,6 +381,19 @@ class Camera:
         if not self.call('test_shutter', AFON_DOWN if down else AFON_UP) and not self.uc.mem_read(AFON_GATE, 1)[0]:
             assert self.twice or not (down and self.down), 'AF-ON sent twice'
             self.down = down
+
+    def c_session(self, on):
+        """C30, C60 and C120 use movie mode with a copy of the photo AF settings (c_series/burst.c)."""
+        keys = {FOCUS_MODE: 0xc29, AREA: 0xc2a, WIDE_SUBJECT: 0xc3b, AUTO_SUBJECT: 0xc3c}
+        if on:
+            self.movie = {movie: self.shared.get(movie, 0) for movie in keys.values()}
+            self.shared.update({movie: self._get((photo,)) for photo, movie in keys.items()})
+            self.set('c_burst', 1)
+            self.poke(MOVIE, 1)
+        else:
+            self.poke(MOVIE, 0)
+            self.shared.update(self.movie)
+            self.set('c_burst', 0)
 
     def pick(self, target): assert self.call('z72_photo_af_select', PHOTO, target) == 1
     def area(self): return self.call('z72_photo_af_current')
@@ -834,6 +863,62 @@ class Hold(unittest.TestCase):
             self.assertEqual((cam.shared[0xc2a], cam.get('bird_area')), (3, 0))
             cam.poke(MOVIE, 0)
             self.rest(cam, home, saves=1)
+
+    def test_c_burst_during_a_hold(self):
+        """The burst uses the held area, keeps focusing, and the own area comes back after it."""
+        for home in (SINGLE, WIDE_L, C1, BIRD_WIDE, DYNAMIC_L):
+            for release_in_burst in (True, False):
+                with self.subTest(home=home, release_in_burst=release_in_burst):
+                    cam = Camera(home, AF_C, WIDE_PEOPLE)
+                    picture = cam.get('geometry'), cam.get('bird_area'), cam.call('test_radius')
+                    cam.press(FN1)
+                    cam.steps(4)
+                    cam.c_session(True)
+                    cam.steps(4)
+                    # C1 and Bird AF wait, although their own area looks like the one in the burst.
+                    self.assertEqual((cam.down, cam.get('geometry'), cam.get('bird_area')), (True, 0, 0))
+                    self.assertEqual([cam.shared[i] for i in (0xc2a, 0xc3b)], [4, 1])
+                    if release_in_burst:
+                        cam.release(FN1)
+                        cam.steps(3)
+                        self.assertFalse(cam.down)
+                        cam.press(FN1)  # does nothing here
+                        cam.steps(3)
+                        self.assertFalse(cam.down)
+                        cam.release(FN1)
+                    cam.c_session(False)
+                    cam.steps(3)
+                    if not release_in_burst:
+                        self.assertEqual((cam.area(), cam.down), (WIDE_PEOPLE, True))
+                        cam.release(FN1)
+                    self.rest(cam, home)
+                    self.assertEqual((cam.get('geometry'), cam.get('bird_area'), cam.call('test_radius')), picture)
+
+    def test_c_burst_without_a_hold_uses_the_own_area(self):
+        for home in (C1, BIRD_WIDE):
+            cam = Camera(home)
+            picture = cam.get('geometry'), cam.get('bird_area')
+            self.assertNotEqual(picture, (0, 0))
+            for _ in range(2):
+                cam.c_session(True)
+                cam.steps(4)
+                self.assertEqual((cam.get('geometry'), cam.get('bird_area')), picture)
+                cam.c_session(False)
+                self.rest(cam, home)
+                self.assertEqual((cam.get('geometry'), cam.get('bird_area')), picture)
+
+    def test_works_with_the_other_features_off(self):
+        """Setup > Feature modules: no Trap focus, Auto capture, Pre-capture, AF-C feedback or teleconverter."""
+        for home in (SINGLE, C1, BIRD_AUTO, DYNAMIC_M):
+            cam = Camera(home)
+            cam.call('test_alone')
+            for name in ('armed', 'pre_capture'):  # not asked any more
+                cam.set(name, 1)
+            cam.press(FN1)
+            cam.steps(4)
+            self.assertEqual((cam.area(), cam.down), (AUTO_PEOPLE, True))
+            cam.release(FN1)
+            self.rest(cam, home)
 
     def test_mode_dial_during_a_hold(self):
         cam = Camera()

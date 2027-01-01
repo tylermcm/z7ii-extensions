@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "movie.h"
+#include "modules.h"
 #include "af_reticle.h"
 #include "../screenshots/screenshots.h"
 #include "display_state.h"
@@ -20,6 +21,7 @@ typedef z72_u32 u32;
 enum { SWITCH=Z72_F2_BUTTONS, SETTINGS=SWITCH+1, SWITCH_ROW=0x3920 };
 static struct extension_settings_file file=Z72_EXTENSION_SETTINGS("G2AF",0x31463247u,0);
 static u32 settings[SETTINGS],pending[Z72_F2_BUTTONS],native_busy=~0u;
+static int g2_ready;
 static const u32 properties[G2_NATIVE]={0x117c,0x117f,0x1182,0x1184};
 static const u32 none[G2_NATIVE]={0x106cba7d,0x106cbdd9,0x106cbe97,0x106ca7b7};
 static u32 property(u32 id) { return CALL(0x1063c7d5u,u32,u32)(id); }
@@ -48,15 +50,33 @@ int movie_boxes_switch(void) { return LOAD(settings[SWITCH]); }
 
 u32 g2_native_value(u32 key) { return property(properties[key]); }
 
+u32 g2_area_count(void) { return z72_feature_active(custom_wide_af) ? G2_AREAS : 8; }
+
+/* Mask unavailable assignments at use time. Preserve the saved C1/C2 and
+ * direction choices so they return when their providers are enabled. */
+static u32 binding(u32 key)
+{
+    if (!g2_ready) return 0;
+    u32 value=LOAD(settings[key]);
+    if ((value&G2_KIND)==G2_DIRECTION && !z72_feature_active(subject_boxes)) return 0;
+    if ((value&G2_KIND)==G2_FIXED && (value&G2_MASK)>=g2_area_count()) return 0;
+    if ((value&G2_KIND)==G2_CYCLE) {
+        u32 mask=value&((1u<<g2_area_count())-1);
+        return mask ? G2_CYCLE|mask : 0;
+    }
+    return value==G2_SCREENSHOT && !z72_feature_active(screenshots) ? 0 : value;
+}
+
 u32 g2_binding(u32 key)
 {
-    return key<G2_NATIVE && property(properties[key]) ? 0 : LOAD(settings[key]);
+    return key<G2_NATIVE && property(properties[key]) ? 0 : binding(key);
 }
 
 /* G2 owns the bindings. The screenshot worker needs to start even on a
  * card with no photo screenshot assignment. */
 static void sync_screenshots(void)
 {
+    if (!z72_feature_active(screenshots)) return;
     u32 mask=0;
     for (u32 i=0;i<Z72_F2_BUTTONS;++i)
         if (LOAD(settings[i])==G2_SCREENSHOT) mask|=1u<<i;
@@ -116,15 +136,17 @@ static void map_input(u32 packet)
     int movie_menu=WORD(0xb25519b8u)==1 && menu>=1 && menu<=3;
     for (u32 i=0;i<Z72_F2_BUTTONS;++i) {
         if (i==G2_REC) continue;
+        /* Without g2 only the original direction keys may switch subjects. */
+        if (!g2_ready && (i<Z72_F2_UP_BUTTON || i>Z72_F2_RIGHT_BUTTON)) continue;
         int down=z72_f2_held(packet,i),was=z72_f2_was_held(packet,i);
         if (!was) routed[i]=0;
         /* Preserve the rear keys for menu navigation and confirmation. */
-        if (movie_menu && i<G2_NATIVE && LOAD(settings[i])==G2_SCREENSHOT &&
+        if (movie_menu && i<G2_NATIVE && binding(i)==G2_SCREENSHOT &&
             z72_f2_pressed(packet,i) && !g2_native_value(i)) {
             routed[i]=CONSUMED;
             screenshots_movie_press();
         } else if (live && z72_f2_pressed(packet,i)) {
-            u32 value=(busy&(1u<<i)) ? 0 : LOAD(settings[i]);
+            u32 value=(busy&(1u<<i)) ? 0 : binding(i);
             u32 logical=value ? Z72_F2_UP_BUTTON+(value&3u) : i;
             if (i==Z72_SUB_SELECTOR_CENTER && !value) {
                 /* Keep the native key intact. Check the g2 role on the GUI task. */
@@ -134,7 +156,7 @@ static void map_input(u32 packet)
                 if (value==G2_SCREENSHOT) screenshots_movie_press();
                 else __atomic_fetch_add(&pending[i],1u,__ATOMIC_RELEASE);
             } else if (logical>=Z72_F2_UP_BUTTON && logical<=Z72_F2_RIGHT_BUTTON) {
-                if (movie_boxes_direction(logical)) routed[i]=CONSUMED;
+                if (z72_feature_active(subject_boxes) && movie_boxes_direction(logical)) routed[i]=CONSUMED;
                 else if (value) routed[i]=logical;
             }
         }
@@ -210,9 +232,13 @@ static void update(void)
         for (u32 i=0;i<Z72_F2_BUTTONS;++i) if (LOAD(pending[i])) STORE(pending[i],0);
         return;
     }
+    if (!g2_ready) {
+        STORE(native_busy,0);
+        return;
+    }
     u32 busy=0;
     for (u32 i=0;i<G2_NATIVE;++i)
-        if (LOAD(settings[i]) && property(properties[i])) busy|=1u<<i;
+        if (binding(i) && property(properties[i])) busy|=1u<<i;
     STORE(native_busy,busy);
     for (u32 i=0;i<Z72_F2_BUTTONS;++i) {
         u32 presses=LOAD(pending[i]);
@@ -233,7 +259,7 @@ static void idle(void)
 {
     if (WORD(0xb25519b8u)) {
         update();
-        movie_boxes_update();
+        if (z72_feature_active(subject_boxes)) movie_boxes_update();
     }
 }
 
@@ -270,20 +296,29 @@ static u32 open_switch(u32 a,u32 b,u32 c,u32 d)
     return z72_setup_menu_open(choice.header,choice.callbacks);
 }
 
+static int visible(void) { return z72_feature_active(subject_boxes); }
+
 static const struct z72_feature_setup menu={
+    .visible=visible,
     .group=Z72_MOVIE_BOTTOM_GROUP,.labels={u"Wide-area subject switching",u"宽区域主体切换",u"寬區域主體切換"},
-    .open=open_switch,.value=status,.prepare=prepare
+    .open=open_switch,.value=status,.prepare=prepare,
+    .help_text={
+        u"Switch between detected subjects\nin supported movie Wide-area AF\nmodes using the multi selector.",
+        u"在支持的视频宽区域 AF 模式下，\n用多重选择器切换已识别的主体。",
+        u"在支援的短片寬區域 AF 模式下，\n用多重選擇器切換已辨識的主體。",
+    }
 };
 
 static void install(void)
 {
-    if (g2_install()) {
-        sync_screenshots();
-        z72_raw_input_movie_route(map_input);
-    }
+    g2_ready=z72_feature_active(g2_controls) && g2_install();
+    if (g2_ready) sync_screenshots();
+    if (g2_ready || z72_feature_active(subject_boxes)) z72_raw_input_movie_route(map_input);
 }
 
+/* G2AF stores the video subject switch and assignments in a single record.
+ * Keep inactive assignments intact when only the switch is being edited. */
 const struct z72_feature z72_movie_af={
-    .setup=&menu,.resources=&g2_resources,.load_settings=load_settings,.install_hooks=install,
+    .setup=&menu,.load_settings=load_settings,.install_hooks=install,
     .update_live=update,.before_live_idle=idle
 };

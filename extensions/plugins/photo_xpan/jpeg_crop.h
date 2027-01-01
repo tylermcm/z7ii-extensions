@@ -2,7 +2,7 @@
 #ifndef Z72_XPAN_JPEG_CROP_H
 #define Z72_XPAN_JPEG_CROP_H
 
-#include "aspect.h"
+#include "crop_aspect.h"
 
 struct z72_xpan_nv16 {
     uint8_t format,reserved;

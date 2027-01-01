@@ -7,23 +7,26 @@
 #include "value_images.h"
 #include "value_pictures.h"
 #include "../pixel_merge/entry.h"
+#include "../pixel_merge/import.h"
 
 typedef z72_u32 u32;
 #define WORD PIXEL_WORD
 #define CALL PIXEL_CALL
 
-enum { ROOT, MODE, COUNT, DELAY, GAP, CALIBRATION, X_STEP, Y_STEP, VIEW_COUNT };
-enum { ROW_ID=0x34a0u, ROW_COUNT=7, ROOT_MERGE_ROW=5 };
+enum { ROOT, MODE, COUNT, DELAY, GAP, CALIBRATION, AUTO_IMPORT, X_STEP, Y_STEP, VIEW_COUNT };
+enum { ROW_ID=0x34a0u, ROOT_MERGE_ROW=5, ROOT_EARLIER_ROW, ROOT_AUTO_ROW, ROW_COUNT };
 enum { COUNT_SLOT=290u, DELAY_SLOT, GAP_SLOT, X_SLOT, Y_SLOT };
 static const struct {
     u32 layout,title,count,labels[ROW_COUNT];
 } pages[VIEW_COUNT]={
-    {0,PIXEL_TITLE,ROOT_MERGE_ROW+1,{PIXEL_MODE_TITLE,PIXEL_COUNT_TITLE,PIXEL_DELAY_TITLE,PIXEL_GAP_TITLE,PIXEL_CAL_TITLE}},
+    {0,PIXEL_TITLE,ROW_COUNT,{PIXEL_MODE_TITLE,PIXEL_COUNT_TITLE,PIXEL_DELAY_TITLE,PIXEL_GAP_TITLE,
+                              PIXEL_CAL_TITLE,[ROOT_AUTO_ROW]=PIXEL_AUTO_IMPORT_TITLE}},
     {0x1187c510u,PIXEL_MODE_TITLE,3,{PIXEL_REPEAT_TEXT,PIXEL_ONE_TEXT,PIXEL_OFF_TEXT}},
     {0x1187c530u,PIXEL_COUNT_TITLE,4,{PIXEL_4_TEXT,PIXEL_8_TEXT,PIXEL_16_TEXT,PIXEL_32_TEXT}},
     {0x1187c550u,PIXEL_DELAY_TITLE,6,{PIXEL_OFF_TEXT,PIXEL_1S,PIXEL_2S,PIXEL_3S,PIXEL_5S,PIXEL_10S}},
     {0x1187c560u,PIXEL_GAP_TITLE,7,{PIXEL_0S,PIXEL_1S,PIXEL_2S,PIXEL_3S,PIXEL_5S,PIXEL_10S,PIXEL_OFF_TEXT}},
     {0,PIXEL_CAL_TITLE,4,{PIXEL_X_TITLE,PIXEL_Y_TITLE,PIXEL_CAL_START_TEXT,PIXEL_CAL_RESET_TEXT}},
+    {0x1187c500u,PIXEL_AUTO_IMPORT_TITLE,2,{0}},
     {0x1187c560u,PIXEL_X_TITLE,PIXEL_STEP_CHOICES,{0}},
     {0x1187c560u,PIXEL_Y_TITLE,PIXEL_STEP_CHOICES,{0}}
 };
@@ -70,6 +73,7 @@ static void refresh_page(u32 page)
             !gap ? z72_value_picture_id(Z72_PICTURE_0S) : 0,Z72_VALUE_1S,Z72_VALUE_2S,Z72_VALUE_3S,Z72_VALUE_5S,Z72_VALUE_10S,Z72_VALUE_OFF
         };
         views[ROOT].rows[0][5]=status();
+        views[ROOT].rows[ROOT_AUTO_ROW][5]=merge_auto_import_enabled() ? Z72_VALUE_ON : Z72_VALUE_OFF;
         text_status(views[ROOT].rows[1],COUNT_SLOT,count_images[count],counts[count]);
         text_status(views[ROOT].rows[2],DELAY_SLOT,delay ? time_images[delay] : Z72_VALUE_OFF,times[delay]);
         text_status(views[ROOT].rows[3],GAP_SLOT,time_images[gap],times[gap]);
@@ -110,6 +114,10 @@ static void page_init(const u32 *page)
     case ROOT: row=root_row; break;
     case MODE: row=PIXEL_REPEAT-pixel_setting(PIXEL_MODE); break;
     case CALIBRATION: row=cal_row; break;
+    case AUTO_IMPORT:
+        setup_switch_page_init(page,pixel_text_id(PIXEL_AUTO_IMPORT_TITLE),
+                               row_id(AUTO_IMPORT,!merge_auto_import_enabled()));
+        return;
     case X_STEP: row=pixel_setting(PIXEL_X); break;
     case Y_STEP: row=pixel_setting(PIXEL_Y); break;
     default: row=pixel_setting(view-MODE); break;
@@ -151,8 +159,11 @@ static u32 pick(u32 row)
     if (view==ROOT) {
         root_row=row;
         if (row==ROOT_MERGE_ROW) return z72_pixel_merge_open(views[ROOT].header,callbacks);
+        if (row==ROOT_EARLIER_ROW) return z72_pixel_merge_earlier_open(views[ROOT].header,callbacks);
+        if (row==ROOT_AUTO_ROW) return show(AUTO_IMPORT);
         return show(MODE+row);
     }
+    if (view==AUTO_IMPORT) return merge_auto_import_save(row==0) ? show(ROOT) : 1;
     if (view==CALIBRATION) {
         cal_row=row;
         if (row<2) return show(X_STEP+row);
@@ -171,14 +182,14 @@ static u32 pick(u32 row)
 
 #define PICK(row) static u32 pick_##row(u32 a,u32 b,u32 c,u32 d) \
     { (void)a;(void)b;(void)c;(void)d; return pick(row); }
-PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6)
+PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6) PICK(7)
 #undef PICK
 
 static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
 {
     const u32 *setup=(const u32 *)Z72_SETUP_MENU,*choice=(const u32 *)0xb18545fcu;
     const u32 *events=(const u32 *)WORD(choice[4]);
-    const z72_menu_callback actions[]={pick_0,pick_1,pick_2,pick_3,pick_4,pick_5,pick_6};
+    const z72_menu_callback actions[]={pick_0,pick_1,pick_2,pick_3,pick_4,pick_5,pick_6,pick_7};
     void *(*copy)(void *,const void *,u32)=(void *)0x10360facu;
     text_base=text;
     open_page=opener;
@@ -192,7 +203,7 @@ static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
         u32 *header=views[i].header,*title=views[i].title,count=pages[i].count;
         copy(header,stock,sizeof(views[i].header));
         copy(title,(const void *)choice[2],sizeof(views[i].title));
-        if (count==ROW_COUNT) header[0]=setup[0]; /* The stock seven-row geometry. */
+        if (count==7) header[0]=setup[0]; /* The stock seven-row geometry. */
         header[1]=i==ROOT ? (u32)root_layout : i==CALIBRATION ? (u32)cal_layout : pages[i].layout;
         title[0]=pixel_text_id(pages[i].title);
         title[1]=1;
@@ -202,14 +213,20 @@ static struct z72_menu_page bind_page(u32 text,z72_open_setup_choice opener)
         header[5]=(count<<16)|count;
         for (u32 row=0;row<count;++row) {
             u32 *item=views[i].rows[row];
-            copy(item,(const void *)stock[3],sizeof(views[i].rows[row]));
-            u32 label=i>=X_STEP ? PIXEL_STEP_6+row+(i==X_STEP ? PIXEL_X_MIN : PIXEL_Y_MIN)-6u :
-                pages[i].labels[row];
-            item[0]=i==ROOT && row==ROOT_MERGE_ROW ? z72_pixel_merge_label() : pixel_text_id(label);
+            if (i==AUTO_IMPORT) {
+                /* Keep the native ON and OFF rows, including their icons. */
+                copy(item,(const u32 *)choice[3]+7*row,sizeof(views[i].rows[row]));
+            } else {
+                copy(item,(const void *)stock[3],sizeof(views[i].rows[row]));
+                u32 label=i>=X_STEP ? PIXEL_STEP_6+row+(i==X_STEP ? PIXEL_X_MIN : PIXEL_Y_MIN)-6u :
+                    pages[i].labels[row];
+                item[0]=i==ROOT && row==ROOT_MERGE_ROW ? z72_pixel_merge_label() :
+                    i==ROOT && row==ROOT_EARLIER_ROW ? z72_pixel_merge_earlier_label() : pixel_text_id(label);
+                item[3]=0;
+                item[4]=list ? 0x1001u : 0x1000u;
+                item[5]=list ? 0xd7u : 0xffffu;
+            }
             item[1]=item[2]=0xffffu;
-            item[3]=0;
-            item[4]=list ? 0x1001u : 0x1000u;
-            item[5]=list ? 0xd7u : 0xffffu;
             item[6]=row_id(i,row);
             copy(views[i].events[row],events,sizeof(views[i].events[row]));
             views[i].maps[row]=(u32)views[i].events[row];
@@ -249,7 +266,8 @@ static const unsigned short *const help_text[][1]={
         u"series.\n"
         u"Subject movement or changing light\n"
         u"spoils the result. Merge the series\n"
-        u"with In-camera merge or in NX Studio.",
+        u"with In-camera merge or in NX Studio.\n"
+        u"Turn off Pre-capture before use.",
     },
     {
         u"在拍摄之间移动图像传感器，连续\n"
@@ -265,7 +283,7 @@ static const unsigned short *const help_text[][1]={
         u"开启(单组)：拍摄一组后结束。\n"
         u"主体移动或光线变化会影响效果。\n"
         u"可使用机内合成或在NX Studio中\n"
-        u"合成。",
+        u"合成。使用前请关闭预拍摄。",
     },
     {
         u"在拍攝之間移動影像感應器，連續\n"
@@ -281,7 +299,7 @@ static const unsigned short *const help_text[][1]={
         u"開啟(單組)：拍攝一組後結束。\n"
         u"主體移動或光線變化會影響效果。\n"
         u"可使用機內合成或在NX Studio中\n"
-        u"合成。",
+        u"合成。使用前請關閉預拍攝。",
     },
 };
 
@@ -302,7 +320,7 @@ static const unsigned short *label(u32 language,u32 index)
             u"Saved, photos not grouped",
             u"Preparing calibration",u"Cal. 1/4 Shooting",u"Cal. 1/4 Analyzing",u"Cal. 2/4 Shooting",
             u"Cal. 2/4 Analyzing",u"Cal. 3/4 Shooting",u"Cal. 3/4 Analyzing",u"Cal. 4/4 Shooting",
-            u"Cal. 4/4 Analyzing",u"Saving calibration log"
+            u"Cal. 4/4 Analyzing",u"Saving calibration log",u"Auto-import earlier merges"
         },
         {
             u"像素变化拍摄",u"像素变化拍摄模式",u"拍摄张数",u"开始拍摄延迟",u"拍摄间隔",
@@ -317,7 +335,7 @@ static const unsigned short *label(u32 language,u32 index)
             u"照片已保存，但未能编组",
             u"准备自动标定",u"标定 1/4 拍摄中",u"标定 1/4 分析中",u"标定 2/4 拍摄中",
             u"标定 2/4 分析中",u"标定 3/4 拍摄中",u"标定 3/4 分析中",u"标定 4/4 拍摄中",
-            u"标定 4/4 分析中",u"正在写入标定记录"
+            u"标定 4/4 分析中",u"正在写入标定记录",u"自动导入以前的合成照片"
         },
         {
             u"像素變化拍攝",u"像素變化拍攝模式",u"拍攝張數",u"開始拍攝延遲",u"拍攝間隔",
@@ -332,7 +350,7 @@ static const unsigned short *label(u32 language,u32 index)
             u"相片已儲存，但未能編組",
             u"準備自動標定",u"標定 1/4 拍攝中",u"標定 1/4 分析中",u"標定 2/4 拍攝中",
             u"標定 2/4 分析中",u"標定 3/4 拍攝中",u"標定 3/4 分析中",u"標定 4/4 拍攝中",
-            u"標定 4/4 分析中",u"正在寫入標定記錄"
+            u"標定 4/4 分析中",u"正在寫入標定記錄",u"自動載入以前的合成相片"
         }
     };
     if (index==PIXEL_LABEL_COUNT) return help_text[language][0];

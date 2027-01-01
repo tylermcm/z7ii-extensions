@@ -51,7 +51,7 @@ u32 test_raw(u32 w,u32 h) { const struct z72_crop_source *s=raw_source(w,h); ret
 '''
 XPAN = r'''#include "../plugins/photo_xpan/xpan.c"
 void test_update(void) { update(); }
-void test_hooks(void) { if (z72_photo_xpan.install_hooks) z72_photo_xpan.install_hooks(); }
+void test_hooks(void) { z72_photo_crop.install_hooks(); }  /* a service of its own since v0.49.0 */
 void test_shape(u32 area,u32 crop) { selected=area; crop_enabled=crop; }
 void test_bands(u32 w,u32 h,u32 area,struct rect *mask)
 { struct viewport v={0,packed(w,h),packed(w,h)}; bands(&v,packed(w,h),area,mask); }
@@ -65,6 +65,10 @@ STUBS = r'''#include "../plugins/digital_teleconverter/teleconverter.h"
 #include "host_version.h"
 #include "photo_menu.h"
 #include "extension_settings_internal.h"
+#include "../plugins/digital_teleconverter/live_zoom.h"
+#include "services.h"
+static const struct z72_services services={.zoom_boxes=tele_zoom_boxes,.zoom_crop=tele_zoom_crop,.zoom_cropped=tele_zoom_cropped,.zoom_running=tele_zoom_running};
+const struct z72_services *const z72_services=&services;
 z72_u32 host_r5=1,live=1,hook_result,pressed,encoder_area,saves;
 z72_u32 owner=~0u;
 enum z72_host_revision test_host(void);
@@ -104,7 +108,7 @@ void z72_movie_menu_refresh_status(const struct z72_feature_setup *s) { (void)s;
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *s) { (void)s; }
 int z72_inline_entry_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter;
-const struct z72_feature *const z72_feature_registry[]={&z72_digital_teleconverter};
+const struct z72_feature *z72_feature_registry[]={&z72_digital_teleconverter};
 z72_u32 grading;
 z72_u32 full_jpeg_activity(void) { return grading; }
 #ifndef REAL_CARD
@@ -371,7 +375,8 @@ class Card:
         done = lambda r: self.DONE
         cam.native.update({at & ~1: job for at, job in {
             0x105bedc5: done, 0x104d3c01: begin, 0x104d3c05: open_file, 0x104d3d83: read, 0x104d3c91: done,
-            0x1034fa29: done, 0x1034f9ed: done, 0x104d3ef1: lambda r: 1, 0x104d3ea5: done,
+            0x1034fa29: done, 0x104d3e93: lambda r: 1,  # no directory listing: every file is tried
+             0x1034f9ed: done, 0x104d3ef1: lambda r: 1, 0x104d3ea5: done,
             0x105beb2b: create, 0x105bea79: write, 0x105be9dd: lambda r: 0, 0x105beb81: remove, 0x105beb5b: rename}.items()})
 
 

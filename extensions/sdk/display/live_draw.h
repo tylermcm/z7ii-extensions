@@ -2,6 +2,11 @@
 #ifndef Z72_LIVE_DRAW_H
 #define Z72_LIVE_DRAW_H
 #include "z72.h"
+#include "inline_call.h"
+
+/* C 1.70 has one layout pass for 64 widgets. A registered owner must
+ * forward its widget to the native layout function exactly once. */
+enum z72_inline_result z72_live_layout_install(z72_u32 widget,void (*layout)(z72_u32));
 
 struct z72_diagnostic_log;
 /* Only true after a complete native photo live-view pass. Safe on display tasks. */

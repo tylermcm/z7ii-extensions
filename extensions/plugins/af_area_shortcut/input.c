@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "shortcut.h"
+#include "services.h"
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 
 typedef z72_u32 u32;
@@ -89,7 +90,14 @@ static void af_shortcut_update(void)
     }
 }
 
+static void register_services(struct z72_services *services)
+{
+    services->hold_down=af_hold_down;
+    services->hold_focus=af_hold_wants_focus;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_af_area_shortcut={
+    .register_services=register_services,
     .resources=&af_shortcut_resources,.f2=&af_action,.load_settings=af_shortcut_load,.diagnostics=&af_hold_diagnostics,
     .observe_raw_input=af_hold_raw,.observe_input=af_shortcut_input,.update_live=af_shortcut_update
 };

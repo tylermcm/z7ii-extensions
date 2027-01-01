@@ -18,7 +18,7 @@
 #include "inline_call.h"
 #include "photo_capture_state.h"
 #include "teleconverter.h"
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;

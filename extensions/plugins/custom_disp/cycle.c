@@ -172,6 +172,21 @@ static int disp_overlays(void)
            (layout&DISP_HIGHLIGHTS ? Z72_LCD_HIGHLIGHTS : 0);
 }
 
+/* Capture can temporarily invalidate the HUD snapshot without leaving the
+ * photo LCD app. Keep the grid policy tied to the selected preset. */
+static int disp_photo_lcd_grid(void)
+{
+    if (!z72_live_photo_ready() || DISP_BYTE(0xb181da91u) ||
+        (DISP_WORD(Z72_ACTIVE_OUTPUT_BITS)&7u)!=Z72_LCD_OUTPUT ||
+        DISP_WORD(0xb181b484u)!=Z72_LCD_OUTPUT || DISP_BYTE(0xb180854cu) ||
+        DISP_BYTE(0xb1821b18u) || DISP_WORD(0xb202f728u)!=0xb1821b1cu ||
+        DISP_WORD(0xb181dabcu) || !(disp_settings(DISP_LCD)&DISP_MASTER)) return Z72_LCD_NATIVE;
+    z72_u32 menu=DISP_BYTE(0xb1824f0cu),playback=DISP_BYTE(0xb1828174u);
+    if ((menu>=1 && menu<=3) || (playback>=1 && playback<=3)) return Z72_LCD_NATIVE;
+    z72_u32 page=__atomic_load_n(&selections[DISP_LCD].preset,__ATOMIC_ACQUIRE);
+    return page<DISP_LIVE_PAGES ? (int)z72_lcd_grid_style(disp_components(DISP_LCD,page)) : Z72_LCD_NATIVE;
+}
+
 static void disp_count_brackets(void)
 {
     /* The native count callback still enables subcontrols 1-4 when the
@@ -700,6 +715,7 @@ static int disp_ready(void)
 static void disp_install(void)
 {
     z72_lcd_presets_bind(disp_overlays,display_options);
+    z72_lcd_bind_photo_grid(disp_photo_lcd_grid);
     DISP_WORD(DISP_INFORMATION_APP+0x14)=(z72_u32)disp_information_key;
     DISP_WORD(DISP_INFORMATION_APP+0x1c)=(z72_u32)disp_information_update;
 }

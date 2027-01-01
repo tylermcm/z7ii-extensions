@@ -2,7 +2,7 @@
 #ifndef Z72_CUSTOM_WIDE_AF_H
 #define Z72_CUSTOM_WIDE_AF_H
 #include "features.h"
-#include "subject.h"
+#include "wide_subject.h"
 #include "display_state.h"
 
 typedef z72_u32 u32;

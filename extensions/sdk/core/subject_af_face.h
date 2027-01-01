@@ -8,6 +8,8 @@
 enum { Z72_FACE_PEOPLE=1, Z72_FACE_ANIMALS=2 };
 enum { Z72_FACE_COUNT=0x1c4u, Z72_FACE_ENTRIES=0x1c8u };
 
+z72_u32 z72_subject_af_face_epoch(unsigned subject);
+void z72_face_dispatch(z72_u32 job,z72_u32 focus,z72_u32 area,unsigned subject);
 int z72_face_stage_ready(unsigned subject);
 void z72_face_stage_register(unsigned subject,void (*supplement)(z72_u32 job,z72_u32 focus,z72_u32 area));
 z72_u32 z72_face_focus(void); /* Opaque focus and selector token. */

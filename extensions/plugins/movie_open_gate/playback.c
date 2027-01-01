@@ -3,7 +3,7 @@
 #include "inline_call.h"
 #include "open_gate_playback_preview.h"
 #include "playback.h"
-#include "../photo_xpan/xpan.h"
+#include "services.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -55,18 +55,23 @@ static int photo_caller(u32 caller)
     return 0;
 }
 
+static void log_metadata(u32 caller,u32 file,u32 cached,u32 size)
+{
+    if (z72_services->photo_metadata) z72_services->photo_metadata(caller,file,cached,size);
+}
+
 __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32 caller)
 {
     const u32 cached=CALL(0x10567fb9u,u32,u32)(entry);
     /* Single-file preview, its alternate entry, and the thumbnail request. */
     const int preview=caller==0x1066e2fbu || caller==0x1066dcf1u || caller==0x1055f1a3u,photo=photo_caller(caller);
     if (cached!=1u || !playback_ready() || (!preview && !photo)) {
-        z72_xpan_log_metadata(caller,file,cached,0);
+        log_metadata(caller,file,cached,0);
         return cached;
     }
     const u32 info=CALL(0x105294b1u,u32,u32)(entry),size=WORD(info+0xcu);
-    z72_xpan_log_metadata(caller,file,cached,size);
-    if (photo && z72_xpan_stale_metadata(file,(const u32 *)info)) {
+    log_metadata(caller,file,cached,size);
+    if (photo && z72_services->stale_photo && z72_services->stale_photo(file,(const u32 *)info)) {
         /* As Pre-Capture does: invalidate it with the native function. The caller then
          * reads it from the card, as after a restart. */
         CALL(0x10567fffu,void,u32)(entry);
@@ -325,7 +330,7 @@ static const struct {
 
 /* For Export log: 1 when ready, else the hook that failed, from 0x100, and its result. */
 static u32 playback_hook_state,playback_hook_retries;
-u32 z72_open_gate_playback_state(u32 *retries)
+static u32 hook_state(u32 *retries)
 {
     *retries=playback_hook_retries;
     return playback_hook_state;
@@ -367,6 +372,12 @@ static void install_playback_hooks(void)
     }
 }
 
+static void register_services(struct z72_services *services)
+{
+    services->playback_hooks=hook_state;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate_playback={
+    .register_services=register_services,
     .install_hooks=install_playback_hooks,
 };

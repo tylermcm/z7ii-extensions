@@ -494,7 +494,12 @@ static const struct z72_menu_resources resources={
 };
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.label_count=LABELS,.label=label,.open=open_setup,
-    .value=setup_value,.bind_page=bind_setup,.menu_font=&font
+    .value=setup_value,.bind_page=bind_setup,.menu_font=&font,
+    .help_text={
+        u"Choose photos and send them to a\nnearby Android device.",
+        u"选择照片并发送到附近的安卓设备。",
+        u"選擇相片並傳送到附近的 Android\n裝置。",
+    }
 };
 static void collect(struct z72_diagnostic_log *log)
 {

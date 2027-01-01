@@ -23,4 +23,8 @@ int z72_lcd_prepare_options(unsigned options);
 /* The framing-grid owner supplies the effective d12 style for previews. */
 unsigned z72_lcd_default_grid(void);
 int z72_lcd_preset_overlays(void);
+/* Photo LCD grid policy also applies during transient capture display states.
+ * Returns a grid style, or Z72_LCD_NATIVE outside a custom photo LCD page. */
+void z72_lcd_bind_photo_grid(int (*style)(void));
+int z72_lcd_photo_grid_style(void);
 #endif

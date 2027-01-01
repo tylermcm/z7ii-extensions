@@ -1,30 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "core/ps_lens.h"
-enum { MERGE_HEADER_BYTES=1024, MERGE_TIFF_EXIF=224, MERGE_TIFF_VALUES=480 };
-enum {
-    META_MAKE,META_MODEL,META_EXPOSURE,META_APERTURE,META_PROGRAM,
-    META_ISO,META_ISO_TYPE,META_ISO_SPEED,META_DATE,META_TIME_ZONE,
-    META_COMPENSATION,META_FOCAL,META_SUBSECOND,META_EXPOSURE_MODE,
-    META_WHITE_BALANCE,META_LENS_MAKE,META_LENS_MODEL,META_FIELDS
-};
-
-static const struct merge_metadata_tag {
-    unsigned short tag;
-    unsigned char type,size;
-} merge_metadata_tags[META_FIELDS]={
-    [META_MAKE]={0x010f,2,32}, [META_MODEL]={0x0110,2,32},
-    [META_EXPOSURE]={0x829a,5,8}, [META_APERTURE]={0x829d,5,8},
-    [META_PROGRAM]={0x8822,3,2}, [META_ISO]={0x8827,3,2},
-    [META_ISO_TYPE]={0x8830,3,2}, [META_ISO_SPEED]={0x8833,4,4},
-    [META_DATE]={0x9003,2,20}, [META_TIME_ZONE]={0x9011,2,7},
-    [META_COMPENSATION]={0x9204,10,8}, [META_FOCAL]={0x920a,5,8},
-    [META_SUBSECOND]={0x9291,2,16}, [META_EXPOSURE_MODE]={0xa402,3,2},
-    [META_WHITE_BALANCE]={0xa403,3,2}, [META_LENS_MAKE]={0xa433,2,64},
-    [META_LENS_MODEL]={0xa434,2,64}
-};
-
-struct merge_metadata_value { unsigned char size,data[64]; };
-struct merge_metadata { struct merge_metadata_value fields[META_FIELDS]; unsigned count; };
+enum { MERGE_HEADER_BYTES=1024, MERGE_TIFF_EXIF=208, MERGE_TIFF_VALUES=512 };
+#include "metadata_fields.h"
 
 /* Tags copied only into the advanced DNG (advanced.h, core/ps_dng.h), so the legacy TIFF,
  * JPEG and DNG headers keep their layout. Read with the first frame's metadata into the
@@ -43,7 +20,7 @@ static struct merge_metadata_value merge_extra[META_X_FIELDS];
 
 /* The lens's own vignetting and distortion coefficients of the first frame (raw SubIFD tag
  * 0xc7d5 NikonNEFInfo), parsed by the core (core/ps_lens.h) exactly as the desktop reader
- * does; used for the advanced DNG's OpcodeList3. */
+ * does; used for the OpcodeList3 of both DNG types. */
 static ps_lens_shot merge_lens_shot;
 
 /* `offset`/`bytes`: the 0xc7d5 entry of the raw SubIFD, taken before nx_scan was reused.
@@ -130,6 +107,7 @@ static void merge_read_metadata(z72_u32 *file,z72_u32 root,struct merge_metadata
         merge_read_tags(file,merge_extra_tags,merge_extra,META_X_BODY_SERIAL,META_X_FIELDS);
     }
     merge_trim_extra();
+    merge_complete_iso(metadata);
 }
 
 /* Exif fields that must be identical in every frame of a series (merge_prepare): ISO,
@@ -200,7 +178,7 @@ static void merge_exif(struct merge_tiff_ifd *exif,const struct merge_metadata *
 static void merge_tiff_header(unsigned char *header,unsigned scale,unsigned orientation,
                               const struct merge_metadata *metadata)
 {
-    _Static_assert(14+16*12<=MERGE_TIFF_EXIF && MERGE_TIFF_EXIF+6+META_FIELDS*12<=MERGE_TIFF_VALUES,
+    _Static_assert(14+16*12<=MERGE_TIFF_EXIF && MERGE_TIFF_EXIF+6+(META_FIELDS-2+4)*12<=MERGE_TIFF_VALUES,
                    "The TIFF directories and value area do not overlap");
     _Static_assert(MERGE_TIFF_VALUES+12+2*32+4*8+20+8+16+2*64<=MERGE_HEADER_BYTES,
                    "The TIFF header fits the selected metadata values");
@@ -229,7 +207,7 @@ static void merge_tiff_header(unsigned char *header,unsigned scale,unsigned orie
     merge_tiff_tag(&image,0x8769,4,1,exif.start);
     merge_tiff_finish(&image);
 
-    merge_exif(&exif,metadata,1,0,0);
+    merge_exif(&exif,metadata,1,width,height);
 }
 
 static void merge_jpeg_exif(unsigned char header[MERGE_HEADER_BYTES],unsigned width,

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include "stamp.h"
+#include "modules.h"
 #include "../../sdk/core/inline_call.h"
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
 
 typedef uint32_t u32;
 
@@ -15,7 +16,8 @@ static u32 preview(u32 request)
     struct stamp_style style;
     /* A teleconverter crop would enlarge or remove the date. The encoder call
      * of each preview adds it after the crop. */
-    if (z72_crop_is_teleconverter(z72_xpan_capture_area()) || !z72_stamp_master_snapshot(&style))
+    if ((z72_feature_active(photo_crop) && z72_crop_is_teleconverter(z72_xpan_capture_area())) ||
+        !z72_stamp_master_snapshot(&style))
         return native_preview(request);
     return z72_stamp_encode_previews(request,native_preview,&style);
 }

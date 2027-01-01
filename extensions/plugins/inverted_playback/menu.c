@@ -103,6 +103,11 @@ static const struct z72_feature_setup playback_setup={
     .open=open,
     .value=status,
     .prepare=prepare,
+    .help_text={
+        u"Rotate upside-down horizontal\nphotos to the correct orientation\nin camera playback.",
+        u"在机内回放时，将倒置横拍的照片\n旋转到正确方向。",
+        u"在相機重播時，將倒置橫拍的相片\n旋轉到正確方向。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_inverted_playback={

@@ -110,6 +110,8 @@ The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settin
 - If your own area is an extension area and you press MENU during a hold, the AF-area menu shows the camera area behind it. Leave that menu without choosing an area to keep yours.
 - While you hold an added button that has one of the camera's own functions, a hold on Fn1 may start only after you release that button.
 - Trap focus started with AF-ON also starts with this function.
+- In [Feature modules](feature-modules.md#english) the hold belongs to **f2 controls**. It needs no other switch.
+- With [C30, C60 or C120](c-series.md#english) selected, the camera waits for the shutter in movie view. A new hold does nothing there, like the other f2 functions. During a hold the camera does not get ready for such a burst, so release the button first. If a burst starts anyway, it uses the held area and keeps focusing, and your own area returns after it.
 - If you switch to movie mode or turn the mode dial to or from U1, U2, or U3 during a hold, your own area returns when you go back to the mode you came from. **Go back before you turn the camera off**, or the temporary area may stay selected there.
 
 **按住 AF 区域 + AF-ON** 是照片 **f2** 的「按下」中的另一个项目。视频 **g2** 没有此项。按住按键期间，相机使用为该键选择的区域，并像按下 AF-ON 一样对焦。松开后停止对焦，回到原来的区域。例如平时使用单点 AF，按住 Fn1 时使用自动区域 AF（人物）。
@@ -128,6 +130,8 @@ The cycle lists use `AFCYCLE.CFG` in the [settings folder](quick-start.md#settin
 - 如果原来使用扩展区域，并在按住时按 MENU，AF 区域菜单会显示它所基于的相机区域。不选择任何区域直接退出，即可保留原来的区域。
 - 按住设有相机原厂功能的新增按键时，Fn1 的按住功能可能要等松开该键后才开始。
 - 设为由 AF-ON 启动的陷阱对焦，也会由此功能启动。
+- 在[功能开关](feature-modules.md)中，按住功能属于「f2 自定义控制」，不需要其他开关。
+- 选择 [C30、C60 或 C120](c-series.md) 后，相机在视频取景中等待快门，此时新按下不起作用，与其他 f2 功能相同。按住期间相机不会为这种连拍做准备，请先松开按键。如果连拍仍然开始，会使用按住时的区域并继续对焦，结束后恢复原来的区域。
 - 按住时切换到视频模式，或把模式拨盘转到 U1、U2、U3 或从这些档位转出，原来的区域会在回到原模式时恢复。**请先回到原模式再关机**，否则那里可能会保留临时区域。
 
 Assignments are stored in `EXTENSIONS/AFHOLD.CFG`. 分配保存在 `EXTENSIONS/AFHOLD.CFG`。

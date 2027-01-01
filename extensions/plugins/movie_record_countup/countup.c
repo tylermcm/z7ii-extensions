@@ -111,6 +111,11 @@ static const struct z72_feature_setup menu={
     .group=Z72_MOVIE_BOTTOM_GROUP,
     .labels={u"Recording count-up timer",u"录制正计时",u"錄製正計時"},
     .open=open,.value=status,.prepare=prepare,
+    .help_text={
+        u"Show elapsed recording time\nwhile recording a movie.",
+        u"录制视频时显示已经录制的时长。",
+        u"錄製短片時顯示已錄製的時間。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_record_countup={

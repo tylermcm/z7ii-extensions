@@ -107,6 +107,11 @@ static const struct z72_feature_setup menu={
     .options=&options,
     .open=open_raw,
     .value=parent_value,
+    .help_text={
+        u"Record a ZRV file, with optional\nstandard video. Exit the 1372P Open\nGate frame size before enabling RAW.",
+        u"录制 ZRV，可同时录制普通视频。\n开启 RAW 前，请先退出 1372P\nOpen Gate 画面尺寸。",
+        u"錄製 ZRV，可同時錄製一般短片。\n啟用 RAW 前，請先退出 1372P\nOpen Gate 畫面大小。",
+    }
 };
 
 enum { RAW_STANDBY_ICON, RAW_RECORDING_ICON };

@@ -54,7 +54,7 @@ static void og_i_reapply_capture(void)
     if (!entering && !leaving) return;
 
     const u32 driver=OG_I_CAPTURE_DRIVER, current=WORD(OG_I_CAPTURE_CONTEXT);
-    const int can_retry=stage==PRIME && load(&og_active_choice)==OG_50;
+    const int can_retry=stage==PRIME && og_high_rate(load(&og_active_choice));
     if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) || !og_fx_selected() ||
         og_size_preset()!=og_active_rate()->preset) goto failed;
     const int input_ready=profile() && !WORD(PENDING_STOP) && four_slots() &&

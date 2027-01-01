@@ -22,6 +22,14 @@ enum {
 enum { STATUS, BEGIN, VERIFY, ABORT };
 enum { IDLE, WRITING, READING, STAGED };
 
+#ifdef Z72_CARD_DEV_PAIR
+#include "../../extensions/plugins/diagnostics/usb_file_protocol.h"
+enum { CARD_FILES=0x94e7, CARD_SLOTS=8, FILE_OK=FS_OK };
+#define CALL NATIVE
+#include "../../extensions/plugins/diagnostics/usb_files.h"
+#undef CALL
+#endif
+
 static struct {
     u32 phase,id,size,offset,expected_crc,read_crc;
     int writer;
@@ -29,8 +37,12 @@ static struct {
     char temporary[23],staged[23];
 } upload;
 static u32 pending;
-static _Alignas(64) unsigned char read_buffer[CHUNK+64];
+static _Alignas(64) unsigned char read_buffer[CHUNK+128];
 static _Alignas(64) u32 status[8];
+
+#ifdef Z72_CARD_DEV_PAIR
+#include "dev_file_write.h"
+#endif
 
 static void response(const u32 *packet,u32 code,u32 phase)
 {
@@ -62,6 +74,10 @@ static void send_status(const u32 *packet)
 
 void z72_stage_abort(void)
 {
+#ifdef Z72_CARD_DEV_PAIR
+    clear_path();
+    cancel_file_write();
+#endif
     pending=0;
     if (upload.phase==WRITING || upload.phase==READING) {
         if (upload.phase==WRITING) NATIVE(0x105be9ddu,u32,int)(upload.writer);
@@ -170,7 +186,8 @@ static int control_prepare(u32 context,const u32 *packet)
 {
     (void)context;
 #ifdef Z72_CARD_DEV_PAIR
-    if (packet[0]>=16 && z72_restart_pending() && packet[3]!=STATUS && packet[3]!=Z72_DEV_BOOT_STATUS) {
+    if (packet[0]>=16 && (z72_restart_pending() || file_write.phase) && packet[3]!=STATUS &&
+        packet[3]!=Z72_DEV_BOOT_STATUS && packet[3]!=Z72_DEV_RELEASE_STATUS) {
         response(packet,0x2019,2);
         return 0;
     }
@@ -181,6 +198,9 @@ static int control_prepare(u32 context,const u32 *packet)
 #ifdef Z72_CARD_DEV_PAIR
     if (packet[0]>=16 && packet[3]>=Z72_DEV_BOOT_STATUS && packet[3]<=Z72_DEV_ROLLBACK &&
         packet[0]==(packet[3]==Z72_DEV_SELECT ? 20u : 16u)) return 1;
+    if (packet[0]>=16 && packet[3]>=Z72_DEV_RELEASE_STATUS && packet[3]<=Z72_DEV_RELEASE_CLEAN &&
+        packet[0]==(packet[3]==Z72_DEV_RELEASE_STATUS ? 16u :
+                    packet[3]==Z72_DEV_RELEASE_INSTALL ? 24u : 20u)) return 1;
 #endif
     response(packet,PTP_PARAMETER,2);
     return 0;
@@ -191,6 +211,23 @@ static int control(u32 context,const u32 *packet)
     (void)context;
     u32 action=packet[3];
 #ifdef Z72_CARD_DEV_PAIR
+    if (action>=Z72_DEV_RELEASE_STATUS) {
+        u32 expected=action==Z72_DEV_RELEASE_STATUS ? 0 : packet[4];
+        u32 id=action==Z72_DEV_RELEASE_INSTALL ? packet[5] : 0;
+        if (action!=Z72_DEV_RELEASE_STATUS &&
+            ((upload.phase!=IDLE && upload.phase!=STAGED) ||
+             (action==Z72_DEV_RELEASE_INSTALL &&
+              (upload.phase!=STAGED || upload.id!=id || upload.staged[0]!=
+               (unsigned char)z72_dev_release_drive())) ||
+             (action!=Z72_DEV_RELEASE_CLEAN && !z72_restart_ready()))) {
+            response(packet,0x2019,2);
+        } else if (!z72_dev_release_control(action,expected,id,status)) {
+            response(packet,PTP_ERROR,2);
+        } else if (send_record(packet) && action==Z72_DEV_RELEASE_RESTART) {
+            z72_restart_request();
+        }
+        return 1;
+    }
     if (action==Z72_DEV_RESTART_CHECK || action==Z72_DEV_RESTART) {
         if ((upload.phase!=IDLE && upload.phase!=STAGED) ||
             !z72_dev_boot_control(Z72_DEV_BOOT_STATUS,0,status) ||
@@ -219,6 +256,15 @@ static int control(u32 context,const u32 *packet)
 
 static int valid_chunk(const u32 *packet)
 {
+#ifdef Z72_CARD_DEV_PAIR
+    if (file_write.phase) {
+        if (packet[0]!=24) return 0;
+        u64 offset=((u64)packet[4]<<32)|packet[3];
+        return packet[2] && file_write.phase==FILE_WRITING &&
+               offset==file_write.offset && packet[5] && packet[5]<=CHUNK &&
+               packet[5]<=file_write.size-file_write.offset;
+    }
+#endif
     return packet[0]==20 && packet[2] && upload.phase==WRITING && packet[3]==upload.offset &&
            packet[4] && packet[4]<=CHUNK && packet[4]<=upload.size-upload.offset;
 }
@@ -228,7 +274,7 @@ static int buffer(u32 context,const u32 *packet,void **storage,u32 *size)
     (void)context;
     if (!valid_chunk(packet)) return 0;
     *storage=NATIVE(0x1063c385u,void *,void)();
-    *size=packet[4];
+    *size=packet[0]==24 ? packet[5] : packet[4];
     pending=packet[2];
     return 1;
 }
@@ -249,7 +295,7 @@ static int put(u32 context,const u32 *packet)
         return 1;
     }
     pending=0;
-    u32 size=packet[4];
+    u32 size=packet[0]==24 ? packet[5] : packet[4];
     const u32 *data=NATIVE(0x1063c3cdu,const u32 *,void)();
     if (data[0]!=12u+size || data[1]!=((PUT<<16)|2u) || data[2]!=packet[2]) {
         response(packet,PTP_INCOMPLETE,0);
@@ -261,12 +307,27 @@ static int put(u32 context,const u32 *packet)
     publish(read_buffer,size);
     struct { u32 kind; void *data; u32 size; } request={1,read_buffer,size};
     u32 actual=0;
-    if (NATIVE(0x105bea79u,u32,int,void *,u32,u32 *)(upload.writer,&request,size,&actual) || actual!=size) {
+    int writer=upload.writer;
+#ifdef Z72_CARD_DEV_PAIR
+    if (packet[0]==24) {
+        if (!file_target_ready(file_write.path)) {
+            z72_stage_abort();
+            response(packet,0x2019,0);
+            return 1;
+        }
+        writer=file_write.writer;
+    }
+#endif
+    if (NATIVE(0x105bea79u,u32,int,void *,u32,u32 *)(writer,&request,size,&actual) || actual!=size) {
         z72_stage_abort();
         response(packet,PTP_ERROR,0);
         return 1;
     }
-    upload.offset+=size;
+#ifdef Z72_CARD_DEV_PAIR
+    if (packet[0]==24) file_write.offset+=size;
+    else
+#endif
+        upload.offset+=size;
     response(packet,PTP_OK,0);
     return 1;
 }
@@ -278,6 +339,67 @@ struct operation {
     int (*execute)(u32,const u32 *);
     u32 init;
 };
+#ifdef Z72_CARD_DEV_PAIR
+static int files_prepare(u32 context,const u32 *packet)
+{
+    (void)context;
+    if (z72_restart_pending() || upload.phase==WRITING || upload.phase==READING) {
+        response(packet,0x2019,2);
+        return 0;
+    }
+    if (packet[0]<16) {
+        response(packet,PTP_PARAMETER,2);
+        return 0;
+    }
+    const u32 action=packet[3];
+    if (file_write.phase && action!=CARD_SLOTS && action!=FILE_VERIFY &&
+        action!=FILE_COMMIT && action!=FILE_CANCEL) {
+        response(packet,0x2019,2);
+        return 0;
+    }
+    if ((packet[0]==16 && (action==CARD_SLOTS || action==FILE_MKDIR || action==FILE_RENAME_TO ||
+                          action==FILE_VERIFY || action==FILE_CANCEL)) ||
+        (packet[0]==20 && action==FILE_COMMIT) ||
+        (packet[0]==24 && (action==FILE_RENAME_FROM || action==FILE_DELETE)) ||
+        (packet[0]==32 && action==FILE_BEGIN) ||
+        (packet[0]==32 && packet[3]==PATH_PART && packet[4]<=sizeof(remote_path)-12) ||
+        (packet[0]==28 && packet[3]==FILE_RANGE && packet[6]<=FILE_CHUNK) ||
+        (packet[0]==28 && packet[3]==DIRECTORY && !packet[5] && !packet[6])) return 1;
+    response(packet,PTP_PARAMETER,2);
+    return 0;
+}
+
+static int files_execute(u32 context,const u32 *packet)
+{
+    (void)context;
+    _Static_assert(sizeof(struct log_reply)<=sizeof(read_buffer),"USB file reply buffer");
+    struct log_reply *out=(void *)read_buffer;
+    for (u32 i=0;i<64;++i) read_buffer[i]=0;
+    out->magic=0x4c44375au;
+    out->version=1;
+    out->action=packet[3];
+    out->index=packet[0]>=20 ? packet[4] : 0;
+    if (out->action==CARD_SLOTS) {
+        out->total=(z72_ready_drive(Z72_CARD_CFB) ? 1u : 0u) |
+                   (z72_ready_drive(Z72_CARD_SD) ? 2u : 0u);
+        out->offset=1; /* The loader also implements file mutations. */
+    } else if (out->action>=FILE_MKDIR) {
+        out->status=modify_file(packet,out);
+    } else {
+        int card_ready=out->action==PATH_PART || (card_path() &&
+            z72_ready_drive(remote_path[0]=='B' ? Z72_CARD_SD : Z72_CARD_CFB));
+        out->status=card_ready ? file_request(packet,out) : LOG_ABSENT;
+    }
+    u32 bytes=64+(out->status ? 0 : out->count);
+    publish(out,bytes);
+    struct { u32 size; const void *data; } part={bytes,out};
+    int sent=NATIVE(0x1063c5fdu,int,const u32 *,const void *,u32,u32)(packet,&part,1,2000);
+    response(packet,sent ? PTP_OK : PTP_INCOMPLETE,sent ? 0 : 1);
+    return 1;
+}
+
+static const struct operation files_op={CARD_FILES,1,0,0,files_prepare,files_execute,0};
+#endif
 static const struct operation control_op={CONTROL,1,0,0,control_prepare,control,0};
 static const struct operation put_op={PUT,0,0,buffer,put_prepare,put,0};
 
@@ -317,5 +439,8 @@ const void *z72_stage_operation(u32 packet_kind)
     if (WORD(RECEIVE_SLOT)!=(u32)receive) return 0;
     if (packet_kind==((CONTROL<<16)|1u)) return &control_op;
     if (packet_kind==((PUT<<16)|1u)) return &put_op;
+#ifdef Z72_CARD_DEV_PAIR
+    if (packet_kind==((CARD_FILES<<16)|1u)) return &files_op;
+#endif
     return 0;
 }

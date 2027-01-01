@@ -30,7 +30,7 @@ calibration (`lenscal`), which also reads raws of other full-frame bodies throug
 
 DX, 1:1, 5:4 and 16:9 image areas, 12-bit files and the lossy "Compressed" setting are
 refused. The Z 7II has no High Efficiency RAW modes. The DNG output names the body
-(Make `NIKON CORPORATION`, Model `NIKON Z 7_2`, UniqueCameraModel `Nikon Z 7II`) and uses
+(Make `NIKON CORPORATION`, Model `NIKON Z 7_2`, UniqueCameraModel `Nikon Z 7 2`) and uses
 the Z 7II D65 ColorMatrix1 of LibRaw's `adobe_coeff` table (`13705 -6004 -1400 -5464 13568
 2062 -940 1706 7618` / 10000; LibRaw's Nikon `"Z 7"` entry, which it applies to the Z 7II);
 `test_nef_io` checks it against LibRaw's `cam_xyz` for the sample files. The camera-side

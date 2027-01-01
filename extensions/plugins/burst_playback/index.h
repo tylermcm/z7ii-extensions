@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: MIT */
-#include "card_read.h"
+#include "bank_file.h"
 
 /* Alternate two generations. The most recent verified file is never the
  * write target. Keep 2048 entries free in RAM for the current session. */
 enum { INDEX_V1=0x31545342u, INDEX_V2=0x32545342u, INDEX_MAGIC=0x33545342u, INDEX_MISSING=0x043a0084u };
 struct burst_index_v2 {
     struct burst_record record;
-    struct burst_file_identity files[2];
+    struct z72_file_identity files[2];
 };
 struct burst_index_entry {
     struct burst_index_v2 shot;
@@ -138,11 +138,11 @@ static u32 pack_index(struct burst_index *data,u32 generation)
         entry->shot.record=(struct burst_record){key,batch};
         entry->peer=LOAD(capture_peer[i]);
         for (u32 type=0;type<2;++type) {
-            const struct burst_file_identity *saved=&capture_files[i][type];
+            const struct z72_file_identity *saved=&capture_files[i][type];
             u32 time=LOAD(saved->time);
-            entry->shot.files[type]=(struct burst_file_identity){0};
-            if (time && (i<restored || LOAD(capture_generation[i])==LOAD(media_generation[card])))
-                entry->shot.files[type]=(struct burst_file_identity){time,saved->size,saved->high};
+            entry->shot.files[type]=(struct z72_file_identity){0};
+            if (time && (i<restored || LOAD(capture_generation[i])==z72_card_generation(card)))
+                entry->shot.files[type]=(struct z72_file_identity){time,saved->size,saved->high};
         }
     }
     data->magic=INDEX_MAGIC;
@@ -150,22 +150,6 @@ static u32 pack_index(struct burst_index *data,u32 generation)
     data->count=count;
     data->hash=checksum(data);
     return 16+count*sizeof(struct burst_index_entry);
-}
-
-static int open_temp(char *path)
-{
-    char *digits=extension_settings_path(path,"BURST000","TMP")+5;
-    for (u32 i=0;i<1000;++i) {
-        digits[0]='0'+i/100;
-        digits[1]='0'+i/10%10;
-        digits[2]='0'+i%10;
-        u32 file[10]={0};
-        Z72_CARD_CALL(0x104d3c01u,void,u32 *,const char *)(file,path);
-        u32 status=Z72_CARD_CALL(0x104d3c05u,u32,u32 *,u32,u32)(file,0,0);
-        if (status==INDEX_MISSING) return Z72_CARD_CALL(0x105beb2bu,int,const char *,u32)(path,0);
-        if (status!=FS_OK || !card_close(file)) break;
-    }
-    return -1;
 }
 
 static int save_index(void)
@@ -177,20 +161,13 @@ static int save_index(void)
     int old=read_index(index_path[bank],&buffers[bank]);
     if (old==-1 || buffers[bank].data.generation>=generation) return 0;
     struct burst_index *data=&buffers[bank].data;
-    u32 bytes=pack_index(data,generation),hash=data->hash,actual=0;
+    u32 bytes=pack_index(data,generation),hash=data->hash;
     if (z72_photo_powering_off() || LOAD(down)) return 0;
     char temp[Z72_SETTINGS_PATH_BYTES];
-    int file=open_temp(temp);
-    if (file<0) return 0;
-    struct { u32 kind; void *buffer; u32 capacity; } request={1,data,bytes};
-    publish(data,sizeof(buffers[bank]));
-    u32 status=Z72_CARD_CALL(0x105bea79u,u32,int,void *,u32,u32 *)(file,&request,bytes,&actual);
-    u32 closed=Z72_CARD_CALL(0x105be9ddu,u32,int)(file);
-    if (status || closed || actual!=bytes || read_index(temp,&buffers[bank])!=1 ||
-        data->generation!=generation || data->hash!=hash || z72_photo_powering_off() ||
-        (old && Z72_CARD_CALL(0x105beb81u,u32,const char *)(index_path[bank])) ||
-        Z72_CARD_CALL(0x105beb5bu,u32,const char *,const char *)(temp,index_path[bank])) {
-        Z72_CARD_CALL(0x105beb81u,u32,const char *)(temp);
+    if (!bank_write_temp(temp,"BURST000",data,bytes,sizeof(buffers[bank]))) return 0;
+    if (read_index(temp,&buffers[bank])!=1 || data->generation!=generation || data->hash!=hash ||
+        z72_photo_powering_off() || !bank_commit(temp,index_path[bank],old!=0)) {
+        bank_discard(temp);
         return 0;
     }
     STORE(active_bank,bank);

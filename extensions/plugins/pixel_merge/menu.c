@@ -3,6 +3,7 @@
 #include "feature_labels.h"
 #include "features.h"
 #include "gallery.h"
+#include "link.h"
 #include "menu_font.h"
 #include "menu_input.h"
 #include "pixel_merge.h"
@@ -27,6 +28,9 @@ enum merge_label {
     MERGE_DNG_LABEL, MERGE_CANCEL, MERGE_DNG_FAST_LABEL, MERGE_DNG_ADAPTIVE_LABEL,
     MERGE_NOT_ALIGNED, MERGE_SAVED_PARTIAL,
     MERGE_NO_MEMORY, MERGE_CARD_READ, MERGE_SERIES_DIFFER, MERGE_SAVED_DISPLACED,
+    MERGE_ALREADY,
+    MERGE_EARLIER_TITLE, MERGE_EARLIER_FIND, MERGE_EARLIER_WORK, MERGE_EARLIER_DONE, MERGE_EARLIER_NONE,
+    MERGE_EARLIER_FAILED,
     MERGE_LABEL_COUNT,
     MERGE_HELP=MERGE_LABEL_COUNT /* One help page per output format, in menu row order. */
 };
@@ -41,6 +45,7 @@ static struct {
 static z72_u32 merge_menu_callbacks[5],merge_menu_view,merge_menu_seen,merge_menu_focus;
 static z72_u32 merge_menu_refresh_pending;
 static unsigned selected_group;
+static unsigned earlier;     /* the progress page shows earlier merges */
 
 #define LOAD(value) __atomic_load_n(&(value),__ATOMIC_ACQUIRE)
 #define STORE(value,next) __atomic_store_n(&(value),(next),__ATOMIC_RELEASE)
@@ -48,6 +53,7 @@ static unsigned selected_group;
 static unsigned text(unsigned label) { return first_label+label; }
 
 z72_u32 z72_pixel_merge_label(void) { return text(MERGE_TITLE); }
+z72_u32 z72_pixel_merge_earlier_label(void) { return text(MERGE_EARLIER_TITLE); }
 
 /* Help for the ? key on the output formats, with Nikon-style explicit line breaks. */
 static const unsigned short *const help_text[][MERGE_MENU_FORMAT_ROWS]={
@@ -184,6 +190,9 @@ static const unsigned short *label(z72_u32 language,z72_u32 index)
             u"Frames not aligned, not saved",u"Saved, not all frames aligned",
             u"Not enough memory",u"Memory card read error",u"Shooting settings differ",
             u"Saved, some frames misplaced",
+            u"Already merged, not repeated",
+            u"Show earlier merges",u"Looking for merged files",u"Preparing for playback",u"Shown in playback",
+            u"All merges are in playback",u"Some could not be shown",
         },
         {
             u"机内合成",u"正在读取照片组",u"没有完整的照片组",u"输出格式",
@@ -196,6 +205,9 @@ static const unsigned short *label(z72_u32 language,z72_u32 index)
             u"照片未对齐，未保存",u"已保存，有照片未对齐",
             u"内存不足",u"存储卡读取错误",u"照片拍摄设定不同",
             u"已保存，部分照片位置有误",
+            u"已有相同的合成文件",
+            u"显示以前的合成照片",u"正在查找合成文件",u"正在准备播放",u"已可播放",
+            u"所有合成照片均可播放",u"部分照片无法显示",
         },
         {
             u"機內合成",u"正在讀取相片組",u"沒有完整的相片組",u"輸出格式",
@@ -208,6 +220,9 @@ static const unsigned short *label(z72_u32 language,z72_u32 index)
             u"相片未對位，未儲存",u"已儲存，有相片未對位",
             u"記憶體不足",u"記憶卡讀取錯誤",u"相片拍攝設定不同",
             u"已儲存，部分相片位置有誤",
+            u"已有相同的合成檔案",
+            u"顯示以前的合成相片",u"正在尋找合成檔案",u"正在準備播放",u"已可播放",
+            u"所有合成相片均可播放",u"部分相片無法顯示",
         }
     };
     return index<MERGE_HELP ? labels[language][index] : help_text[language][index-MERGE_HELP];
@@ -277,7 +292,7 @@ static void merge_menu_thumbnail(const unsigned char *pixels,unsigned x,unsigned
 
 static int merge_menu_cancellable(const struct merge_status *state)
 {
-    return !state->cancel && (state->state==MERGE_WRITING || state->state==MERGE_STARTING);
+    return !state->cancel && state->state!=MERGE_IDLE && state->state!=MERGE_SCANNING;
 }
 
 static void merge_menu_draw(z72_u32 widget)
@@ -366,6 +381,14 @@ static unsigned merge_menu_text_put(struct z72_menu_text_edit *edit,const char *
     return z72_menu_text_put(edit,wide);
 }
 
+static char *merge_menu_number(char *out,unsigned number)
+{
+    if (number>=100) *out++=(char)('0'+number/100%10);
+    if (number>=10) *out++=(char)('0'+number/10%10);
+    *out++=(char)('0'+number%10);
+    return out;
+}
+
 static void merge_menu_redraw(z72_u32 canvas)
 {
     CALL(0x1063618bu,void,z72_u32,z72_u32)(canvas,1);
@@ -384,9 +407,10 @@ static void merge_menu_update(void)
     }
     if (view==MERGE_MENU_FORMAT) return;
     struct merge_status state=merge_get_status();
+    if (earlier && state.state==MERGE_SETTLING) merge_link_start();
     if (view==MERGE_MENU_PROGRESS && state.cancel && state.state==MERGE_IDLE) {
         /* A request that came too late leaves a saved file or an error to report. */
-        if (state.result==MERGE_CANCELLED) {
+        if (state.result==MERGE_CANCELLED && !earlier) {
             if (!merge_menu_show(MERGE_MENU_GROUPS)) return;
             view=MERGE_MENU_GROUPS;
         }
@@ -394,7 +418,7 @@ static void merge_menu_update(void)
         state.cancel=0;
     }
     z72_u32 key=view==MERGE_MENU_GROUPS ? (state.state<<16)|merge_menu_focus :
-        (state.state<<16)|(state.cancel<<8)|state.percent;
+        (state.used<<20)|(state.state<<16)|(state.cancel<<8)|state.percent;
     if (key==merge_menu_seen || CALL(0x106355a1u,z72_u32,void)()) return;
     z72_u32 scene=WORD(ROTATION_PAGE+0x0c),canvas=merge_menu_widget(scene,MERGE_MENU_CANVAS);
     if (!canvas || WORD(canvas+0x4c)!=(z72_u32)merge_menu_draw) return;
@@ -415,37 +439,39 @@ static void merge_menu_update(void)
         merge_menu_text(scene,MERGE_MENU_NEXT,text(!scanning && gallery.count==MERGE_GALLERY_TILES ?
             MERGE_NEXT : MERGE_BLANK),1);
     } else {
-        int merging=state.state==MERGE_WRITING || state.state==MERGE_STARTING;
+        int merging=state.state!=MERGE_IDLE;
         merge_menu_text(scene,MERGE_MENU_CANCEL,text(merge_menu_cancellable(&state) ? MERGE_CANCEL : MERGE_BLANK),1);
         if (state.cancel) status=MERGE_CANCELLING;
+        else if (merging && earlier) status=state.frames ? MERGE_EARLIER_WORK : MERGE_EARLIER_FIND;
         else if (merging)
             status=state.percent<5 ? MERGE_READ : state.percent<25 ? MERGE_ALIGN :
                 state.percent<98 ? MERGE_RENDER : MERGE_SAVE;
         else if (state.result==MERGE_CANCELLED) status=MERGE_CANCELLED_LABEL;
+        else if (earlier) status=state.result ? MERGE_EARLIER_FAILED : state.frames ? MERGE_EARLIER_DONE : MERGE_EARLIER_NONE;
         else if (state.result==MERGE_ALIGN_ERROR) status=MERGE_NOT_ALIGNED;
         else if (state.result==MERGE_MEMORY_ERROR) status=MERGE_NO_MEMORY;
         else if (state.result==MERGE_FILE_ERROR) status=MERGE_CARD_READ;
         else if (state.result==MERGE_SERIES_ERROR) status=MERGE_SERIES_DIFFER;
+        else if (state.result==MERGE_EXISTS) status=MERGE_ALREADY;
         else if (state.result) status=MERGE_FAILED;
         else if (state.used<state.frames)
             status=state.ca==MERGE_CA_NOT_USED ? MERGE_SAVED_PARTIAL : MERGE_SAVED_DISPLACED;
         else status=state.ca==MERGE_CA_APPLIED || state.ca==MERGE_CA_NOT_USED ? MERGE_SAVED : MERGE_NO_CA;
         /* After an alignment shortfall the second line shows "used/frames" instead of the
-         * percentage (both at most 32). */
-        int count=!merging && !state.cancel && (status==MERGE_NOT_ALIGNED ||
-            status==MERGE_SAVED_PARTIAL || status==MERGE_SAVED_DISPLACED);
+         * percentage, and so does the number of the file of earlier merges. */
+        int count=earlier || (!merging && !state.cancel && (status==MERGE_NOT_ALIGNED ||
+            status==MERGE_SAVED_PARTIAL || status==MERGE_SAVED_DISPLACED));
         unsigned first=count ? state.used : state.percent;
-        char percentage[8],*end=percentage;
-        if (first>=100) *end++=(char)('0'+first/100%10);
-        if (first>=10) *end++=(char)('0'+first/10%10);
-        *end++=(char)('0'+first%10);
+        char percentage[10],*end=merge_menu_number(percentage,first);
         if (count) {
             *end++='/';
-            if (state.frames>=10) *end++=(char)('0'+state.frames/10%10);
-            *end++=(char)('0'+state.frames%10);
+            end=merge_menu_number(end,state.frames);
         } else *end++='%';
         *end=0;
-        merge_menu_text(scene,MERGE_MENU_PERCENT,merge_menu_text_put(&edit,percentage),1);
+        if (earlier && !state.frames) *percentage=0;
+        /* A set merged before: the second line names the file. */
+        merge_menu_text(scene,MERGE_MENU_PERCENT,merge_menu_text_put(&edit,
+                        status==MERGE_ALREADY ? merge_existing_name() : percentage),1);
     }
     z72_menu_text_end(&edit);
     merge_menu_text(scene,MERGE_MENU_STATUS,text(status),1);
@@ -519,6 +545,22 @@ z72_u32 z72_pixel_merge_open(const z72_u32 *header,const z72_u32 *callbacks)
     return 0;
 }
 
+z72_u32 z72_pixel_merge_earlier_open(const z72_u32 *header,const z72_u32 *callbacks)
+{
+    if (!merge_reserve()) return 1;
+    parent=(struct z72_menu_page){header,callbacks};
+    earlier=1;
+    merge_menus[MERGE_MENU_PROGRESS].title[0][0]=text(MERGE_EARLIER_TITLE);
+    if (!merge_menu_show(MERGE_MENU_PROGRESS)) {
+        merge_unreserve();
+        return 1;
+    }
+    merge_show_earlier();
+    STORE(merge_menu_refresh_pending,1);
+    merge_menu_update();
+    return 0;
+}
+
 static void merge_menu_move(int shift)
 {
     if (!merge_menu_active(MERGE_MENU_GROUPS) || merge_get_status().state!=MERGE_IDLE) return;
@@ -583,6 +625,8 @@ static z72_u32 merge_menu_start(unsigned format)
     const struct merge_group *group=&gallery.groups[selected_group];
     if (!merge_menu_active(MERGE_MENU_FORMAT) || (format==MERGE_NEFX && !group->packed) ||
         !merge_reserve()) return 1;
+    earlier=0;
+    merge_menus[MERGE_MENU_PROGRESS].title[0][0]=text(MERGE_TITLE);
     if (!merge_menu_show(MERGE_MENU_PROGRESS)) {
         merge_unreserve();
         return 1;
@@ -595,8 +639,10 @@ static z72_u32 merge_menu_start(unsigned format)
 
 static z72_u32 merge_menu_return(void)
 {
-    if (merge_menu_view==MERGE_MENU_GROUPS) {
-        z72_u32 result=z72_setup_menu_try_child(merge_menus[MERGE_MENU_GROUPS].header,
+    const struct merge_status state=merge_get_status();
+    if (merge_menu_view==MERGE_MENU_GROUPS ||
+        (merge_menu_view==MERGE_MENU_PROGRESS && earlier && state.state==MERGE_IDLE)) {
+        z72_u32 result=z72_setup_menu_try_child(merge_menus[merge_menu_view].header,
                                                parent.header,parent.callbacks);
         if (!result) {
             merge_set_cancel(1);
@@ -604,7 +650,7 @@ static z72_u32 merge_menu_return(void)
         }
         return result;
     }
-    if (merge_menu_view==MERGE_MENU_PROGRESS && merge_get_status().state==MERGE_WRITING) {
+    if (merge_menu_view==MERGE_MENU_PROGRESS && (state.state==MERGE_WRITING || (earlier && state.state!=MERGE_IDLE))) {
         merge_set_cancel(1);
         merge_menu_update();
         return 0;

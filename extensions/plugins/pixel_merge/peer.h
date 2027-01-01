@@ -54,7 +54,9 @@ int merge_legacy_peer_open(struct merge_legacy_peer *peer,int (*cancelled)(void)
 void merge_legacy_peer_close(struct merge_legacy_peer *peer);
 int merge_legacy_peer_stage(struct merge_legacy_peer *peer,const void *lower,int packed,
                             const struct merge_alignment *alignment,unsigned scale,unsigned frame,unsigned count);
-int merge_legacy_peer_finish(struct merge_legacy_peer *peer,unsigned short *lower,unsigned scale);
+struct merge_motion_sums;
+int merge_legacy_peer_finish(struct merge_legacy_peer *peer,unsigned short *lower,unsigned scale,
+                             struct merge_motion_sums *sums);
 void merge_legacy_peer_fallback(void);
 void z72_pixel_merge_peer_reset(void);
 void z72_pixel_merge_peer_retry(void);

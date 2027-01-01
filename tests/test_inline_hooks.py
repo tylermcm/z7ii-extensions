@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The build check for hooks: which ones may share a branch island. Needs clang on PATH."""
+"""The build check for hooks: no two may patch the same place. Needs clang on PATH."""
 from pathlib import Path
 import sys
 import tempfile
@@ -25,6 +25,8 @@ def single(name, site, island):
 
 
 class InlineHookTests(unittest.TestCase):
+    """Since v0.49.0 the SDK reserves a branch slot per distinct target itself, so only the sites must not overlap."""
+
     def check(self, *units):
         with tempfile.TemporaryDirectory() as folder:
             paths = []
@@ -37,19 +39,18 @@ class InlineHookTests(unittest.TestCase):
         with self.assertRaisesRegex(inline_hooks.HookConflict, 'overlap'):
             self.check(*units)
 
-    def test_hooks_of_one_array_with_one_target_may_share_an_island(self):
-        self.check(array('same_target_a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000), (0x10200200, 0x100ff008)))
+    def test_the_old_island_field_does_not_matter(self):
+        self.check(array('a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000), (0x10200200, 0x100ff008)),
+                   single('b', 0x10200300, 0x100ff000) + single('c', 0x10200400, 0x10200100))
 
-    def test_all_other_overlaps_are_refused(self):
-        self.refused(array('a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000)))   # maybe two functions
-        a = array('same_target_a', (0x10200000, 0x100ff000), (0x10200100, 0x100ff000))
-        self.refused(a, array('same_target_b', (0x10200200, 0x100ff000), (0x10200300, 0x100ff000)))
-        self.refused(a + array('same_target_b', (0x10200200, 0x100ff000), (0x10200300, 0x100ff000)))
-        self.refused(a, single('b', 0x10200200, 0x100ff000))
-        self.refused(single('b', 0x10200200, 0x100ff000), a)
-        self.refused(single('b', 0x10200200, 0x100ff000) + single('c', 0x10200300, 0x100ff000))
-        self.refused(array('same_target_a', (0x10200000, 0x100ff000), (0x10200004, 0x100ff000)))   # sites
-        self.refused(array('same_target_a', (0x100ff000, 0x100ff100), (0x10200004, 0x100ff000)))   # island on a site
+    def test_overlapping_sites_are_refused(self):
+        self.refused(array('a', (0x10200000, 0x100ff000), (0x10200004, 0x100ff008)))           # in one array
+        self.refused(single('b', 0x10200200, 0x100ff000) + single('c', 0x10200206, 0x100ff008))  # in one file
+        self.refused(single('b', 0x10200200, 0x100ff000), array('a', (0x10200100, 0x100ff008), (0x10200200, 0x100ff010)))
+
+    def test_a_site_outside_the_code_is_refused(self):
+        for site in (0x10200001, 0x0ffffff8, 0x108ffffc):
+            with self.assertRaisesRegex(inline_hooks.HookConflict, 'invalid site'): self.check(single('b', site, 0x100ff000))
 
 
 if __name__ == '__main__':

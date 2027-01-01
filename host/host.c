@@ -3,6 +3,7 @@
 #include "diagnostics.h"
 #include "dual_host.h"
 #ifdef Z72_CARD_LOADER
+#include "card_load_metrics.h"
 #include "host_version.h"
 #include "card_memory.h"
 #include "menu.h"
@@ -23,8 +24,9 @@
 #define Z72_DIRECT_IMAGE_READ 0
 #endif
 enum { NO_CARD=1, NO_FILE, BAD_SIZE, ALLOC_FAILED, READ_FAILED, CLOSE_FAILED,
-       BAD_HEADER, BAD_CRC, BAD_RELOC, MODULE_FAILED, LOADED };
+       BAD_HEADER, BAD_CRC, BAD_RELOC, MODULE_FAILED, LOADED, APP_TIMEOUT, RESELECT_SLOT };
 enum { CFB_SLOT, SD_SLOT };
+enum { APP_MENU=1, APP_LIVE_VIEW=3, APP_RUNNING=2 };
 
 #ifdef Z72_CARD_LOADER
 #define MAX_MEMORY (Z72_PRIVATE_LOADER_SCRATCH-Z72_PRIVATE_LOADER_BASE)
@@ -57,6 +59,7 @@ struct state {
     u32 memory_size;
     u32 reserved_pending_grid;
     struct load_diagnostics diagnostics;
+    struct z72_startup_timing timing;
 };
 _Static_assert(__builtin_offsetof(struct state, diagnostics)==48, "Diagnostics offset");
 #define ANCHOR ((volatile u32 *)0xb18aedb8)
@@ -246,11 +249,40 @@ static u32 read_module(u32 *file, u8 *scratch, u32 size, struct module *m,
 }
 
 #ifdef Z72_CARD_LOADER
-static u32 load(const char *path,const struct z72_api *parent_api,struct load_diagnostics *d,
+static struct z72_card_load_api card_api;
+
+static struct z72_card_file_reads file_reads(const struct load_diagnostics *d)
+{
+    return (struct z72_card_file_reads){d->read_ms,d->read_calls,d->read_failures};
+}
+
+static u32 load(const char *path,struct load_diagnostics *d,
                 u32 offset,u32 span)
 {
 #else
-static u32 load(u32 index, u8 **retained, u32 *module_result, struct load_diagnostics *d)
+enum { POLL_MS=20, STARTUP_MS=10000 };
+
+static int foreground_ready(struct load_diagnostics *d)
+{
+    const volatile u8 *app=(const volatile u8 *)0xb1811e40;
+    u32 foreground=app[16];
+    if(app[0]!=1 || app[24]!=APP_RUNNING ||
+       (foreground!=APP_LIVE_VIEW && foreground!=APP_MENU)) return 0;
+    if(d->app_wait_ms==~0u) d->app_wait_ms=tick()-d->started_ms;
+    return 1;
+}
+
+static int startup_delay(struct load_diagnostics *d, u32 interval)
+{
+    u32 elapsed=tick()-d->started_ms;
+    if(elapsed>=STARTUP_MS) return 0;
+    delay(interval<STARTUP_MS-elapsed ? interval : STARTUP_MS-elapsed);
+    return 1;
+}
+
+static int slot_ready(u32 index);
+
+static u32 load(u32 index, int recheck_cfb, u8 **retained, u32 *module_result, struct load_diagnostics *d)
 {
     const char *path=index==SD_SLOT ? "B:\\Z72APP.BIN" : "A:\\Z72APP.BIN";
     d->slot=index;
@@ -263,7 +295,17 @@ static u32 load(u32 index, u8 **retained, u32 *module_result, struct load_diagno
     FN(0x104d3c01, void, u32 *, const char *)(file,path);
     u32 start=tick();
     d->open_rc=FN(0x104d3c05, u32, u32 *, u32, u32)(file, 0, 0);
-    d->open_ms+=tick()-start;
+    u32 opened=tick();
+    d->open_ms+=opened-start;
+#ifndef Z72_CARD_LOADER
+    struct z72_startup_timing *timing=&current()->timing;
+    if (d->open_rc!=FS_OK) {
+        if (!d->open_failures) timing->first_open_error=d->open_rc;
+        timing->last_open_error=d->open_rc;
+    } else if (d->attempts==d->open_failures+1) {
+        timing->first_open_ms=opened-d->started_ms;
+    }
+#endif
     if (d->open_rc!=FS_OK) {
         ++d->open_failures;
         return NO_FILE;
@@ -310,10 +352,39 @@ static u32 load(u32 index, u8 **retained, u32 *module_result, struct load_diagno
     d->cache_ms+=tick()-start;
     start=tick();
 #ifdef Z72_CARD_LOADER
-    d->module_result=((u32 (*)(const struct z72_api *))((u32)m.image+m.entry+1))(parent_api);
+    const struct z72_card_file_reads slave=card_api.slave;
+    card_api.main=(struct z72_card_file_reads){
+        d->read_ms-slave.read_ms,d->read_calls-slave.read_calls,d->read_failures-slave.read_failures
+    };
+    d->module_result=((u32 (*)(const struct z72_api *))((u32)m.image+m.entry+1))(&card_api.base);
     d->entry_ms+=tick()-start;
     return d->module_result ? MODULE_FAILED : LOADED;
 #else
+    /* Never keep an open file or DMA scratch while waiting for the UI. */
+    timing->prepared_ms=start-d->started_ms;
+    while(!foreground_ready(d)) {
+        if(!startup_delay(d,POLL_MS)) {
+            release(m.allocation);
+            return APP_TIMEOUT;
+        }
+        ++d->polls;
+    }
+    /* A: may have mounted while B: was read or waiting for the foreground.
+     * Discard the uncalled image before switching. Never hot-swap a live module. */
+    if(recheck_cfb && slot_ready(CFB_SLOT)) {
+        release(m.allocation);
+        return RESELECT_SLOT;
+    }
+    if(!slot_ready(index)) {
+        release(m.allocation);
+        return NO_CARD;
+    }
+    start=tick();
+    if(start-d->started_ms>=STARTUP_MS) {
+        release(m.allocation);
+        return APP_TIMEOUT;
+    }
+    timing->entry_start_ms=start-d->started_ms;
     *module_result=extension_call(m.image,m.entry);
     d->entry_ms+=tick()-start;
     if(*module_result) {
@@ -338,6 +409,31 @@ static struct z72_menu_storage failure_menu;
 __attribute__((used,section(".z72_peer"),aligned(64)))
 static struct z72_card_slave_file slave_file={.magic=Z72_CARD_SLAVE_MAGIC};
 
+enum { FS_MISSING=0x043a0084u };
+
+static u32 open_card_file(u32 *file,const char *path)
+{
+    for (u32 i=0;i<10;++i) ((volatile u32 *)file)[i]=0;
+    FN(0x104d3c01,void,u32 *,const char *)(file,path);
+    return FN(0x104d3c05,u32,u32 *,u32,u32)(file,0,0);
+}
+
+static int card_file_missing(const char *path)
+{
+    u32 file[10];
+    u32 result=open_card_file(file,path);
+    if (result==FS_OK) FN(0x104d3c91,u32,u32 *)(file);
+    return result==FS_MISSING;
+}
+
+static int root_slave_missing(u32 status,const char *path,const struct load_diagnostics *d)
+{
+    if (d->read_calls) return 0;
+    if (status==NO_FILE) return d->open_rc==FS_MISSING;
+    /* A main-only core can run even if the peer was unavailable before open. */
+    return (status==NO_CARD || status==ALLOC_FAILED) && card_file_missing(path);
+}
+
 static u32 stage_slave(u32 slot,const char *path,u32 start,u32 span,struct load_diagnostics *d)
 {
     u8 *scratch=private_scratch();
@@ -355,9 +451,8 @@ static u32 stage_slave(u32 slot,const char *path,u32 start,u32 span,struct load_
     if (!z72_card_slave_sections(slave_table,Z72_SLAVE_PRIVATE_BASE)) return ALLOC_FAILED;
 
     u32 file[10];
-    for (u32 i=0;i<10;++i) ((volatile u32 *)file)[i]=0;
-    FN(0x104d3c01,void,u32 *,const char *)(file,path);
-    if (FN(0x104d3c05,u32,u32 *,u32,u32)(file,0,0)!=FS_OK) return NO_FILE;
+    d->open_rc=open_card_file(file,path);
+    if (d->open_rc!=FS_OK) return NO_FILE;
     const u32 total=file[6],size=span ? span : total;
     u32 status=BAD_SIZE,position=~0u;
     if (!file[7] && size>=HEADER+64u && size<=MAX_FILE && start<=total && size<=total-start) {
@@ -411,6 +506,31 @@ static int retry_card_load(int slot,u32 status)
     return status==READ_FAILED || (slot==Z72_LOAD_SLOT_SD && status==NO_FILE);
 }
 
+#ifdef Z72_CARD_DEV_PAIR
+static u32 load_pair(int slot,const struct z72_dev_pair *pair,struct load_diagnostics *d,
+                     u32 retries,u32 retry_ms)
+{
+    u32 status=stage_slave(slot,pair->path,Z72_PAIR_HEADER+pair->main_bytes,pair->slave_bytes,d);
+    for (u32 retry=0;retry<retries && retry_card_load(slot,status);++retry) {
+        delay(retry_ms);
+        status=stage_slave(slot,pair->path,Z72_PAIR_HEADER+pair->main_bytes,pair->slave_bytes,d);
+    }
+    if (!status) {
+        card_api.slave=file_reads(d);
+        status=load(pair->path,d,Z72_PAIR_HEADER,pair->main_bytes);
+        for (u32 retry=0;retry<retries && retry_card_load(slot,status);++retry) {
+            delay(retry_ms);
+            status=load(pair->path,d,Z72_PAIR_HEADER,pair->main_bytes);
+        }
+    }
+    if (status!=LOADED) {
+        slave_file.bytes=0;
+        z72_clean_to_poc(&slave_file,sizeof(slave_file));
+    }
+    return status;
+}
+#endif
+
 u32 z72_main(const struct z72_api *parent_api)
 {
     if (parent_api->abi!=Z72_ABI || parent_api->size<sizeof(*parent_api) ||
@@ -422,44 +542,61 @@ u32 z72_main(const struct z72_api *parent_api)
     const char *path=slot==Z72_LOAD_SLOT_SD ? "B:\\Z72MAIN.BIN" : "A:\\Z72MAIN.BIN";
     struct load_diagnostics diagnostics;
     for (u32 i=0;i<sizeof(diagnostics)/4u;++i) ((volatile u32 *)&diagnostics)[i]=0;
+    copy((u8 *)&card_api.base,(const u8 *)parent_api,sizeof(*parent_api));
+    card_api.base.size=sizeof(card_api);
+    card_api.format=Z72_CARD_LOAD_METRICS_V1;
+    card_api.chunk_bytes=Z72_READ_CHUNK;
 #ifdef Z72_CARD_DEV_PAIR
     z72_dev_boot_init((u32)slot);
     struct z72_dev_pair pair;
     if (z72_dev_take_trial(&pair)) {
-        u32 trial=stage_slave(slot,pair.path,Z72_PAIR_HEADER+pair.main_bytes,pair.slave_bytes,&diagnostics);
-        for (u32 retry=0;retry<retries && retry_card_load(slot,trial);++retry) {
-            delay(retry_ms);
-            trial=stage_slave(slot,pair.path,Z72_PAIR_HEADER+pair.main_bytes,pair.slave_bytes,&diagnostics);
-        }
-        if (!trial) {
-            trial=load(pair.path,parent_api,&diagnostics,Z72_PAIR_HEADER,pair.main_bytes);
-            for (u32 retry=0;retry<retries && retry_card_load(slot,trial);++retry) {
-                delay(retry_ms);
-                trial=load(pair.path,parent_api,&diagnostics,Z72_PAIR_HEADER,pair.main_bytes);
-            }
-        }
+        u32 trial=load_pair(slot,&pair,&diagnostics,retries,retry_ms);
         if (trial==LOADED || trial==MODULE_FAILED) {
-            if (trial!=LOADED) {
-                slave_file.bytes=0;
-                z72_clean_to_poc(&slave_file,sizeof(slave_file));
-            }
             z72_dev_boot_result(pair.id,trial==LOADED ? pair.id : 0,trial);
             z72_dev_usb_start(0);
             return 0;
         }
-        slave_file.bytes=0;
-        z72_clean_to_poc(&slave_file,sizeof(slave_file));
+        for (u32 i=0;i<sizeof(diagnostics)/4u;++i) ((volatile u32 *)&diagnostics)[i]=0;
+    }
+    u32 release=z72_dev_release_at_boot();
+    if (release!=Z72_DEV_RELEASE_LEGACY) {
+        u32 status=NO_FILE;
+        if (release && z72_dev_open_release(release,&pair))
+            status=load_pair(slot,&pair,&diagnostics,retries,retry_ms);
+        if (status!=LOADED) show_load_failure(release ? "USB: module load failed" : "USB: no modules installed");
+        z72_dev_boot_result(0,0,status);
+        z72_dev_usb_start(status==LOADED ? 0 : failure_menu.rows);
+        return 0;
     }
 #endif
+    int aspec=0;
 #ifdef Z72_CARD_DUAL_PRIVATE
     const char *slave_path=slot==SD_SLOT ? "B:\\Z72SMAIN.BIN" : "A:\\Z72SMAIN.BIN";
-    u32 slave_status=stage_slave(slot,slave_path,0,0,&diagnostics);
-    for (u32 retry=0;retry<retries && retry_card_load(slot,slave_status);++retry) {
-        delay(retry_ms);
+    u32 slave_status,retry=0;
+    for (;;) {
         slave_status=stage_slave(slot,slave_path,0,0,&diagnostics);
+        if (!slave_status) break;
+        /* Check for an absent root pair before the SD retry delay. */
+        if (!aspec && root_slave_missing(slave_status,slave_path,&diagnostics) && card_file_missing(path)) {
+            aspec=1;
+            path=slot==SD_SLOT ? "B:\\ASPEC\\COREM.APM" : "A:\\ASPEC\\COREM.APM";
+            slave_path=slot==SD_SLOT ? "B:\\ASPEC\\CORES.APM" : "A:\\ASPEC\\CORES.APM";
+            if (card_file_missing(slave_path)) {
+                /* R5.1 may still start Z72SLV.BIN. Publish no secondary payload. */
+                slave_file.bytes=0;
+                z72_clean_to_poc(&slave_file,sizeof(slave_file));
+                slave_status=0;
+                break;
+            }
+            retry=0;
+            continue;
+        }
+        if (retry>=retries || !retry_card_load(slot,slave_status)) break;
+        ++retry;
+        delay(retry_ms);
     }
     if (slave_status) {
-        const char *label=slave_status==NO_FILE ? "Dual RAM: need Z72SMAIN.BIN" :
+        const char *label=slave_status==NO_FILE ? (aspec ? "ASPEC: CORES.APM open failed" : "Dual RAM: need Z72SMAIN.BIN") :
             slave_status==NO_CARD ? "Dual RAM: slave loader not ready" :
             slave_status==ALLOC_FAILED ? "Dual RAM: mapping mismatch" : "Dual RAM: slave file failed";
         show_load_failure(label);
@@ -472,10 +609,11 @@ u32 z72_main(const struct z72_api *parent_api)
 #endif
     }
 #endif
-    u32 status=load(path,parent_api,&diagnostics,0,0);
+    card_api.slave=file_reads(&diagnostics);
+    u32 status=load(path,&diagnostics,0,0);
     for (u32 retry=0;retry<retries && retry_card_load(slot,status);++retry) {
         delay(retry_ms);
-        status=load(path,parent_api,&diagnostics,0,0);
+        status=load(path,&diagnostics,0,0);
     }
     /* R5 starts the companion on the selected card after this entry returns zero. */
     if (status==LOADED) {
@@ -486,7 +624,8 @@ u32 z72_main(const struct z72_api *parent_api)
         return 0;
     }
     if (status!=MODULE_FAILED) {
-        const char *label=status==NO_FILE ? "AD loader: need Z72MAIN.BIN" :
+        const char *label=status==NO_FILE ? (aspec ? "ASPEC: need COREM.APM" : "AD loader: need Z72MAIN.BIN") :
+            aspec && status!=ALLOC_FAILED ? "ASPEC: COREM.APM invalid" :
             status==ALLOC_FAILED ? "AD loader: mapping mismatch" : "AD loader: file invalid";
         show_load_failure(label);
     }
@@ -604,33 +743,43 @@ static void worker(void *task)
     d->slot=SD_SLOT+1;
     d->started_ms=tick();
     u32 status=NO_CARD, result=0;
-    u32 app_seen=0, retry_read=0;
+    u32 retry_read=0;
     u8 *image=0;
-    for(u32 attempt=0;attempt<100;++attempt) {
+    d->app_wait_ms=~0u;
+    while(tick()-d->started_ms<STARTUP_MS) {
         ++d->polls;
+        int ready=foreground_ready(d);
+        /* Prefetch the first readable entry, preferring CFexpress/XQD. */
         const volatile u8 *app=(const volatile u8 *)0xb1811e40;
-        if(app[0]==1 && app[16]==3 && app[24]==2) {
-            if(!app_seen) {
-                app_seen=1;
-                d->app_wait_ms=tick()-d->started_ms;
-            }
-            /* Give the existing SD module first choice among ready slots. */
-            for(int index=SD_SLOT;index>=CFB_SLOT;--index) {
+        if(ready || app[0]!=1 || !app[16] || app[16]==APP_LIVE_VIEW || app[16]==APP_MENU) {
+            int tried_cfb=0;
+            for(int index=CFB_SLOT;index<=SD_SLOT;++index) {
                 if(!slot_ready(index)) continue;
-                if(!d->attempts) d->card_wait_ms=tick()-d->started_ms-d->app_wait_ms;
+                if(!d->attempts) {
+                    u32 elapsed=tick()-d->started_ms;
+                    current()->timing.first_ready_ms=elapsed;
+                    if(ready) d->card_wait_ms=elapsed-d->app_wait_ms;
+                }
                 d->read_retries+=retry_read;
                 retry_read=0;
-                status=load(index,&image,&result,d);
+                if(index==CFB_SLOT) tried_cfb=1;
+                status=load(index,index==SD_SLOT && !tried_cfb,&image,&result,d);
                 if(status==READ_FAILED) retry_read=1;
-                if(status!=NO_FILE) break;
+                if(status!=NO_FILE || tick()-d->started_ms>=STARTUP_MS) break;
             }
-            /* READ_FAILED is retryable only after the file closed successfully. */
+            if(status==RESELECT_SLOT) {
+                status=NO_CARD;
+                continue;
+            }
             if(status!=NO_CARD && status!=NO_FILE && status!=READ_FAILED) break;
         }
-        delay(100);
+        u32 interval=POLL_MS;
+        if(status==NO_FILE) interval=d->open_failures<=4 ? POLL_MS : d->open_failures<=12 ? 50 : 100;
+        if(status==READ_FAILED) interval=100;
+        if(!startup_delay(d,interval)) break;
     }
     d->elapsed_ms=tick()-d->started_ms;
-    if(!app_seen) d->app_wait_ms=d->elapsed_ms;
+    if(d->app_wait_ms==~0u) d->app_wait_ms=d->elapsed_ms;
     if(!d->attempts) d->card_wait_ms=d->elapsed_ms-d->app_wait_ms;
     d->module_result=result;
     __asm__ volatile("dmb sy" ::: "memory");

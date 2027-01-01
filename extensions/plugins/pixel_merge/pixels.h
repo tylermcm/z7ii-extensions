@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "alignment.h"
 #include "nef_unpack.h"
+#include "motion_sums.h"
 
 enum {
     MERGE_RAW_WIDTH=NX_RAW_WIDTH, MERGE_RAW_HEIGHT=NX_RAW_HEIGHT,
@@ -32,14 +33,27 @@ unsigned merge_sample14(const unsigned char *src,unsigned pos)
 }
 
 /* The four grid positions supply two RGB pixels. Retain both greens
- * until final conversion. Even four full-scale greens fit in 16 bits. */
+ * until final conversion. Even four full-scale greens fit in 16 bits.
+ * Also sum how much the greens differ (motion.h). The rows that reverse the
+ * frames hold the last green of the cycle in g, the others in h. */
 static inline __attribute__((always_inline))
 void merge_quad_pair(unsigned short *restrict out,const unsigned char *a,const unsigned char *b,
-                     const unsigned char *c,const unsigned char *d,unsigned x,unsigned step,int add)
+                     const unsigned char *c,const unsigned char *d,unsigned x,unsigned step,int add,
+                     int odd,unsigned *energy,int total[2])
 {
     out+=x*step;
-    unsigned r0=merge_sample14(a,x+1),g0=merge_sample14(b,x)+merge_sample14(d,x+1),b0=merge_sample14(c,x);
-    unsigned r1=merge_sample14(b,x+1),g1=merge_sample14(a,x+2)+merge_sample14(c,x+1),b1=merge_sample14(d,x+2);
+    unsigned r0=merge_sample14(a,x+1),g0=merge_sample14(b,x),h0=merge_sample14(d,x+1),b0=merge_sample14(c,x);
+    unsigned r1=merge_sample14(b,x+1),g1=merge_sample14(a,x+2),h1=merge_sample14(c,x+1),b1=merge_sample14(d,x+2);
+    int d0=(int)g0-(int)h0,d1=(int)g1-(int)h1;
+    if (add) {
+        d0=odd ? merge_motion_later(out[1]+h0,g0) : merge_motion_later(out[1]+g0,h0);
+        d1=odd ? merge_motion_later(out[step+1]+h1,g1) : merge_motion_later(out[step+1]+g1,h1);
+    }
+    *energy+=merge_motion_square(d0)+merge_motion_square(d1);
+    total[0]+=d0;
+    total[1]+=d1;
+    g0+=h0;
+    g1+=h1;
     if (add) {
         out[0]+=r0; out[1]+=g0; out[2]+=b0;
         out[step]+=r1; out[step+1]+=g1; out[step+2]+=b1;
@@ -51,7 +65,8 @@ void merge_quad_pair(unsigned short *restrict out,const unsigned char *a,const u
 
 static inline __attribute__((always_inline))
 void merge_quad_line(unsigned short *restrict row,const unsigned char *a,const unsigned char *b,
-                     const unsigned char *c,const unsigned char *d,unsigned step,int add)
+                     const unsigned char *c,const unsigned char *d,unsigned step,int add,
+                     int odd,unsigned *fine,unsigned *even)
 {
     _Static_assert(MERGE_LEFT>=16 && MERGE_LEFT%16==0 && MERGE_WIDTH%16==0 && MERGE_ROW_BYTES%4==0,
                    "Packed group boundaries and preceding word");
@@ -59,29 +74,39 @@ void merge_quad_line(unsigned short *restrict row,const unsigned char *a,const u
     a+=START; b+=START; c+=START; d+=START;
     for (unsigned i=0;i<MERGE_WIDTH;i+=16) {
         unsigned short *out=row+i*step;
-#define MERGE_PAIR(x) merge_quad_pair(out,a,b,c,d,x,step,add)
-        MERGE_PAIR(0); MERGE_PAIR(2); MERGE_PAIR(4); MERGE_PAIR(6);
-        MERGE_PAIR(8); MERGE_PAIR(10); MERGE_PAIR(12); MERGE_PAIR(14);
-#undef MERGE_PAIR
+        int total[2]={0,0};
+        unsigned energy;
+#define MERGE_PAIRS(x) energy=0; \
+        merge_quad_pair(out,a,b,c,d,x,step,add,odd,&energy,total); \
+        merge_quad_pair(out,a,b,c,d,x+2,step,add,odd,&energy,total); \
+        *fine++ +=energy
+        MERGE_PAIRS(0); MERGE_PAIRS(4); MERGE_PAIRS(8); MERGE_PAIRS(12);
+#undef MERGE_PAIRS
+        *even++ +=merge_motion_square(total[0])+merge_motion_square(total[1]);
         a+=28; b+=28; c+=28; d+=28;
     }
 }
 
 /* Both processors receive aligned packed rows. Reverse the order for
- * odd Bayer rows. Specialise the inner loop for the scale and cycle. */
+ * odd Bayer rows. Specialise the inner loop for the scale and cycle.
+ * y is the row in the strip, for the sums of motion.h. */
 static void merge_quad_row(unsigned short *out,const unsigned char *a,const unsigned char *b,
-                           const unsigned char *c,const unsigned char *d,unsigned scale,int odd,int add)
+                           const unsigned char *c,const unsigned char *d,unsigned scale,int odd,int add,
+                           struct merge_motion_sums *sums,unsigned y)
 {
     if (odd) {
         const unsigned char *t=a; a=d; d=t;
         t=b; b=c; c=t;
     }
+    unsigned *fine=sums->fine[y>>2],*even=sums->even;
     if (add) {
-        if (scale==2) merge_quad_line(out,a,b,c,d,6,1);
-        else merge_quad_line(out,a,b,c,d,3,1);
+        if (scale==2 && odd) merge_quad_line(out,a,b,c,d,6,1,1,fine,even);
+        else if (scale==2) merge_quad_line(out,a,b,c,d,6,1,0,fine,even);
+        else if (odd) merge_quad_line(out,a,b,c,d,3,1,1,fine,even);
+        else merge_quad_line(out,a,b,c,d,3,1,0,fine,even);
     } else {
-        if (scale==2) merge_quad_line(out,a,b,c,d,6,0);
-        else merge_quad_line(out,a,b,c,d,3,0);
+        if (scale==2) merge_quad_line(out,a,b,c,d,6,0,0,fine,even);
+        else merge_quad_line(out,a,b,c,d,3,0,0,fine,even);
     }
 }
 

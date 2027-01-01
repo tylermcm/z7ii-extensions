@@ -20,8 +20,25 @@ jobs:
       contents: read
     uses: ./.github/workflows/build-card-modules.yml
 
+  build-host-tool:
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the Windows host tool from this revision
+        working-directory: tools/build-master
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: z72-host-tool
+          path: tools/build-master/target/release/build-master.exe
+          if-no-files-found: error
+
   release:
-    needs: build-card-modules
+    needs: [build-card-modules, build-host-tool]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -32,6 +49,11 @@ jobs:
         with:
           name: z72-card-package
           path: ${{ runner.temp }}/z72-card-package
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: z72-host-tool
+          path: ${{ runner.temp }}/host-tool
 
       - name: Read the latest version and package the card release
         id: package
@@ -91,6 +113,9 @@ jobs:
           RELEASE_VERSION: ${{ steps.package.outputs.version }}
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
+          host="$RUNNER_TEMP/host-tool"
+          (cd "$host" && sha256sum build-master.exe > build-master.exe.sha256)
+          cp "$host/build-master.exe" releases/build-master.exe
           if release=$(gh release view "$RELEASE_VERSION" --json isDraft,assets); then
             if [[ "$(jq -r .isDraft <<< "$release")" == false ]]; then
               contents="repos/$GITHUB_REPOSITORY/contents/releases"
@@ -99,6 +124,16 @@ jobs:
               missing=()
               while IFS= read -r name; do
                 if [[ -z "$name" ]] || jq -e --arg name "$name" '.assets | any(.name == $name)' <<< "$release" >/dev/null; then
+                  continue
+                fi
+                # Never backfill a generated builder with the old tracked executable.
+                if [[ "$name" == build-master.exe ]]; then
+                  if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_VERSION" --jq .sha)" == "$GITHUB_SHA" ]]; then
+                    missing+=("$host/build-master.exe")
+                    if ! jq -e '.assets | any(.name == "build-master.exe.sha256")' <<< "$release" >/dev/null; then
+                      missing+=("$host/build-master.exe.sha256")
+                    fi
+                  fi
                   continue
                 fi
                 tool="$RUNNER_TEMP/release-assets/$name"
@@ -116,6 +151,21 @@ jobs:
               --title "$RELEASE_VERSION" --notes-file "$notes"
           fi
 
+          # Resolve Latest once so both ztools packages come from the same release.
+          (
+            cd "$RUNNER_TEMP/release-assets"
+            ztools=$(gh api repos/JKWTCN/ztools/releases/latest)
+            jq -r '"Adding ztools " + .tag_name' <<< "$ztools"
+            for name in ztools-windows-x64.zip ztools-macos-universal.zip; do
+              echo "Downloading $name"
+              asset=$(jq -ec --arg name "$name" '.assets[] | select(.name == $name)' <<< "$ztools")
+              url=$(jq -er .browser_download_url <<< "$asset")
+              digest=$(jq -er '.digest | select(startswith("sha256:"))' <<< "$asset")
+              curl -fsSL --retry 3 "$url" -o "$name"
+              echo "${digest#sha256:}  $name" | sha256sum --check --strict
+            done
+          )
+
           prerelease=false
           latest=true
           if [[ "$RELEASE_VERSION" == *-* ]]; then
@@ -125,7 +175,7 @@ jobs:
 
           shopt -s nullglob
           tools=(releases/*.exe releases/z7ii-pixelshift-*.zip)
-          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP"/release-assets/*.zip "${tools[@]}" --clobber
+          gh release upload "$RELEASE_VERSION" "$RUNNER_TEMP"/release-assets/*.zip "${tools[@]}" "$host/build-master.exe.sha256" --clobber
           gh release edit "$RELEASE_VERSION" --draft=false --target "$GITHUB_SHA" \
             --title "$RELEASE_VERSION" --notes-file "$notes" \
             --prerelease="$prerelease" --latest="$latest"

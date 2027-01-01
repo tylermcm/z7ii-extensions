@@ -66,7 +66,12 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 ro
 
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.labels={u"Auto rotate info",u"自动旋转信息显示",u"自動旋轉資訊顯示"},
-    .open=open,.value=status,.prepare=prepare
+    .open=open,.value=status,.prepare=prepare,
+    .help_text={
+        u"Rotate rear-monitor shooting\ninformation when the camera is\nheld vertically.",
+        u"竖持相机时，让后屏拍摄信息随\n机身方向旋转。",
+        u"垂直持握相機時，讓背面螢幕的拍\n攝資訊隨機身方向旋轉。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_portrait_display={

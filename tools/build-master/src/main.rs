@@ -15,7 +15,7 @@ fn main() -> std::process::ExitCode {
     use build_master::{firmware, language::Language};
     use std::{path::PathBuf, process::ExitCode};
 
-    const USAGE: &str = "Usage: build-master Z7_2_0170.bin OUTPUT.bin\nBuild the 1.70-r5 host and OUTPUT.bin.json from original Z 7II C 1.70 firmware.";
+    const USAGE: &str = "Usage: build-master Z7_2_0170.bin OUTPUT.bin\nBuild the 1.70-r5.1 host and OUTPUT.bin.json from original Z 7II C 1.70 firmware.";
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if args.len() == 1 && matches!(args[0].to_str(), Some("-h" | "--help")) {
         println!("{USAGE}");

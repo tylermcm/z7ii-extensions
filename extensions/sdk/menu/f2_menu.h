@@ -58,8 +58,10 @@ void z72_control_grid_layout(z72_u32 layout[4],z72_u32 widgets[][8],z72_u32 sour
 void z72_control_grid_keys(const z72_u32 *page,z72_u32 first);
 void z72_control_grid_picture(const z72_u32 *page,z72_u32 row,z72_u32 label);
 void z72_g2_grid_text(const z72_u32 *page);
-const struct z72_f2_extra_controls *z72_f2_extra_buttons(void);
-void z72_f2_extend(const struct z72_f2_extra_controls *controls);
+const struct z72_f2_extra_controls *z72_control_grid_buttons(void);
+void z72_control_grid_bind(const struct z72_f2_extra_controls *controls,int photo);
+enum { Z72_AF_AREA_LABEL=0x22a };
+__attribute__((visibility("hidden"))) const unsigned short *z72_af_cycle_label(z72_u32 language,z72_u32 offset);
 void z72_f2_observe_input(z72_u32 packet);
 z72_u32 z72_f2_route_input(z72_u32 packet,z72_u32 a,z72_u32 b,z72_u32 c);
 int z72_f2_has_assignment(z72_u32 button);

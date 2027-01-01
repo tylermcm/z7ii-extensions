@@ -479,6 +479,7 @@ int merge_legacy_peer_stage(struct merge_legacy_peer *peer,const void *lower,int
     batch->last=frame+1u==count;
     batch->scale=scale;
     batch->count=batch_count;
+    batch->frame=frame+1u-batch_count;
     z72_slave_peer_clean(batch,sizeof(*batch));
     mg_peer_send(peer->control,MG_PEER_LEGACY_FIRST+bank);
     peer->bank^=1;
@@ -486,12 +487,15 @@ int merge_legacy_peer_stage(struct merge_legacy_peer *peer,const void *lower,int
     return 1;
 }
 
-int merge_legacy_peer_finish(struct merge_legacy_peer *peer,unsigned short *lower,unsigned scale)
+int merge_legacy_peer_finish(struct merge_legacy_peer *peer,unsigned short *lower,unsigned scale,
+                             struct merge_motion_sums *sums)
 {
     if (!legacy_collect(peer)) return 0;
     uint32_t start=legacy_clock(0),bytes=merge_legacy_output_bytes(scale);
     z72_slave_peer_invalidate(peer->buffer->result,bytes);
     __aeabi_memcpy4(lower,peer->buffer->result,bytes);
+    z72_slave_peer_invalidate(&peer->buffer->sums,sizeof(*sums));
+    __aeabi_memcpy4(sums,&peer->buffer->sums,sizeof(*sums));
     MG_PEER_ADD(copy_us,legacy_clock(0)-start);
     MG_PEER_ADD(bands,1);
     MG_PEER_ADD(rows,MERGE_PEER_HALF_ROWS*scale);

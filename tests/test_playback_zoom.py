@@ -44,15 +44,13 @@ void test_review_draw(const u32 *view,const u32 *image) { draw_review_jpeg(view,
 ''',
     'stubs': '''#include "features.h"
 #include "diagnostics.h"
-z72_u32 z72_open_gate_playback_state(z72_u32 *retries);
 int z72_inline_entry_install(const z72_u32 *site,z72_u32 target);
 int z72_inline_entry_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 int z72_inline_call_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 int z72_inline_replace_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 z72_u32 test_crop_area;
 z72_u32 z72_xpan_capture_area(void) { return test_crop_area; }
-const struct z72_feature *const z72_feature_registry[]={0};
-__attribute__((weak)) z72_u32 z72_open_gate_playback_state(z72_u32 *retries) { *retries=0; return 1; }
+const struct z72_feature *z72_feature_registry[]={0};
 void z72_diagnostics_text(struct z72_diagnostic_log *log,const char *key,const char *value) { (void)log; (void)key; (void)value; }
 void z72_diagnostics_u32(struct z72_diagnostic_log *log,const char *key,z72_u32 value) { (void)log; (void)key; (void)value; }
 '''}
@@ -410,11 +408,13 @@ class PlaybackSizeTests(unittest.TestCase):
 def open_gate():
     """The metadata hook of Open Gate, with what it needs from the rest of the module."""
     source = (arm_build.ROOT / 'extensions/plugins/movie_open_gate/playback.c').read_text(encoding='utf-8')
-    for line, instead in (('#include "open_gate_playback_preview.h"', 'static const unsigned char preview_data[300]={0};'),
-                          ('#include "../photo_xpan/xpan.h"', '#include "../plugins/photo_xpan/xpan.h"')):
-        assert source.count(line) == 1
-        source = source.replace(line, instead)
+    line = '#include "open_gate_playback_preview.h"'
+    assert source.count(line) == 1
+    source = source.replace(line, 'static const unsigned char preview_data[300]={0};')
     return source + """
+int z72_xpan_stale_metadata(u32 file,const u32 *info);
+static const struct z72_services provided={.stale_photo=z72_xpan_stale_metadata};
+const struct z72_services *const z72_services=&provided;
 u32 z72_playback_translate(u32 address) { return address>=0x1063dc00 && address<0x10674000 ? address+0x9cb83540 : address; }
 u32 test_cached(u32 entry,u32 file,u32 caller) { return metadata_cached(entry,file,caller); }
 enum z72_inline_result z72_inline_entry_restore(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }

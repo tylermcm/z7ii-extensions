@@ -25,6 +25,8 @@ void z72_photo_capture_hooks_install(void);
 
 /* Publish an owned copy of a deferred image through the normal observers. */
 void z72_photo_publish_image(z72_u32 event,z72_u32 argument);
+/* The same without observers: the photo is catalogued, and nothing else reacts to it. */
+void z72_photo_publish_image_native(z72_u32 event,z72_u32 argument);
 int z72_photo_review_pending(void);
 int z72_photo_review_allowed(void);
 int z72_photo_review_read(z72_u32 *value);

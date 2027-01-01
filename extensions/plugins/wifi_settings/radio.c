@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "wifi_settings.h"
 #include "wireless.h"
+#include "services.h"
 
 #define WORD(a) (*(volatile u32 *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
@@ -35,11 +36,17 @@ static u32 wifi_init(void)
 static void wifi_install(void)
 {
     if (WORD(INIT_SLOT_0)!=INIT_NATIVE || WORD(INIT_SLOT_1)!=INIT_NATIVE ||
-        !z72_wireless_install(Z72_WIFI_REGION_BODY,wifi_settings_options())) return;
+        !z72_wireless_available()) return;
     __atomic_store_n(&WORD(INIT_SLOT_0),(u32)wifi_init,__ATOMIC_RELEASE);
     __atomic_store_n(&WORD(INIT_SLOT_1),(u32)wifi_init,__ATOMIC_RELEASE);
 }
 
+static void register_services(struct z72_services *services)
+{
+    services->wifi_options=wifi_settings_options;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_wifi_settings={
+    .register_services=register_services,
     .load_settings=wifi_settings_load,.install_hooks=wifi_install,.setup=&wifi_settings_menu
 };

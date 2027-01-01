@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "screenshots.h"
 #include "display_state.h"
-#include "../digital_teleconverter/live_zoom.h"
+#include "zoom_plan.h"
 
 typedef z72_u32 u32;
 #define WORD Z72_DISPLAY_WORD
@@ -25,7 +25,7 @@ static int view_span(u32 address,u32 bytes)
  * teleconverter. Keep only the part that fills the display then. */
 static __attribute__((target("hwdiv"))) void follow_teleconverter(u32 route,struct shot_frame *info)
 {
-    const struct zoom_plan *zoom=tele_zoom_boxes(route==0 ? (u32)Z72_LCD_OUTPUT : (u32)Z72_EVF_OUTPUT);
+    const struct zoom_plan *zoom=z72_zoom_boxes(route==0 ? (u32)Z72_LCD_OUTPUT : (u32)Z72_EVF_OUTPUT);
     if (!zoom || zoom->scale<=ZOOM_UNIT || zoom->x>0 || zoom->y>0) return;
     u32 width=info->width*ZOOM_UNIT/zoom->scale,height=info->height*ZOOM_UNIT/zoom->scale;
     u32 left=info->width*(u32)-zoom->x/zoom->scale,top=info->height*(u32)-zoom->y/zoom->scale;

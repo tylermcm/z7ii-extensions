@@ -39,6 +39,7 @@ static struct {
     } candidates[SOURCES];
     u32 root_callbacks[5],rank_callbacks[5];
     struct list favorites,recent,working;
+    u32 hidden[LIMIT]; /* Saved slots belonging to currently unavailable entries. */
     u32 tab,scope,adding,enabled;
 } state;
 static struct extension_settings_file settings=Z72_EXTENSION_SETTINGS("MYMENU",0x314d595au,0);
@@ -136,8 +137,13 @@ static int read_favorites(void)
                 if (key==aliases[j].old) key=aliases[j].key;
             for (u32 j=0;j<Z72_FEATURE_COUNT;++j) {
                 u32 id=EXTENSION_ID+j;
-                if (feature_keys[j]!=key || !extension_item(id)) continue;
+                if (feature_keys[j]!=key) continue;
                 u32 k=0;
+                if (!extension_item(id)) {
+                    while (k<i && state.hidden[k]!=key) ++k;
+                    if (k==i) state.hidden[i]=key;
+                    break;
+                }
                 while (k<dest && state.favorites.ids[k]!=id) ++k;
                 if (k==dest) state.favorites.ids[dest++]=id;
                 break;
@@ -150,11 +156,17 @@ static int read_favorites(void)
 static int save_favorites(const struct list *list)
 {
     if (!settings.drive) return 0;
-    u32 words[LIMIT];
+    /* Reorder visible favorites around hidden slots. Compact gaps on delete
+     * and reject overflow rather than discarding a disabled module's key. */
+    u32 words[LIMIT]={0},dest=0,source=0;
     for (u32 i=0;i<LIMIT;++i) {
-        u32 id=list->ids[i];
-        words[i]=extension_item(id) ? feature_keys[id-EXTENSION_ID] : id;
+        if (state.hidden[i]) words[dest++]=state.hidden[i];
+        else if (list->ids[source]) {
+            u32 id=list->ids[source++];
+            words[dest++]=extension_item(id) ? feature_keys[id-EXTENSION_ID] : id;
+        }
     }
+    if (source<LIMIT && list->ids[source]) return 0;
     return extension_settings_save_record(&settings,words,LIMIT,record_valid);
 }
 

@@ -2,13 +2,14 @@
 #include "display_state.h"
 #include "extension_settings.h"
 #include "features.h"
+#include "../c_series/c_series.h"
 #include "inline_call.h"
 #include "diagnostics.h"
 #include "i_menu.h"
 #include "photo_capture_state.h"
 #include "release_page.h"
 #include "settings.h"
-#include "../live_lut/full_master.h"
+#include "jpeg_pipeline.h"
 
 typedef z72_u32 u32;
 
@@ -103,10 +104,22 @@ static void remember_selection(void)
     selected_release=encode_mode(mode);
 }
 
+/* Keep a single owner of 10603eb0 for both pickers. */
+enum { RELEASE_OK=0x1b, RELEASE_BACK=0x1f };
+
+static int c_ok(u32 key)
+{
+    return key==RELEASE_OK && (z72_release_page()&0xffu)==0x2e ? z72_c_confirm_ok() : 0;
+}
 static u32 confirmations;
 static u32 confirm_release(void)
 {
     ++confirmations;
+    int handled=z72_c_confirm();
+    if (handled) {
+        if (handled==2) remember_selection();
+        return 1;
+    }
     u32 result=((u32 (*)(void))0x10603c7fu)();
     remember_selection();
     return result;
@@ -132,7 +145,8 @@ static void after_input(struct selection before)
 {
     if (!before.page || before.page!=z72_release_page() || !auto_apply) return;
     u32 index=Z72_DISPLAY_WORD(RELEASE_CURSOR);
-    if (before.index>=5 || index>=5 || before.index==index) return;
+    const u32 choices=z72_c_release_count();
+    if (before.index>=choices || index>=choices || before.index==index) return;
     ++moves;
     last_index=index;
     if (before.commits!=confirmations || release_menu_hook!=Z72_INLINE_READY ||
@@ -144,6 +158,8 @@ static void after_input(struct selection before)
 
 static u32 adjustment_input(u32 key)
 {
+    const int c=c_ok(key);
+    if (c) return c>0 ? ((u32 (*)(u32))NATIVE_INPUT)(RELEASE_BACK) : 0;
     struct selection before=before_input(key);
     u32 result=((u32 (*)(u32))NATIVE_INPUT)(key);
     after_input(before);
@@ -153,7 +169,12 @@ static u32 adjustment_input(u32 key)
 static struct selection i_before;
 static int observe_i_input(u32 key,u32 *result)
 {
-    (void)result;
+    const int c=c_ok(key);
+    if (c) {
+        i_before.page=0;
+        *result=c>0 ? Z72_I_NATIVE_INPUT(RELEASE_BACK) : 0;
+        return 1;
+    }
     i_before=before_input(key);
     return 0;
 }

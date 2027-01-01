@@ -4,7 +4,17 @@
 
 #include "z72.h"
 #define FS_OK 0x043a0080u
+#ifndef Z72_CARD_CALL /* Host tests redirect firmware calls. */
 #define Z72_CARD_CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
+#endif
+
+/* C 1.70 directory scan records, as used by the native Picture Control list. */
+struct settings_directory_entry {
+    char alias[14];
+    unsigned short name[256];
+    unsigned char attributes,remainder[17];
+};
+_Static_assert(sizeof(struct settings_directory_entry)==0x220,"directory record size");
 
 static inline void publish(volatile void *p,z72_u32 size)
 {

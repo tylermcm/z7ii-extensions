@@ -23,8 +23,8 @@ struct CameraUpdate {
     init(hostFolder: URL) {
         source = hostFolder
         names = [Self.filename]
-        // Matches tools/build-master/tests/dual_host.rs for host 1.70-r5.
-        hashes = [Self.filename: "5620bc096b66f702106156711cbd0994bc876408081727b5dab1f1e0d8c9d91e"]
+        // Matches tools/build-master/tests/dual_host.rs for host 1.70-r5.1.
+        hashes = [Self.filename: "b2861504d96dcc96037acfba6c9332af62c38ce7775d6a5b1b67a4a7ac88fcd6"]
     }
 
     init(calibration: Bool, folder: URL = moduleFolder, version: String = version) throws {

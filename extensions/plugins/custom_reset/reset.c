@@ -8,6 +8,7 @@
  * arguments. No stock row, label or the No row changes. */
 #include "features.h"
 #include "f2_menu.h"
+#include "modules.h"
 #include "setup_switch.h"
 
 typedef z72_u32 u32;
@@ -26,6 +27,8 @@ static u32 assignment_count,assignment_attempted;
 static int snapshot_f2(void)
 {
     assignment_count=assignment_attempted=0;
+    /* Without f2 controls no button has an extension role. The saved roles stay for its return. */
+    if (!z72_feature_active(f2_controls)) return 1;
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
         for (const struct z72_f2_action *a=z72_feature_registry[i]->f2;a;a=a->next) {
             if (!a->target || !a->save) continue;

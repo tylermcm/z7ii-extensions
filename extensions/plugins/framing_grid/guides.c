@@ -362,12 +362,20 @@ static void kick(void)
     CALL(REQUEST_REDRAW,void,void)();
 }
 
+/* A Custom DISP page with its own grid shows no guide, also while a capture
+ * hides the page from the overlay policy. */
+static int page_follows(void)
+{
+    const int page=z72_lcd_photo_grid_style();
+    return (page==Z72_LCD_NATIVE || page==Z72_LCD_GRID_FOLLOW) &&
+           z72_lcd_grid_style(z72_lcd_preset_overlays())==Z72_LCD_GRID_FOLLOW;
+}
+
 /* GUI task, before Nikon's live pass. */
 void grid_guides_update(void)
 {
     u32 style=grid_style(),next=0;
-    if (grid_guides_available() && grid_is_guide(style) && live() &&
-        z72_lcd_grid_style(z72_lcd_preset_overlays())==Z72_LCD_GRID_FOLLOW) next=style;
+    if (grid_guides_available() && grid_is_guide(style) && live() && page_follows()) next=style;
     __atomic_store_n(&wanted,next,__ATOMIC_RELEASE);
     if (!live()) {
         /* Menus, playback and the EVF repaint the whole layer themselves. */

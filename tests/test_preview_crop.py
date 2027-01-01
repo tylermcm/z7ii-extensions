@@ -60,6 +60,7 @@ uint32_t full_master_grain_settings(void) { return grain_settings; }
 uint32_t z72_xpan_capture_area(void) { return area; }
 int z72_stamp_master_snapshot(struct stamp_style *out) { return stamp(out); }
 uint32_t hook,rgb_hook,encode_hook;
+int z72_feature_registered(z72_u32 index) { (void)index; return 1; }  /* every module is on */
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *site,z72_u32 target)
 { (void)site; hook=target; return Z72_INLINE_READY; }
 enum z72_inline_result z72_inline_replace_install(const struct z72_inline_site *site,z72_u32 target)
@@ -101,7 +102,8 @@ class Processor:
         with tempfile.TemporaryDirectory() as folder:
             stubs = Path(folder, 'stubs.c')
             stubs.write_text(STUBS)
-            Path(folder, 'feature_registry.h').write_text('enum { Z72_FEATURE_COUNT=1 };\n')
+            Path(folder, 'feature_registry.h').write_text('enum { Z72_FEATURE_COUNT=3 };\n')
+            Path(folder, 'module_ids.h').write_text('enum { Z72_INDEX_photo_crop, Z72_INDEX_date_stamp, Z72_INDEX_skin_softening };\n')
             objects = []
             for source in (stubs, *(ROOT / 'extensions/plugins' / name for name in names)):
                 objects.append(str(Path(folder, f'{len(objects)}.o')))

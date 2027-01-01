@@ -2,7 +2,7 @@
 #include "teleconverter.h"
 #include "photo_capture_state.h"
 #include "user_settings.h"
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))

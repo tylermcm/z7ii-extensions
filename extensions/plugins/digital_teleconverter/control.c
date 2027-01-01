@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 #include "teleconverter.h"
 #include "live_zoom.h"
 #include "host_version.h"
 #include "photo_menu.h"
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -142,7 +143,16 @@ static void after_pass(void)
     tele_last_update();
 }
 
+static void register_services(struct z72_services *services)
+{
+    services->zoom_boxes=tele_zoom_boxes;
+    services->zoom_crop=tele_zoom_crop;
+    services->zoom_cropped=tele_zoom_cropped;
+    services->zoom_running=tele_zoom_running;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_digital_teleconverter={
+    .register_services=register_services,
     .setup=&tele_menu,.resources=&tele_resources,.settings_profiles=tele_profiles,.f2=tele_actions,
     .photo_status_left_icon=tele_status_icon,
     .load_settings=tele_load,.observe_input=tele_input,.update_live=tele_update,

@@ -256,7 +256,8 @@ static void merge_ca_row(const struct merge_ca *state,unsigned y,unsigned short 
 static unsigned merge_ca_band(struct merge_ca *state,unsigned short *band,unsigned input)
 {
     unsigned output=0,stride=state->stride;
-    if (!input) {
+    /* The first strips may bring no rows (motion.h). */
+    if (!input && state->input_rows==state->height) {
         unsigned capacity=MERGE_ROWS*state->scale;
         while (output<capacity && state->output_rows<state->height) {
             merge_ca_row(state,state->output_rows++,band+output*stride);

@@ -35,20 +35,22 @@ struct pet_ts_gates {
     int32_t s1_small_roi_q9;    /* Minimum S1 small-head score fallback */
     int32_t joint_w1_q8;        /* Joint weight on S1 head Q9 */
     int32_t joint_w2_q8;        /* Joint weight on S2 mean-eye Q9 */
-    int32_t joint_gate_q9;      /* Final S1+S2 joint display/AF threshold */
+    int32_t joint_gate_q9;      /* High threshold: enter/create S1+S2 lock */
+    int32_t joint_hold_q9;      /* Low threshold (ByteTrack-style): hold existing lock */
     int32_t s2_eye_lock_q9;     /* Enter dual-eye lock threshold */
     int32_t s2_eye_hold_q9;     /* Hold dual-eye lock hysteresis threshold */
     int32_t s2_eye_head_dist_q8;/* Max eye-to-head-center distance as Q8 ratio of head_side (243 ~= 0.95x) */
     int32_t s2_vis_gate_q9;     /* Min per-eye visibility Q9 (head_eye ch 6/7) to allow dual-eye lock */
 };
 
-/* Calibrated from Gen4 S1 v8 + S2 v9b Q9 sweep (val 2,673): POS p50=+404.5, DFLW p50=+263.0, VIS p10=+1691.4. */
+/* Calibrated from Gen4 S1 QFL s2026 + S2 v9b Q9 sweep. */
 static const struct pet_ts_gates pet_ts_default_gates = {
-    -400,  /* s1_head_roi_q9 */
+    -380,  /* s1_head_roi_q9 (+20 LSB aligned from -400: VAL gate@FPR5 -321->-297, COCO p95 -334->-318) */
     -200,  /* s1_small_roi_q9 */
      140,  /* joint_w1_q8 */
      116,  /* joint_w2_q8 */
-    -140,  /* joint_gate_q9 (restored for S2 v9b higher positive margin) */
+    -140,  /* joint_gate_q9 (high enter gate) */
+    -240,  /* joint_hold_q9 (low hold gate for existing lock only) */
      240,  /* s2_eye_lock_q9 (enter lock, matched to S2 v9b scale) */
      150,  /* s2_eye_hold_q9 (Schmitt hysteresis hold threshold) */
      243,  /* s2_eye_head_dist_q8 (max eye-to-head-center distance ~= 0.95 * head_side) */
@@ -396,7 +398,86 @@ static inline void pet_ts_eye_miss(void)
     }
 }
 
-/* Complete Gen4 two-stage inference with ROI-aware S1 peak selection & strict S1+S2 joint gating. */
+/* Run S2 crop + inference + dual-eye decode + geometry/tilt/visibility checks for one S1 candidate. */
+static inline int pet_ts_eval_s2_roi(const uint8_t *frame,
+                                     int32_t s1_score, int32_t roi_cx, int32_t roi_cy, int32_t roi_s,
+                                     const struct pet_ts_gates *g,
+                                     struct pet_ts_result *out,
+                                     int *out_eye_geom_ok, int32_t *out_mean_eye_q9)
+{
+    int left = 0, top = 0, side = 48;
+    pet_ts_crop_roi_48(frame, roi_cx, roi_cy, roi_s, pet_ts_buf.s2.roi48, &left, &top, &side);
+    pet_ts_stage2_infer(pet_ts_buf.s2.roi48);
+
+    int lbx = 12, lby = 12, rbx = 12, rby = 12;
+    int32_t el_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 0, 1, 2, left, top, side,
+                                                 0, 0, 0, &out->eye_lx, &out->eye_ly, &lbx, &lby);
+    int32_t er_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 3, 4, 5, left, top, side,
+                                                 0, 0, 0, &out->eye_rx, &out->eye_ry, &rbx, &rby);
+
+    /* Minimum inter-eye distance & overlap suppression: prevent both channels from collapsing onto one eye. */
+    int32_t min_dist = bird_ts_clamp(roi_s >> 2, 10, 48);
+    int32_t min_d2 = min_dist * min_dist;
+    int32_t dx = out->eye_lx - out->eye_rx;
+    int32_t dy = out->eye_ly - out->eye_ry;
+    int32_t d2 = dx * dx + dy * dy;
+    const int excl_r2 = 25;
+    if (d2 < min_d2) {
+        if (el_q9 >= er_q9) {
+            int32_t r2_x = 0, r2_y = 0;
+            int32_t r2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 3, 4, 5, left, top, side,
+                                                       lbx, lby, excl_r2, &r2_x, &r2_y, &rbx, &rby);
+            if (r2_q9 > -32768) {
+                out->eye_rx = r2_x;
+                out->eye_ry = r2_y;
+                er_q9 = r2_q9;
+            }
+        } else {
+            int32_t l2_x = 0, l2_y = 0;
+            int32_t l2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 0, 1, 2, left, top, side,
+                                                       rbx, rby, excl_r2, &l2_x, &l2_y, &lbx, &lby);
+            if (l2_q9 > -32768) {
+                out->eye_lx = l2_x;
+                out->eye_ly = l2_y;
+                el_q9 = l2_q9;
+            }
+        }
+        dx = out->eye_lx - out->eye_rx;
+        dy = out->eye_ly - out->eye_ry;
+        d2 = dx * dx + dy * dy;
+    }
+    int32_t max_eh = (roi_s * g->s2_eye_head_dist_q8) >> 8;
+    int32_t max_eh_d2 = max_eh * max_eh;
+    int32_t lhx = out->eye_lx - roi_cx, lhy = out->eye_ly - roi_cy;
+    int32_t rhx = out->eye_rx - roi_cx, rhy = out->eye_ry - roi_cy;
+    int eye_in_head = (lhx * lhx + lhy * lhy <= max_eh_d2) && (rhx * rhx + rhy * rhy <= max_eh_d2);
+    int32_t el_vis = pet_ts_buf.s2.out_eye[(lby * 24 + lbx) * 8 + 6];
+    int32_t er_vis = pet_ts_buf.s2.out_eye[(rby * 24 + rbx) * 8 + 7];
+    int eye_vis_ok = (el_vis >= g->s2_vis_gate_q9) && (er_vis >= g->s2_vis_gate_q9);
+    int32_t adx = dx < 0 ? -dx : dx;
+    int32_t ady = dy < 0 ? -dy : dy;
+    /* Reject pairs that are more vertical than horizontal (v0.48.0). */
+    int eye_tilt_ok = (ady <= adx);
+    /* Allow a fifth of the crop for two confident, separate peaks on the 24x24 map (v0.48.0). */
+    int peak_dx = lbx - rbx, peak_dy = lby - rby;
+    int close_pair = el_q9 >= g->s2_eye_lock_q9 && er_q9 >= g->s2_eye_lock_q9 &&
+                     peak_dx * peak_dx + peak_dy * peak_dy >= excl_r2 &&
+                     d2 >= 10 * 10 && 25 * d2 >= side * side;
+    int eye_geom_ok = (d2 >= min_d2 || close_pair) && eye_in_head && eye_vis_ok && eye_tilt_ok;
+
+    out->s1_head_q9 = s1_score;
+    out->head_x = roi_cx;
+    out->head_y = roi_cy;
+    out->head_side = roi_s;
+    out->s2_eye_l_q9 = el_q9;
+    out->s2_eye_r_q9 = er_q9;
+    *out_mean_eye_q9 = (el_q9 + er_q9) >> 1;
+    out->joint_q9 = (g->joint_w1_q8 * s1_score + g->joint_w2_q8 * (*out_mean_eye_q9)) >> 8;
+    *out_eye_geom_ok = eye_geom_ok;
+    return out->joint_q9;
+}
+
+/* Complete Gen4 two-stage inference: Top-2 conditional S1->S2 fallback + ByteTrack dual-threshold gating. */
 static inline int pet_ts_run(const uint8_t *frame,
                              const struct z72_subject_af_roi *roi,
                              const struct pet_ts_gates *g,
@@ -468,76 +549,49 @@ static inline int pet_ts_run(const uint8_t *frame,
         return 0;
     }
 
-    int left = 0, top = 0, side = 48;
-    pet_ts_crop_roi_48(frame, roi_cx, roi_cy, roi_s, pet_ts_buf.s2.roi48, &left, &top, &side);
-    pet_ts_stage2_infer(pet_ts_buf.s2.roi48);
+    int32_t joint_thr = pet_ts_eye_state.locked ? g->joint_hold_q9 : g->joint_gate_q9;
+    int eye_geom_ok = 0;
+    int32_t mean_eye_q9 = -32768;
+    pet_ts_eval_s2_roi(frame, s1_score, roi_cx, roi_cy, roi_s, g, res, &eye_geom_ok, &mean_eye_q9);
 
-    int lbx = 12, lby = 12, rbx = 12, rby = 12;
-    int32_t el_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 0, 1, 2, left, top, side,
-                                                 0, 0, 0, &res->eye_lx, &res->eye_ly, &lbx, &lby);
-    int32_t er_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 3, 4, 5, left, top, side,
-                                                 0, 0, 0, &res->eye_rx, &res->eye_ry, &rbx, &rby);
-
-    /* Minimum inter-eye distance & overlap suppression: prevent both channels from collapsing onto one eye. */
-    int32_t min_dist = bird_ts_clamp(roi_s >> 2, 10, 48);
-    int32_t min_d2 = min_dist * min_dist;
-    int32_t dx = res->eye_lx - res->eye_rx;
-    int32_t dy = res->eye_ly - res->eye_ry;
-    int32_t d2 = dx * dx + dy * dy;
-    const int excl_r2 = 25;
-    if (d2 < min_d2) {
-        /* Suppress weaker eye inside a 5-cell disc (~21% of S2 ROI) around stronger eye peak and retry. */
-        if (el_q9 >= er_q9) {
-            int32_t r2_x = 0, r2_y = 0;
-            int32_t r2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 3, 4, 5, left, top, side,
-                                                       lbx, lby, excl_r2, &r2_x, &r2_y, &rbx, &rby);
-            if (r2_q9 > -32768) {
-                res->eye_rx = r2_x;
-                res->eye_ry = r2_y;
-                er_q9 = r2_q9;
-            }
-        } else {
-            int32_t l2_x = 0, l2_y = 0;
-            int32_t l2_q9 = pet_ts_decode_eye_local3x3(pet_ts_buf.s2.out_eye, 0, 1, 2, left, top, side,
-                                                       rbx, rby, excl_r2, &l2_x, &l2_y, &lbx, &lby);
-            if (l2_q9 > -32768) {
-                res->eye_lx = l2_x;
-                res->eye_ly = l2_y;
-                el_q9 = l2_q9;
+    /* Top-2 conditional fallback: only runs a second S2 pass when Top-1 misses joint_thr. */
+    if (res->joint_q9 < joint_thr) {
+        int32_t h2_best = -32768;
+        int32_t h2x = 192, h2y = 128, h2s = 64;
+        for (int y = 0; y < 32; ++y) {
+            for (int x = 0; x < 48; ++x) {
+                const int16_t *cell = pet_ts_buf.s1.out + (y * 48 + x) * 12;
+                if (cell[5] <= h2_best) continue;
+                int32_t cx = (x << 3) + ((pet_ts_sigmoid_q8(cell[6]) + 16) >> 5);
+                int32_t cy = (y << 3) + ((pet_ts_sigmoid_q8(cell[7]) + 16) >> 5);
+                int32_t dx1 = cx - roi_cx, dy1 = cy - roi_cy;
+                if (dx1 * dx1 + dy1 * dy1 < 2304) continue; /* >= 48px away from Top-1 */
+                if (!roi || z72_subject_af_contains(roi, (unsigned)bird_ts_clamp(cx, 0, PET_TS_FRAME_W - 1),
+                                                    (unsigned)bird_ts_clamp(cy, 0, PET_TS_FRAME_H - 1))) {
+                    h2_best = cell[5];
+                    h2x = cx;
+                    h2y = cy;
+                    int32_t hw = pet_ts_extent(cell[3]);
+                    int32_t hh = pet_ts_extent(cell[4]);
+                    h2s = bird_ts_clamp(hw > hh ? hw : hh, 16, 224);
+                }
             }
         }
-        dx = res->eye_lx - res->eye_rx;
-        dy = res->eye_ly - res->eye_ry;
-        d2 = dx * dx + dy * dy;
+        if (h2_best >= g->s1_head_roi_q9) {
+            struct pet_ts_result cand2 = *res;
+            int geom2 = 0;
+            int32_t me2 = -32768;
+            int32_t r2s = (h2s * 1178) >> 10;
+            pet_ts_eval_s2_roi(frame, h2_best, h2x, h2y, r2s, g, &cand2, &geom2, &me2);
+            if (cand2.joint_q9 >= joint_thr) {
+                *res = cand2;
+                eye_geom_ok = geom2;
+                mean_eye_q9 = me2;
+            }
+        }
     }
-    /* Also require both eyes within s2_eye_head_dist_q8 (Q8 ratio of head_side) of head center. */
-    int32_t max_eh = (res->head_side * g->s2_eye_head_dist_q8) >> 8;
-    int32_t max_eh_d2 = max_eh * max_eh;
-    int32_t lhx = res->eye_lx - res->head_x, lhy = res->eye_ly - res->head_y;
-    int32_t rhx = res->eye_rx - res->head_x, rhy = res->eye_ry - res->head_y;
-    int eye_in_head = (lhx * lhx + lhy * lhy <= max_eh_d2) && (rhx * rhx + rhy * rhy <= max_eh_d2);
-    int32_t el_vis = pet_ts_buf.s2.out_eye[(lby * 24 + lbx) * 8 + 6];
-    int32_t er_vis = pet_ts_buf.s2.out_eye[(rby * 24 + rbx) * 8 + 7];
-    int eye_vis_ok = (el_vis >= g->s2_vis_gate_q9) && (er_vis >= g->s2_vis_gate_q9);
-    int32_t adx = dx < 0 ? -dx : dx;
-    int32_t ady = dy < 0 ? -dy : dy;
-    /* Reject pairs that are more vertical than horizontal. */
-    int eye_tilt_ok = (ady <= adx);
-    /* Allow a fifth of the crop for two confident, separate peaks on the
-     * 24x24 map. Subpixel offsets can bring them closer than a quarter. */
-    int peak_dx = lbx - rbx, peak_dy = lby - rby;
-    int close_pair = el_q9 >= g->s2_eye_lock_q9 && er_q9 >= g->s2_eye_lock_q9 &&
-                     peak_dx * peak_dx + peak_dy * peak_dy >= excl_r2 &&
-                     d2 >= 10 * 10 && 25 * d2 >= side * side;
-    int eye_geom_ok = (d2 >= min_d2 || close_pair) && eye_in_head && eye_vis_ok && eye_tilt_ok;
-    int32_t mean_eye_q9 = (el_q9 + er_q9) >> 1;
 
-    res->s2_eye_l_q9 = el_q9;
-    res->s2_eye_r_q9 = er_q9;
-    res->joint_q9 = (g->joint_w1_q8 * s1_score + g->joint_w2_q8 * mean_eye_q9) >> 8;
-
-    /* Schmitt-trigger hysteresis + 2-frame jump confirmation + EMA to stop ~2s outlier jumps. */
-    if (res->joint_q9 < g->joint_gate_q9) {
+    if (res->joint_q9 < joint_thr) {
         pet_ts_eye_miss();
         return 0;
     }

@@ -142,6 +142,8 @@ static void og_trace_collect(struct z72_diagnostic_log *log)
     const u32 count=load(&og_trace_count);
     const u32 first=count>OG_TRACE_SAMPLES ? count-OG_TRACE_SAMPLES : 0u;
     for (u32 i=first;i<count;++i) {
+        /* Keep the shared diagnostic export bounded after a burst. */
+        if (og_burst(load(&og_active_choice)) && i!=first && i+1u<count) continue;
         const struct og_trace_sample *sample=&og_trace[i%OG_TRACE_SAMPLES];
         if (load(&sample->sequence)!=i+1u) continue;
         struct og_trace_sample snapshot;

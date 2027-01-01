@@ -6,12 +6,15 @@
 
 ## 兼容性要求 / Host firmware requirements
 
-`1.70-r5` 是标准卡载组合所需的宿主。从 v0.45.0 起，已安装 r5 的机身只需将同一发布包的 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 一起更新到同一张卡的根目录，无需重刷宿主。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
+首次安装请使用 `1.70-r5.1`。已安装 R5 时，**从 CFexpress Type B／XQD 加载模块无需升级宿主，从 SD 加载模块建议升级至 R5.1**。
 
-**ztools** 是 Z 7II 的可选桌面工具，支持简体中文和英文。首次安装可以用它准备宿主固件，已安装 r5 的用户可直接从「安装与更新」开始。
+v0.49.0 支持两种宿主。请将同一发布包的 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 一起更新到同一张卡的根目录。 [快速开始](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md)
 
-- **首次安装宿主** — 导入自行下载的尼康原厂 C 1.70 固件 `Z7_2_0170.bin`，生成 `1.70-r5` 宿主和 JSON 校验报告。宿主文件可保存到电脑或直接写入卡根目录，再按[刷机指南](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#刷入宿主固件)在机身上完成升级。
+**ztools** 是 Z 7II 的可选桌面工具，支持简体中文和英文。首次安装可以用它准备宿主固件，保留当前宿主的用户可直接从「安装与更新」开始。
+
+- **首次安装宿主** — 导入自行下载的尼康原厂 C 1.70 固件 `Z7_2_0170.bin`，用标有 r5.1 的版本生成 `1.70-r5.1` 宿主和 JSON 校验报告。宿主文件可保存到电脑或直接写入卡根目录，再按[刷机指南](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#刷入宿主固件)在机身上完成升级。
 - **安装与更新** — 将可写的 FAT32 或 exFAT 卡接入电脑，在侧栏选中该卡。空卡也能直接下载并安装 GitHub 最新正式版。已有本地组合包时，可拖入 ZIP 或包含四个 BIN 的文件夹。覆盖同名文件前，ztools 会先将旧文件备份到电脑。
+- **相机 USB 模块管理** — Windows 版 ztools v0.4.0 起支持通过 USB 管理正式模块和双卡文件。首次使用请先装好 v0.49.0 的四个 BIN，在相机设定菜单开启「开发者模式」，再以 MTP/PTP 模式连接电脑。 [操作说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md#在-ztools-里通过-usb-管理正式模块)
 - **自定义相机** — 用 JPEG 或 PNG 制作构图参考图，导入 NP3 预设，试听并写入电子快门声，或把 SDR `.cube` 转成相机使用的 `.LUT` 和 `.Y3D` 文件对。
 - **视频转换** — 将 ZRV 原始视频导出为 CinemaDNG 序列。ztools v0.2.0 起还可查看 N-Log 内录的 `.NLC` 片段，配合 FFmpeg 导出保留原始 N-Log 色彩的 12 位 4:2:2 无损 MKV。
 - **像素偏移合成** — 将多张 NEF 对齐并合成为 NEFX 或 DNG，也可检查和修复 NEFX 的 MakerNote 兼容性问题。
@@ -20,12 +23,15 @@
 
 USB 外接识别请下载 ZBridge。 [下载与连接说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/usb-external-af.md)
 
-The standard card package requires host firmware `1.70-r5`. Starting with v0.45.0, cameras already on r5 only need a card update. Copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN`, and `Z72SMAIN.BIN` from the same release to the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
+Use `1.70-r5.1` for a first installation. **If you have R5, keep it for CFexpress Type B/XQD loading. We recommend upgrading to R5.1 for SD loading.**
 
-**ztools** is an optional desktop app for the Z 7II, available in English and Simplified Chinese. Use it to prepare the host firmware for a first installation. If your camera already runs r5, skip to **Install and update**.
+v0.49.0 supports both hosts. Copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN`, and `Z72SMAIN.BIN` from the same release to the root of the same card. [Quick Start](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#english)
 
-- **First-time host setup** — Supply Nikon’s original C 1.70 firmware file, `Z7_2_0170.bin`, to generate the `1.70-r5` host and a JSON verification report. Save the host file to your computer or write it directly to the card root, then follow the [installation guide](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#install-the-host-firmware) to finish the update on the camera.
+**ztools** is an optional desktop app for the Z 7II, available in English and Simplified Chinese. Use it to prepare the host firmware for a first installation. If you are keeping your current host, skip to **Install and update**.
+
+- **First-time host setup** — Supply Nikon’s original C 1.70 firmware file, `Z7_2_0170.bin`, to a ztools build marked r5.1 to generate the `1.70-r5.1` host and a JSON verification report. Save the host file to your computer or write it directly to the card root, then follow the [installation guide](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/quick-start.md#install-the-host-firmware) to finish the update on the camera.
 - **Install and update** — Connect a writable FAT32 or exFAT card and select it in the sidebar. Download the latest stable release from GitHub directly to the card, even if it’s blank. You can also drop in a local ZIP or a folder containing all four BIN files. Before replacing files, ztools backs them up to your computer.
+- **Camera USB Modules** — Use ztools v0.4.0 or later on Windows to manage stable modules and files on both cards. First install all four v0.49.0 BIN files, enable **Developer mode** in the Setup Menu and connect over MTP/PTP. [Instructions](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/developer-mode.md#manage-stable-modules-in-ztools)
 - **Customize your camera** — Create composition guides from JPEG or PNG images, import NP3 presets, preview and install electronic shutter sounds, or convert an SDR `.cube` file into a matching `.LUT` and `.Y3D` pair.
 - **Convert video** — Export ZRV footage as CinemaDNG sequences. Starting with ztools v0.2.0, you can also inspect internal N-Log `.NLC` clips and use FFmpeg to export lossless 12-bit 4:2:2 MKV files with the original N-Log colors.
 - **Merge pixel-shift photos** — Align and merge NEF files into NEFX or DNG, or check and repair NEFX MakerNote compatibility issues.
@@ -37,6 +43,79 @@ For USB external recognition, install ZBridge. [Download and setup](https://gith
 <!-- release-compatibility:end -->
 
 <!-- 将新版本放在宿主固件要求下方、已有版本上方，使用 `## vX.Y.Z` 或 `## vX.Y.Z-preview.N` 作为标题。 -->
+
+## v0.49.0
+
+### 中文
+
+- **H+ 提速**　机械快门、电子前帘和静音电子快门可分别开启，支持 JPEG、RAW 和 RAW + JPEG。沿用已有的静音提速设置，另两项默认关闭。FX、单点 AF-C、1/50 秒、JPEG Fine 短连拍实测，机械快门从 8.71 提至 11.11 张/秒，电子前帘从 8.69 提至 10.63 张/秒，静音电子快门从 7.10 提至 10.46 张/秒。 [设置与对照数据](docs/hplus.md) · [PR #84](https://github.com/JKWTCN/z7ii-extensions/pull/84)
+- **主体识别与 H+ 连拍**　提速期间副 E6 优先处理照片，扩展全幅人脸搜索和猫狗识别暂停，独立补眼、鸟类、飞机和车辆识别改由主 E6 处理。FX、AF-C 自动区域、静音、1/1000 秒、JPEG Fine 短连拍中，开启提速后，增强人物从 7.99 提至 13.01 张/秒，增强动物从 8.00 提至 13.02 张/秒。8 组共 118 张全部解码通过，98 张提速照片由主、副 E6 各处理 49 张。 [实测与限制](docs/hplus.md#af-burst) · [PR #91](https://github.com/JKWTCN/z7ii-extensions/pull/91)
+- **像素变化拍摄**　机内合成 TIF、NEFX、JPEG 和普通 DNG 时，减轻移动主体和光线变化产生的网格。DNG 机型标识与 Adobe 配置文件一致，普通 DNG 可写入暗角和畸变校正数据。生成回放预览前的 16 张和 32 张普通 DNG 合成实测分别耗时 105.746 秒和 132.784 秒，模拟副 E6 内存分配失败后，两组回退成片分别与正常输出完全一致。 [机内合成与实测](docs/pixel-shift.md#v0490)
+- **合成照片回放**　新成片可在机身查看缩略图、曝光数据和尺寸。「像素变化拍摄」子菜单可手动导入旧成片，也可开启空闲时自动导入，默认 OFF。删除关联副本会同时删除完整成片。 [PR #85](https://github.com/JKWTCN/z7ii-extensions/pull/85) · [回放与备份](docs/pixel-shift.md#合成照片回放)
+- **C 连拍**　在「照片拍摄菜单 → C 连拍」开启，默认关闭。C30、C60 保存 2058×1372 的 3:2 JPEG，C120 保存 1920×1080 的 16:9 JPEG。选档后自动开启静音拍摄并切换到 16:9 视频取景。待机亮灯时 C 连拍不读写卡，松开快门后逐张保存。Z 7II 连续三轮、每档每轮至少 10 秒，共保存 6292 张。 [操作、限制与实机截图](docs/c-series.md)
+- **卡载模块**　r5 与 r5.1 都可使用。卡载入口按 256 KiB 分块读取主、副模块。启动时分别索引普通配置和 U1–U3 目录，跳过不存在的 CFG 和 BAK。保留原有配置、备份恢复和校验流程。
+- **ASPEC 备用路径**　仅当卡根目录的 `Z72MAIN.BIN` 和 `Z72SMAIN.BIN` 都不存在时，加载器才会立即查找同卡的 `ASPEC/COREM.APM` 和可选的 `ASPEC/CORES.APM`，跳过 SD 卡缺文件时的 500 毫秒重试等待。缺少副模块时可单独启动主模块。已通过 Z 7II 1.70-r5.1 实机验证。 [卡上文件布局](docs/card-installation.md#aspec-备用路径) · [#9](https://github.com/JKWTCN/z7ii-extensions/issues/9)
+- **可选宿主升级**　使用 r5.1 时，待机后直接按 MENU 也能启动模块。宿主提前读取入口文件，等取景或菜单就绪后执行。两卡均可加载时，r5.1 优先 CFexpress／XQD，r5 仍优先 SD。升级宿主时请同时换用 v0.49.0 的四个 BIN。
+- **唤醒与诊断**　使用 SD 卡时，读卡模块初始化通常需要 1–10 秒，具体取决于卡的性能。如果原厂菜单已打开，可稍后重新进入。设定菜单的「导出日志」新增主副模块的读取次数、耗时及失败次数。r5.1 还会记录卡槽就绪和首次成功打开入口文件的时间。
+- **功能开关**　在设定菜单中可批量开启、关闭或逐项勾选 62 项扩展，拔插电池后应用。遇到严重异常时，可以先停用相关功能并复查。[功能开关使用说明](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/feature-modules.md)
+- **机内菜单帮助**　照片拍摄、视频拍摄、回放、设定菜单及「操作改进」子项可按 `?` 查看更多扩展功能的说明。提供简体中文、繁体中文和英文，补齐中文缺字，其他菜单语言使用完整的英文帮助字库。已通过 Z 7 II 实机验证。 [菜单帮助](docs/menu-help.md#机内帮助) · [功能互斥与连拍限制](docs/feature-compatibility.md)
+- **开发者模式菜单**　菜单项和子菜单标题随相机语言切换，简体中文显示「开发者模式」，繁体中文显示「開發者模式」，其他语言显示「Developer mode」。切换语言后立即生效，无需重启。 [PR #89](https://github.com/JKWTCN/z7ii-extensions/pull/89) · [使用说明](docs/developer-mode.md)
+- **USB 正式模块管理**　Windows 版 ztools v0.4.0 可显示每张卡的模块版本、文件大小和缺失文件，标明启动卡及当前运行版本。支持从 GitHub、本地 ZIP 或文件夹更新正式模块，回读校验并在重启后确认双核状态。卸载保留管理入口，下次插线即可重装。 [使用说明](docs/developer-mode.md#在-ztools-里通过-usb-管理正式模块)
+- **双卡文件管理**　在 ztools 中选择 A 卡（CFexpress／XQD）或 B 卡（SD），下载文件或整个文件夹、上传文件、新建文件夹，以及重命名、替换和删除普通文件。替换前先回读校验新文件。已通过 Z 7II 实机验证。 [双卡操作](docs/usb-files.md#在-ztools-里管理双卡文件)
+- **开发者模式**　新增 `log` 和 `file`。通过 USB 查看、跟踪和导出诊断日志，下载主副 E6 异常记录。可只读浏览 A、B 两张卡，预览文件、下载整个目录或跟踪变化。已通过 Z 7II 实机验证。 [USB 日志与文件](docs/usb-files.md)
+- **agent usb 开发者模式调试 skill**　源码仓库新增 `$z72-dev` Skill 和独立脚本。一次排队即可部署新包或切到已有试用包，自动重启、等待双 E6 就绪、下载诊断或运行采集命令，再核对启动卡和包号并自动回到稳定组合。无需手动关机。 [使用示例](docs/developer-mode.md#agent-usb-开发者模式调试-skill)
+- **导出日志**　机身和 USB 导出的日志均可查看最近五条原厂错误记录，以及合成照片的导入和关联删除统计。 [错误履历](docs/usb-files.md#原厂错误履历)
+- **自定义照片 DISP**　修复机身 d12 开启时，后屏取景网格在 H+ 连拍中闪烁的问题。各页沿用所选的网格设置。已通过 Z 7 II 实机验证。 [自定义 DISP](docs/custom-disp.md#v0490)
+- **非 CPU 镜头自定义焦距**　在「设定菜单 → 非 CPU 镜头数据」中，按右键或点触焦距数值进入逐位编辑页。支持 0.1 mm 步进，可为 20 个镜头编号分别保存。用指定按钮和指令拨盘切换镜头时，取景画面可显示 90 mm 等原厂预设以外的焦距。已通过 Z 7II 实机验证。 [操作说明与实机截图](docs/non-cpu-lens-data.md)
+- **照片 f2 自定义控制**　修复切换照片和视频模式时，读取自定义按键分配可能导致机身卡死的问题。SDK 统一管理卡载引导器和主模块的跳板，避免原厂切换代码映射时跳转失效。已通过 Z 7II 1.70-r5.1 实机验证。 [照片 f2 自定义控制](docs/f2-custom-controls.md#v0490)
+
+- **自动主体识别**　照片和视频拍摄菜单分别新增开关，默认 OFF。开启后可在宽区域 S/L、C1/C2 和自动区域中自动选用人物、猫狗、鸟类、车辆或飞机的识别模型。R5 加入限频飞机复核。 [使用说明与测试](docs/auto-subject-detection.md)
+
+- **鸟类 AF**　调整鸟头和眼点筛选门槛。在作者的离线盲测中，翅羽图像被误判为眼点候选的比例从 6.12% 降至 1.63%，3 像素内的端到端眼点命中率从 40.49% 升至 41.26%。 [PR #86](https://github.com/JKWTCN/z7ii-extensions/pull/86) · [数据对比与机内回放](docs/bird-af.md#v0490)
+
+- **增强动物识别**　猫狗识别更新至 Gen4 r6。首选位置得分不足时可复查第二个候选，最短采样间隔从 65 ms 缩短到 38 ms。作者离线对比中，第一阶段检测的 AP50 从 0.5155 升至 0.5447。 [PR #87](https://github.com/JKWTCN/z7ii-extensions/pull/87) · [数据对比与机内回放](docs/enhanced-animal-detection.md#v0490-猫狗识别-gen4-r6)
+
+- **照片后期与释放模式**　优化日期水印的按行渲染，减少 JPEG 编码前后的像素备份和还原。启用日期水印、柔光、胶片颗粒、皮肤柔和或照片 3D LUT 时，相机会将连拍自动切到单张，自拍保留倒计时、每次拍一张。需要连拍时请先关闭这些高耗时效果，拍摄空闲时会恢复原来的连拍档位和自拍张数。 [日期水印](docs/date-stamp.md)
+
+### English
+
+- **H+ speed boost** — Enable faster JPEG, RAW and RAW + JPEG bursts separately for each shutter type. Upgrading preserves the silent setting. Both new switches default to off. In short FX JPEG Fine bursts at 1/50 s with single-point AF-C, rates rose from 8.71 to 11.11 fps with the mechanical shutter, 8.69 to 10.63 fps with electronic front-curtain and 7.10 to 10.46 fps in silent mode. [Setup and comparisons](docs/hplus.md#english) · [PR #84](https://github.com/JKWTCN/z7ii-extensions/pull/84)
+- **Subject detection during H+ bursts** — The secondary E6 prioritizes image readout. Full-frame face searches and pet detection by the extension pause. The main E6 handles supplementary eye, bird, aircraft and vehicle detection. In short silent FX bursts with Auto-area AF-C, JPEG Fine and 1/1000 s, enabling boost raised rates from 7.99 to 13.01 fps with enhanced people detection and from 8.00 to 13.02 fps with enhanced animal detection. All 118 JPEGs across eight bursts decoded fully. Each processor handled 49 of the 98 boosted frames. [Measurements and limitations](docs/hplus.md#af-burst-en) · [PR #91](https://github.com/JKWTCN/z7ii-extensions/pull/91)
+- **Pixel shift shooting** — In-camera TIF, NEFX, JPEG and standard DNG merges reduce grid artifacts from motion or lighting changes. DNGs use Adobe’s camera model identifier. Standard DNGs include available vignetting and distortion corrections. Excluding playback preview generation, the 16- and 32-frame standard DNG merges took 105.746 and 132.784 seconds. Simulating a secondary E6 allocation failure produced identical files for both series. [In-camera merge and results](docs/pixel-shift.md#v0490)
+- **Merged photo playback** — View thumbnails, exposure data and dimensions on the camera. Import earlier merges from the Pixel shift shooting submenu or enable automatic import while idle (OFF by default). Deleting a linked copy also deletes the full merge. [PR #85](https://github.com/JKWTCN/z7ii-extensions/pull/85) · [Playback and backup](docs/pixel-shift.md#playing-back-merged-photos)
+- **C-series bursts** — Enable **Photo shooting menu → C-series bursts** (off by default). C30 and C60 save 2058×1372 JPEGs at 3:2. C120 saves 1920×1080 JPEGs at 16:9. Selecting a C mode enables silent photography and 16:9 movie live view. The access lamp can stay lit without card activity in standby. Files are written after release. Three rounds of at least ten seconds per mode saved 6,292 photos on a Z 7II. [Instructions, limitations and screenshots](docs/c-series.md#english)
+- **Card modules** — Both r5 and r5.1 support 256 KiB reads for the main and secondary modules. Startup indexes the regular settings directory and U1–U3 separately to skip missing CFG and BAK files. Existing settings, validation and backup recovery are preserved.
+- **ASPEC fallback** — Only when both `Z72MAIN.BIN` and `Z72SMAIN.BIN` are absent from the card root does the loader check `ASPEC/COREM.APM` and the optional `ASPEC/CORES.APM` on that card. It skips the 500 ms SD retry delay and can start the main module alone. Verified on a Z 7II running 1.70-r5.1. [Card layout](docs/card-installation.md#aspec-fallback) · [#9](https://github.com/JKWTCN/z7ii-extensions/issues/9)
+- **Optional host upgrade** — On r5.1, waking the camera with MENU starts module loading. The host reads the entry file early and runs it once live view or the menu is ready. When both cards can load modules, r5.1 prefers CFexpress/XQD and r5 prefers SD. Install all four v0.49.0 BIN files when switching to r5.1.
+- **Wake-up and logs** — Allow 1–10 seconds for SD reader initialization depending on the card. Reopen the menu if the standard menu appeared first. Export log now reports read counts, time and failures for each module. On r5.1 it also records slot readiness and the first successful entry-file open.
+- **Feature modules** — Use the Setup Menu to enable or disable 62 extensions individually or in bulk. Reinsert the battery to apply the selection. If an extension causes a serious problem, try disabling it and repeating the same operation. [Feature modules guide](https://github.com/JKWTCN/z7ii-extensions/blob/main/docs/feature-modules.md#english)
+- **On-camera menu help** — Press `?` for help on more extension entries in the Photo Shooting, Video Recording, Playback, and Setup menus, including **Operation improvements**. Help includes Simplified Chinese, Traditional Chinese, and English. Missing Chinese glyphs are filled in, and other menu languages use a complete Latin font for English help. Verified on a Z 7 II. [Menu help](docs/menu-help.md#on-camera-help) · [Feature compatibility and burst limits](docs/feature-compatibility.md#english)
+- **Developer mode menu** — The menu item and submenu title update immediately when you change the camera language. They read **开发者模式** in Simplified Chinese, **開發者模式** in Traditional Chinese and **Developer mode** in all other languages. [PR #89](https://github.com/JKWTCN/z7ii-extensions/pull/89) · [Guide](docs/developer-mode.md#english)
+- **Stable modules over USB** — ztools v0.4.0 on Windows shows the startup card, running version, and each card’s module version, file sizes and missing files. Update from GitHub, a local ZIP or a folder. The camera verifies the transfer and ztools checks both processors after restart. Uninstall keeps the loader available for USB reinstallation. [Guide](docs/developer-mode.md#manage-stable-modules-in-ztools)
+- **Files on both cards** — Select card A (CFexpress/XQD) or B (SD) in ztools. Download files or whole folders, upload files, create folders, and rename, replace or delete ordinary files. The camera verifies replacements by reading the new file back first. Verified on a Z 7II. [File management](docs/usb-files.md#manage-both-cards-in-ztools)
+- **Developer mode** — Use `log` to view, follow and export diagnostics over USB and download exception records from both E6 processors. Use `file` for read-only browsing, file previews, directory downloads and change monitoring on either card. Verified on a Z 7II. [USB logs and files](docs/usb-files.md#english)
+- **Agent USB developer mode debugging skill** — The source repository includes the `$z72-dev` skill and a standalone script. A single USB reservation covers trial selection or deployment, automatic restart, verification of both E6 processors and data collection. The tool rechecks the card and trial before automatically returning to the stable pair. [Examples](docs/developer-mode.md#agent-usb-developer-mode-debugging-skill)
+- **Export log** — Camera and USB logs include up to five recent camera error records and counts for merged photo imports and linked deletions. [Camera error history](docs/usb-files.md#camera-error-history)
+- **Custom photo DISP** — Fixed monitor framing-grid flicker during H+ bursts with d12 enabled. Each page keeps its selected grid setting. Verified on a Z 7 II. [Custom DISP](docs/custom-disp.md#v0490)
+- **Custom focal length for non-CPU lenses** — Under **Setup menu → Non-CPU lens data**, press right or tap the focal length to edit individual digits. Save values in 0.1 mm increments for up to 20 lenses. When you switch lenses with an assigned button and command dial, the display also shows focal lengths outside the factory list, such as 90 mm. Verified on a Z 7II. [Instructions and camera screenshot](docs/non-cpu-lens-data.md#english)
+- **Photo f2 custom controls** — Fixed a freeze that could occur when the camera read button assignments while switching between photo and movie modes. The SDK now keeps branch targets for the card loader and main module accessible during firmware code remapping. Verified on a Z 7II running 1.70-r5.1. [Photo f2 custom controls](docs/f2-custom-controls.md#v0490)
+
+- **Auto subject detection** — Separate switches in the Photo shooting and Video recording menus default to off. When enabled, Wide-area S/L, C1/C2 and Auto-area AF can select among people, cats and dogs, birds, vehicles, and aircraft. R5 adds rate-limited aircraft confirmation. [Use and testing](docs/auto-subject-detection.md#english)
+
+- **Bird AF** — Updated the head and eye detection thresholds. In the author’s offline blind test, the share of feather crops crossing the eye threshold fell from 6.12% to 1.63%. The end-to-end eye hit rate within 3 pixels rose from 40.49% to 41.26%. [PR #86](https://github.com/JKWTCN/z7ii-extensions/pull/86) · [Comparison and camera replay](docs/bird-af.md#v0490)
+
+- **Enhanced animal detection** — Gen4 r6 can check a second cat or dog candidate when the first scores too low. The minimum sampling interval drops from 65 ms to 38 ms. First-stage AP50 rose from 0.5155 to 0.5447 in the author’s offline comparison. [PR #87](https://github.com/JKWTCN/z7ii-extensions/pull/87) · [Comparison and camera replay](docs/enhanced-animal-detection.md#v0490-gen4-r6)
+
+- **Photo effects and release mode** — The row-based date stamp renderer copies fewer pixels before and after JPEG encoding. Date stamp, Soft glow, film grain, Skin softening, and photo 3D LUTs add processing time. Enabling any of them automatically switches continuous release to single frame. The self-timer keeps its delay and takes one photo per countdown. Turn off these effects for bursts. The camera restores the previous burst mode and self-timer shot count once shooting is idle. [Date stamp](docs/date-stamp.md#english)
+
+### 感谢贡献 / Contributors
+
+感谢以下 PR 作者。 Thanks to the authors of these pull requests.
+
+- `ADTouGou` · 让相机能根据画面自动选择主体识别模型，同时改进鸟眼筛选和猫狗对焦 / Enabled automatic subject-model selection and improved bird-eye screening and cat and dog autofocus. [PR #72](https://github.com/JKWTCN/z7ii-extensions/pull/72) · [PR #86](https://github.com/JKWTCN/z7ii-extensions/pull/86) · [PR #87](https://github.com/JKWTCN/z7ii-extensions/pull/87)
+- `wilfredor` · 减轻移动主体在合成照片里留下的网格，改进 DNG 色彩与镜头校正，让合成成片可以直接在机身回放，也让开发者模式菜单跟随相机语言 / Reduced grid artifacts from moving subjects, improved merged DNG color and lens corrections, brought merged photos into camera playback, and localized the Developer mode menu. [PR #81](https://github.com/JKWTCN/z7ii-extensions/pull/81) · [PR #85](https://github.com/JKWTCN/z7ii-extensions/pull/85) · [PR #89](https://github.com/JKWTCN/z7ii-extensions/pull/89)
+- `FightInYoung` · 优化日期水印的按行绘制，减少 JPEG 编码前后需要备份和还原的像素，也让固定 AF 区域快捷键松开后回到原来的区域 / Reduced pixel backup and restoration for date stamps and restored the previous AF area when the fixed-area shortcut is released. [PR #83](https://github.com/JKWTCN/z7ii-extensions/pull/83)
+- `tylermcm` · 把 H+ 提速扩展到机械、电子前帘和静音电子快门，并调整两个 E6 的任务分工，让启用主体识别时也能提速 / Brought H+ boost to all three shutter types and coordinated work between both E6 processors so bursts can still speed up with subject detection enabled. [PR #84](https://github.com/JKWTCN/z7ii-extensions/pull/84) · [PR #91](https://github.com/JKWTCN/z7ii-extensions/pull/91)
 
 ## v0.48.0
 

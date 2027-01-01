@@ -7,6 +7,8 @@ struct z72_playback_client {
     z72_u32 (*target)(z72_u32 site,z72_u32 original);
     int (*configure)(void);
 };
+extern __attribute__((visibility("hidden"))) const struct z72_playback_client z72_catalog_client;
+void z72_catalog_snapshot(void);
 z72_u32 z72_playback_translate(z72_u32 address);
 int z72_playback_patch_call(z72_u32 site,z72_u32 target);
 /* One call veneer can serve multiple sites with the same destination. */

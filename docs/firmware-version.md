@@ -1,30 +1,48 @@
 # 自定义固件版本 / Custom firmware version
 
-在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4` 或 `1.70-r5` 时，下一行的 `BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。从 v0.33.2 起，这张卡的[配置目录](quick-start.md#配置目录)在 FAT32 上为 `Z72EXT/`，在 exFAT 上为 `EXTENSIONS/`。
+在 Nikon Z 7II 的「设定菜单 → 自定义固件版本」查看模块版本和已安装的宿主固件版本。模块版本显示在第一行。使用 `1.70-r4`、`1.70-r5` 或 `1.70-r5.1` 时，下一行的 `BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。从 v0.33.2 起，这张卡的[配置目录](quick-start.md#配置目录)在 FAT32 上为 `Z72EXT/`，在 exFAT 上为 `EXTENSIONS/`。
 
-Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4` or `1.70-r5`, `BIN: SD` or `BIN: CFB` on the second line identifies the module card. Starting with v0.33.2, the [settings folder](quick-start.md#settings-folder) on that card is `Z72EXT/` for FAT32 and `EXTENSIONS/` for exFAT.
+Open **Setup Menu → Custom firmware version** on the Nikon Z 7II to see the module version and installed host firmware revision. On `1.70-r4`, `1.70-r5`, or `1.70-r5.1`, `BIN: SD` or `BIN: CFB` on the second line identifies the module card. Starting with v0.33.2, the [settings folder](quick-start.md#settings-folder) on that card is `Z72EXT/` for FAT32 and `EXTENSIONS/` for exFAT.
 
-![相机显示 SD 模块版本和宿主固件版本 / Camera menu showing the SD module version and host firmware revision](images/host-firmware-version.jpg)
+![自定义固件版本 / Custom firmware version — v0.49.0 · Host: 1.70-r5.1 · BIN: CFB](images/host-firmware-version.png)
+
+### v0.49.0 启动诊断 / Startup diagnostics
+
+`startup_cfg_ms` 包含配置目录扫描和记录读取时间。`[card_module_reads]` 的 `chunk_bytes` 默认是 262144。对照 `main_read_ms`、`slave_read_ms` 和同前缀的 `read_calls`、`read_failures`，可分别检查主副模块读取耗时、次数与失败次数。
+
+r5.1 的 `[r4_startup]` 沿用旧段名。以宿主工作任务启动为零点，`first_ready_ms` 表示首次发现就绪卡槽，`first_open_ms` 表示首次成功打开入口文件。两者可能来自不同卡槽。`first_open_error` 和 `last_open_error` 保留失败码。`prepared_ms` 和 `entry_start_ms` 分别表示入口准备完成和开始执行的时间。各时间点不可相加。
+
+`startup_cfg_ms` includes directory scanning and reading settings. In `[card_module_reads]`, `chunk_bytes` defaults to 262144. The `main_` and `slave_` fields report read time in milliseconds, calls and failures for each module.
+
+On r5.1, the existing `[r4_startup]` section reports timestamps relative to the host worker starting. The first ready slot (`first_ready_ms`) and the first successful open (`first_open_ms`) can refer to different slots. Check `first_open_error` and `last_open_error` for failed opens. `prepared_ms` marks entry preparation and `entry_start_ms` marks execution. These timestamps overlap.
 
 ## 副 E6 按请求唤醒 / Second EXPEED 6 on-demand wake
 
-从 v0.42.0 起，使用 `1.70-r5` 和同一卡上的配对主、副模块时，副 E6 的共享任务在空闲时等待请求。鸟类、飞机、车辆 AF、增强人脸识别、增强动物识别和照片 3D LUT 共用这条唤醒路径。更新当前组合时请按[安装说明](quick-start.md#复制模块)同步替换四个 BIN。Z 7 II 实机已验证自动待机恢复后的首次鸟类 AF 和 JPEG 3D LUT 出片。
+从 v0.42.0 起，使用 `1.70-r5` 或 `1.70-r5.1` 和同一卡上的配对主、副模块时，副 E6 的共享任务在空闲时等待请求。鸟类、飞机、车辆 AF、增强人脸识别、增强动物识别和照片 3D LUT 共用这条唤醒路径。更新当前组合时请按[安装说明](quick-start.md#复制模块)同步替换四个 BIN。Z 7 II 实机已验证自动待机恢复后的首次鸟类 AF 和 JPEG 3D LUT 出片。
 
-Starting with v0.42.0, the second EXPEED 6's shared worker waits for requests when idle on host `1.70-r5` with matching modules on the same card. Bird, Aircraft, and Vehicle AF, Enhanced face detection, Enhanced animal detection, and photo 3D LUTs share this wake path. When updating the current package, follow the [installation guide](quick-start.md#copy-the-module) to copy all four BIN files together. Testing on a Z 7 II verified Bird AF on the first AF-ON press after standby and JPEG capture with a 3D LUT.
+Starting with v0.42.0, the second EXPEED 6's shared worker waits for requests when idle on host `1.70-r5` or `1.70-r5.1` with matching modules on the same card. Bird, Aircraft, and Vehicle AF, Enhanced face detection, Enhanced animal detection, and photo 3D LUTs share this wake path. When updating the current package, follow the [installation guide](quick-start.md#copy-the-module) to copy all four BIN files together. Testing on a Z 7 II verified Bird AF on the first AF-ON press after standby and JPEG capture with a 3D LUT.
 
 ## 导出日志 / Export log
+
+v0.49.0 的开发者模式支持从电脑读取当前快照，或用 `log --export` 在启动卡保存一组编号日志。使用 `log --download` 可将诊断和可用的主副核异常记录一起下载到电脑。 [命令示例](usb-files.md)
+
+With Developer mode in v0.49.0, read a snapshot from the computer or run `log --export` to save a numbered set on the startup card. Use `log --download` to copy diagnostics and any available E6 exception records to the computer. [Command examples](usb-files.md#english)
 
 在设定菜单「自定义固件版本」下方选择「导出日志」。右侧显示保存结果。每次成功导出会在同一配置目录中新建一份 `Z72DGnnn.LOG`，其中包括版本、启动计时、对焦框和录像等诊断信息。
 
 In the Setup Menu, select **Export log** below **Custom firmware version**. The result appears on the right. Each successful export creates a new `Z72DGnnn.LOG` in the same settings folder on the module card with version, startup timing, focus-area box diagnostics, and movie diagnostics.
 
+从 v0.49.0 起，`[error_history]` 只读采集最近五条[原厂错误履历](usb-files.md#原厂错误履历)。如遇异常，请尽早导出。排查[合成照片回放](pixel-shift.md#合成照片回放)时，可在 `[merge_link]` 中查看自动导入开关 `auto_import`、手动导入的显示数 `asked_shown` 和失败数 `asked_failed`，以及关联删除数 `deleted`。
+
+From v0.49.0, `[error_history]` reads up to five recent [camera error records](usb-files.md#camera-error-history). Export promptly after a fault. For [merged photo playback](pixel-shift.md#playing-back-merged-photos), check `[merge_link]` for the automatic import setting (`auto_import`), manual import counts (`asked_shown` and `asked_failed`) and linked deletions (`deleted`).
+
 v0.45.0 的[机内合成](pixel-shift.md#机内合成)仅在内存中保留最近一次任务的统计。若要保存，请在待机或下一次合成前手动导出。查看 `[pixel_merge]` 中的 `format`（格式）、`frames`（张数）、`elapsed_ms`（总耗时，毫秒）、`result`（结果）和 `output_path`（输出路径）。合成结束不会自动生成日志。
 
 In v0.45.0, [in-camera merge](pixel-shift.md#in-camera-merge) keeps the latest statistics in memory. To save them, export manually before standby or the next merge. The `[pixel_merge]` section includes the format, frame count, elapsed time in milliseconds, result and output path. Finishing a merge does not create a log automatically.
 
-从 v0.39.0 起，导出时还会检查两颗 EXPEED 6 已保存的异常记录。若相机无响应，请在重新开机后尽早导出。当前组合使用 `1.70-r5`，主、副模块从同一卡加载，副模块在启动时读取记录。 [标准包安装](quick-start.md#复制模块)
+从 v0.39.0 起，导出时还会检查两颗 EXPEED 6 已保存的异常记录。若相机无响应，请在重新开机后尽早导出。当前组合使用 `1.70-r5` 或 `1.70-r5.1`，主、副模块从同一卡加载，副模块在启动时读取记录。 [标准包安装](quick-start.md#复制模块)
 
-Starting with v0.39.0, **Export log** also checks for saved crash reports from both EXPEED 6 processors. If the camera freezes, export as soon as you can after restarting. The current package runs on `1.70-r5` and loads both modules from the same card. The second processor reads its report at startup. [Standard package installation](quick-start.md#copy-the-module)
+Starting with v0.39.0, **Export log** also checks for saved crash reports from both EXPEED 6 processors. If the camera freezes, export as soon as you can after restarting. The current package runs on `1.70-r5` or `1.70-r5.1` and loads both modules from the same card. The second processor reads its report at startup. [Standard package installation](quick-start.md#copy-the-module)
 
 查看 `Z72DGnnn.LOG` 末尾的 `[exception]`。Check the `[exception]` section at the end of `Z72DGnnn.LOG`.
 
@@ -82,9 +100,9 @@ Starting with v0.33.0, the slow-shutter section also reports settings load and s
 
 The `state` field in `[shoulder_countdown]` reports whether the exposure countdown initialized. `active` means the exposure callbacks are installed. [Control-panel exposure countdown](shoulder-countdown.md#english)
 
-`[control_panel_battery]` 的 `mode` 记录开关，`state` 记录运行状态。`active` 表示回调已安装，`unsupported host` 表示宿主不是 `1.70-r5`。`percent` 是肩屏读数，最高 99，0 表示没有有效读数。`shown` 为最近一帧提交的数字，0 表示该帧无数字，4294967295 表示帧仍在提交或已被丢弃。`no_room_now` 为 1 时，最近一帧的原厂显示未给电量数字留出位置。 [控制面板电量显示](control-panel-battery.md)
+`[control_panel_battery]` 的 `mode` 记录开关，`state` 记录运行状态。`active` 表示回调已安装，`unsupported host` 表示未识别为 `1.70-r5` 或 `1.70-r5.1`。`percent` 是肩屏读数，最高 99，0 表示没有有效读数。`shown` 为最近一帧提交的数字，0 表示该帧无数字，4294967295 表示帧仍在提交或已被丢弃。`no_room_now` 为 1 时，最近一帧的原厂显示未给电量数字留出位置。 [控制面板电量显示](control-panel-battery.md)
 
-In `[control_panel_battery]`, `mode` records the switch and `state` records runtime status. `active` means the hooks are installed. `unsupported host` applies to hosts other than `1.70-r5`. `percent` is the panel reading, capped at 99, with 0 for an unavailable reading. `shown` records the last submitted number, with 0 for a frame without a number and 4294967295 for a pending or dropped frame. `no_room_now` is 1 when Nikon's last frame had no room for the digits. [Control panel battery %](control-panel-battery.md#english)
+In `[control_panel_battery]`, `mode` records the switch and `state` records runtime status. `active` means the hooks are installed. `unsupported host` applies to hosts other than `1.70-r5` or `1.70-r5.1`. `percent` is the panel reading, capped at 99, with 0 for an unavailable reading. `shown` records the last submitted number, with 0 for a frame without a number and 4294967295 for a pending or dropped frame. `no_room_now` is 1 when Nikon's last frame had no room for the digits. [Control panel battery %](control-panel-battery.md#english)
 
 飞机与车辆的 `[aircraft_af_perf]` 和 `[vehicle_af_perf]` 把主 E6 推理、副 E6 推理及往返耗时分别记录为 `local_*`、`slave_*` 和 `peer_*`，单位为微秒。鸟类和人物继续使用 `[bird_eye]` 与 `[people_af]`。[飞机实机计时](aircraft-af.md#v0450) · [车辆实机计时](vehicle-af.md#v0450)
 
@@ -114,8 +132,8 @@ In v0.48.0, `[pet_af]` reports `model=gen4_twostage_s1v8_s2v9b_r2` and the switc
 
 ### v0.39.0
 
-- 「导出日志」可导出双 EXPEED 6 已保存的异常记录。副 E6 的记录需要 `1.70-r5` 宿主和本版配对的主、副模块。
-- **Export log** can export saved crash reports from both EXPEED 6 processors. Reports from the second processor require host `1.70-r5` and the matching main and secondary modules from this release.
+- 「导出日志」可导出双 EXPEED 6 已保存的异常记录。副 E6 的记录需要 `1.70-r5` 或 `1.70-r5.1` 宿主和本版配对的主、副模块。
+- **Export log** can export saved crash reports from both EXPEED 6 processors. Reports from the second processor require host `1.70-r5` or `1.70-r5.1` and the matching main and secondary modules from this release.
 
 ### v0.33.2
 
@@ -134,8 +152,8 @@ In v0.48.0, `[pet_af]` reports `model=gen4_twostage_s1v8_s2v9b_r2` and the switc
 
 ### v0.32.0
 
-- 识别 `1.70-r5` 双 E6 宿主并显示模块加载卡。
-- Identifies the `1.70-r5` dual EXPEED 6 host and shows which card supplied the module.
+- 识别 `1.70-r5` 或 `1.70-r5.1` 双 E6 宿主并显示模块加载卡。
+- Identifies the `1.70-r5` or `1.70-r5.1` dual EXPEED 6 host and shows which card supplied the module.
 
 ### v0.30.0
 

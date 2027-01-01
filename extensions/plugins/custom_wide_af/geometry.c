@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "wide.h"
 #include "inline_call.h"
-#include "../digital_teleconverter/live_zoom.h"
+#include "zoom_plan.h"
 
 /* C 1.70 AF profile banks and the cache copied into each new AF request. */
 enum {

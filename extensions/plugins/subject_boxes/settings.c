@@ -163,5 +163,10 @@ static const struct z72_menu_font direction_font={
 
 const struct z72_feature_setup subject_boxes_menu={
     .group=Z72_PHOTO_GROUP,.labels={u"Wide-area subject switching",u"宽区域主体切换",u"寬區域主體切換"},
-    .open=open,.value=status,.prepare=prepare,.menu_font=&direction_font
+    .open=open,.value=status,.prepare=prepare,.menu_font=&direction_font,
+    .help_text={
+        u"Use the multi selector to switch\nbetween detected subjects in\nWide-area AF (L) or C1/C2.",
+        u"在宽区域 AF（L）和自定义 C1、C2\n中，用多重选择器切换已识别的\n主体。",
+        u"在寬區域 AF（L）和自訂 C1、C2\n中，用多重選擇器切換已辨識的\n主體。",
+    }
 };

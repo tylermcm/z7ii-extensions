@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "lcd_presets.h"
 static int (*policy)(void);
+static int (*photo_grid)(void);
 static unsigned (*display_options)(void);
 void z72_lcd_presets_bind(int (*overlays)(void),unsigned (*options)(void))
 {
@@ -15,6 +16,17 @@ unsigned z72_lcd_display_options(void)
 int z72_lcd_preset_overlays(void)
 {
     int (*current)(void)=__atomic_load_n(&policy,__ATOMIC_ACQUIRE);
+    return current ? current() : Z72_LCD_NATIVE;
+}
+
+void z72_lcd_bind_photo_grid(int (*style)(void))
+{
+    __atomic_store_n(&photo_grid,style,__ATOMIC_RELEASE);
+}
+
+int z72_lcd_photo_grid_style(void)
+{
+    int (*current)(void)=__atomic_load_n(&photo_grid,__ATOMIC_ACQUIRE);
     return current ? current() : Z72_LCD_NATIVE;
 }
 

@@ -99,7 +99,6 @@ static int af_i_open_picker(z72_u32 scene,z72_u32 bank,z72_u32 stock)
     }
     af_picker_open(&af_i_picker,available,selected,z72_af_subject(bank,Z72_SUBJECT_AF_WIDE),
                    z72_af_subject(bank,Z72_SUBJECT_AF_AUTO));
-    if (!af_i_picker.subject_label) return 0;
     /* Keep valid resource IDs for the C 1.70 tile builder and hit testing.
      * Only the lower row uses these keys; the HUD and wheel keep their masks. */
     for (z72_u32 i=0;i<AF_OFF;++i)
@@ -147,7 +146,7 @@ static z72_u32 af_i_title(z72_u32 row)
     z72_u32 id=af_i_picker.areas[af_i_picker.area];
     if (!row) return z72_photo_af_name(id);
     z72_u32 subject=z72_photo_af_subjects[af_i_picker.subjects[af_i_picker.subject]].subject;
-    return af_i_picker.subject_label(af_i_picker.subject_count==1 ? ~0u : subject);
+    return z72_photo_af_subject_label(af_i_picker.subject_count==1 ? ~0u : subject);
 }
 
 /* One synchronous RGBA tile, using the same native texture command as the

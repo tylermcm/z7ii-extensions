@@ -21,8 +21,8 @@ struct merge_post_batch {
 struct merge_post_config {
     unsigned scale,format,repeated,margin,correct;
     int center_x,center_y;
-    unsigned black[3],gain[3];
-    unsigned band_bytes,lookup_bytes,ring_bytes,format_bytes,encoded_bytes;
+    unsigned black[3],gain[3],iso;
+    unsigned band_bytes,lookup_bytes,ring_bytes,format_bytes,encoded_bytes,motion_bytes;
 };
 
 struct merge_post_buffer {
@@ -56,8 +56,9 @@ enum { MERGE_POST_TAIL_BYTES=64, MERGE_POST_CHECK=0x504f5354u };
 
 static inline unsigned merge_post_size(const struct merge_post_config *c)
 {
-    return sizeof(struct merge_post_buffer)+c->band_bytes+c->lookup_bytes+
-           c->ring_bytes+c->format_bytes+c->encoded_bytes;
+    /* The encoded area may end inside a cache line. merge_post_motion starts at the next one. */
+    return ((sizeof(struct merge_post_buffer)+c->band_bytes+c->lookup_bytes+
+             c->ring_bytes+c->format_bytes+c->encoded_bytes+63u)&~63u)+c->motion_bytes;
 }
 
 static inline unsigned char *merge_post_lookup(struct merge_post_buffer *buffer)
@@ -73,6 +74,13 @@ static inline unsigned char *merge_post_format(struct merge_post_buffer *buffer)
 static inline unsigned char *merge_post_encoded(struct merge_post_buffer *buffer)
 {
     return merge_post_format(buffer)+buffer->config.format_bytes;
+}
+
+/* struct merge_motion. The master only writes the sums of the first core, at its start. */
+static inline void *merge_post_motion(struct merge_post_buffer *buffer)
+{
+    uintptr_t end=(uintptr_t)merge_post_encoded(buffer)+buffer->config.encoded_bytes;
+    return (void *)((end+63u)&~(uintptr_t)63u);
 }
 
 #ifdef Z72_SUBJECT_AF_SLAVE

@@ -37,6 +37,7 @@ u32 z72_face_area(u32 focus,unsigned subject)
 {
     if (!focus || (focus>>8)!=z72_af_selector()) return 0;
     u32 area=z72_af_area(focus>>8);
+    if (z72_subject_af_face_epoch(subject) && z72_subject_af_custom_mode()) return area;
     return face_subject(focus,area)==subject ? area : 0;
 }
 
@@ -79,15 +80,18 @@ void z72_face_write(u32 job,unsigned x,unsigned y,unsigned width,unsigned height
     entry[8]=1u;
 }
 
+void z72_face_dispatch(u32 job,u32 focus,u32 area,unsigned subject)
+{
+    supplement_fn supplement=__atomic_load_n(&supplements[subject],__ATOMIC_ACQUIRE);
+    if (focus && supplement) supplement(job,focus,area);
+}
+
 static u32 run_stage(u32 job,u32 native,unsigned first_subject)
 {
     u32 status=((u32 (*)(u32))native)(job);
     u32 focus=z72_face_focus(),area=focus ? z72_af_area(focus>>8) : 0;
     unsigned subject=face_subject(focus,area);
-    if (subject>=first_subject && subject<=Z72_FACE_ANIMALS) {
-        supplement_fn supplement=__atomic_load_n(&supplements[subject],__ATOMIC_ACQUIRE);
-        if (supplement) supplement(job,focus,area);
-    }
+    if (subject>=first_subject && subject<=Z72_FACE_ANIMALS) z72_face_dispatch(job,focus,area,subject);
     return status;
 }
 

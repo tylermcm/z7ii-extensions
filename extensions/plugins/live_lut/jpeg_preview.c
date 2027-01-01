@@ -9,7 +9,8 @@
 #ifdef Z72_PHOTO_XPAN
 #include "../photo_xpan/preview_crop.h"
 #ifndef Z72_ISP_SLAVE_SERVICE
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
+#include "modules.h"
 #endif
 #endif
 #ifdef Z72_DATE_STAMP
@@ -171,6 +172,9 @@ static int teleconverter(void)
 static u32 submit_preview(u32 request,u32 owner)
 {
 #ifdef Z72_PHOTO_XPAN
+#ifndef Z72_ISP_SLAVE_SERVICE
+    if (!z72_feature_active(photo_crop)) return z72_native_jpeg_encode(request,(void *)ENCODE);
+#endif
 #ifdef Z72_DATE_STAMP
     struct stamp_jpeg stamp;
     stamp.encoder=ENCODE;
@@ -178,7 +182,7 @@ static u32 submit_preview(u32 request,u32 owner)
 #ifdef Z72_ISP_SLAVE_SERVICE
     const int dated=teleconverter() && z72_stamp_slave_snapshot(&stamp.style);
 #else
-    const int dated=teleconverter() && z72_stamp_master_snapshot(&stamp.style);
+    const int dated=z72_feature_active(date_stamp) && teleconverter() && z72_stamp_master_snapshot(&stamp.style);
 #endif
     if (dated) return z72_xpan_encode_preview(request,owner,z72_stamp_encode_preview,&stamp);
 #endif

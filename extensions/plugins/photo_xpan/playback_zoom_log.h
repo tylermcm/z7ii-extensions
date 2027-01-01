@@ -21,6 +21,7 @@
  *   query  asked and failed as bits, then the full JPEG and streams 4 and 5
  *   record0-5  a decode record as native code left it, then its real size */
 #include "diagnostics.h"
+#include "services.h"
 
 enum zoom_log_hook { ZOOM_LOG_SIZE, ZOOM_LOG_DECODE };
 /* The first reason that kept a call, or a part of it, from being corrected. */
@@ -183,9 +184,10 @@ static void zoom_log_collect(struct z72_diagnostic_log *log)
     /* Both times tell whether playback was possible at all with the hooks. */
     z72_diagnostics_u32(log,"exported_ms",zoom_log_clock());
     z72_diagnostics_u32(log,"ready_ms",__atomic_load_n(&zoom_log_ready_ms,__ATOMIC_RELAXED));
-    /* 1 when the hooks that have a photo read again are in, 0 before start-up is through. */
+    /* 1 when the hooks that have a photo read again are in. 0 before start-up is
+     * through, or when Open Gate is off in Feature modules. */
     u32 retries=0;
-    z72_diagnostics_u32(log,"cache_hooks",z72_open_gate_playback_state(&retries));
+    z72_diagnostics_u32(log,"cache_hooks",z72_services->playback_hooks ? z72_services->playback_hooks(&retries) : 0);
     z72_diagnostics_u32(log,"cache_hook_retries",retries);
     z72_diagnostics_u32(log,"size_calls",__atomic_load_n(&zoom_log_calls[ZOOM_LOG_SIZE],__ATOMIC_RELAXED));
     z72_diagnostics_u32(log,"decode_calls",__atomic_load_n(&zoom_log_calls[ZOOM_LOG_DECODE],__ATOMIC_RELAXED));

@@ -40,6 +40,11 @@ if [[ ${1:-} == --cli-only ]]; then exit 0; fi
 release="releases/latest"
 (cd "$release" && shasum -a 256 -c SHA256SUMS)
 version=$(cat "$release/VERSION")
+expected=$(awk '$2 == "Z72_MODULE_VERSION" { gsub(/"/, "", $3); print $3 }' extensions/sdk/core/version.h)
+if [[ "$version" != "$expected" ]]; then
+    echo "Extract the $expected card package into $release before bundling the app (found $version)." >&2
+    exit 1
+fi
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a stable module release" >&2; exit 1; }
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources/Card"
 install -m 755 "${commands[@]}" "$contents/Helpers/"

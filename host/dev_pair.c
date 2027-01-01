@@ -11,6 +11,7 @@ typedef z72_u32 u32;
 
 enum {
     PAIR_MAGIC=0x5032375au, BOOT_MAGIC=0x4432375au, FILE_MAX=4u<<20,
+    RELEASE_MAGIC=0x5232375au, RELEASE_LOADED=11,
     FS_MISSING=0x043a0084u, COMMAND_SLOT=0xb188b778u, COMMAND_NATIVE=0x10463a41u,
     TABLE_CACHE=0xb2a4e220u, TRANSPORT=0xb18118b4u, USB=0xb1811968u
 };
@@ -22,6 +23,8 @@ enum { MODE_ON=1, RESET_UPLOAD=2 };
 static u32 mode;
 static int valid_mode(u32 value) { return value<=1; }
 static struct extension_settings_file config=Z72_EXTENSION_SETTINGS("DEVMODE",0x4d443237u,valid_mode);
+static struct extension_settings_file release_config=Z72_EXTENSION_SETTINGS("USBREL",RELEASE_MAGIC,0);
+static u32 release_at_boot;
 static int install_usb(void);
 
 int z72_dev_mode_enabled(void)
@@ -70,7 +73,7 @@ static int remove_if_present(const char *path)
     return !NATIVE(0x105beb81u,u32,const char *)(path) || missing(path);
 }
 
-static int open_pair(u32 id,struct z72_dev_pair *pair)
+static void pair_path(char *path,u32 id)
 {
     const char hex[]="0123456789ABCDEF";
     char name[13];
@@ -80,7 +83,12 @@ static int open_pair(u32 id,struct z72_dev_pair *pair)
     name[10]='A';
     name[11]='K';
     name[12]=0;
-    path_for(pair->path,name);
+    path_for(path,name);
+}
+
+static int open_pair(u32 id,struct z72_dev_pair *pair)
+{
+    pair_path(pair->path,id);
     u32 file[10];
     _Alignas(64) u32 header[16];
     if (!card_open(file,pair->path)) return 0;
@@ -93,6 +101,45 @@ static int open_pair(u32 id,struct z72_dev_pair *pair)
     pair->main_bytes=header[2];
     pair->slave_bytes=header[3];
     return 1;
+}
+
+static int valid_release(const u32 *record,u32 count)
+{
+    return count==2 && record[0]!=Z72_DEV_RELEASE_LEGACY && record[0]!=record[1];
+}
+
+static void read_release(u32 *record)
+{
+    if (!extension_settings_load_record(&release_config,record,2,valid_release)) {
+        record[0]=Z72_DEV_RELEASE_LEGACY;
+        record[1]=0;
+    }
+}
+
+static int root_pair(u32 remove)
+{
+    char main_file[]="A:\\Z72MAIN.BIN",slave_file[]="A:\\Z72SMAIN.BIN";
+    main_file[0]=slave_file[0]=drive;
+    if (remove) {
+        int main_removed=remove_if_present(main_file);
+        return remove_if_present(slave_file) && main_removed;
+    }
+    return !missing(main_file) || !missing(slave_file);
+}
+
+z72_u32 z72_dev_release_at_boot(void)
+{
+    return release_at_boot;
+}
+
+char z72_dev_release_drive(void)
+{
+    return drive;
+}
+
+int z72_dev_open_release(u32 id,struct z72_dev_pair *pair)
+{
+    return open_pair(id,pair);
 }
 
 static u32 read_trial(const char *path)
@@ -131,6 +178,9 @@ void z72_dev_boot_init(u32 slot)
     drive=slot ? 'B' : 'A';
     extension_settings_init();
     mode=extension_settings_module_drive()==drive && extension_settings_select(&config)==1;
+    u32 record[2];
+    read_release(record);
+    release_at_boot=record[0];
     extension_settings_finish_startup();
 }
 
@@ -165,6 +215,61 @@ int z72_dev_boot_control(u32 action,u32 id,u32 *status)
     status[5]=active_id;
     status[6]=main_result;
     status[7]=z72_slave_peer_image()!=0;
+    return 1;
+}
+
+int z72_dev_release_control(u32 action,u32 expected,u32 id,u32 *status)
+{
+    if (extension_settings_module_drive()!=drive) return 0;
+    u32 record[2];
+    read_release(record);
+    char marker[Z72_PAIR_PATH_BYTES],previous[Z72_PAIR_PATH_BYTES];
+    path_for(marker,"NEXT.ID");
+    int queued=!missing(marker);
+    int slave_ready=z72_slave_peer_image()!=0;
+    int main_ready=main_result==RELEASE_LOADED;
+    int cleanup=record[1] && record[1]!=Z72_DEV_RELEASE_LEGACY;
+    if (cleanup) {
+        pair_path(previous,record[1]);
+        cleanup=!missing(previous);
+    }
+    if (action!=Z72_DEV_RELEASE_STATUS) {
+        if (queued || active_id || expected!=record[0]) return 0;
+        if (action==Z72_DEV_RELEASE_INSTALL || action==Z72_DEV_RELEASE_REMOVE) {
+            if (record[0]!=release_at_boot) return 0;
+            if (action==Z72_DEV_RELEASE_INSTALL) {
+                struct z72_dev_pair pair;
+                if (cleanup || (!record[0] && root_pair(0)) || !id ||
+                    id==Z72_DEV_RELEASE_LEGACY || id==record[0] || !open_pair(id,&pair)) return 0;
+            } else {
+                if (!record[0] || (cleanup && !remove_if_present(previous))) return 0;
+                cleanup=0;
+            }
+            record[1]=record[0];
+            record[0]=id;
+            if (!extension_settings_save_record(&release_config,record,2,valid_release)) return 0;
+            if (record[1] && record[1]!=Z72_DEV_RELEASE_LEGACY) {
+                pair_path(previous,record[1]);
+                cleanup=1;
+            }
+        } else if (action==Z72_DEV_RELEASE_CLEAN) {
+            /* Keep the previous pair until the new pair has started on both E6s. */
+            if (record[0]!=release_at_boot || (record[0] && !(main_ready && slave_ready))) return 0;
+            if (cleanup && !remove_if_present(previous)) return 0;
+            if (!record[0] && !root_pair(1)) return 0;
+            cleanup=0;
+        } else if (action!=Z72_DEV_RELEASE_RESTART || record[0]==release_at_boot) return 0;
+    }
+    if (!record[0] && root_pair(0)) cleanup=1;
+    status[0]=RELEASE_MAGIC;
+    status[1]=1;
+    status[2]=(unsigned char)drive;
+    status[3]=record[0];
+    status[4]=release_at_boot;
+    status[5]=queued;
+    status[6]=active_id;
+    status[7]=(u32)main_ready | ((u32)slave_ready<<1) | ((u32)cleanup<<2) |
+        ((u32)(record[0]==Z72_DEV_RELEASE_LEGACY && root_pair(0))<<3);
     return 1;
 }
 

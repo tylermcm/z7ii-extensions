@@ -3,7 +3,8 @@
 #include "af_mode.h"
 #include "extension_settings.h"
 #include "focus_feedback.h"
-#include "../trap_focus/trap.h"
+#include "photo_release.h"
+#include "services.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -106,7 +107,8 @@ static u32 sample_focus_hold(void)
     }
 }
 
-void focus_beep_hold_changed(void) { sample_focus_hold(); }
+/* AF-ON from an f2 button went down or up. */
+static void hold_focus_changed(void) { sample_focus_hold(); }
 
 static void focus_gpio_event(u32 key,u32 down)
 {
@@ -195,7 +197,13 @@ static void install_feedback(void)
     }
 }
 
+static void register_services(struct z72_services *services)
+{
+    services->hold_focus_changed=hold_focus_changed;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_afc_feedback={
+    .register_services=register_services,
     .resources=&focus_beep_resources,.prepare_hooks=focus_beep_menu_prepare,
     .load_settings=load_options,.update_live=install_feedback,
 };

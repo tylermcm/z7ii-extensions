@@ -5,7 +5,7 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
-#include "../live_lut/full_master.h"
+#include "jpeg_pipeline.h"
 #include "glyphs.h"
 
 typedef z72_u32 u32;
@@ -118,6 +118,11 @@ static const struct z72_menu_font font={skin_glyphs,sizeof(skin_glyphs)/sizeof(*
 static const struct z72_feature_setup menu={
     .group=Z72_PHOTO_GROUP,.label_count=LABELS,.label=label,.menu_font=&font,
     .open=open,.value=status,.value_text_slot=status_text,.bind_page=bind,
+    .help_text={
+        u"Soften detected faces in JPEGs.\nTurning this on switches continuous\nrelease to single frame. Self-timer\ntakes one shot per countdown.",
+        u"柔化 JPEG 中检测到的人脸肤色\n区域。开启时连拍自动切为单张，\n自拍每次倒计时只拍一张。",
+        u"柔化 JPEG 中偵測到的人臉膚色\n區域。啟用後連拍自動切為單張，\n自拍每次倒數只拍一張。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_skin_softening={

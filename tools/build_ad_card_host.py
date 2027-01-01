@@ -1,4 +1,4 @@
-"""Package the four independent-memory card modules for the r5 host."""
+"""Package the four independent-memory card modules for the r5 and r5.1 hosts."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -12,10 +12,14 @@ sys.path.insert(0, str(ROOT))
 from extensions.tools.module import build
 
 
-def build_card_host():
+DEFAULT_READ_CHUNK_KIB = 256
+
+
+def build_card_host(*, read_chunk_kib=DEFAULT_READ_CHUNK_KIB):
     sdk = ROOT / 'extensions/sdk'
     host = ROOT / 'host/host.c'
-    defines = ('Z72_CARD_LOADER', 'Z72_CARD_DUAL_PRIVATE', 'Z72_CARD_DEV_PAIR')
+    defines = ('Z72_CARD_LOADER', 'Z72_CARD_DUAL_PRIVATE', 'Z72_CARD_DEV_PAIR',
+               f'Z72_READ_CHUNK={read_chunk_kib * 1024}u')
     sources = (host, ROOT / 'host/dev_pair.c', ROOT / 'host/dev_menu.c',
                ROOT / 'tools/usb_gdb/stage.c', ROOT / 'host/dev_restart.c', sdk / 'core/inline_call.c',
                sdk / 'core/runtime.c', sdk / 'settings/extension_settings.c')
@@ -46,6 +50,8 @@ def main():
     parser.add_argument('--baseline', required=True, type=Path)
     parser.add_argument('--modules-dir', required=True, type=Path, help='Directory of freshly built feature images')
     parser.add_argument('--output-dir', required=True, type=Path)
+    parser.add_argument('--read-chunk-kib', type=int, choices=(64, 128, 256, 512), default=DEFAULT_READ_CHUNK_KIB,
+                        help='Maximum streaming payload per read in the card loader')
     args = parser.parse_args()
     if args.output_dir.exists():
         parser.error('Output directory must be new')
@@ -76,7 +82,7 @@ def main():
 
     files['Z72MAIN.BIN'] = files.pop('Z72APP.BIN')
     stage_companion(files)
-    loader, report = build_card_host()
+    loader, report = build_card_host(read_chunk_kib=args.read_chunk_kib)
     files['Z72APP.BIN'] = loader
     files['README.md'] = (ROOT / 'docs/card-installation.md').read_bytes()
     args.output_dir.mkdir()

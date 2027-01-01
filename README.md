@@ -23,15 +23,19 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 
 | 当前状态 | 下一步 |
 | --- | --- |
-| 首次安装，或宿主早于 `1.70-r5` | 按[图文指南](docs/quick-start.md#刷入宿主固件)从原厂 C 1.70 升级包生成并安装 `1.70-r5` 宿主，再复制模块。 |
-| 已安装 `1.70-r5` | 一次更新卡上四个 BIN，无需重刷宿主。 |
+| 首次安装，或宿主早于 `1.70-r5` | 按[图文指南](docs/quick-start.md#刷入宿主固件)从原厂 C 1.70 升级包生成并安装 `1.70-r5.1` 宿主，再复制模块。 |
+| R5，从 CFexpress Type B／XQD 加载（`BIN: CFB`） | 无需升级宿主，更新卡上的四个 BIN 即可。 |
+| R5，从 SD 加载（`BIN: SD`） | **建议[升级到 R5.1](docs/quick-start.md#刷入宿主固件)**，再更新卡上的四个 BIN。 |
+| 已安装 `1.70-r5.1` | 只需更新卡上的四个 BIN。 |
+
+请在「设定菜单 → 自定义固件版本」查看实际加载模块的卡。照片和视频的保存位置不影响这项建议。
 
 [下载标准卡载包](https://github.com/JKWTCN/z7ii-extensions/releases) · [工具 SHA-256](releases/SHA256SUMS)
 
 ### 复制模块
 
 1. 等待写卡结束，关机并取出电池，再取出存储卡。更换或移除模块前都要完整断电。
-2. 解压发布包，将 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 一起放到**同一张卡的根目录**。包内的 `SHA256SUMS` 可用于核对文件。 [卡上文件说明](docs/quick-start.md#复制模块)
+2. 解压发布包，将 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 一起放到**同一张卡的根目录**。包内的 `SHA256SUMS` 可用于核对文件。 [卡上文件说明](docs/quick-start.md#复制模块) · [ASPEC 备用路径](docs/card-installation.md#aspec-备用路径)
 3. 装回卡和电池，等 i 键旁的存储卡访问指示灯熄灭后再开机。
 
 | 文件                                        | 用途                                                                                      |
@@ -43,7 +47,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 
 打开 **设定菜单 → 自定义固件版本**。第一行是模块版本，`BIN: SD` 或 `BIN: CFB` 表示本次实际加载模块的卡。请按机身显示确认宿主版本和加载卡，下面的图片仅作示例。[版本页说明](docs/firmware-version.md)
 
-<img src="docs/images/host-firmware-version.jpg" alt="自定义固件版本菜单中的模块版本、加载卡和宿主版本" width="460">
+<img src="docs/images/host-firmware-version.png" alt="自定义固件版本，模块 v0.49.0，宿主 1.70-r5.1，加载卡 CFB" width="460">
 
 ## 功能索引
 
@@ -59,6 +63,7 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [鸟类 AF](docs/bird-af.md)                                        | 在自动区域或宽区域搜索鸟身、鸟头和鸟眼，眼点不可靠时沿用鸟头位置                                     |
 | [增强人脸识别](docs/enhanced-face-detection.md)                   | 在原厂识别基础上补检人头、人脸和眼点，支持人物自动区域、宽区域和 C1／C2                              |
 | [增强动物识别](docs/enhanced-animal-detection.md)                 | 统一开关启用猫狗头部和双眼补检，原厂动物识别优先                                                           |
+| [自动主体识别](docs/auto-subject-detection.md) | 照片与视频分别开启，在宽区域 S/L、C1/C2 或自动区域内自动选择人物、猫狗、鸟类、车辆或飞机 |
 | [追焦优化](docs/afc-tracking.md)                                  | 照片 AF-C 拍鸟和飞机时减少对焦框回跳，自动区域还可尝试找回鸟头，默认关闭                            |
 | [主体识别 AF 防遮挡](docs/subject-af-shield.md)                   | 照片 AF-S、AF-C 核对主体内部的测距点，减少树枝等前景干扰，默认关闭                                   |
 | [飞机 AF](docs/aircraft-af.md)                                    | 照片 AF-S／AF-C 飞机识别，支持自动区域、宽区域及 C1／C2，附离线评估数据                              |
@@ -77,12 +82,13 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [预拍摄](docs/jpeg-pre-capture.md)             | 半按快门或按 AF-ON 开始缓存，支持 JPEG、RAW＋JPEG 和 RAW，可选 0.3、0.5、0.7 或 1 秒                                                                        |
 | [数码增距](docs/digital-teleconverter.md) | 从照片拍摄菜单或 f2 快捷键选择 1.4×、2.0× 中央裁切。JPEG 按裁切尺寸保存，NEF 保留完整 RAW 像素和裁切框。 |
 | [释放模式](docs/user-settings.md#释放模式)     | AUTO、P、S、A、M 共用一份设置，开机时恢复单张、连拍档位或自拍及其延迟。可在「设定菜单 → 操作改进」开启「释放模式自动确认」，切换档位无需按 OK。 |
-| [电子快门 H+ 提速](docs/hplus.md) | 开启静音拍摄后，提高 FX 大尺寸 12 位和 14 位 RAW、RAW + JPEG 的 H+ 连拍速度。默认关闭，开启主体识别时提速幅度可能较小。 |
-| [肩屏长曝光倒计时](docs/shoulder-countdown.md) | 使用 `1.70-r5` 宿主时，1″–30″ 的普通定时曝光自动显示剩余秒数                                                                                           |
+| [C 连拍](docs/c-series.md) | 在照片拍摄菜单开启后可选 C30、C60 和 C120，默认关闭。C30 和 C60 保存 3:2 JPEG，C120 保存 16:9 JPEG。 |
+| [H+ 提速](docs/hplus.md) | 机械快门、电子前帘和静音电子快门可分别开启，支持 JPEG、RAW 和 RAW + JPEG。沿用已有的静音提速设置，另两项默认关闭。 |
+| [肩屏长曝光倒计时](docs/shoulder-countdown.md) | 使用 `1.70-r5` 或 `1.70-r5.1` 宿主时，1″–30″ 的普通定时曝光自动显示剩余秒数                                                                                           |
 | [自拍指示灯](docs/self-timer-lamp.md)          | 可关闭自拍倒计时期间的绿色指示灯，不影响 AF 辅助照明、防红眼或自拍提示音。默认开启。                                                                   |
 | [陷阱对焦](docs/trap-focus.md)                 | 合焦后自动拍摄，支持按键启动、持续检测和每次拍摄张数。非 CPU 镜头可用电子测距触发                                                                           |
 | [自动拍摄](docs/auto-capture.md)               | 按主体大小、运动方向和速度触发对焦及连拍，可设目标区域、张数和间隔                                                                                          |
-| [像素变化拍摄](docs/pixel-shift.md)            | 移位拍摄 4／8／16／32 张 14 位未压缩 NEF，可在机内或尼康工坊合成                                                                                            |
+| [像素变化拍摄](docs/pixel-shift.md)            | 移位拍摄 4／8／16／32 张 14 位未压缩 NEF，可在机内或尼康工坊合成，支持机内回放合成照片                                                                        |
 | [高级像素偏移合成](docs/advanced-pixel-shift/README.md) | 支持 Fast、Adaptive 两种高级 DNG。机内六种格式支持双 E6 合成 |
 | [镜头元数据](docs/advanced-pixel-shift/LENS_METADATA.md) | 「补写照片镜头品牌」可按可识别的型号补写新拍 NEF 和 JPEG 的空白 LensMake，默认关闭 |
 | [照片 3D LUT](docs/3d-lut.md)                  | 用 [Windows 转换器](releases/cube-to-lut.exe) 生成同名文件对，放入加载卡的 `LUT/`。L01–L16 支持 ISP 取景预览、256³ JPEG 直出、基础照片风格选择及强度调节 |
@@ -109,9 +115,10 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [简易曝光补偿显示](docs/custom-disp.md#simple-exposure-comp-display) | 在自定义 DISP 中按页开启，± 图标旁显示当前曝光补偿值，归零时仍显示 `0.0`。 |
 | [焦距显示](docs/focal-length.md) | 按页显示镜头报告的实时焦距，适用于具备电子通信能力的手动变焦镜头。 |
 | [手动对焦距离](docs/focus-distance.md)              | 跟随原厂距离条显示米数或 `∞`，支持 MF、AF-S、AF-C 转环和后屏竖拍                                                                           |
+| [非 CPU 镜头自定义焦距](docs/non-cpu-lens-data.md) | 按 0.1 mm 步进逐位输入焦距，为 20 个镜头编号分别保存。按住指定按钮转动指令拨盘，可快速切换并查看焦距和最大光圈。 |
 | [非 CPU 镜头合焦辅助](docs/non-cpu-focus-assist.md) | 后屏和 EVF 显示框内清晰度，电子测距默认开启，可在中央附近提示前焦或后焦，合焦时显示绿框。支持尼康和反向旋向、f2 长按切换及可常显的 N/R 提示。 |
 | [电量百分比显示](docs/battery-percent.md) | 照片和视频可分别按页控制后屏电池图标内的电量百分比。 |
-| [控制面板电量显示](docs/control-panel-battery.md)   | 使用 `1.70-r5` 宿主时，在肩屏电池图标旁显示电量百分比数字，默认关闭                                                                         |
+| [控制面板电量显示](docs/control-panel-battery.md)   | 使用 `1.70-r5` 或 `1.70-r5.1` 宿主时，在肩屏电池图标旁显示电量百分比数字，默认关闭                                                                         |
 | [照片拍摄状态图标](docs/photo-capture-status.md)    | 在取景中显示像素变化拍摄、预拍摄和陷阱对焦状态                                                                                                |
 
 ### 视频录制
@@ -145,8 +152,10 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 | [菜单惯性滚动](docs/menu-scroll.md)                       | 在 **设定菜单 → 操作改进** 中开启「优雅动画」后，竖向列表可连续滑动，轻触即可停下。默认关闭。 |
 | [菜单帮助与数值显示](docs/menu-help.md)                   | 照片拍摄、自定义设定和设定菜单提供机内 `?` 帮助，部分设置以原厂样式的图片显示当前值             |
 | [菜单本地化](docs/menu-localization.md)                   | 扩展设置支持简体中文、繁体中文和英文标签                                            |
+| [功能开关](docs/feature-modules.md)                       | 在设定菜单逐项勾选或批量启停 62 项扩展，拔插电池后应用                               |
 | [导出日志](docs/firmware-version.md#导出日志--export-log) | 将启动、对焦框和录像等诊断信息保存到模块加载卡                                      |
-| [开发者模式](docs/developer-mode.md) | 默认关闭。通过 USB 上传并校验主副 E6 模块，重启一次即可切换试用包，也可远程重启回到稳定组合。多个任务可排队共用 USB。 |
+| [相机 USB 模块管理](docs/developer-mode.md#在-ztools-里通过-usb-管理正式模块) | 开启开发者模式，用 Windows 版 [ztools](https://github.com/JKWTCN/ztools) 查看每张卡的模块版本，升级、卸载或重装启动卡上的正式模块，也可[读写双卡文件](docs/usb-files.md#在-ztools-里管理双卡文件)。 |
+| [开发者模式](docs/developer-mode.md) | 默认关闭。通过 USB 上传并校验主副 E6 模块，重启一次即可切换试用包。用 [agent usb 开发者模式调试 skill](docs/developer-mode.md#agent-usb-开发者模式调试-skill)自动排队、切包、采集并回到稳定组合。支持[查看诊断、下载异常记录和通过命令行读取双卡文件](docs/usb-files.md)。 |
 
 ### 回放与传输
 
@@ -167,9 +176,9 @@ macOS 用户可在本机[构建 Z7II Tools 和五个独立命令行工具](tools
 
 ### 换了模块，为什么还是旧版本？
 
-两张卡都已就绪且都有 `Z72APP.BIN` 时，宿主优先加载 **SD 卡**。如果只更新了 CFexpress 卡，请先在版本页检查是否显示 `BIN: SD`。实测从 CFexpress 卡加载更快，想从这张卡启动时，可在完整断电后移走 SD 卡上的 `Z72APP.BIN`。
+两张卡都已就绪且都有 `Z72APP.BIN` 时，r5.1 优先 CFexpress／XQD，r5 优先 SD。请在版本页查看 `BIN: CFB` 或 `BIN: SD`。r5.1 请配合 v0.49.0 或更新的模块，可直接按 MENU 唤醒并加载扩展。
 
-要临时停用扩展，请完整断电后移走两张卡上的 `Z72APP.BIN`。宿主固件仍保留在机身中。
+如果某项扩展造成严重异常，可以先在[功能开关](docs/feature-modules.md)中取消勾选该项，拔插电池后复查。要临时停用所有卡载模块，请完整断电后移走两张卡上的 `Z72APP.BIN`。宿主固件仍保留在机身中。
 
 ### 设置和日志保存在哪里？
 
@@ -232,7 +241,7 @@ python -B tools/build_ad_card_host.py --baseline releases/latest --modules-dir a
 
 ### 宿主固件
 
-[build-master.exe](releases/build-master.exe)（[SHA-256 校验](releases/SHA256SUMS)）现在生成 `1.70-r5` 双 E6 宿主。程序按 Windows 显示语言自动选择中文或英文，生成完整升级包和 JSON 校验报告。副模块启动已通过 SD 卡实机验证，鸟类和车辆识别的副侧推理已分别在 CFexpress 上通过实机验证。Rust 源码位于 `tools/build-master`。
+[build-master.exe](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe)（[SHA-256 校验](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe.sha256)）现在生成 `1.70-r5.1` 双 E6 宿主。程序按 Windows 显示语言自动选择中文或英文，生成完整升级包和 JSON 校验报告。副模块启动已通过 SD 卡实机验证，鸟类和车辆识别的副侧推理已分别在 CFexpress 上通过实机验证。Rust 源码位于 `tools/build-master`。
 
 在 Windows 上使用 Rust 编译桌面程序。
 
@@ -244,7 +253,7 @@ Pop-Location
 
 运行 `tools/build-master/target/release/build-master.exe`，选择原版 C 1.70 升级包和新的输出文件名，点击“生成宿主固件”。Windows x64 MSVC 构建使用静态 C 运行库。
 
-使用 Python 3.12 和 LLVM `clang`、`ld.lld`、`llvm-objcopy`、`llvm-nm`，`tools/build-master.py` 从当前宿主源码生成 `1.70-r5` 双 E6 升级包及 JSON 校验报告。
+使用 Python 3.12 和 LLVM `clang`、`ld.lld`、`llvm-objcopy`、`llvm-nm`，`tools/build-master.py` 从当前宿主源码生成 `1.70-r5.1` 双 E6 升级包及 JSON 校验报告。
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
@@ -253,7 +262,7 @@ python -B tools/build-master.py --stock-package "path/to/original/Z7_2_0170.bin"
 
 也可以在上面的命令中使用 `tools/build.py`，沿用示例里的参数。
 
-两个入口都从原厂包提取主、副 E6 成员，核对输入、生成的双 E6 镜像及完整输出的 SHA-256，再重新解包核对所有成员。固定头部校验值仅绑定当前 r5 构建；宿主源码变化时会拒绝输出。输出文件必须不存在。仓库不包含原版固件或生成的升级包。
+两个入口都从原厂包提取主、副 E6 成员，核对输入、生成的双 E6 镜像及完整输出的 SHA-256，再重新解包核对所有成员。固定头部校验值仅绑定当前 r5.1 构建；宿主源码变化时会拒绝输出。输出文件必须不存在。仓库不包含原版固件或生成的升级包。
 
 ## 许可证
 

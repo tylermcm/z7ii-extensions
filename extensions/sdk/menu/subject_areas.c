@@ -92,6 +92,11 @@ void z72_subject_areas_update(struct z72_subject_areas *pair)
 {
     if (pair->changing || (!pair->active && !pair->pending[0] && !pair->pending[1])) return;
     u32 bank=z72_photo_af_owner_bank();
+    if (pair->borrowed) {
+        if (bank==Z72_AF_MOVIE && z72_c_photo_settings() && matches(bank,pair->active)) return;
+        deactivate(pair);
+        pair->borrowed=0;
+    }
     if (pair->active && bank!=pair->bank) {
         pair->pending[pair->bank]=pair->active;
         deactivate(pair);
@@ -100,6 +105,18 @@ void z72_subject_areas_update(struct z72_subject_areas *pair)
     if (pair->active && !matches(bank,pair->active) && z72_af_bank()==bank) {
         deactivate(pair);
         save(pair,bank,0);
+    }
+    if (bank==Z72_AF_MOVIE && z72_c_photo_settings()) {
+        /* The burst copied the area of a held button, not this one. */
+        const u32 area=z72_photo_af_temporary() ? 0 : pair->pending[Z72_AF_PHOTO];
+        if (!pair->active && area && z72_photo_af_live_ready() && matches(bank,area) &&
+            !z72_photo_af_selected_target() && pair->prepare() && z72_af_bank()==bank) {
+            const u32 saved=pair->pending[bank];
+            activate(pair,bank,area);
+            pair->borrowed=1;
+            pair->pending[bank]=saved;
+        }
+        return;
     }
     u32 area=pair->pending[bank];
     if (area && z72_photo_af_live_ready() && matches(bank,area) && !z72_photo_af_selected_target() &&

@@ -2,7 +2,7 @@
 
 ## 中文
 
-从 v0.39.0 起，在 **照片拍摄菜单 → 主体识别 AF 防遮挡** 中选择 **ON** 或 **OFF**。默认 **OFF**，已保存的选择保持不变。此功能需要 `1.70-r5` 宿主。设置保存在加载主模块的卡上，文件为 `EXTENSIONS/AFSHIELD.CFG`，支持 U1、U2、U3。
+从 v0.39.0 起，在 **照片拍摄菜单 → 主体识别 AF 防遮挡** 中选择 **ON** 或 **OFF**。默认 **OFF**，已保存的选择保持不变。此功能需要 `1.70-r5.1` 或 `1.70-r5` 宿主。设置保存在加载主模块的卡上，文件为 `EXTENSIONS/AFSHIELD.CFG`，支持 U1、U2、U3。
 
 选择照片 **AF-S** 或 **AF-C**，再选择带主体识别的**宽区域 AF**（含 C1、C2）或**自动区域 AF**。支持人物、动物、鸟类、飞机、车辆及 USB 外接识别。普通区域和手动指定的主体跟踪不使用防遮挡。
 
@@ -17,7 +17,7 @@
 
 ## English
 
-Starting with v0.39.0, choose **Photo shooting menu → Subject AF occlusion guard → ON** or **OFF**. The default is **OFF**. Existing saved choices are preserved. The guard requires host `1.70-r5`. Its setting is stored in `EXTENSIONS/AFSHIELD.CFG` on the card that loaded the main module and supports U1, U2 and U3.
+Starting with v0.39.0, choose **Photo shooting menu → Subject AF occlusion guard → ON** or **OFF**. The default is **OFF**. Existing saved choices are preserved. The guard requires host `1.70-r5.1` or `1.70-r5`. Its setting is stored in `EXTENSIONS/AFSHIELD.CFG` on the card that loaded the main module and supports U1, U2 and U3.
 
 Use **AF-S** or **AF-C** in photo mode with subject detection in **Wide-area AF** (including C1 and C2) or **Auto-area AF**. Supported subjects include people, animals, birds, aircraft, vehicles and USB detections. Plain AF areas and manually initiated subject tracking do not use the guard.
 

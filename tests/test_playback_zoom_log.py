@@ -41,14 +41,16 @@ u32 test_target(u32 site,u32 target) { return z72_xpan_playback_client.target(si
 ''',
     'stubs': '''#include "features.h"
 #include "diagnostics.h"
+#include "services.h"
 int z72_inline_entry_install(const z72_u32 *site,z72_u32 target);
 int z72_inline_entry_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 __attribute__((weak)) int z72_inline_call_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 int z72_inline_replace_install(const z72_u32 *site,z72_u32 target) { (void)site; (void)target; return 1; }
 z72_u32 z72_xpan_capture_area(void) { return 0; }
-const struct z72_feature *const z72_feature_registry[]={0};
-z72_u32 z72_open_gate_playback_state(z72_u32 *retries);
-__attribute__((weak)) z72_u32 z72_open_gate_playback_state(z72_u32 *retries) { *retries=0; return 1; }
+const struct z72_feature *z72_feature_registry[]={0};
+static z72_u32 hook_state(z72_u32 *retries) { *retries=0; return 1; }
+static const struct z72_services provided={.playback_hooks=hook_state};
+__attribute__((weak)) const struct z72_services *const z72_services=&provided;
 extern __attribute__((visibility("hidden"))) const struct z72_diagnostics_source z72_xpan_playback_diagnostics;
 char text[65536];
 z72_u32 text_size;
@@ -484,11 +486,16 @@ class PlaybackLogTests(unittest.TestCase):
 def open_gate():
     """The metadata hook of Open Gate, with what it needs from the rest of the module."""
     source = (arm_build.ROOT / 'extensions/plugins/movie_open_gate/playback.c').read_text(encoding='utf-8')
-    for line, instead in (('#include "open_gate_playback_preview.h"', 'static const unsigned char preview_data[300]={0};'),
-                          ('#include "../photo_xpan/xpan.h"', '#include "../plugins/photo_xpan/xpan.h"')):
-        assert source.count(line) == 1
-        source = source.replace(line, instead)
+    line = '#include "open_gate_playback_preview.h"'
+    assert source.count(line) == 1
+    source = source.replace(line, 'static const unsigned char preview_data[300]={0};')
     return source + """
+#include "../plugins/photo_xpan/xpan.h"
+struct z72_services provided={
+    .stale_photo=z72_xpan_stale_metadata,.photo_metadata=z72_xpan_log_metadata,.playback_hooks=hook_state
+};
+const struct z72_services *const z72_services=&provided;
+u32 service_words=sizeof(provided)/4;
 u32 z72_playback_translate(u32 address) { return address>=0x1063dc00 && address<0x10674000 ? address+0x9cb83540 : address; }
 u32 test_cached(u32 entry,u32 file,u32 caller) { return metadata_cached(entry,file,caller); }
 enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
@@ -824,14 +831,15 @@ u32 noted[4],stale;
 void z72_xpan_log_metadata(u32 a,u32 b,u32 c,u32 d) { noted[0]=a; noted[1]=b; noted[2]=c; noted[3]=d; }
 int z72_xpan_stale_metadata(u32 file,const u32 *info) { return stale && file==0x77 && (u32)info==0xb2000200; }
 enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,u32 t) { (void)s; (void)t; return 1; }
-"""}, ('test_cached',), 1)
+"""}, ('test_cached', 'service_words'), 1)
         movie = (0x1066e2fb, 0x1066dcf1, 0x1055f1a3)
         # The last three are the copied code, as in a log of the camera.
         photo = (0x1066e2fb, 0x1066dcf1, 0x10672b05, 0xad1f183b, 0xad1f1231, 0xad1f6045)
-        for ready, cached, stale in itertools.product((0, 1), (0, 1, 2), (0, 1)):
+        # With neither photo crop nor teleconverter in Feature modules, only the movies are left.
+        for ready, cached, stale, crops in itertools.product((0, 1), (0, 1, 2), (0, 1), (1, 0)):
             for caller in (0x10123457, *{*movie, *photo}):
                 for state, size, kind in ((0x80, 0, 4), (0x80, 0, 1), (0x80, word(FX), 4), (0, 0, 4)):
-                    with self.subTest(ready=ready, cached=cached, caller=hex(caller), stale=stale, state=state, size=size, kind=kind):
+                    with self.subTest(ready=ready, cached=cached, caller=hex(caller), stale=stale, crops=crops, state=state, size=size, kind=kind):
                         cache, asked, forgotten = Cache(), [], []
                         cache.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
                         cache.uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A15)
@@ -848,15 +856,17 @@ enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,
                         cache.poke(self.INFO + 0xc, size)
                         cache.byte(self.INFO + 0x16, state)
                         cache.poke(cache.symbols['stale'], stale)
+                        if not crops:
+                            cache.poke(cache.symbols['provided'], *[0] * cache.peek(cache.symbols['service_words'])[0])
                         looked = ready and cached == 1 and caller != 0x10123457
                         again = looked and caller in movie and (state, size, kind) == (0x80, 0, 4)
-                        forget = looked and stale and caller in photo
+                        forget = looked and stale and crops and caller in photo
                         answer = [cache.call('test_cached', self.ENTRY, self.HANDLE, caller) for _ in range(2)]
                         self.assertEqual(answer, [0, 0] if forget else [0 if again else cached, cached])
                         self.assertEqual(forgotten, [self.ENTRY] * 2 if forget else [])
                         self.assertEqual(asked, [self.ENTRY] * 2 if looked else [])
                         self.assertEqual(cache.peek(cache.symbols['noted'], 4),
-                                         (caller, self.HANDLE, cached, size if looked else 0))
+                                         (caller, self.HANDLE, cached, size if looked else 0) if crops else (0,) * 4)
                         self.assertEqual(cache.peek(self.INFO + 0xc)[0], size)
 
 
@@ -881,7 +891,7 @@ enum z72_inline_result z72_inline_entry_install(const struct z72_inline_site *s,
 void z72_xpan_log_metadata(u32 a,u32 b,u32 c,u32 d) { (void)a; (void)b; (void)c; (void)d; }
 int z72_xpan_stale_metadata(u32 file,const u32 *info) { (void)file; (void)info; return 0; }
 u32 told[2];
-void test_install(void) { install_playback_hooks(); told[0]=z72_open_gate_playback_state(&told[1]); }
+void test_install(void) { install_playback_hooks(); told[0]=hook_state(&told[1]); }
 """)}, ('test_install',), 1)
         # The third hook has photos read again. Eight tries, then none of the nine stays.
         for busy, wrong, installed, told, installs in ((0, 0, 1, (1, 0), 9), (3, 0, 1, (1, 3), 12), (7, 0, 1, (1, 7), 16),

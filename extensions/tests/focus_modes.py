@@ -56,7 +56,7 @@ def replay(firmware, *, occlusion_only=False):
             else:
                 write(STOP-16+(i-4)*4, arg)
         try:
-            cpu.emu_start(address | 1, STOP, count=500000)
+            cpu.emu_start(address | 1, STOP, count=20000000)  # The placement table needs the most.
             assert cpu.reg_read(UC_ARM_REG_PC) == STOP
         except Exception:
             print(f'{entry} at PC {cpu.reg_read(UC_ARM_REG_PC):#x}, LR {cpu.reg_read(UC_ARM_REG_LR):#x}')
@@ -284,7 +284,7 @@ def replay(firmware, *, occlusion_only=False):
 
     def update():
         for name in FEATURES:
-            call(read(symbol('z72_'+name)+52))  # z72_feature.update_live
+            call(read(symbol('z72_'+name)+56))  # z72_feature.update_live
 
     def selected():
         return call('z72_photo_af_selected_target')
@@ -301,25 +301,26 @@ def replay(firmware, *, occlusion_only=False):
     if occlusion_only:
         check_occlusion_guard()
         return
+    call('z72_modules_register')
     for i, name in enumerate(FEATURES):
         feature = symbol('z72_'+name)
-        resources = read(feature+76)
+        resources = read(feature+80)
         call(read(resources+16), 0x900+i*16, 0xd00+i*16)
         if i >= 2:
-            assert call(read(feature))  # Register the custom-wide providers.
+            assert call(read(feature+4))  # Register the custom-wide providers.
     # Simulate the R5 Dynamic-area S/M hooks, leaving the actual eligibility
     # checks, selection and native property writes in the replay.
     dynamic = symbol('z72_dynamic_area_af')
-    call(read(read(dynamic+76)+16), 0x990, 0xd90)
-    call(read(dynamic+4))
+    call(read(read(dynamic+80)+16), 0x990, 0xd90)
+    call(read(dynamic+8))
     assert call('z72_user_settings_load')  # Validate all profiles, including movie Wide S
     assert call('z72_photo_af_prepare')
     assert call('z72_i_menu_prepare')
     call('z72_photo_af_publish')
-    assert call('z72_photo_af_count') == 23  # Dynamic-area M and L
-    ids = [call('z72_photo_af_target', i) for i in range(10, 21)]
+    assert call('z72_photo_af_count') == 25  # Dynamic-area M and L, automatic subject detection
+    ids = [call('z72_photo_af_target', i) for i in (*range(10, 19), 21, 22)]
     assert sorted(ids) == list(range(11, 22))
-    assert [call('z72_photo_af_target', i) for i in (21, 22)] == [22, 23]
+    assert [call('z72_photo_af_target', i) for i in (23, 24, 19, 20)] == [22, 23, 24, 25]
     for bank, (page, stock) in enumerate([(0xb2bb8eec, 10), (0xb2bba8b4, 8)]):
         switch(bank)
         focus, area, wide, auto = PROPS[bank]
@@ -331,7 +332,7 @@ def replay(firmware, *, occlusion_only=False):
                 expected += [22, 23]
             count = call('z72_photo_af_available_targets', BUFFER)
             assert [read(BUFFER+i*4) for i in range(count)] == expected
-            for target in set(ids + [22, 23]) - set(expected):
+            for target in set(ids + [22, 23, 24, 25]) - set(expected):
                 assert not select(bank, target)
             # f2 cycling stays in photo mode and respects the native focus restrictions.
             count = call('z72_photo_af_cycle_targets', BUFFER)
@@ -343,11 +344,13 @@ def replay(firmware, *, occlusion_only=False):
         props[focus] = 4 if bank else 2
         other = [props.get(k) for k in PROPS[1-bank]]
         header = read(page+40)
-        assert read(header+20) == 0x80000 + stock + len(ids) + 2*(not bank)
+        assert read(header+20) == 0x80000 + stock + len(ids) + 2 + 2*(not bank)  # Two rows of Auto subject detection, off here
         rows, maps = read(header+12), read(header+16)
         # Photo inserts Dynamic-area M and L immediately after S. Movies omit them.
         entries = [] if bank else [(3, 22), (4, 23)]
-        entries.extend(enumerate(ids, stock + 2*(not bank)))
+        first = stock + 2*(not bank)
+        assert [read(rows+28*(first+i)+24) for i in (9, 10)] == [0x3500+24, 0x3500+25]
+        entries.extend((first+i+2*(i >= 9), target) for i, target in enumerate(ids))
         for index, target in entries:
             row = rows + 28*index
             assert read(row+24) == 0x3500 + target
@@ -369,7 +372,7 @@ def replay(firmware, *, occlusion_only=False):
     print('PASS both shooting menus, OK/touch, AF-S, AF-C, movie AF-F and MF filtering')
 
     def profile(name, index=0):
-        return read(symbol('z72_'+name)+208) + 40*index
+        return read(symbol('z72_'+name)+212) + 40*index
 
     def restore(name, value, index=0):
         record = profile(name, index)
@@ -432,7 +435,7 @@ def replay(firmware, *, occlusion_only=False):
         assert select(bank, 13)
         update()
         assert call('subject_tracking_live_session')
-        key = read(symbol('z72_subject_tracking')+112)
+        key = read(symbol('z72_subject_tracking')+116)
         assert call(key, 0x1b, BUFFER) == 1-bank  # Native movie OK latches
     assert saved[read(profile('subject_tracking'))] == 3
     assert not call(key, 0x19, BUFFER) and not selected()
@@ -448,8 +451,8 @@ def replay(firmware, *, occlusion_only=False):
     def picker_values():
         # struct af_picker holds IDs independently from the four visible columns.
         area_count, subject_count = read(picker+4), read(picker+8)
-        areas = list(cpu.mem_read(picker+36, area_count))
-        subjects = list(cpu.mem_read(picker+36+23, subject_count))
+        areas = list(cpu.mem_read(picker+32, area_count))
+        subjects = list(cpu.mem_read(picker+32+25, subject_count))
         return areas, subjects
 
     def dial_to(row, target):
@@ -489,13 +492,13 @@ def replay(firmware, *, occlusion_only=False):
             assert call('z72_af_i_open') and read(values+2, 2) == 12
             grid = read(setting+0x70)
             assert read(grid) == (0x1c00 | scene) and read(grid+8) == 14
-            assert picker_values() == (areas, list(range(7))), (scene, output, picker_values(), areas)
+            assert picker_values() == (areas, [*range(6), 7]), (scene, output, picker_values(), areas)
             assert areas[read(picker+12)] == 8 and read(picker+16) == 5  # USB Auto
             dial_to(0, 11 if mode == 1 else 13)
             if mode == 1:
-                assert picker_values()[1] == list(range(7))
+                assert picker_values()[1] == [*range(6), 7]  # 6: automatic detection, off here
             else:
-                assert picker_values()[1] == [6]  # Tracking has no subject choice.
+                assert picker_values()[1] == [7]  # Tracking has no subject choice.
             assert selected() == 21  # Dials change the draft until OK.
             call('af_i_confirm')
             assert selected() == (11 if mode == 1 else 13)
@@ -581,7 +584,7 @@ def replay(firmware, *, occlusion_only=False):
     assert saved[movie_file] & (1 << 31)
     card[movie_file] = saved[movie_file]
     assert call('wide_movie_save', 1, 0x1414, 1)
-    call(read(symbol('z72_movie_wide')+8))
+    call(read(symbol('z72_movie_wide')+12))
     assert call('wide_movie_subject', 1) == 6  # C2 uses bit 31.
     assert select(1, 2) and read(live+8, 2) == 2244
     switch(0)
@@ -592,7 +595,8 @@ def replay(firmware, *, occlusion_only=False):
     # Drive the existing g2 Fn1 route, including a switch to the native
     # People row which shares the extended detector's backing properties.
     switch(1)
-    g2_update = read(symbol('z72_movie_af')+52)
+    g2_update = read(symbol('z72_movie_af')+56)
+    write(symbol('g2_ready'), 1)  # g2_install() needs the camera's menu pages
     call(g2_update)
     assert not call('g2_save', 4, 0x1008)  # REC is reserved.
     for binding, target in ((0x1008, 11), (0x2300, 12), (0x1003, 0)):
@@ -673,7 +677,7 @@ def replay(firmware, *, occlusion_only=False):
     assert read(height) == 256 and read(profile_roi+12) == 256
     print('PASS verified 384x216 movie luma, native height bounds, zero padding and 384x256 photo luma')
 
-    detector = read(symbol('z72_usb_af')+108)
+    detector = read(symbol('z72_usb_af')+112)
     for bank, focus in ((0, 2), (1, 2), (1, 4)):
         switch(bank)
         props[PROPS[bank][0]] = focus
@@ -699,7 +703,7 @@ def replay(firmware, *, occlusion_only=False):
     props[0xc29] = 4
     write(job+0xbc, rows, 2)
     for target, name in ((15, 'bird_af'), (16, 'aircraft_af'), (17, 'vehicle_af'), (21, 'usb_af')):
-        consumer = read(symbol('z72_'+name)+108)
+        consumer = read(symbol('z72_'+name)+112)
         assert select(1, target)
         for stage, slot, kind in ((0, 0xb186b1c4, 0x200), (0x200, 0xb186bdc4, 0x203)):
             write(DISPLAY_STATE, stage, 2)
@@ -734,7 +738,7 @@ def replay(firmware, *, occlusion_only=False):
     for target, subject, name in ((11, 3, 'bird_af'), (12, 6, 'usb_af')):
         assert call('z72_photo_af_select_subject', 1, target, subject)
         call(read(0xb186bdc4), job)
-        consumer = read(symbol('z72_'+name)+108)
+        consumer = read(symbol('z72_'+name)+112)
         assert call('z72_subject_af_take_frame', consumer, pixels, BUFFER, BUFFER+64, 100)
         assert list(struct.unpack('<4I', cpu.mem_read(BUFFER+16, 16))) == [20, 20, width, rows]
     print('PASS movie C1/C2 share the validated luma plane and clamp their own ROI')
@@ -771,7 +775,7 @@ def replay(firmware, *, occlusion_only=False):
     # Exercise the confirmation overlay, with the native palette and beep
     # queue mocked. The AF-C extension must remain silent in movies.
     write(0xb1800008, 0)
-    call(read(symbol('z72_afc_feedback')+52))
+    call(read(symbol('z72_afc_feedback')+56))
     owner = 0xb3140000
     write(0xb1862dc4, owner)
     write(0xb23f7edc, 1)
@@ -841,7 +845,7 @@ def replay(firmware, *, occlusion_only=False):
     for first, second in (('custom_wide_af', 'movie_wide'), ('subject_boxes', 'movie_af')):
         assert labels['z72_'+first] in photo and labels['z72_'+first] not in movie
         assert labels['z72_'+second] in movie and labels['z72_'+second] not in photo
-    linked = ('people_af', 'pet_af',
+    linked = ('people_af', 'pet_af', 'unified_af',
               'subject_shield', 'tracking_reacquire', 'non_cpu_focus')
     assert set(photo) & set(movie) & set(labels.values()) == {labels['z72_'+n] for n in linked}
 
@@ -877,7 +881,7 @@ def replay(firmware, *, occlusion_only=False):
             child = open_page(bank, name)
             assert not call(action(child, 1-bank, 0x257), 0, 0, 0, 0)
             assert status(0, name) == status(1, name) == 0xd1+bank
-    print('PASS separate wide and switching pages, five linked focus pages and shared controls')
+    print('PASS separate wide and switching pages, six linked focus pages and shared controls')
 
     def choose(bank, name, old, new, event=0x257):
         switch(1-bank)  # Opening a menu must target that menu even with the selector opposite.
@@ -935,6 +939,7 @@ def replay(firmware, *, occlusion_only=False):
     previous = card.copy()
     card.update(saved)
     load_module()
+    call('z72_modules_register')
     assert call('z72_user_settings_load')
     for bank in (0, 1):
         switch(bank)
@@ -948,6 +953,7 @@ def replay(firmware, *, occlusion_only=False):
         if legacy:
             card[read(profile('pet_af'))] = legacy  # Both Cat and Dog migrate to On.
         load_module()
+        call('z72_modules_register')
         assert call('z72_user_settings_load')
         for bank in (0, 1):
             switch(bank)

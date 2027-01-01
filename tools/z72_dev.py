@@ -208,7 +208,7 @@ def stage(directory, card):
     main_image, slave_image, result = read_pair(directory)
     bundle = struct.pack('<4sIII', b'Z72P', 1, len(main_image), len(slave_image)) + main_image + slave_image
     checksum = crc32(bundle)
-    stage_id = secrets.randbelow(0xFFFFFFFF) + 1
+    stage_id = secrets.randbelow(0xFFFFFFFE) + 1  # 0xFFFFFFFF selects the root module pair.
     slot = int(card == 'sd')
     drive = 'B' if slot else 'A'
     intended = f'{drive}:\\Z72DEV\\{stage_id:08X}.PAK'
@@ -396,6 +396,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--gphoto2', default='gphoto2', help='Path to the gphoto2 executable.')
     commands = parser.add_subparsers(dest='action', required=True)
+    files = commands.add_parser('file', help='Read any file or directory on A: or B:. End directory paths with /.')
+    files.add_argument('path', help='Card path, relative to the startup card if no drive is specified.')
+    files.add_argument('--list', action='store_true', help='Treat the path as a directory.')
+    mode = files.add_mutually_exclusive_group()
+    mode.add_argument('--download', type=Path, help='Save the entire file or directory tree to a new local path.')
+    mode.add_argument('--follow', action='store_true', help='Watch file tail or directory changes once per second.')
+    files.add_argument('--hex', action='store_true', help='Show a hexadecimal preview.')
+    files.add_argument('--offset', type=int, default=0, help='First byte of the preview.')
+    files.add_argument('--length', type=int, default=4096, help='Preview or tail window in bytes (1-65536).')
+    logs = commands.add_parser('log', help='View, follow, export or download diagnostics and E6 exceptions.')
+    mode = logs.add_mutually_exclusive_group()
+    mode.add_argument('--list', action='store_true', help='List numbered logs and available attachments.')
+    mode.add_argument('--export', action='store_true', help='Save one new numbered set on the startup card.')
+    mode.add_argument('--id', type=int, help='Read an existing set (000-999) instead of live data.')
+    mode.add_argument('--follow', action='store_true', help='Sample live diagnostics once per second until Ctrl+C.')
+    logs.add_argument('--source', choices=('diagnostics', 'master', 'slave'), help='Select diagnostics or the master/slave exception.')
+    logs.add_argument('--download', type=Path, help='Write to a new PC directory. Includes both available attachments.')
     commands.add_parser('usb-status', help='Show the local USB owner and FIFO queue without contacting the camera.')
     run = commands.add_parser('usb-run', help='Reserve USB for one foreground measurement command.')
     run.add_argument('--task', help='Label shown in usb-status.')
@@ -426,7 +443,7 @@ def main():
         command.add_argument('output', type=Path, help='New output directory.')
     args = parser.parse_args()
     try:
-        if os.name == 'nt' and (args.action in ('deploy', 'restart', 'boot-status', 'wait-boot', 'stage', 'activate', 'rollback')
+        if os.name == 'nt' and (args.action in ('log', 'file', 'deploy', 'restart', 'boot-status', 'wait-boot', 'stage', 'activate', 'rollback')
                                 or args.action == 'usb-run' and (args.expect or args.deploy)):
             try:
                 from z72_wpd import Camera
@@ -434,6 +451,15 @@ def main():
                 if error.name != 'comtypes':
                     raise
                 # Windows installations using libusb can still use PyUSB.
+        if args.action in ('file', 'log'):
+            if args.action == 'file':
+                from z72_files import run as run_reader
+            else:
+                from z72_log import run as run_reader
+            try:
+                return run_reader(args, Camera, boot_status)
+            except KeyboardInterrupt:
+                return 130
         if args.action == 'usb-status':
             result = usb_status()
         elif args.action == 'usb-run':

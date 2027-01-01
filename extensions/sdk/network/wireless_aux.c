@@ -23,10 +23,11 @@ u32 z72_aux_network_mode(void)
 
 static void notify(u32 previous,int start)
 {
-    if (!wifi_aux_services_enabled) return;
+    u32 enabled=wifi_aux_services_enabled;
+    if (!enabled) return;
     u32 mode=z72_aux_network_mode();
     for (const struct z72_aux_network_client *const *client=z72_aux_clients;*client;++client)
-        (*client)->changed(previous,mode,start);
+        if (enabled&(1u<<(client-z72_aux_clients))) (*client)->changed(previous,mode,start);
 }
 
 u32 wifi_aux_ap(u32 event,volatile u32 *request)

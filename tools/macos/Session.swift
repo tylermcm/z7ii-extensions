@@ -24,7 +24,7 @@ final class Session: ObservableObject, Identifiable {
 
     var hint: String? {
         if tool == .firmware && modules { return tr("Ready to copy %@", CameraUpdate.version) }
-        if builtHost != nil { return tr("Ready to copy 1.70-r5") }
+        if builtHost != nil { return tr("Ready to copy 1.70-r5.1") }
         guard !sources.isEmpty else { return tr("Choose input files to begin") }
         if tool == .repair { return nil }
         if tool == .merge && ![4, 8, 16, 32].contains(sources.count) {
@@ -81,7 +81,7 @@ final class Session: ObservableObject, Identifiable {
             let plan = try update.review(destination, allowBackup: toCard)
             if toCard {
                 let alert = NSAlert()
-                alert.messageText = tr("Copy %@ to %@?", modules ? CameraUpdate.version : tr("host 1.70-r5"),
+                alert.messageText = tr("Copy %@ to %@?", modules ? CameraUpdate.version : tr("host 1.70-r5.1"),
                                        destination.lastPathComponent)
                 var lines = [destination.path, tr("Write %@.", update.names.joined(separator: ", "))]
                 if !plan.previous.isEmpty {

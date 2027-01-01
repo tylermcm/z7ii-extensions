@@ -2,7 +2,7 @@
 
 简体中文 | [English](#english)
 
-v0.42.0 在「照片拍摄菜单 → 柔光」新增独立的柔光设置。使用 `1.70-r5` 宿主，按[安装说明](quick-start.md#复制模块)复制完整卡载包。
+v0.42.0 在「照片拍摄菜单 → 柔光」新增独立的柔光设置。首次安装请使用 `1.70-r5.1` 宿主，按[安装说明](quick-start.md#复制模块)复制完整卡载包。
 
 | 设置 | 选项 |
 | --- | --- |
@@ -13,7 +13,7 @@ v0.42.0 在「照片拍摄菜单 → 柔光」新增独立的柔光设置。使�
 
 从 v0.45.0 起，相机会将黑柔和白柔同步到新拍独立 JPG 的缩略图、小预览和大预览，包括 NEF+JPEG 中的 JPG。柔光半径按预览尺寸缩放。启用 3D LUT 时，副 E6 在预览套色后加柔光。
 
-开启柔光时，相机会把连拍切为单张。自拍保留原来的倒计时，每次拍一张。关闭柔光、3D LUT 和胶片颗粒后，相机会在拍摄空闲时恢复原来的连拍档位和自拍张数。
+开启柔光时，相机会把连拍切为单张。自拍保留原来的倒计时，每次拍一张。这些 JPEG 后期效果会增加处理耗时。需要连拍时，请关闭日期水印、柔光、胶片颗粒、皮肤柔和及照片 3D LUT。全部停用后，相机会在拍摄空闲时恢复原来的连拍档位和自拍张数。
 
 模式和强度保存在加载模块的卡上，分别使用 `EXTENSIONS/FILMGLOW.CFG` 和 `EXTENSIONS/GLOWLV.CFG`。FAT32 卡使用 `Z72EXT/`。
 
@@ -33,7 +33,7 @@ v0.42.0 在「照片拍摄菜单 → 柔光」新增独立的柔光设置。使�
 
 ## English
 
-v0.42.0 adds a standalone **Soft glow** entry to the Photo Shooting Menu. Use host `1.70-r5` and follow the [installation guide](quick-start.md#copy-the-module) to copy the complete card package.
+v0.42.0 adds a standalone **Soft glow** entry to the Photo Shooting Menu. For a first installation, use host `1.70-r5.1` and follow the [installation guide](quick-start.md#copy-the-module) to copy the complete card package.
 
 | Setting | Choices |
 | --- | --- |
@@ -44,7 +44,7 @@ Soft glow applies to the main JPEG in JPEG and NEF+JPEG shooting. Both modes wor
 
 Starting with v0.45.0, Black mist and White mist also appear in the thumbnail and both embedded previews of newly captured JPEGs, including the JPEG in NEF+JPEG capture. The glow radius scales with preview size. With a 3D LUT enabled, the second EXPEED 6 applies glow to previews after color grading.
 
-Enabling Soft glow switches continuous release to single frame. The self-timer keeps its delay and takes one photo per countdown. Once Soft glow, 3D LUTs, and film grain are all off, the camera restores the previous continuous release speed and self-timer shot count when capture is idle.
+Enabling Soft glow switches continuous release to single frame. The self-timer keeps its delay and takes one photo per countdown. These JPEG effects add processing time. For bursts, turn off Date stamp, Soft glow, film grain, Skin softening and photo 3D LUTs. When all are off, the camera restores the previous burst mode and self-timer shot count once shooting is idle.
 
 The module saves mode and strength on its loading card in `EXTENSIONS/FILMGLOW.CFG` and `EXTENSIONS/GLOWLV.CFG`. FAT32 cards use `Z72EXT/`.
 

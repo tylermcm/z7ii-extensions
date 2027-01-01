@@ -386,6 +386,11 @@ static const unsigned short title_labels[]={LABEL_CONDITIONS,LABEL_FILTER};
 static const struct z72_menu_font title_font={filter_glyphs,COUNT(filter_glyphs),title_labels,COUNT(title_labels)};
 const struct z72_feature_setup filter_setup={
     .group=Z72_PLAYBACK_TOP_GROUP,.label_count=LABEL_COUNT,.label=label,.menu_font=&title_font,
-    .value=value,.open=open_conditions,.bind_page=bind_page
+    .value=value,.open=open_conditions,.bind_page=bind_page,
+    .help_text={
+        u"Choose which photos to show by\nprotection, file type, rating, or\ndate. Enable Filtered playback in\nthe playback i menu.",
+        u"设置保护状态、文件类型、评级\n或拍摄日期。在回放 i 菜单开启\n筛选的播放。",
+        u"設定保護狀態、檔案類型、評分\n或拍攝日期。在重播 i 選單啟用\n篩選重播。",
+    }
 };
 const struct z72_playback_i_menu filter_i_menu={i_rows,COUNT(i_rows),first_i_page,open_switch,take_refresh};

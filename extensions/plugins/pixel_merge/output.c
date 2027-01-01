@@ -5,10 +5,16 @@
 #include "card_read.h"
 #include "pixel_grid.h"
 #include "pixels.h"
+#include "motion.h"
 #include "placement.h"
 #include "peer.h"
 #include "post_peer.h"
 #include "lossless.h"
+#include "link.h"
+#include "merged_file.h"
+#include "card_directory.h"
+#include "proxy.h"
+#include "adopt.h"
 #ifdef Z72_PIXEL_MERGE_PEER
 #include "diagnostics.h"
 #endif
@@ -18,7 +24,7 @@ static _Alignas(64) unsigned char nx_scan[NX_SCAN_BYTES];
 #include "metadata.h"
 #include "lens_correction.h"
 
-enum { MERGE_KEEP_OPEN=4, MERGE_POST_RETRY=MERGE_SERIES_ERROR+3 };
+enum { MERGE_KEEP_OPEN=4, MERGE_POST_RETRY=MERGE_EXISTS+3 };
 static const char *const merge_extensions[]={"TIF","NEFX","JPG","DNG","DNG","DNG"};
 _Static_assert(sizeof(merge_extensions)/sizeof(*merge_extensions)==MERGE_FORMAT_END-MERGE_TIFF,
                "One extension per output format");
@@ -74,12 +80,32 @@ static int merge_position_axis(const unsigned char *data,int *position)
     return 1;
 }
 
+/* Only self-contained fields. Nikon offsets are relative to the TIFF header
+ * ten bytes into the note. Never transplant its offsets or camera identity. */
+static void capture_note_field(z72_u32 *file,unsigned note,unsigned size,unsigned tag,
+                               unsigned type,unsigned char *out,unsigned bytes)
+{
+    const unsigned char *entry=nx_entry(nx_scan+18,tag);
+    out[0]=0;
+    if (!nx_match(entry,type,bytes)) return;
+    unsigned offset=nx_u32(entry+8);
+    _Alignas(64) unsigned char data[64];
+    if (bytes>sizeof(data) || offset<8 || offset>size-10 || bytes>size-10-offset ||
+        !nx_read(file,note+10+offset,data,bytes) || (type==2 && data[bytes-1])) return;
+    for (unsigned i=0;i<bytes;++i) out[i]=data[i];
+}
+
 static int merge_read_note(z72_u32 *file,z72_u32 note,z72_u32 size,struct merge_source *source,
-                           struct merge_color *color)
+                           struct merge_color *color,struct merge_metadata *metadata)
 {
     if (size<NX_SCAN_BYTES || !nx_read(file,note,nx_scan,NX_SCAN_BYTES) ||
         !nx_equal(nx_scan,(const unsigned char *)"Nikon\0\2\x11\0\0II*\0\10\0\0",18) ||
         nx_u16(nx_scan+18)>(NX_SCAN_BYTES-24)/NX_ENTRY) return 0;
+    if (metadata) {
+        capture_note_field(file,note,size,0x25,7,metadata->iso_info,sizeof(metadata->iso_info));
+        capture_note_field(file,note,size,5,2,metadata->wb_name,sizeof(metadata->wb_name));
+        capture_note_field(file,note,size,7,2,metadata->focus_mode,sizeof(metadata->focus_mode));
+    }
     const unsigned char *ifd=nx_scan+18;
     const unsigned char *crop=nx_entry((unsigned char *)ifd,0x45);
     const unsigned char *black=nx_entry((unsigned char *)ifd,0x3d);
@@ -178,7 +204,7 @@ static int merge_read_layout(z72_u32 file[10],struct merge_source *source,struct
     }
     if (profile) merge_ca_read(file,profile);
     if (metadata) merge_read_lens_shot(file,nefinfo_offset,nefinfo_bytes);
-    if (!merge_read_note(file,note,size,source,color)) return 0;
+    if (!merge_read_note(file,note,size,source,color,metadata)) return 0;
     if (metadata) merge_read_metadata(file,root,metadata);
     if (series) merge_read_series(file,root,series);
     return 1;
@@ -629,7 +655,158 @@ static int merge_output_paths(char final[MERGE_OUTPUT_PATH_SIZE],char temp[MERGE
     return 0;
 }
 
-static unsigned merge_workspace_pool,merge_format_pool;
+/* ---- the same merge, already on the card ---- */
+
+/* "X:\\Synthesis\\PSnnnnnn.EXT" or "X:\\DCIM\\nnnXXXXX\\XXXXnnnn.EXT". */
+enum { MERGE_EXISTING_PATH_SIZE=sizeof("B:\\DCIM\\100NZ7_2\\DSC_0000.NEFX") };
+static char merge_existing_path[MERGE_EXISTING_PATH_SIZE];
+const char *merge_existing_name(void)
+{
+    const char *name=merge_existing_path;
+    for (const char *p=name;*p;++p) if (*p=='\\') name=p+1;
+    return name;
+}
+
+static int merge_existing_read(void *context,z72_u32 offset,unsigned char *data,z72_u32 bytes)
+{
+    return nx_read(context,offset,data,bytes);
+}
+
+static int merge_same_field(const struct merge_metadata *a,const struct merge_metadata *b,unsigned field)
+{
+    const struct merge_metadata_value *x=&a->fields[field],*y=&b->fields[field];
+    if (!x->size || x->size!=y->size) return 0;
+    for (unsigned n=0;n<x->size;++n) if (x->data[n]!=y->data[n]) return 0;
+    return 1;
+}
+
+/* A merged file carries the capture time of its first frame, in hundredths of a second. */
+static int merge_same_set(const char *path,unsigned format,const struct merge_metadata *metadata)
+{
+    static struct merged_scratch scratch;
+    static struct merge_metadata found;
+    z72_u32 file[10];
+    if (!card_open(file,path)) return 0;
+    struct merge_picture picture={0};
+    const struct merged_file source={merge_existing_read,file,file[6]};
+    const int parsed=file[7] ? 0 : merged_file_parse(&source,path,&picture,&found,&scratch);
+    nx_close(file);
+    return parsed==1 && picture.method==format && merge_same_field(&found,metadata,META_MODEL) &&
+        merge_same_field(&found,metadata,META_DATE) && merge_same_field(&found,metadata,META_SUBSECOND);
+}
+
+/* The next folder of DCIM and the next files of the wanted format in a folder, in the order of their numbers. */
+enum { MERGE_DCIM_NAME=8, MERGE_DCIM_FOLDER=8, MERGE_DCIM_FILE=17, MERGE_DCIM_BATCH=32 };
+static struct {
+    unsigned from,count,number[MERGE_DCIM_BATCH];
+    const char *extension;
+    char name[MERGE_DCIM_BATCH][MERGE_DCIM_NAME];
+} merge_dcim;
+
+static unsigned merge_dcim_number(const char *digits,unsigned count)
+{
+    unsigned number=0;
+    for (unsigned i=0;i<count;++i) {
+        if (digits[i]<'0' || digits[i]>'9') return 0;
+        number=number*10+(unsigned)(digits[i]-'0');
+    }
+    return number;
+}
+
+static void merge_dcim_add(const char *name,unsigned number,unsigned limit)
+{
+    if (number<merge_dcim.from || !number) return;
+    unsigned at=merge_dcim.count;
+    while (at && merge_dcim.number[at-1]>number) --at;
+    if (at>=limit) return;
+    if (merge_dcim.count<limit) ++merge_dcim.count;
+    for (unsigned n=merge_dcim.count-1;n>at;--n) {
+        merge_dcim.number[n]=merge_dcim.number[n-1];
+        for (unsigned i=0;i<MERGE_DCIM_NAME;++i) merge_dcim.name[n][i]=merge_dcim.name[n-1][i];
+    }
+    merge_dcim.number[at]=number;
+    for (unsigned i=0;i<MERGE_DCIM_NAME;++i) merge_dcim.name[at][i]=name[i];
+}
+
+static z72_u32 merge_dcim_folders(const struct directory_entry *entries,z72_u32 count)
+{
+    char name[14];
+    for (z72_u32 i=0;i<count;++i)
+        if ((entries[i].attributes&CARD_DIRECTORY_FOLDER) &&
+            directory_name(&entries[i],name,sizeof(name))==MERGE_DCIM_NAME)
+            merge_dcim_add(name,merge_dcim_number(name,3),1);
+    return 0;
+}
+
+static z72_u32 merge_dcim_files(const struct directory_entry *entries,z72_u32 count)
+{
+    char name[14];
+    for (z72_u32 i=0;i<count;++i) {
+        if ((entries[i].attributes&(CARD_DIRECTORY_FOLDER|CARD_DIRECTORY_LABEL)) ||
+            directory_name(&entries[i],name,sizeof(name))<=MERGE_DCIM_NAME || name[MERGE_DCIM_NAME]!='.') continue;
+        unsigned n=0;
+        while (merge_dcim.extension[n] && name[MERGE_DCIM_NAME+1+n]==merge_dcim.extension[n]) ++n;
+        if (!merge_dcim.extension[n] && !name[MERGE_DCIM_NAME+1+n])
+            merge_dcim_add(name,merge_dcim_number(name+4,4),MERGE_DCIM_BATCH);
+    }
+    return 0;
+}
+
+/* A merged file that became a photo (adopt.c), in the folder of the source frames or a later one. */
+static int merge_find_photo(unsigned format,const struct merge_metadata *metadata,int (*stop_requested)(void))
+{
+    char *const path=merge_existing_path;
+    const char *source=merge_sources[0].path;
+    static const char pattern[]="B:\\DCIM\\100NZ7_2\\DSC_0000.";
+    for (unsigned i=0;i<sizeof(pattern);++i) path[i]=pattern[i];
+    merge_dcim.extension=merge_extensions[format-MERGE_TIFF];
+    for (unsigned i=0,more=1;more;++i) more=(path[sizeof(pattern)-1+i]=merge_dcim.extension[i])!=0;
+    path[0]=source[0];
+    const unsigned first=merge_dcim_number(source+MERGE_DCIM_FOLDER,3);
+    if (!first) return 0;
+    for (unsigned folder=first;folder<1000 && !stop_requested();++folder) {
+        path[MERGE_DCIM_FOLDER-1]=0;
+        merge_dcim.from=folder;
+        merge_dcim.count=0;
+        if (!directory_list(path,merge_dcim_folders) || !merge_dcim.count) return 0;
+        folder=merge_dcim.number[0];
+        path[MERGE_DCIM_FOLDER-1]='\\';
+        for (unsigned i=0;i<MERGE_DCIM_NAME;++i) path[MERGE_DCIM_FOLDER+i]=merge_dcim.name[0][i];
+        merge_dcim.from=1;
+        for (;;) {
+            path[MERGE_DCIM_FILE-1]=0;
+            merge_dcim.count=0;
+            if (stop_requested() || !directory_list(path,merge_dcim_files) || !merge_dcim.count) break;
+            path[MERGE_DCIM_FILE-1]='\\';
+            for (unsigned n=0;n<merge_dcim.count && !stop_requested();++n) {
+                for (unsigned i=0;i<MERGE_DCIM_NAME;++i) path[MERGE_DCIM_FILE+i]=merge_dcim.name[n][i];
+                if (merge_same_set(path,format,metadata)) return 1;
+            }
+            if (merge_dcim.count<MERGE_DCIM_BATCH) break;
+            merge_dcim.from=merge_dcim.number[merge_dcim.count-1]+1;
+        }
+    }
+    return 0;
+}
+
+/* The same capture time, camera, format and method make a file a merge of the same set. In
+ * Synthesis its name also carries the last four digits of the first frame's number. Anything
+ * missing, unreadable or unknown is not a match, so a doubt never refuses a merge. final:
+ * the output path, which gives the card, the digits and the extension. */
+static int merge_find_existing(const char final[MERGE_OUTPUT_PATH_SIZE],unsigned format,
+                               const struct merge_metadata *metadata,int (*stop_requested)(void))
+{
+    char *const path=merge_existing_path;
+    for (unsigned i=0;i<MERGE_OUTPUT_PATH_SIZE;++i) path[i]=final[i];
+    for (unsigned n=0;n<100 && !stop_requested();++n) {
+        path[MERGE_OUTPUT_NAME_OFFSET+2]=(char)('0'+merge_ratio(n,10));
+        path[MERGE_OUTPUT_NAME_OFFSET+3]=(char)('0'+n-10*merge_ratio(n,10));
+        if (merge_same_set(path,format,metadata)) return 1;
+    }
+    return merge_find_photo(format,metadata,stop_requested);
+}
+
+static unsigned merge_workspace_pool,merge_format_pool,merge_motion_pool;
 
 #ifdef Z72_PIXEL_MERGE_PEER
 /* Six decimal digits fit in 20 bits. Publish the name and card in one word. */
@@ -659,6 +836,8 @@ void merge_output_log(struct z72_diagnostic_log *log)
     for (unsigned i=0;i<sizeof(times)/sizeof(*times);++i) z72_diagnostics_u32(log,names[i],times[i]);
     z72_diagnostics_u32(log,"workspace_pool",__atomic_load_n(&merge_workspace_pool,__ATOMIC_RELAXED));
     z72_diagnostics_u32(log,"format_pool",__atomic_load_n(&merge_format_pool,__ATOMIC_RELAXED));
+    /* 0: on the other processor. 3: no memory, so moving subjects keep their grid. */
+    z72_diagnostics_u32(log,"motion_pool",__atomic_load_n(&merge_motion_pool,__ATOMIC_RELAXED));
     unsigned name=__atomic_load_n(&merge_output_name,__ATOMIC_RELAXED);
     if (!name) return;
     unsigned format=(name>>MERGE_OUTPUT_NUMBER_BITS)&7u;
@@ -676,13 +855,57 @@ void merge_output_log(struct z72_diagnostic_log *log)
 }
 #endif
 
+/* What proxy.c reads back. The writers fill the layout, the commit fills the name. */
+static struct merge_metadata merge_first_metadata;  /* filled by merge_prepare */
+static struct merge_picture merge_picture_state;
+static unsigned merge_picture_ready;
+
+static void merge_picture_layout(unsigned format,unsigned width,unsigned height,unsigned data,
+                                 const struct merge_color *color)
+{
+    struct merge_picture *picture=&merge_picture_state;
+    picture->format=format;
+    picture->width=width;
+    picture->height=height;
+    picture->data=data;
+    picture->orientation=color->orientation;
+    picture->metadata=&merge_first_metadata;
+    const int advanced=format==MERGE_DNG_FAST || format==MERGE_DNG_ADAPTIVE;
+    for (unsigned c=0;c<3;++c) {
+        /* The advanced DNG stores black-subtracted samples without white balance. */
+        picture->black[c]=advanced ? 0 : color->black[c];
+        picture->gain[c]=advanced ? merge_ratio(color->wb[c]*1024u,color->wb[1]) : color->gain[c];
+    }
+}
+
+/* Append the camera clock after the picture data, where every reader ignores it. A second
+ * merge of the same series is otherwise identical to the first. Best effort: a card error
+ * here does not discard the merge. */
+static void merge_make_unique(const char *temp)
+{
+    static _Alignas(64) unsigned char stamp[64];
+    for (unsigned i=0;i<sizeof(stamp);++i) stamp[i]=0;
+    CALL(0x103dbfd7u,z72_u32,void *,void *)(0,stamp);
+    nx_put(stamp+12,merge_tick(),4);
+    z72_u32 file[10];
+    if (!nx_open(file,temp)) return;
+    if (!file[7] && file[6]) (void)nx_write(file,file[6],stamp,16);
+    (void)nx_close(file);
+}
+
 static unsigned merge_commit_output(const char *temp,const char *final)
 {
+    _Static_assert((unsigned)MERGE_OUTPUT_PATH_SIZE<=sizeof(merge_picture_state.path),"Output name fits");
+    /* A link that still names this file belongs to an earlier one. If the index cannot
+     * confirm its removal, this file must not match that link after a restart. */
+    if (!merge_link_forget(final)) merge_make_unique(temp);
     if (CALL(0x105beb5bu,z72_u32,const char *,const char *)(temp,final)) return MERGE_OUTPUT_ERROR;
     z72_u32 file[10];
     if (!card_open(file,final)) return MERGE_OUTPUT_ERROR;
     unsigned bytes=file[7] ? 0 : file[6];
     if (!nx_close(file) || !bytes) return MERGE_OUTPUT_ERROR;
+    for (unsigned i=0;i<MERGE_OUTPUT_PATH_SIZE;++i) merge_picture_state.path[i]=final[i];
+    merge_picture_ready=1;
 #ifdef Z72_PIXEL_MERGE_PEER
     __atomic_store_n(&merge_output_bytes,bytes,__ATOMIC_RELAXED);
 #endif
@@ -701,7 +924,7 @@ static void *merge_alloc(struct z72_buffer *buffer,unsigned bytes,unsigned *pool
 
 #include "advanced.h"
 
-enum { MERGE_PEER_RETRY=MERGE_SERIES_ERROR+1 };
+enum { MERGE_PEER_RETRY=MERGE_EXISTS+1 };
 
 /* Read several consecutive bands per NEF without keeping more files open: a 16-shot set
  * would otherwise open every file again for each band. Refills are staggered over the
@@ -764,12 +987,24 @@ static const unsigned char *merge_cache_rows(unsigned frame,unsigned y)
     return merge_cache.storage.data+(frame*merge_cache.slots+merge_cache.slot)*MERGE_CACHE_BYTES;
 }
 
+static void merge_clear_sums(struct merge_motion_sums *sums)
+{
+    CALL(0x10361035u,void,void *,z72_u32)(sums,MERGE_MOTION_LANES*sizeof(*sums));
+}
+
+/* The raw rows of the first frame in this strip, for motion.h. They follow the sums. */
+static unsigned short *merge_first_frame(struct merge_motion_sums *sums)
+{
+    return (unsigned short *)(sums+MERGE_MOTION_LANES);
+}
+
 /* Both cycles of an 8/32-shot set stay on the same core. The faster
  * core takes more rows, as in post_parallel on the other processor. */
 struct merge_cached_job {
     unsigned short *band;
     const unsigned char *input;
     unsigned pitch,count,scale,next,helped;
+    struct merge_motion_sums *sums;
 };
 
 static void merge_cached_rows(void *ctx,unsigned lane,unsigned rows)
@@ -786,18 +1021,20 @@ static void merge_cached_rows(void *ctx,unsigned lane,unsigned rows)
             unsigned short *out=job->band+(row*scale+plan->suby)*stride+3*plan->subx;
             const unsigned char *a=job->input+f*job->pitch+row*MERGE_ROW_BYTES;
             merge_quad_row(out,a,a+job->pitch,a+2*job->pitch,a+3*job->pitch,
-                           scale,(row+plan->suby)&1u,f>=4*scale*scale);
+                           scale,(row+plan->suby)&1u,f>=4*scale*scale,&job->sums[lane],row);
         }
     }
 }
 
 static unsigned merge_cached_band(unsigned short *band,unsigned y,unsigned count,unsigned scale,
-                                  ps_assist *assist,int (*stop_requested)(void))
+                                  struct merge_motion_sums *sums,ps_assist *assist,
+                                  int (*stop_requested)(void))
 {
     /* Snapshot the current slot. A refill writes at most slots-1 bands
      * starting at the next slot, even when it wraps around the ring. */
     struct merge_cached_job job={band,merge_cache_rows(0,y),merge_cache.slots*MERGE_CACHE_BYTES,
-                                 count,scale,0,0};
+                                 count,scale,0,0,sums};
+    merge_clear_sums(sums);
     ps_trial *trial=assist ? assist->trial : 0;
     int help=assist && ps_trial_pair(trial);
     unsigned start=merge_tick(),status=0;
@@ -805,7 +1042,10 @@ static unsigned merge_cached_band(unsigned short *band,unsigned y,unsigned count
     if (merge_cache.slots>merge_cache.bands && y+MERGE_ROWS<MERGE_HEIGHT)
         status=merge_cache_fill(y+MERGE_ROWS,count,stop_requested);
     unsigned ready=merge_tick();
-    if (!status) merge_cached_rows(&job,0,MERGE_ROWS);
+    if (!status) {
+        nx_unpack_packed_rows(merge_first_frame(sums),job.input,MERGE_ROWS);
+        merge_cached_rows(&job,0,MERGE_ROWS);
+    }
     /* Even a failed read cannot return the cache to the pool while the
      * helper is still using the previous slot. */
     if (help && !ps_assist_withdraw(assist)) {
@@ -849,12 +1089,14 @@ static int merge_share_band(unsigned y)
     return merge_times.share==MERGE_SHARE_ALL || (merge_times.share && ((y/MERGE_ROWS)&1u));
 }
 
-static unsigned merge_accumulate_band(unsigned short *band,unsigned short *raw,unsigned char *input,
+static unsigned merge_accumulate_band(unsigned short *band,struct merge_motion_sums *sums,
+                                     unsigned short *raw,unsigned char *input,
                                      unsigned y,unsigned count,unsigned scale,int (*stop_requested)(void),
                                      struct merge_legacy_peer *peer)
 {
     unsigned pixels=MERGE_WIDTH*MERGE_ROWS*scale*scale;
     for (unsigned i=0;i<pixels*3;++i) band[i]=0;
+    merge_clear_sums(sums);
     unsigned rows=MERGE_ROWS;
 #ifdef Z72_PIXEL_MERGE_PEER
     if (peer && peer->buffer) rows=MERGE_PEER_HALF_ROWS;
@@ -875,10 +1117,17 @@ static unsigned merge_accumulate_band(unsigned short *band,unsigned short *raw,u
                 return stop_requested() ? MERGE_CANCELLED : MERGE_PEER_RETRY;
         }
 #endif
+        if (!frame) {
+            /* A shared strip only decoded its upper half. */
+            if (source->packed) nx_unpack_packed_rows(merge_first_frame(sums),input,MERGE_ROWS);
+            else __aeabi_memcpy4(merge_first_frame(sums),raw,MERGE_ROWS*MERGE_RAW_WIDTH*2u);
+        }
+        if (merge_motion_second(frame))
+            merge_motion_frame(&sums[0],band,raw,&source->alignment,scale,0,rows,merge_motion_cycle(frame,scale));
         merge_accumulate_rows(band,raw,&source->alignment,scale,rows);
     }
 #ifdef Z72_PIXEL_MERGE_PEER
-    if (rows!=MERGE_ROWS && !merge_legacy_peer_finish(peer,band+pixels*3/2,scale))
+    if (rows!=MERGE_ROWS && !merge_legacy_peer_finish(peer,band+pixels*3/2,scale,&sums[1]))
         return stop_requested() ? MERGE_CANCELLED : MERGE_PEER_RETRY;
 #endif
     return 0;
@@ -889,13 +1138,14 @@ static unsigned merge_accumulate_band(unsigned short *band,unsigned short *raw,u
  * resumes each decoder at its saved next-byte position, with bits preserved. */
 static struct merge_lossless merge_band_start[PIXEL_MAX_SHOTS];
 
-static unsigned merge_accumulate_with_peer(unsigned short *band,unsigned short *raw,unsigned char *input,
+static unsigned merge_accumulate_with_peer(unsigned short *band,struct merge_motion_sums *sums,
+                                          unsigned short *raw,unsigned char *input,
                                           unsigned y,unsigned count,unsigned scale,int (*stop_requested)(void),
                                           struct merge_legacy_peer *peer)
 {
     if (peer->buffer)
         for (unsigned i=0;i<count;++i) merge_band_start[i]=merge_sources[i].compressed;
-    unsigned status=merge_accumulate_band(band,raw,input,y,count,scale,stop_requested,peer);
+    unsigned status=merge_accumulate_band(band,sums,raw,input,y,count,scale,stop_requested,peer);
     if (status!=MERGE_PEER_RETRY) return status;
 
     merge_legacy_peer_close(peer);
@@ -908,7 +1158,7 @@ static unsigned merge_accumulate_with_peer(unsigned short *band,unsigned short *
             source->strip+(merge_first_row(&source->alignment)+y)*MERGE_ROW_BYTES : source->compressed.next;
         if (source->open && !nx_seek(source->file,at)) return MERGE_FILE_ERROR;
     }
-    return merge_accumulate_band(band,raw,input,y,count,scale,stop_requested,peer);
+    return merge_accumulate_band(band,sums,raw,input,y,count,scale,stop_requested,peer);
 }
 #endif
 
@@ -950,6 +1200,8 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
 {
     __atomic_store_n(&merge_workspace_pool,MERGE_POOL_NONE,__ATOMIC_RELAXED);
     __atomic_store_n(&merge_format_pool,MERGE_POOL_NONE,__ATOMIC_RELAXED);
+    __atomic_store_n(&merge_motion_pool,MERGE_POOL_NONE,__ATOMIC_RELAXED);
+    merge_picture_ready=0;
 #ifdef Z72_PIXEL_MERGE_PEER
     __atomic_store_n(&merge_output_name,0,__ATOMIC_RELAXED);
     __atomic_store_n(&merge_output_bytes,0,__ATOMIC_RELAXED);
@@ -979,6 +1231,8 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     const char *extension=merge_extensions[format-MERGE_TIFF];
     for (unsigned i=0;extension[i];++i) final[MERGE_OUTPUT_NAME_OFFSET+9+i]=extension[i];
     if (!merge_output_paths(final,temp)) return MERGE_OUTPUT_ERROR;
+    if (merge_find_existing(final,format,metadata,stop_requested)) return MERGE_EXISTS;
+    if (stop_requested()) return MERGE_CANCELLED;
 #ifdef Z72_PIXEL_MERGE_PEER
     merge_record_output_path(final,format);
 #endif
@@ -991,7 +1245,8 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     const unsigned scale=count>=16 ? 2u : 1u,repeated=(count==8 || count==32);
     const unsigned pixels=MERGE_WIDTH*MERGE_ROWS*scale*scale;
     const unsigned band_bytes=pixels*6,raw_bytes=MERGE_ROWS*MERGE_RAW_WIDTH*2;
-    const unsigned workspace=band_bytes+raw_bytes+MERGE_INPUT_BYTES;
+    const unsigned sums_bytes=MERGE_MOTION_LANES*sizeof(struct merge_motion_sums)+raw_bytes;
+    const unsigned workspace=band_bytes+raw_bytes+MERGE_INPUT_BYTES+sums_bytes;
     int keep=count<=MERGE_KEEP_OPEN;
     unsigned readahead=0;
     if (keep)
@@ -1006,6 +1261,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     if (!band) return MERGE_MEMORY_ERROR;
     unsigned short *raw=(unsigned short *)((unsigned char *)band+band_bytes);
     unsigned char *input=(unsigned char *)raw+raw_bytes;
+    struct merge_motion_sums *sums=(void *)(input+MERGE_INPUT_BYTES);
     merge_huffman(&merge_codes);
     merge_render_prepare();
 
@@ -1031,23 +1287,29 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
     struct z72_buffer correction={0};
     struct merge_offset position={0,0};
     if (merge_sources[0].position_valid) position=merge_sources[0].position;
+    const ps_lens_entry *const lens=adv_lens(metadata);
+    merge_ca_measured(&profile,lens);
     *ca_status=merge_ca_init(&ca,&profile,position,scale,&correction);
     struct merge_post_peer post={0};
+    const unsigned iso=adv_short(metadata,META_ISO);
+    struct merge_motion *motion=0;
+    struct z72_buffer motion_storage={0};
 #ifdef Z72_PIXEL_MERGE_PEER
     if (allow_post && !stop_requested()) {
         unsigned width=MERGE_WIDTH*scale;
         struct merge_post_config config={.scale=scale,.format=format,.repeated=repeated,
-            .correct=ca.rows!=0,.margin=ca.margin,.center_x=ca.center_x,.center_y=ca.center_y,
+            .correct=ca.rows!=0,.margin=ca.rows ? ca.margin : 0,.center_x=ca.center_x,.center_y=ca.center_y,
             .band_bytes=band_bytes,.format_bytes=format_bytes,
+            .iso=iso,.motion_bytes=merge_motion_size(scale,0),
+            .ring_bytes=((ca.rows ? 2*ca.margin : 0)+MERGE_ROWS*scale)*width*6u,
             .encoded_bytes=jpeg ? (width>>4)*MERGE_JPEG_MCU_MAX+MERGE_JPEG_BUFFER : 0};
+        /* The slave keeps a whole strip before it corrects its rows on both cores. */
         for (unsigned i=0;i<3;++i) {
             config.black[i]=color.black[i];
             config.gain[i]=color.gain[i];
         }
         if (ca.rows) {
             config.lookup_bytes=MERGE_CA_RADIUS_SIZE*sizeof(*ca.factors)+width*sizeof(*ca.radius_x);
-            /* The slave keeps a whole strip before it corrects its rows on both cores. */
-            config.ring_bytes=(2*ca.margin+MERGE_ROWS*scale)*ca.stride*sizeof(*ca.rows);
         }
         merge_post_open(&post,&config,stop_requested);
         post.read=merge_post_read_bytes;
@@ -1076,8 +1338,8 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
             status=nefx_write_header(file,&merge_sources[0],dirs,&nefx,input,(unsigned char *)band,count,scale,
                                      *ca_status==MERGE_CA_APPLIED,stop_requested);
         } else if (format==MERGE_DNG) {
-            adv_lens_names(metadata);
-            merge_dng_header(input,scale,&color,metadata);
+            adv_lens_names(metadata,lens);
+            merge_dng_header(input,scale,&color,metadata,lens);
             status=merge_write(file,input,MERGE_DNG_HEADER) ? 0 : MERGE_OUTPUT_ERROR;
         } else if (jpeg) {
             merge_jpeg_header(jpeg,MERGE_WIDTH*scale,MERGE_HEIGHT*scale,color.orientation,metadata);
@@ -1089,8 +1351,8 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
         }
 
         if (!status) {
-            if (keep && !stop_requested()) merge_keep_sources_open(count,input+MERGE_INPUT_BYTES);
-            unsigned drain=0;
+            if (keep && !stop_requested()) merge_keep_sources_open(count,input+MERGE_INPUT_BYTES+sums_bytes);
+            unsigned drain=MERGE_MOTION_DELAY;
 #ifdef Z72_PIXEL_MERGE_PEER
             struct merge_legacy_peer peer={0};
             if (post.buffer) {
@@ -1101,7 +1363,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
                 if (!merge_post_wait(&post)) status=MERGE_POST_RETRY;
                 else {
                     if (correction.data) {
-                        drain=ca.margin;
+                        drain+=ca.margin;
                         z72_buffer_release(&correction);
                         ca.rows=0;
                     }
@@ -1114,6 +1376,10 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
             }
 #endif
             unsigned written_rows=0;
+            if (!status && !post.buffer) {
+                motion=merge_alloc(&motion_storage,merge_motion_size(scale,MERGE_ROWS*scale),&merge_motion_pool);
+                if (motion) merge_motion_start(motion,scale,repeated,color.black[1],iso);
+            }
             /* The cached path also works during a local retry. Keep the
              * legacy split for lossless images and small pools. */
             if (!status) merge_cache_open(count,assist!=0);
@@ -1126,7 +1392,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
             for (unsigned f=0;f<count;++f) lossless+=!merge_sources[f].packed;
 #endif
             for (unsigned y=0;!status &&
-                 (y<MERGE_HEIGHT || (post.buffer ? drain>0 : ca.rows && ca.output_rows<ca.height));
+                 (y<MERGE_HEIGHT || (post.buffer ? drain>0 : written_rows<MERGE_HEIGHT*scale));
                  y+=MERGE_ROWS) {
                 if (stop_requested()) {
                     status=MERGE_CANCELLED;
@@ -1154,12 +1420,12 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
                 unsigned rows=0;
                 if (y<MERGE_HEIGHT) {
                     if (merge_cache.storage.data)
-                        status=merge_cached_band(band,y,count,scale,assist,stop_requested);
+                        status=merge_cached_band(band,y,count,scale,sums,assist,stop_requested);
                     else
 #ifdef Z72_PIXEL_MERGE_PEER
-                    status=merge_accumulate_with_peer(band,raw,input,y,count,scale,stop_requested,&peer);
+                    status=merge_accumulate_with_peer(band,sums,raw,input,y,count,scale,stop_requested,&peer);
 #else
-                    status=merge_accumulate_band(band,raw,input,y,count,scale,stop_requested,0);
+                    status=merge_accumulate_band(band,sums,raw,input,y,count,scale,stop_requested,0);
 #endif
                     rows=MERGE_ROWS*scale;
                 }
@@ -1174,8 +1440,13 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
                     status=merge_post_take(&post,file,raw,&written_rows,&pending);
                     if (status) break;
                     unsigned start=merge_tick();
-                    if (rows) merge_post_upload(post.buffer->data,band,band_bytes);
-                    else drain=drain>MERGE_ROWS*scale ? drain-MERGE_ROWS*scale : 0;
+                    if (rows) {
+                        for (unsigned i=0;i<sizeof(*sums)/4;++i)
+                            ((unsigned *)&sums[0])[i]+=((const unsigned *)&sums[1])[i];
+                        merge_post_upload(merge_post_motion(post.buffer),&sums[0],sizeof(*sums));
+                        merge_post_upload(post.buffer->decoded,merge_first_frame(sums),raw_bytes);
+                        merge_post_upload(post.buffer->data,band,band_bytes);
+                    } else drain=drain>MERGE_ROWS*scale ? drain-MERGE_ROWS*scale : 0;
                     MERGE_TIME(upload,start);
                     merge_post_submit(&post,MERGE_POST_BAND,rows);
                     status=merge_post_flush(&post,file,&pending,&written_rows);
@@ -1185,17 +1456,26 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
                 }
 #endif
 
-                if (ca.rows) rows=merge_ca_band(&ca,band,rows);
+                unsigned short *result=band;
+                if (motion) {
+                    if (rows) {
+                        __aeabi_memcpy4(motion->lane,sums,sizeof(motion->lane));
+                        __aeabi_memcpy4(merge_motion_reference(motion),merge_first_frame(sums),raw_bytes);
+                    }
+                    rows=merge_motion_band(motion,band,rows);
+                    result=merge_motion_result(motion);
+                }
+                if (ca.rows) rows=merge_ca_band(&ca,result,rows);
                 unsigned samples=rows*MERGE_WIDTH*scale;
                 unsigned bytes=samples*6;
                 if (format==MERGE_NEFX) {
-                    nefx_preview_band(&nefx,band,rows,scale,repeated);
-                    bytes=nefx_pack_band(band,samples,repeated);
-                } else if (format==MERGE_DNG) merge_dng_band(band,samples,repeated);
-                else merge_render(band,samples,repeated,color.black,color.gain);
+                    nefx_preview_band(&nefx,result,rows,scale,repeated);
+                    bytes=nefx_pack_band(result,samples,repeated);
+                } else if (format==MERGE_DNG) merge_dng_band(result,samples,repeated);
+                else merge_render(result,samples,repeated,color.black,color.gain);
 
-                if (jpeg) status=merge_jpeg_band(file,jpeg,band,rows,stop_requested,0);
-                else if (!merge_write(file,band,bytes)) status=MERGE_OUTPUT_ERROR;
+                if (jpeg) status=merge_jpeg_band(file,jpeg,result,rows,stop_requested,0);
+                else if (!merge_write(file,result,bytes)) status=MERGE_OUTPUT_ERROR;
                 if (!status) {
                     written_rows+=rows;
                     progress(25+merge_ratio(72*written_rows,MERGE_HEIGHT*scale));
@@ -1236,7 +1516,12 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
         if (!status && format==MERGE_NEFX && !nefx_finish_preview(temp,&nefx,scale,stop_requested))
             status=stop_requested() ? MERGE_CANCELLED : MERGE_OUTPUT_ERROR;
         if (!status && stop_requested()) status=MERGE_CANCELLED;
-        if (!status) status=merge_commit_output(temp,final);
+        if (!status) {
+            const unsigned data=format==MERGE_NEFX ? nefx.raw_offset :
+                format==MERGE_DNG ? MERGE_DNG_HEADER : format==MERGE_TIFF ? MERGE_HEADER_BYTES : 0;
+            merge_picture_layout(format,MERGE_WIDTH*scale,MERGE_HEIGHT*scale,data,&color);
+            status=merge_commit_output(temp,final);
+        }
         if (status) CALL(0x105beb81u,z72_u32,const char *)(temp);
 
         if (!status) progress(100);
@@ -1244,6 +1529,7 @@ static unsigned merge_write_image_mode(const z72_u32 *ids,unsigned count,int (*s
 #ifdef Z72_PIXEL_MERGE_PEER
     merge_inbox_close(&post);
 #endif
+    z72_buffer_release(&motion_storage);
     z72_buffer_release(&output);
     z72_buffer_release(&correction);
     z72_buffer_release(&work);
@@ -1263,4 +1549,123 @@ unsigned merge_write_image(const z72_u32 *ids,unsigned count,int (*stop_requeste
         return merge_write_image_mode(ids,count,stop_requested,ca_status,used,format,progress,0,assist);
     }
     return status;
+}
+
+const struct merge_picture *merge_picture_last(void)
+{
+    return merge_picture_ready ? &merge_picture_state : 0;
+}
+
+void merge_picture_render(const struct merge_picture *picture,unsigned short *samples,
+                          unsigned pixels)
+{
+    merge_render_prepare();
+    merge_render(samples,pixels,0,picture->black,picture->gain);
+}
+
+static unsigned merge_exif_text(struct merge_tiff_ifd *ifd,const char *text,unsigned *bytes)
+{
+    unsigned n=1;
+    while (text[n-1]) ++n;
+    *bytes=n;
+    return merge_tiff_data(ifd,(const unsigned char *)text,n);
+}
+
+/* "YYYY:MM:DD HH:MM:SS" from the camera clock. */
+static void merge_clock_text(char out[20],const unsigned char stamp[12])
+{
+    const unsigned parts[]={nx_u16(stamp),stamp[2],stamp[3],stamp[4],stamp[5],stamp[6]};
+    static const unsigned char positions[]={0,5,8,11,14,17};
+    static const char format[]="0000:00:00 00:00:00";
+    for (unsigned i=0;i<20;++i) out[i]=format[i];
+    for (unsigned n=0;n<6;++n) {
+        unsigned digits=n ? 2u : 4u;
+        unsigned value=parts[n],power=n ? 10u : 1000u;
+        for (unsigned d=0;d<digits;++d) {
+            char digit='0';
+            while (value>=power) { value-=power; ++digit; }
+            out[positions[n]+d]=digit;
+            power=power==1000u ? 100u : power==100u ? 10u : 1u;
+        }
+    }
+}
+
+void merge_picture_exif(const struct merge_picture *picture,unsigned char header[MERGE_HEADER_BYTES],
+                        unsigned width,unsigned height,const unsigned char stamp[12],
+                        unsigned thumbnail_bytes)
+{
+    enum { PROXY_EXIF=MERGE_PROXY_EXIF, PROXY_INTEROP=MERGE_PROXY_INTEROP, PROXY_THUMB=528, PROXY_VALUES=620 };
+    _Static_assert(10+11*12+4<=PROXY_EXIF && PROXY_EXIF+2+(META_FIELDS-2+8)*12+4<=PROXY_INTEROP &&
+                   PROXY_INTEROP+2+2*12+4<=PROXY_THUMB && PROXY_THUMB+2+7*12+4<=PROXY_VALUES,
+                   "Proxy directories do not overlap");
+    _Static_assert(PROXY_VALUES+2*32+4*8+20+8+16+64+24+28+20+8<=MERGE_PROXY_NOTE-8,
+                   "Proxy values fit");
+    const struct merge_metadata *metadata=picture->metadata;
+    unsigned values=PROXY_VALUES;
+    struct merge_tiff_ifd image={header,8,10,&values};
+    struct merge_tiff_ifd exif={header,PROXY_EXIF,PROXY_EXIF+2,&values};
+    struct merge_tiff_ifd interop={header,PROXY_INTEROP,PROXY_INTEROP+2,&values};
+    struct merge_tiff_ifd thumb={header,PROXY_THUMB,PROXY_THUMB+2,&values};
+    const unsigned orientation=picture->orientation;
+    for (unsigned i=0;i<MERGE_HEADER_BYTES;++i) header[i]=0;
+    nx_put(header,0x002a4949u,4);
+    nx_put(header+4,image.start,4);
+
+    /* "MERGED PSnnnnnn.EXT" */
+    char description[24]="MERGED ";
+    const char *name=picture->path+MERGE_OUTPUT_NAME_OFFSET;
+    for (unsigned i=0;7+i<sizeof(description)-1 && name[i];++i) description[7+i]=name[i];
+    char date[20];
+    const struct merge_metadata_value *taken=&metadata->fields[META_DATE];
+    if (taken->size==sizeof(date)) {
+        for (unsigned i=0;i<sizeof(date);++i) date[i]=(char)taken->data[i];
+    } else merge_clock_text(date,stamp);
+    static const unsigned char resolution[]={72,0,0,0,1,0,0,0};
+    const unsigned dpi=merge_tiff_data(&image,resolution,sizeof(resolution));
+    unsigned bytes,at=merge_exif_text(&image,description,&bytes);
+    merge_tiff_tag(&image,0x10e,2,bytes,at);
+    merge_tiff_metadata_fields(&image,metadata,META_MAKE,META_EXPOSURE);
+    merge_tiff_tag(&image,0x112,3,1,orientation);
+    merge_tiff_tag(&image,0x11a,5,1,dpi);
+    merge_tiff_tag(&image,0x11b,5,1,dpi);
+    merge_tiff_tag(&image,0x128,3,1,2);
+    at=merge_exif_text(&image,"z7ii-extensions pixel merge",&bytes);
+    merge_tiff_tag(&image,0x131,2,bytes,at);
+    merge_tiff_tag(&image,0x132,2,sizeof(date),
+                   merge_tiff_data(&image,(const unsigned char *)date,sizeof(date)));
+    merge_tiff_tag(&image,0x213,3,1,1);
+    merge_tiff_tag(&image,0x8769,4,1,exif.start);
+    merge_tiff_finish(&image);
+
+    merge_tiff_metadata_fields(&exif,metadata,META_EXPOSURE,META_DATE);
+    merge_tiff_tag(&exif,0x9000,7,4,0x31333230u);
+    merge_tiff_metadata_fields(&exif,metadata,META_DATE,META_COMPENSATION);
+    merge_tiff_tag(&exif,0x9101,7,4,0x00030201u);
+    merge_tiff_metadata_fields(&exif,metadata,META_COMPENSATION,META_EXPOSURE_MODE);
+    merge_tiff_tag(&exif,0xa000,7,4,0x30303130u);
+    merge_tiff_tag(&exif,0xa001,3,1,1);
+    merge_tiff_tag(&exif,0xa002,4,1,width);
+    merge_tiff_tag(&exif,0xa003,4,1,height);
+    merge_tiff_tag(&exif,0xa005,4,1,interop.start);
+    merge_tiff_metadata_fields(&exif,metadata,META_EXPOSURE_MODE,META_LENS_MAKE);
+    /* Prefer the lens model if both strings will not fit before the Nikon note. */
+    if (values+metadata->fields[META_LENS_MAKE].size+metadata->fields[META_LENS_MODEL].size+2<=MERGE_PROXY_NOTE-8)
+        merge_tiff_metadata_fields(&exif,metadata,META_LENS_MAKE,META_LENS_MODEL);
+    merge_tiff_metadata_fields(&exif,metadata,META_LENS_MODEL,META_FIELDS);
+    merge_tiff_finish(&exif);
+    merge_tiff_tag(&interop,1,2,4,0x00383952u);      /* R98 */
+    merge_tiff_tag(&interop,2,7,4,0x30303130u);
+    merge_tiff_finish(&interop);
+
+    if (thumbnail_bytes) {
+        nx_put(header+image.next,thumb.start,4);
+        merge_tiff_tag(&thumb,0x103,3,1,6);
+        merge_tiff_tag(&thumb,0x112,3,1,orientation);
+        merge_tiff_tag(&thumb,0x11a,5,1,dpi);
+        merge_tiff_tag(&thumb,0x11b,5,1,dpi);
+        merge_tiff_tag(&thumb,0x128,3,1,2);
+        merge_tiff_tag(&thumb,0x201,4,1,MERGE_HEADER_BYTES);
+        merge_tiff_tag(&thumb,0x202,4,1,thumbnail_bytes);
+        merge_tiff_finish(&thumb);
+    }
 }

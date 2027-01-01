@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "pet.h"
 #include "af_mode.h"
+#include "subject_af_face.h"
 #include "photo_menu.h"
 #include "extension_settings.h"
 #include "setup_switch.h"
@@ -33,6 +34,8 @@ u32 pet_af_enabled_epoch(void)
 {
     u32 bank = z72_af_bank();
     if (bank > Z72_AF_MOVIE) return 0;
+    u32 route=z72_subject_af_face_epoch(Z72_FACE_ANIMALS);
+    if (route) return route;
     u32 state = __atomic_load_n(&mode_state[bank], __ATOMIC_ACQUIRE);
     return (state & 3u) ? state : 0u;
 }
@@ -194,6 +197,11 @@ static const struct z72_feature_setup pet_menu = {
     .value = status,
     .bind_page = bind_page,
     .value_text_slot = status_text_slot,
+    .help_text={
+        u"Choose which animals to enhance\nwhen using an animal-detection\nAF area.",
+        u"使用支持动物识别的 AF 区域时，\n选择要增强识别的动物类型。",
+        u"使用支援動物辨識的 AF 區域時，\n選擇要增強辨識的動物類型。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_pet_af = {

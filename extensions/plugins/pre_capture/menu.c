@@ -257,7 +257,9 @@ static const unsigned short *const help_text[][1]={
         u"settings return when it is turned\n"
         u"off.\n"
         u"The number of frames kept depends on\n"
-        u"the memory card and file size.",
+        u"the memory card and file size.\n"
+        u"Turn off pixel shift and any photo\n"
+        u"effects that require single frame.",
     },
     {
         u"保存完全按下快门释放按钮之前拍\n"
@@ -272,7 +274,8 @@ static const unsigned short *const help_text[][1]={
         u"速连拍(延长)；关闭后恢复原来的\n"
         u"设定。\n"
         u"可保存的张数取决于存储卡和文件\n"
-        u"大小。",
+        u"大小。请关闭像素变化拍摄和要求\n"
+        u"单张拍摄的照片效果。",
     },
     {
         u"儲存完全按下快門之前拍攝的照片。\n"
@@ -286,7 +289,8 @@ static const unsigned short *const help_text[][1]={
         u"連拍(延長)，關閉後恢復原來的設\n"
         u"定。\n"
         u"可儲存的張數因記憶卡和檔案大小\n"
-        u"而異。",
+        u"而異。請關閉像素變化拍攝和需\n"
+        u"要單張拍攝的相片效果。",
     },
 };
 

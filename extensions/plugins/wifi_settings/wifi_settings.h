@@ -7,7 +7,7 @@
 
 typedef z72_u32 u32;
 
-u32 wifi_settings_options(void);
+__attribute__((visibility("hidden"))) u32 wifi_settings_options(void);
 void wifi_settings_load(void);
 int wifi_settings_save(u32 options);
 

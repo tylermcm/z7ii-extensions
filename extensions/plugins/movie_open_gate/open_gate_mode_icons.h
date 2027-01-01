@@ -32,7 +32,7 @@ static int og_fx_selected(void)
 static int og_mode_selected(void)
 {
     const u32 stage=load(&state);
-    return og_selected_stage(stage) && (!load(&og_i_requested) || stage==WIDE || stage==SUSPENDED) &&
+    return load(&og_active_choice)<=OG_CHOICES && og_selected_stage(stage) && (!load(&og_i_requested) || stage==WIDE || stage==SUSPENDED) &&
         !load(&og_stock_requested) &&
         og_fx_selected() && og_size_preset()==og_active_rate()->preset;
 }
@@ -129,8 +129,10 @@ static void og_refresh_hud(void)
 }
 
 /* The SDK calls both sides on the same GUI task. */
+int z72_c_photo_settings(void);
 static void og_before_live(void)
 {
+    if (z72_c_photo_settings()) return;
     if (!WORD(OG_SHOOTING_MODE)) og_resume_after_photo=load(&og_preference)!=0;
     else if (og_resume_after_photo) {
         const u32 wanted=load(&og_preference);
@@ -149,7 +151,7 @@ static void og_after_live(void)
         if (stage==PRIME && BYTE(MENU_RASTER)!=MENU_CLASS)
             store(&deadline,clock_us()+SWITCH_WINDOW_US);
         else if (stage==SUSPENDED) {
-            if (!og_mode_selected()) store(&og_stock_requested,1u);
+            if (!og_mode_selected() && !og_burst(load(&og_active_choice))) store(&og_stock_requested,1u);
             else if (profile() && geometry()==STOCK_VIEW && !BYTE(RAW_MOVIE_PHASE) && !BYTE(RAW_ENCODER_PHASE) &&
                      !WORD(PENDING_STOP) && four_slots()) {
                 store(&deadline,clock_us()+SWITCH_WINDOW_US);

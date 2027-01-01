@@ -53,7 +53,7 @@ In landscape view on the monitor, the compensation value and ± icon appear betw
 In v0.46.0 each combination of photo or movie mode and monitor or viewfinder has its own five pages. The editor and movie grid were verified on a Z 7II.
 
 1. Open **Custom Settings → d18 Custom photo DISP** or **d19 Custom movie DISP**, then select **Monitor (LCD)** or **Viewfinder (EVF)**. Check the mode and display above the preview.
-2. Scroll past Display 5 to **Custom pages**. It starts off on all four displays, so you get Nikon’s page cycle until you turn it on. An asterisk on d18 or d19 shows that something differs from this default (in this build it can be out of date until the next start), and **Reset custom settings** restores it. **Native display options** controls focal length, exposure compensation, monitor battery percentage, horizon style and graph type for that cycle.
+2. Scroll past Display 5 to **Custom pages**. It starts off on all four displays, so you get Nikon’s page cycle until you turn it on. An asterisk on d18 or d19 shows that something differs from this default (it can be out of date until the next start), and **Reset custom settings** restores it. **Native display options** controls focal length, exposure compensation, monitor battery percentage, horizon style and graph type for that cycle.
 3. Press **OK** to include or exclude a page. Keep at least one enabled. The photo monitor also supports Nikon’s Information display. Press **Right** to edit the selected page. Choose shutter speed, aperture, ISO, shooting mode, release mode or movie information, focus information, other information, focal length and compensation individually. The [table above](#shooting-information--拍摄信息) lists the overlays.
 4. Press **MENU** once to finish editing a page and again in the page list to save. If you only changed which pages are enabled, press **MENU** once in the list. **Left** or the back arrow cancels changes at the current level. **Reset preset** restores a page’s items without changing its place in the cycle.
 
@@ -159,6 +159,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 本地检查执行原厂可见性及按键指令，覆盖 153 个原有显示组合、240 个细分信息组合、两组 LCD 掩码、参数页往返及退出恢复；菜单和配置检查覆盖 48 次选择、旧记录、v8 保存、恢复预设和最后一页保护。原厂列表检查覆盖末项选择、滚动条范围、显示及两页间移动。语言检查覆盖 36 个语言表、864 条标签及 165 个字形轮廓。
 
 ## 版本更新 / Version history
+
+### v0.49.0
+
+- 修复机身 d12 开启时，后屏自定义照片 DISP 的取景网格在 H+ 连拍中闪烁的问题。设为「关闭」的页保持隐藏，选定样式的页保持该样式，「跟随 d12」继续使用机身设置。已通过 Z 7 II 实机验证。
+- Fixed framing-grid flicker during H+ bursts on custom photo monitor pages when d12 was enabled. Pages set to **Off** keep the grid hidden, pages with a selected pattern keep that pattern, and **Follow d12** uses the camera setting. Verified on a Z 7 II.
 
 ### v0.47.0
 

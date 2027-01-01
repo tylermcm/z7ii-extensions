@@ -329,8 +329,16 @@ DistortionInfo), for every lens including Nikkors; the table fills only what the
 The two Z 7II samples (NIKKOR Z 24-70mm f/2.8 S) now get FixVignetteRadial +
 WarpRectilinear2 from their own data (268 bytes).
 The advanced writer does not correct CA in the pixels, so a CA warp corrects nothing twice.
-The legacy writer (`dng.h`) applies the Nikon CA profile to the pixels and gets no opcodes,
-only the normalised LensMake/LensModel.
+The standard writer (`dng.h`) corrects lateral CA in the pixels and writes the normalised
+LensMake/LensModel and the same OpcodeList3 (vignetting and distortion, no CA planes).
+
+The lateral CA data reported by the Viltrox AF 35mm f/1.2 LAB Z do not describe the lens: applied,
+they leave up to 0.9 px at the corners, as much as no correction. For this lens TIF, NEFX, JPEG and
+standard DNG use coefficients measured on three f/8 series focused at 2.4 m to 45 m
+(`merge_ca_measured`, `lens_correction.h`). Other apertures were not measured.
+
+Both writers set UniqueCameraModel to `Nikon Z 7 2`, the name in Adobe's camera profiles for this
+body. These profiles are matched by the exact string.
 
 ### The lens table
 
@@ -852,7 +860,7 @@ State at upstream `3fa532f`, which this branch builds on.
   IFD0 and Exif IFD. No firmware address for the native NEF writer is known, so every approach
   post-processes the closed file.
 - **DNG writers.** The legacy in-camera DNG (`merge_dng_header`, `pixel_merge/dng.h`) writes a
-  fixed D65 ColorMatrix1 and applies the NEFInfo entry-7 lateral CA to the pixels
-  (`lens_correction.h`); `pixel_merge/nefx.h` removes or relocates that entry when CA was
+  fixed D65 ColorMatrix1 and applies the NEFInfo entry-7 lateral CA, or measured coefficients, to
+  the pixels (`lens_correction.h`); `pixel_merge/nefx.h` removes or relocates that entry when CA was
   already applied, the precedent for not correcting twice. Upstream, neither writer wrote
   LensInfo, LensSpecification, serial numbers, Artist/Copyright or opcodes.

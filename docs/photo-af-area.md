@@ -40,6 +40,8 @@
 
 **宽区域 S、L、C1、C2 和自动区域**支持人物、动物、鸟类、车辆、飞机、[USB 外接识别](usb-external-af.md)或 OFF。可选项随当前模式和可用功能变化。USB 需要连接运行 ZBridge 的设备。
 
+在相应拍摄菜单开启「自动主体识别」后，这些区域还可选「自动识别」。 [自动主体识别](auto-subject-detection.md)
+
 例如，想缩小车辆识别范围，可在上排选 **宽区域 AF（S）**，按下键，在下排选车辆，按 **OK**。取景框和识别范围采用 S 的尺寸，移动步距与 L 相同。选 **OFF** 并确认可恢复原厂 S 的移动步距。直接从照片拍摄菜单或 [f2 快捷键](af-area-shortcut.md)选择 S 也会使用普通 S。
 
 | 宽区域 S · 车辆 | 宽区域 L · 车辆 | 宽区域 L · 外接识别 |
@@ -107,6 +109,8 @@ Both screenshots show **AF-C** and **C2**. The symbol beside C2 changes from Peo
 ### Subject detection
 
 **Wide-area S, L, C1, C2 and Auto-area** support people, animals, birds, vehicles, aircraft, [USB detection](usb-external-af.md) and OFF. Choices depend on the available features and focus mode. USB requires a connected device running ZBridge.
+
+Turn on **Auto subject detection** in the corresponding shooting menu to add **Auto detection** to these areas. [Auto subject detection](auto-subject-detection.md#english)
 
 For a smaller vehicle detection area, select **Wide-area AF (S)**, press Down, choose the vehicle icon and press **OK**. Both the frame and detection area use the S dimensions. The frame moves in L increments. Select **OFF** and confirm to restore the standard S increments. Selecting S directly from the Photo Shooting Menu or an [f2 shortcut](af-area-shortcut.md) also selects standard S.
 

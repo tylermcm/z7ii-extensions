@@ -37,6 +37,9 @@ static u32 og_full_work,og_full_request,og_full_job,og_full_disabled,og_full_fro
 
 static int og_full_lcd(void)
 {
+    /* Full LCD tile publication blocks JPEG completion on the capture task.
+     * Leave the native display path and AF overlay paired during a burst. */
+    if (og_burst(load(&og_active_choice)) && raw_capture_active()) return 0;
     return (WORD(0xb181d3a4u)&7u)==1u && !BYTE(0xb180854cu) &&
         !WORD(0x20144400u) && (WORD(0x20144404u)&0x1f1fu)==0x101u &&
         (WORD(0x20144408u)&0x1f1fu)==0x101u;
@@ -142,7 +145,7 @@ static void og_full_process(void)
         const u32 elapsed=clock_us()-started;
 
         if (!scaled || elapsed>=OG_FULL_SCALE_US) {
-            if (load(&og_active_choice)!=OG_50) store(&og_full_disabled,1u);
+            if (!og_high_rate(load(&og_active_choice))) store(&og_full_disabled,1u);
         } else if (raw_capture_active()) {
             ready=1;
         }

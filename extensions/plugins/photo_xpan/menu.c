@@ -234,5 +234,10 @@ static const struct z72_menu_font xpan_font={
 
 const struct z72_feature_setup z72_xpan_menu={
     .group=Z72_PHOTO_GROUP,.menu_font=&xpan_font,.label_count=LABEL_COUNT,.label=label,
-    .open=open,.value=status,.bind_page=bind_page
+    .open=open,.value=status,.bind_page=bind_page,
+    .help_text={
+        u"Choose a framing ratio for live\nview. Turn on Image crop to crop\nJPEGs and add a reversible crop\nto NEFs.",
+        u"选择照片取景画幅。打开图片裁切\n后，JPEG 按所选画幅裁切，NEF\n添加可撤销的裁切信息。",
+        u"選擇相片取景畫幅。啟用相片裁剪\n後，JPEG 依所選畫幅裁剪，NEF\n加入可撤銷的裁剪資訊。",
+    }
 };

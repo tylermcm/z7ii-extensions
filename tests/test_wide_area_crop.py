@@ -54,13 +54,21 @@ const struct z72_photo_af_area *test_dynamic_area(void) { return active_radius ?
 #include "../plugins/digital_teleconverter/live_zoom.h"
 #include "photo_af.h"
 #include "subject_af.h"
+#include "services.h"
+#include "wide_subject.h"
 #include "extension_settings.h"
 #include "diagnostics.h"
 #include "inline_call.h"
 u32 factor,zoomed;
 struct zoom_plan plan;
-u32 tele_zoom_crop(void) { return WORD(0xb25519b8u) ? ZOOM_OFF : factor; }
-const struct zoom_plan *tele_zoom_boxes(u32 output) { (void)output; return zoomed ? &plan : 0; }
+static u32 zoom_crop(void) { return WORD(0xb25519b8u) ? ZOOM_OFF : factor; }
+static const struct zoom_plan *zoom_boxes(u32 output) { (void)output; return zoomed ? &plan : 0; }
+static const struct z72_services services={.zoom_crop=zoom_crop,.zoom_boxes=zoom_boxes};
+const struct z72_services *const z72_services=&services;
+/* Birds, aircraft, vehicles and the external detector are modules of their own, off here. */
+int wide_subject_available(unsigned id,u32 bank) { (void)bank; return id<WIDE_SUBJECT_BIRDS; }
+const struct wide_subject_provider *wide_subject_provider(unsigned id) { (void)id; return 0; }
+int z72_c_photo_settings(void) { return 0; }
 const struct z72_photo_af_area *test_dynamic_area(void);
 const struct z72_photo_af_area *z72_photo_af_extension(u32 id) { return id ? test_dynamic_area() : 0; }
 u32 z72_photo_af_selected_target(void) { return test_dynamic_area() ? test_dynamic_area()->target : 0; }

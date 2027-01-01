@@ -47,11 +47,9 @@ def replay(firmware):
     # Isolate the two contributing plugins in the regular menu dispatcher.
     features = list(build_modules.FEATURES)
     index = features.index(FEATURE)
-    registry = info['symbols']['z72_feature_registry']
-    isolated = [name for name in features if name not in (FEATURE, 'z72_menu_scroll', *OWN_ROWS)]
-    for i, name in enumerate(features):
-        if name in isolated:
-            struct.pack_into('<I', image, registry+4*i, 0x30000000)
+    isolated = [name for name in features if name not in (FEATURE, 'z72_lcd_hold', 'z72_menu_scroll', *OWN_ROWS)]
+    registry = struct.pack(f'<{len(features)}I', *(
+        0x30000000 if name in isolated else symbol(name) for name in features))
 
     def read(address, size=4):
         return int.from_bytes(cpu.mem_read(address, size), 'little')
@@ -179,17 +177,18 @@ def replay(firmware):
         src, dst, size = struct.unpack_from('<III', firmware, 0xc018)
         cpu.mem_write(dst, firmware[src-BASE:src-BASE+size])
         cpu.mem_write(MODULE, bytes(image))
+        cpu.mem_write(symbol('z72_feature_registry'), registry)  # z72_modules_register() fills it
         cpu.hook_add(UC_HOOK_CODE, service)
         drive = 0
-        call(read(symbol(BURST)+8))
+        call(read(symbol(BURST)+12))
         drive = ord('B')
         assert call('z72_user_settings_load')
-        call(read(symbol(ROTATION)+8))
+        call(read(symbol(ROTATION)+12))
         call('load_auto_apply')
-        call(read(symbol(PANEL)+8))
-        for name in (FEATURE, 'z72_menu_scroll'):
-            call(read(symbol(name)+8))  # load_settings
-            call(read(symbol(name)+4))  # install_hooks
+        call(read(symbol(PANEL)+12))
+        for name in ('z72_lcd_hold', 'z72_menu_scroll'):  # LCD hold is a module of its own
+            call(read(symbol(name)+12))  # load_settings
+            call(read(symbol(name)+8))  # install_hooks
 
     def caption(offset, lang=1):
         p = call('z72_feature_setup_label', index, lang, offset)
@@ -217,14 +216,15 @@ def replay(firmware):
         """Bind the feature's row as the placement code does. Return its list and its row."""
         i, row, events = features.index(name), rows+28*number, maps+0x400*number
         cpu.mem_write(events, bytes(cpu.mem_read(SETUP_EVENTS, 61*16)))
-        setup = read(symbol(name)+100)
+        setup = read(symbol(name)+104)
         assert read(setup) == 0  # Setup Menu, unless the placement table names another place
+        assert not read(setup+64) or call(read(setup+64))  # visible() picks the rows of Operation improvements
         write(row+20, call(read(setup+40)))
         call('z72_feature_menu_bind_one', view, i, 0, row, events, 61, number, symbol('z72_setup_menu_open'))
         return read(view), row
 
     def open_row(name):
-        assert call(read(read(symbol(name)+100)+36), 0, 0, 0, 0) == 0
+        assert call(read(read(symbol(name)+104)+36), 0, 0, 0, 0) == 0
 
     def event(row, code):
         action, _, destination = route(row, code)

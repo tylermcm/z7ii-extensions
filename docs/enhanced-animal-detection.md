@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-在「照片拍摄菜单 → **增强动物识别**」选择「开」，即可同时启用猫和狗的补检。默认关闭。关闭后仍可使用原厂动物识别。使用 `1.70-r5` 宿主，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 放在同一张卡的根目录。 [安装说明](quick-start.md#复制模块)
+在「照片拍摄菜单 → **增强动物识别**」选择「开」，即可同时启用猫和狗的补检。默认关闭。关闭后仍可使用原厂动物识别。使用 `1.70-r5.1` 宿主，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN` 和 `Z72SMAIN.BIN` 放在同一张卡的根目录。 [安装说明](quick-start.md#复制模块)
 
 1. 在照片模式选择 AF-S 或 AF-C，打开 **i 菜单 → AF 区域模式**。
 2. 上排选择自动区域或宽区域 S、L、C1、C2，下排选择「动物」，按 OK 确认。 [区域选择](photo-af-area.md)
@@ -13,6 +13,36 @@
 开关保存在模块加载卡的 `EXTENSIONS/PETMODE.CFG`，FAT32 使用 `Z72EXT/PETMODE.CFG`。升级时原「猫」「狗」均读作「开」，原「关」保持关闭。若需降级后恢复原物种选择，请在重新保存开关前备份该文件。
 
 从 v0.47.0 起，视频拍摄菜单底部也可开启「增强动物识别」。视频默认关闭，独立保存在 `PETMOV.CFG`。使用视频 AF-S、AF-C 或 AF-F，在 i 菜单下排选择「动物」。 [视频 AF 区域选择](photo-af-area.md#视频-af-区域模式)
+
+### v0.49.0 猫狗识别 Gen4 r6
+
+[PR #87](https://github.com/JKWTCN/z7ii-extensions/pull/87) 更新了寻找猫狗头部的第一阶段模型。首选位置未达到联合评分门槛时，模型可再检查一个相距至少 48 像素的候选位置。已锁定双眼时，维持锁定所需的联合评分低于首次锁定。主核采样的最短间隔从 65 ms 缩短到 38 ms。取景区域不变且结果仍在有效期内时，允许漏检一帧，提交前仍用当前画面复核。
+
+在「设定菜单 → 导出日志」的 `[pet_af]` 段可查看 `model=Gen4 r6`。`dbg_eye_lock` 记录模型锁定双眼的次数，`applied` 记录主核复核后向原厂 AF 提交候选的次数。
+
+#### 第一阶段离线对比
+
+PR 作者 ADTouGou 用三个随机种子（42、100、2026）对比原训练方案和新版 QFL 训练方案。下表只评估第一阶段的候选检测，镜头合焦还会受后续双眼定位、跟踪和镜头驱动影响。
+
+| 指标 | 原训练方案 | QFL |
+| --- | ---: | ---: |
+| 测试集 AP50 | 0.5155 | 0.5447 |
+| 召回率 R50@5 | 46.3% | 49.4% |
+| COCO 误报率 | 4.7% | 4.5% |
+
+#### 同图回放
+
+从旧版曾出框的照片中选取 2 张猫和 2 张狗的照片，另加 1 张纯灰图。电脑定点回放使用相同的 384 × 256 灰度图，每张连续提交两次，按不同图片计数。
+
+| 输出 | 更新前 | Gen4 r6 |
+| --- | ---: | ---: |
+| 猫狗候选框 | 3/4 | 3/4 |
+| 双眼锁定 | 0/4 | 1/4 |
+| 纯灰图出框 | 0/1 | 0/1 |
+
+新增的双眼锁定来自猫照片 COCO 650。Z 7II（1.70-r5.1）通过 USB 回放新版模型，10 次请求的出框和双眼锁定结果均与电脑一致。回放直接调用猫狗模型，样本经过挑选，无法据此推算实拍命中率或连续追焦表现。
+
+本次机内回放使用合入 #84 前的 v0.49.0 组合包（`1a20ffa1` 加 #86、#87）。连同[鸟类回放](bird-af.md#v0490)的 14 次请求，副核共回复 24 次，最长往返 67 ms，无超时。
 
 ### v0.48.0 双眼锁定
 
@@ -87,7 +117,7 @@ Z 7 II 实机确认了副核推理与往返计时，295 次完成的请求中返
 
 ## English
 
-Choose **Photo Shooting Menu → Enhanced animal detection → On** to enable supplementary detection for both cats and dogs. The default is Off. Nikon animal detection remains available when the enhancement is off. Use host `1.70-r5` and copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN` and `Z72SMAIN.BIN` from the same package to the root of one card. [Installation guide](quick-start.md#copy-the-module)
+Choose **Photo Shooting Menu → Enhanced animal detection → On** to enable supplementary detection for both cats and dogs. The default is Off. Nikon animal detection remains available when the enhancement is off. Use host `1.70-r5.1` and copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN` and `Z72SMAIN.BIN` from the same package to the root of one card. [Installation guide](quick-start.md#copy-the-module)
 
 1. In photo mode, select AF-S or AF-C and open **i menu → AF-area mode**.
 2. Select Auto-area or Wide-area S, L, C1 or C2 in the top row. Select Animals in the bottom row and press OK. [AF-area selection](photo-af-area.md#english)
@@ -96,6 +126,36 @@ Choose **Photo Shooting Menu → Enhanced animal detection → On** to enable su
 The module card stores the switch in `EXTENSIONS/PETMODE.CFG` or `Z72EXT/PETMODE.CFG` on FAT32. Existing Cat and Dog settings both load as On. Off stays off. To preserve a species selection for an older version, back up this file before saving the switch again.
 
 Starting with v0.47.0, the Movie Shooting Menu also offers **Enhanced animal detection**. It defaults to Off and saves separately in `PETMOV.CFG`. In movie AF-S, AF-C or AF-F, select Animals in the bottom row of the i menu’s AF-area selector. [Movie AF areas](photo-af-area.md#movie-af-area-mode)
+
+### v0.49.0 Gen4 r6
+
+[PR #87](https://github.com/JKWTCN/z7ii-extensions/pull/87) updates the first stage that locates cat and dog heads. If the best candidate falls below the joint score threshold, the detector can check a second candidate at least 48 pixels away. Keeping an existing eye lock requires a lower joint score than acquiring one. The minimum sampling interval drops from 65 ms to 38 ms. The main processor can retain a confirmed track for one missed detection in the same view while the result is still valid. It checks the current frame before submitting a candidate.
+
+Choose **Setup Menu → Export log** and check for `model=Gen4 r6` in `[pet_af]`. The `dbg_eye_lock` counter tracks model eye locks. The `applied` counter tracks candidates submitted to Nikon AF after validation.
+
+#### Offline first-stage comparison
+
+PR author ADTouGou compared the original training method with QFL using three random seeds (42, 100 and 2026). These results cover first-stage detection only. Eye localization, tracking and lens movement also affect focus.
+
+| Metric | Original training | QFL |
+| --- | ---: | ---: |
+| Test AP50 | 0.5155 | 0.5447 |
+| Recall R50@5 | 46.3% | 49.4% |
+| COCO false positive rate | 4.7% | 4.5% |
+
+#### Matched replay
+
+Desktop replay used the same two cat and two dog photos that had previously produced boxes, plus a plain gray control. Each 384 × 256 grayscale image was submitted twice and counted once.
+
+| Output | Before | Gen4 r6 |
+| --- | ---: | ---: |
+| Cat or dog candidate box | 3/4 | 3/4 |
+| Eye lock | 0/4 | 1/4 |
+| Box on plain gray control | 0/1 | 0/1 |
+
+The new eye lock came from cat photo COCO 650. USB replay on a Z 7II (1.70-r5.1) matched the updated desktop model on box presence and eye lock for all 10 requests. Replay called the pet detector directly. This small, selected sample cannot establish real-world focus accuracy or tracking performance.
+
+The camera ran the v0.49.0 build from before #84 (`1a20ffa1` with #86 and #87). Including the 14 [bird replay](bird-af.md#v0490) requests, the second processor answered all 24 requests. The longest round trip took 67 ms.
 
 ### v0.48.0 eye lock
 

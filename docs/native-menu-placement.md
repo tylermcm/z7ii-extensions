@@ -479,3 +479,41 @@ shown there. Evidence: `.private/builds/20261212-z7ii-v034-01/` (sheets 1-3).
   go back to upstream's places.
 - Checked with the tests in `tests/` and `extensions/tests/` and in the emulator. Not yet
   camera-tested.
+
+## Upstream v0.49.0 merge (2027-01-01)
+
+- New rows stay where upstream put them and take no code: C-series bursts and Auto subject
+  detection in the Photo Shooting Menu (the second one in the Movie Shooting Menu too),
+  Feature modules at the end of the Setup Menu.
+- The codes in Custom Settings are unchanged while every feature is on. A feature that is
+  switched off in Feature modules has no row and no code, and the codes after it close up.
+- Reset custom settings leaves switched-off features alone. With f2 controls off, the
+  extension functions of the f2 buttons are kept too.
+- `custom_reset` has no switch of its own. It is a service in
+  `extensions/tools/module_registry.py` and runs while one of the features in its list is
+  on. A feature with a `reset_custom` has to be in that list.
+- The framing guides belong to the framing grid and follow the switch of Custom DISP and
+  overlays.
+- The limit of the image table is now 5701 entries, 97 more than Nikon's 5604. On a camera
+  5733 entries froze when the AF-area mode was changed in the live view i menu, and 5701
+  ran. The pictures themselves made no difference. The cause is not known.
+- With every feature on, upstream's pictures take 80 of the 97 places. d15 to d19 take ten,
+  plain and with the asterisk, so the asterisk is always up to date again. Seven places are
+  left for composed values (SW1, 0.3s, 10%, 6X6, FIRE, the 32 of the N-Log page and so on).
+  There are 31 of them. Once the seven places are used, a new value shows its short text
+  until power-off.
+- Four more upstream pictures fit without a loss for codes or asterisks. Above 92 the
+  extension rows go back to upstream's places.
+- `custom_wide_af/geometry.c` still differs from upstream: a focus point that waits for a
+  new wide area is dropped when the factor changes.
+- The Auto capture help is the fork's own text, because upstream's has less in it. All eight
+  rows keep their help.
+- A Custom DISP page with its own grid shows no guide, also during a capture. The guides use
+  upstream's new page check for it.
+- Hold: AF area + AF-ON is still not in upstream. It uses no picture, and the f2 table still
+  has 18 of 19 functions. It belongs to f2 controls in Feature modules. That switch now also
+  starts the shared `photo_release` service, because the hold needs its AF-ON.
+- The log of playback calls reaches Open Gate through `services.h`, so both can be switched
+  off. Without Open Gate the log says `cache_hooks=0`.
+- Checked with the tests in `tests/` and `extensions/tests/` and in the emulator. Not yet
+  camera-tested.

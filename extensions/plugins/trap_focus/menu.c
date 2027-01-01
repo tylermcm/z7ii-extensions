@@ -186,7 +186,9 @@ static const unsigned short *const help_text[][1]={
         u"The number of pictures taken each\n"
         u"time.\n"
         u"After a burst, trap focus waits until\n"
-        u"focus is lost and found again.",
+        u"focus is lost and found again.\n"
+        u"Trap focus pauses when Auto capture,\n"
+        u"Pre-capture or Pixel shift is on.",
     },
     {
         u"当所选对焦点处的主体合焦时，照\n"
@@ -198,7 +200,9 @@ static const unsigned short *const help_text[][1]={
         u"每次拍摄张数：\n"
         u"每次拍摄的照片张数。\n"
         u"拍摄一组后，照相机会等到失焦并\n"
-        u"再次合焦后才再次拍摄。",
+        u"再次合焦后才再次拍摄。\n"
+        u"开启自动拍摄、预拍摄或像素变化\n"
+        u"拍摄时，陷阱对焦暂停。",
     },
     {
         u"當所選對焦點處的主體合焦時，相\n"
@@ -210,7 +214,9 @@ static const unsigned short *const help_text[][1]={
         u"每次拍攝張數：\n"
         u"每次拍攝的照片張數。\n"
         u"拍攝一組後，相機會等到失焦並再\n"
-        u"次合焦後才再次拍攝。",
+        u"次合焦後才再次拍攝。\n"
+        u"啟用自動拍攝、預拍攝或像素變化\n"
+        u"拍攝時，陷阱對焦暫停。",
     },
 };
 

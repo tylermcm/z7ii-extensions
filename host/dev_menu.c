@@ -14,7 +14,9 @@ enum {
     STOCK_ROWS=0x117d2e48u, STOCK_MAPS=0x11810d08u, STOCK_EVENTS=0x1180b848u,
     STOCK_SETUP_COUNT=0x8002au, NATIVE_PAGE_TABLE=0xb201bd08u,
     DYNAMIC_UTF16_TEXT=3, ROW_DYNAMIC_UTF16=0x2000u,
-    SIMPLIFIED_CHINESE_FACE=2, FORMAT_FACE=0x19
+    STOCK_TEXT=1, FIRMWARE_VERSION_LABEL=0x3ff, WIDGET_WORDS=28,
+    SIMPLIFIED_CHINESE=8, TRADITIONAL_CHINESE=9,
+    FORMAT_TEXT=8, FORMAT_BYTES=9, FORMAT_BYTES_COPY=10, FORMAT_LANGUAGE=13
 };
 static const struct z72_inline_site page_lookup={
     .site=0x1061daaeu,.original=0x46022807u,.continuation=0x0000f04fu,.island=0x100ffa00u
@@ -22,7 +24,8 @@ static const struct z72_inline_site page_lookup={
 static const struct z72_inline_site text_format={
     .site=0x1073a27au,.original=0x41f0e92du,.continuation=0x4605b08cu,.island=0x100ffa08u
 };
-static const unsigned short label[]=u"开发者模式";
+static const unsigned short english[]=u"Developer mode";
+static const unsigned short simplified[]=u"开发者模式",traditional[]=u"開發者模式";
 static struct setup_switch_menu choice;
 static u32 page[ROTATION_PAGE_WORDS];
 static u32 stock_rows[Z72_MENU_ROWS+1][7],stock_maps[Z72_MENU_ROWS+1];
@@ -42,11 +45,28 @@ __attribute__((naked)) static u32 native_text_format(const u32 *widget,unsigned 
 
 static u32 format_text(const u32 *widget,unsigned char *format)
 {
-    const u32 result=native_text_format(widget,format);
-    /* Dynamic labels default to a Latin face. Use the stock Simplified
-     * Chinese face for the developer row and its submenu title. */
-    if (widget[2]==Z72_MENU_SLOT && widget[3]==DYNAMIC_UTF16_TEXT)
-        format[FORMAT_FACE]=SIMPLIFIED_CHINESE_FACE;
+    if (widget[2]!=Z72_MENU_SLOT || widget[3]!=DYNAMIC_UTF16_TEXT)
+        return native_text_format(widget,format);
+    /* Format the row and its submenu title like the stock Firmware version
+     * label, then replace the text. The camera supplies the current language
+     * and its matching face, size and spacing, so no restart is needed. */
+    u32 stock[WIDGET_WORDS];
+    for (u32 i=0;i<WIDGET_WORDS;++i) stock[i]=((const volatile u32 *)widget)[i];
+    stock[2]=FIRMWARE_VERSION_LABEL;
+    stock[3]=STOCK_TEXT;
+    const u32 result=native_text_format(stock,format);
+    u32 *words=(u32 *)format;
+    const unsigned short *text=english;
+    u32 bytes=sizeof(english)-sizeof(*english);
+    if (words[FORMAT_LANGUAGE]==SIMPLIFIED_CHINESE) {
+        text=simplified;
+        bytes=sizeof(simplified)-sizeof(*simplified);
+    } else if (words[FORMAT_LANGUAGE]==TRADITIONAL_CHINESE) {
+        text=traditional;
+        bytes=sizeof(traditional)-sizeof(*traditional);
+    }
+    words[FORMAT_TEXT]=(u32)text;
+    words[FORMAT_BYTES]=words[FORMAT_BYTES_COPY]=bytes;
     return result;
 }
 
@@ -123,7 +143,7 @@ void z72_dev_menu_install(const void *fallback_rows)
     if (z72_inline_entry_install(&text_format,(u32)format_text)!=Z72_INLINE_READY ||
         z72_inline_replace_install(&page_lookup,(u32)resolve_page)!=Z72_INLINE_READY) return;
 
-    NATIVE(0x10636a6bu,void,const unsigned short *,u32,u32)(label,Z72_MENU_SLOT,0);
+    NATIVE(0x10636a6bu,void,const unsigned short *,u32,u32)(english,Z72_MENU_SLOT,0);
     z72_menu_prepare_row_data(rows[count],row_events,DEVELOPER_ROW_ID+2u,open_page,
                               z72_dev_mode_enabled() ? 0xd2u : 0xd1u);
     rows[count][0]=Z72_MENU_SLOT;

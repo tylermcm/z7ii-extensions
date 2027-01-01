@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "subject_af.h"
-#include "../../plugins/trap_focus/trap.h"
+#include "photo_release.h"
 #include "subject_af_face_frame.h"
 #include "subject_af_face.h"
 #include "features.h"
@@ -27,7 +27,7 @@ enum {
     WIDE_RECT=0xb23cce18u, WIDE_MODE=0xb1866d5du, FULL_WIDTH=8256u, FULL_HEIGHT=5504u,
     CAPTURE_INTERVAL_MS=65u, BIRD_SEARCH_INTERVAL_MS=32u, FRESH_SOURCE_MS=125u, MAX_SOURCE_MS=650u,
     AREA_MASK=7u, PROVIDER_SHIFT=3u, PROVIDER_MASK=255u, BANK_BIT=0x800u,
-    SHORT_LUMA=0x1000u, EPOCH_STEP=0x2000u,
+    SHORT_LUMA=0x1000u, ROUTE_SHIFT=13u, ROUTE_MASK=7u<<ROUTE_SHIFT, EPOCH_STEP=0x10000u,
     INPUT_IDLE=0, INPUT_FILLING, INPUT_READY, INPUT_BUSY
 };
 _Static_assert(Z72_FEATURE_COUNT<=PROVIDER_MASK,"Subject AF provider IDs fit the epoch");
@@ -61,10 +61,13 @@ static int subject_live(u32 bank,u32 area,u32 focus)
         !(playback>=1u && playback<=3u) && z72_af_supported(bank,focus) && z72_af_area(bank)==area;
 }
 
+static const struct z72_subject_af_detector *owner_at(u32 epoch);
+
 static int subject_mode(u32 epoch)
 {
     u32 area=epoch&AREA_MASK,bank=epoch_bank(epoch);
-    return area && bank==z72_af_bank() && subject_live(bank,area,z72_af_focus(bank)) &&
+    return area && z72_subject_af_detector_enabled(owner_at(epoch),bank) &&
+        bank==z72_af_bank() && subject_live(bank,area,z72_af_focus(bank)) &&
         z72_af_subject(bank,area)==Z72_SUBJECT_AF_BACKING;
 }
 
@@ -100,9 +103,38 @@ static int subject_input_roi(u32 epoch,struct z72_subject_af_roi *roi)
     return roi->top<roi->bottom;
 }
 
-static const struct z72_subject_af_detector *detector_at(u32 epoch)
+/* The menu owns the selection. The worker can change only the model
+ * within that selection, invalidating all earlier hits with one CAS. */
+static const struct z72_subject_af_detector *specialists[Z72_SUBJECT_AF_MODEL_COUNT];
+_Static_assert(Z72_SUBJECT_AF_MODEL_COUNT<=8,"AF routes fit the epoch");
+
+static const struct z72_subject_af_detector *owner_at(u32 epoch)
 {
     return z72_feature_registry[((epoch>>PROVIDER_SHIFT)&PROVIDER_MASK)-1u]->subject_af;
+}
+
+static u32 route_at(u32 epoch) { return (epoch&ROUTE_MASK)>>ROUTE_SHIFT; }
+
+static const struct z72_subject_af_detector *detector_at(u32 epoch)
+{
+    const struct z72_subject_af_detector *specialist=specialists[route_at(epoch)];
+    return specialist ? specialist : owner_at(epoch);
+}
+
+static unsigned face_route(u32 epoch)
+{
+    u32 model=route_at(epoch);
+    return model==Z72_SUBJECT_AF_PEOPLE ? Z72_FACE_PEOPLE :
+           model==Z72_SUBJECT_AF_PET ? Z72_FACE_ANIMALS : 0;
+}
+
+u32 z72_subject_af_face_epoch(unsigned subject)
+{
+    u32 epoch=LOAD(generation);
+    /* Keep the low mode bits at ON for the pet peer protocol. */
+    u32 bank=epoch_bank(epoch);
+    return face_route(epoch)==subject && bank==z72_af_selector() &&
+        z72_subject_af_detector_enabled(owner_at(epoch),bank) ? (epoch&~3u)|1u : 0;
 }
 
 static void copy(void *out,const void *in,u32 count)
@@ -250,13 +282,61 @@ static int subject_bird_pipeline(const struct z72_subject_af_detector *detector)
     return (int)inference_event>0 && detector->peer_model==Z72_SUBJECT_AF_BIRD && z72_subject_af_bird_peer_ready();
 }
 
+static int worker_enabled(u32 epoch)
+{
+    const struct z72_subject_af_detector *owner=owner_at(epoch);
+    return owner->detect || owner->classify;
+}
+
+static u32 classify_frame(const struct z72_subject_af_frame *frame,const unsigned char *pixels,
+                          struct z72_subject_af_hit *hit,unsigned *verified)
+{
+    static u32 previous,pending,last_tick,last_verify;
+    u32 epoch=frame->epoch;
+    const struct z72_subject_af_detector *owner=owner_at(epoch);
+    if (!owner->classify) return epoch;
+    enum z72_subject_af_model verify=Z72_SUBJECT_AF_LOCAL;
+    u32 model=owner->classify(pixels,&frame->roi,&verify);
+    struct z72_subject_af_roi live;
+    if (!z72_subject_af_frame_current(frame,&live) ||
+        live.left!=frame->roi.left || live.top!=frame->roi.top ||
+        live.right!=frame->roi.right || live.bottom!=frame->roi.bottom) return 0;
+    if (verify>0 && verify<Z72_SUBJECT_AF_MODEL_COUNT && specialists[verify] &&
+        (route_at(epoch)==verify || !last_verify || frame->tick-last_verify>=3u*CAPTURE_INTERVAL_MS)) {
+        last_verify=frame->tick;
+        if (z72_subject_af_run_detector(specialists[verify],pixels,&frame->roi,epoch,frame->tick,hit)>0) {
+            model=verify;
+            *verified=verify;
+        }
+        if (!z72_subject_af_frame_current(frame,&live) ||
+            live.left!=frame->roi.left || live.top!=frame->roi.top ||
+            live.right!=frame->roi.right || live.bottom!=frame->roi.bottom) return 0;
+    }
+    /* Acquire immediately. Require two consecutive changes (including
+     * misses) before dropping a live specialist. Never latch across gaps. */
+    int stale=frame->tick-last_tick>MAX_SOURCE_MS;
+    if (previous!=epoch || stale) pending=Z72_SUBJECT_AF_MODEL_COUNT;
+    previous=epoch;
+    last_tick=frame->tick;
+    if (model==route_at(epoch)) {
+        pending=Z72_SUBJECT_AF_MODEL_COUNT;
+        return epoch;
+    }
+    if (route_at(epoch) && !stale && pending!=model) {
+        pending=model;
+        return epoch;
+    }
+    u32 next=((epoch+EPOCH_STEP)&~ROUTE_MASK)|(model<<ROUTE_SHIFT);
+    return __atomic_compare_exchange_n(&generation,&epoch,next,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE) ? next : 0;
+}
+
 static void subject_worker(void *unused)
 {
     (void)unused;
     u32 last_epoch=0;
     for (;;) {
         u32 ready=INPUT_READY,selected=LOAD(generation);
-        if ((!(selected&AREA_MASK) || detector_at(selected)->detect) &&
+        if ((!(selected&AREA_MASK) || worker_enabled(selected)) &&
             __atomic_compare_exchange_n(&input_state,&ready,INPUT_BUSY,0,
                                         __ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
             struct z72_subject_af_frame frame=sample;
@@ -264,8 +344,15 @@ static void subject_worker(void *unused)
             int released=0;
             if (epoch==selected && (epoch&AREA_MASK) && z72_subject_af_current(epoch) &&
                 z72_subject_af_tick()-frame.tick<=FRESH_SOURCE_MS) {
-                const struct z72_subject_af_detector *detector=detector_at(epoch);
                 const unsigned char *pixels=snapshots[input_slot];
+                struct z72_subject_af_hit hit;
+                unsigned verified=0;
+                epoch=classify_frame(&frame,pixels,&hit,&verified);
+                if (!epoch || !detector_at(epoch)->detect) {
+                    STORE(input_state,INPUT_IDLE);
+                    continue;
+                }
+                const struct z72_subject_af_detector *detector=detector_at(epoch);
                 if (subject_bird_pipeline(detector)) {
                     input_slot^=1u;
                     STORE(input_state,INPUT_IDLE);
@@ -274,8 +361,8 @@ static void subject_worker(void *unused)
                 if (epoch!=last_epoch && detector->reset) detector->reset();
                 last_epoch=epoch;
                 if (detector->hint) subject_follow_hint(detector,epoch,z72_subject_af_tick());
-                struct z72_subject_af_hit hit;
-                if (z72_subject_af_run_detector(detector,pixels,&frame.roi,epoch,frame.tick,&hit)>0)
+                if ((verified && verified==detector->peer_model) ||
+                    z72_subject_af_run_detector(detector,pixels,&frame.roi,epoch,frame.tick,&hit)>0)
                     subject_follow_offer(detector,epoch,frame.tick,z72_subject_af_tick(),pixels,&hit,released);
             }
             if (!released) STORE(input_state,INPUT_IDLE);
@@ -286,7 +373,7 @@ static void subject_worker(void *unused)
             if (detector && detector->idle) detector->idle();
         }
 #endif
-        u32 delay=(selected&AREA_MASK) && detector_at(selected)->detect ? 10u : 60u;
+        u32 delay=(selected&AREA_MASK) && worker_enabled(selected) ? 10u : 60u;
         if ((int)inference_event>0) {
             u32 events=0;
             if (NATIVE(0x10361117u,int,u32 *,u32,u32 *,u32)(&inference_event,1u,&events,delay))
@@ -320,7 +407,7 @@ static u32 subject_image(u32 job,u32 area,u32 height)
 #if defined(Z72_BIRD_S4) && !defined(Z72_AF_SELECTION_TRIAL)
 /* Only the settings owner writes this generation. A fast OFF/ON must
  * invalidate old observations without restarting the subject detector. */
-static u32 meter_session;
+static u32 meter_session=1u;
 
 int z72_subject_af_meter_enabled(void) { return LOAD(meter_session)&1u; }
 
@@ -343,7 +430,7 @@ static u32 subject_apply(u32 job,u32 epoch)
      * even when the selector and AF area have stayed in the same mode. */
     u32 layout=rows==Z72_MOVIE_AF_HEIGHT ? SHORT_LUMA : 0;
     if (layout!=(epoch&SHORT_LUMA)) {
-        u32 replacement=((epoch+EPOCH_STEP)&~SHORT_LUMA)|layout;
+        u32 replacement=((epoch+EPOCH_STEP)&~(SHORT_LUMA|ROUTE_MASK))|layout;
         if (!__atomic_compare_exchange_n(&generation,&epoch,replacement,0,
                                         __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return 0;
         epoch=replacement;
@@ -358,6 +445,18 @@ static u32 subject_apply(u32 job,u32 epoch)
     u32 tracking=LOAD(afc_session);
     int pipeline=subject_bird_pipeline(detector);
     const unsigned char *captured=pipeline ? 0 : subject_capture(image,epoch,tick,roi,CAPTURE_INTERVAL_MS);
+    if (detector->classify) {
+        /* Face specialists own their asynchronous head/eye workers. Submit
+         * only after the native stages, once per association job. */
+        if (captured) subject_publish(0);
+        if (z72_subject_af_current(epoch)) {
+            unsigned subject=face_route(epoch);
+            /* Keep native detections while the companion-only pet model pauses. */
+            if (subject==Z72_FACE_ANIMALS && !z72_subject_af_burst_active()) WORD(job+Z72_FACE_COUNT)=0;
+            if (subject) z72_face_dispatch(job,z72_face_focus(),area,subject);
+        }
+        return 0;
+    }
     struct z72_subject_af_hit hit;
     int af_on=NATIVE(0x1022cfa7u,u32,u32)(0x5au)!=0;
     struct z72_subject_af_eye eye={0};
@@ -516,7 +615,7 @@ static void subject_display(u32 event,u32 data)
      * display transform. The synthetic overlay uses full-plane geometry. */
     if (event==DISPLAY_EVENT && data && area && !(epoch&SHORT_LUMA) && BYTE(data+0x44u)==area &&
         !BYTE(data+0x61u) && (BYTE(data+0x62u)==0 || BYTE(data+0x62u)==2) && subject_mode(epoch) &&
-        subject_preview_allowed(detector_at(epoch),data)) {
+        !detector_at(epoch)->classify && subject_preview_allowed(detector_at(epoch),data)) {
         u32 w=HALF(data+0xbcu),h=HALF(data+0xbeu);
         struct z72_subject_af_roi roi;
         struct z72_subject_af_hit hit;
@@ -577,6 +676,10 @@ int z72_subject_af_prepare(void)
     if (!inference_event && z72_host_detect()==Z72_HOST_R5)
         NATIVE(0x10361083u,void,u32 *)(&inference_event);
 #endif
+    for (u32 i=0;i<Z72_FEATURE_COUNT;++i) {
+        const struct z72_subject_af_detector *d=z72_feature_registry[i]->subject_af;
+        if (d && d->peer_model && d->detect) specialists[d->peer_model]=d;
+    }
     if (!z72_subject_af_start_task(&inference_task,2u,subject_worker)) return 0;
     if (!associate_hook()) return 0;
     STORE(WORD(slot),(u32)subject_display);
@@ -589,10 +692,20 @@ int z72_subject_af_current(u32 epoch)
     return epoch==LOAD(generation) && subject_mode(epoch);
 }
 
+void z72_subject_af_invalidate(const struct z72_subject_af_detector *detector,u32 bank)
+{
+    u32 epoch=LOAD(generation);
+    do {
+        if (!(epoch&AREA_MASK) || epoch_bank(epoch)!=bank || owner_at(epoch)!=detector) return;
+    } while (!__atomic_compare_exchange_n(&generation,&epoch,(epoch+EPOCH_STEP)&~ROUTE_MASK,0,
+                                         __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
+}
+
 int z72_subject_af_active(const struct z72_subject_af_detector *detector)
 {
     u32 epoch=LOAD(generation);
-    return (epoch&AREA_MASK) && epoch_bank(epoch)==z72_af_bank() && detector_at(epoch)==detector;
+    return (epoch&AREA_MASK) && owner_at(epoch)==detector && epoch_bank(epoch)==z72_af_bank() &&
+        z72_subject_af_detector_enabled(detector,epoch_bank(epoch));
 }
 
 int z72_subject_af_custom_mode(void)
@@ -610,12 +723,13 @@ void z72_subject_af_set(const struct z72_subject_af_detector *detector,u32 area,
         if (!owner || (area!=Z72_SUBJECT_AF_AUTO && area!=Z72_SUBJECT_AF_WIDE)) return;
     }
     do {
-        if (!area && (!(epoch&AREA_MASK) || epoch_bank(epoch)!=bank || detector_at(epoch)!=detector)) return;
+        if (!area && (!(epoch&AREA_MASK) || epoch_bank(epoch)!=bank || owner_at(epoch)!=detector)) return;
     } while (!__atomic_compare_exchange_n(&generation,&epoch,
              ((epoch+EPOCH_STEP)&~(EPOCH_STEP-1u))|(bank*BANK_BIT)|(owner<<PROVIDER_SHIFT)|area,
              0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
 #ifdef Z72_BIRD_S4
-    if (area==Z72_SUBJECT_AF_AUTO && detector->eye && LOAD(detector->eye->auto_hook)==Z72_INLINE_BUSY &&
+    if (area && detector->classify) detector=specialists[Z72_SUBJECT_AF_BIRD];
+    if (area==Z72_SUBJECT_AF_AUTO && detector && detector->eye && LOAD(detector->eye->auto_hook)==Z72_INLINE_BUSY &&
         z72_host_detect()==Z72_HOST_R5)
         STORE(detector->eye->auto_hook,z72_inline_call_install(&auto_draw_site,(u32)subject_auto_draw));
 #endif

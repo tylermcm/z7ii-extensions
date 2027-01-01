@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 /* Auto capture: watch the camera's recognition frames and fire bursts through
  * the trap focus release engine when the chosen criteria are met. */
 #include "auto_capture.h"
@@ -7,7 +8,7 @@
 #include "photo_menu.h"
 #include "diagnostics.h"
 #include "status_icons.h"
-#include "../trap_focus/trap.h"
+#include "photo_release.h"
 #include "../people_af/people_af_frame.h"
 
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_auto_capture;
@@ -249,7 +250,13 @@ static void collect(struct z72_diagnostic_log *log)
 }
 static const struct z72_diagnostics_source diagnostics={"auto_capture",collect};
 
+static void register_services(struct z72_services *services)
+{
+    services->auto_armed=auto_armed;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_auto_capture={
+    .register_services=register_services,
     .setup=&auto_menu,.load_settings=auto_load,.install_hooks=auto_install,
     .owns_photo_capture=auto_owns_capture,
     .resources=&status_resources,.photo_status_icon=status_icon,.diagnostics=&diagnostics

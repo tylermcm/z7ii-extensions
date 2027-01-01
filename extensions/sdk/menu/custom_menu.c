@@ -4,6 +4,7 @@
  * so Nikon's pressed look never lands on the last stock item of a group. */
 #include "custom_menu.h"
 #include "menu_placement.h"
+#include "modules.h"
 #include "native_code_images.h"
 #include "setup_switch.h"
 #include "menu_child.h"
@@ -175,7 +176,7 @@ static u32 paint(const u32 *page)
             const struct z72_feature_setup *s=p.setup;
             z72_placement_refresh(s);
             u32 changed=s->changed ? s->changed() : s->value()==0xd2;
-            if (p.feature==Z72_ID_z72_portrait_display) changed=!changed; /* native default On */
+            if (p.feature==Z72_INDEX_portrait_display) changed=!changed; /* native default On */
             u32 code=z72_code_image(host,z72_placement_code(host,i),changed);
             u32 pool=page[9];
             if (!Z72_SWITCH_CALL(0x1063464fu,u32,u32,u32,u32)(pool,p.row,3)) continue;

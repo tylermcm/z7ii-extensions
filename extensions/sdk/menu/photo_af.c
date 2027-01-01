@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "photo_af.h"
+#include "wide_subject.h"
 #include "photo_af_subject_icons.h"
 #include "setup_switch.h"
 
@@ -21,7 +22,7 @@ const struct z72_photo_af_subject z72_photo_af_subjects[Z72_AF_SUBJECT_COUNT]={
     {1,6,9},{2,7,10},{3,Z72_AF_BIRD_WIDE,Z72_AF_BIRD_AUTO},
     {5,Z72_AF_VEHICLE_WIDE,Z72_AF_VEHICLE_AUTO},
     {4,Z72_AF_AIRCRAFT_WIDE,Z72_AF_AIRCRAFT},
-    {6,Z72_AF_USB_WIDE,Z72_AF_USB_AUTO},{0,5,8}
+    {6,Z72_AF_USB_WIDE,Z72_AF_USB_AUTO},{7,Z72_AF_UNIFIED_WIDE,Z72_AF_UNIFIED_AUTO},{0,5,8}
 };
 
 /* Movie AF has its own native callbacks, eight rows, and one fewer event
@@ -177,10 +178,35 @@ const u32 *z72_photo_af_subject_mask(u32 subject)
     return subject && subject<Z72_AF_SUBJECT_COUNT ? af_i_subject_masks[subject-1] : 0;
 }
 
+/* The i menu and f2 both need subject names without C1/C2 presets. */
+static u32 subject_first;
+static const unsigned short *subject_text(u32 language,u32 offset)
+{
+    static const unsigned short *const labels[][4]={
+        {u"Off",u"People",u"Animals",u"Subject detection"},
+        {u"关闭",u"人物",u"动物",u"主体识别"},
+        {u"關閉",u"人物",u"動物",u"主體偵測"}
+    };
+    return labels[language][offset];
+}
+
+static void bind_subjects(u32 first,u32 icon)
+{
+    (void)icon;
+    subject_first=first;
+}
+
+static const struct z72_menu_resources subject_resources={
+    .labels=4,.label=subject_text,.bind=bind_subjects
+};
+const struct z72_feature z72_af_subject_labels={.resources=&subject_resources};
+
 u32 z72_photo_af_subject_label(u32 subject)
 {
-    const struct z72_photo_af_area *wide=extra[Z72_AF_C1];
-    return wide && wide->subject_label && subject<Z72_AF_SUBJECT_COUNT ? wide->subject_label(subject) : 0;
+    if (subject<WIDE_SUBJECT_BIRDS) return subject_first+subject;
+    if (subject==~0u) return subject_first+3;
+    const struct wide_subject_provider *provider=wide_subject_provider(subject);
+    return provider ? provider->label : 0;
 }
 
 static u32 subject_target(const struct z72_photo_af_subject *subject,u32 native_area)
@@ -338,7 +364,7 @@ static u32 confirm(u32 bank,u32 row,u32 a,u32 b,u32 c,u32 d)
                 static u32 movie##n(u32 a,u32 b,u32 c,u32 d) { return confirm(1,n,a,b,c,d); }
 PICK(0) PICK(1) PICK(2) PICK(3) PICK(4) PICK(5) PICK(6) PICK(7)
 PICK(8) PICK(9) PICK(10) PICK(11) PICK(12) PICK(13) PICK(14)
-PICK(15) PICK(16) PICK(17) PICK(18) PICK(19) PICK(20) PICK(21) PICK(22)
+PICK(15) PICK(16) PICK(17) PICK(18) PICK(19) PICK(20) PICK(21) PICK(22) PICK(23) PICK(24)
 #undef PICK
 
 static void page_init(const u32 *p,u32 bank)
@@ -388,9 +414,9 @@ static void build_page(u32 bank)
 {
     static const z72_menu_callback actions[][Z72_AF_MAX]={
         {pick0,pick1,pick2,pick3,pick4,pick5,pick6,pick7,pick8,pick9,pick10,pick11,pick12,
-         pick13,pick14,pick15,pick16,pick17,pick18,pick19,pick20,pick21,pick22},
+         pick13,pick14,pick15,pick16,pick17,pick18,pick19,pick20,pick21,pick22,pick23,pick24},
         {movie0,movie1,movie2,movie3,movie4,movie5,movie6,movie7,movie8,movie9,movie10,movie11,
-         movie12,movie13,movie14,movie15,movie16,movie17,movie18,movie19,movie20,movie21,movie22}
+         movie12,movie13,movie14,movie15,movie16,movie17,movie18,movie19,movie20,movie21,movie22,movie23,movie24}
     };
     const struct af_native *n=&native[bank];
     struct af_page *page=&pages[bank];

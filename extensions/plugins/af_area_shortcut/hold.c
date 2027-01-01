@@ -4,10 +4,10 @@
  * area comes back. */
 #include "shortcut.h"
 #include "diagnostics.h"
+#include "af_mode.h"
 #include "photo_capture_state.h"
-#include "../auto_capture/auto_capture.h"
-#include "../pre_capture/pre_capture.h"
-#include "../trap_focus/trap.h"
+#include "photo_release.h"
+#include "services.h"
 
 typedef z72_u32 u32;
 #define WORD(a) (*(volatile u32 *)(a))
@@ -86,16 +86,21 @@ static int still_held(u32 button)
 }
 
 /* Pre-capture and Auto capture work the shutter and AF-ON themselves. */
-static int capture_busy(void) { return auto_armed() || pre_capture_switch_on(); }
+static int capture_busy(void)
+{
+    return (z72_services->auto_armed && z72_services->auto_armed()) ||
+           (z72_services->pre_capture_on && z72_services->pre_capture_on());
+}
 
 /* Input task, every 10 ms while a button is down. A menu or movie mode ends
- * the hold. Playback and image review only pause focusing. */
+ * the hold. Playback and image review only pause focusing. A C30, C60 or C120
+ * burst uses movie mode too, but keeps the photo area and the hold. */
 int af_hold_wants_focus(void)
 {
     const u32 word=LOAD(press);
     if (!(word&DOWN)) return 0;
     const unsigned menu=BYTE(0xb1824f0cu),playback=BYTE(0xb1828174u);
-    if (WORD(0xb25519b8u) || (menu>=1 && menu<=3) || capture_busy() || z72_photo_powering_off() ||
+    if ((WORD(0xb25519b8u) && !z72_c_photo_settings()) || (menu>=1 && menu<=3) || capture_busy() || z72_photo_powering_off() ||
         !still_held(button_of(word))) {
         u32 expected=word;
         __atomic_compare_exchange_n(&press,&expected,word&~DOWN,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);

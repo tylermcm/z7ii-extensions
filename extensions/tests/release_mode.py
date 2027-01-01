@@ -31,10 +31,8 @@ class Camera:
             struct.pack_into('<I', image, offset, BASE + pointer)
         self.symbols = {name: BASE + offset for name, offset in info['symbols'].items()}
         # Run the normal settings dispatcher with only the release profile.
-        registry = info['symbols']['z72_feature_registry']
-        for i, name in enumerate(build_modules.FEATURES):
-            feature = self.symbols[name] if name == 'z72_release_mode' else 0x30000000
-            struct.pack_into('<I', image, registry + i * 4, feature)
+        self.registry = struct.pack(f'<{len(build_modules.FEATURES)}I', *(
+            self.symbols[name] if name == 'z72_release_mode' else 0x30000000 for name in build_modules.FEATURES))
         self.image = bytes(image)
         self.card = {}
 
@@ -58,6 +56,7 @@ class Camera:
                             (0xb2bb0000, 0x10000)]:  # Setup page, no active widgets
             cpu.mem_map(start, size)
         cpu.mem_write(BASE, self.image)
+        cpu.mem_write(self.symbols['z72_feature_registry'], self.registry)  # z72_modules_register() fills it
         cpu.mem_write(0xb181d3a4, bytes([1]))  # LCD
         cpu.mem_write(0xb23f6a80, bytes([2]))  # Capture idle
 

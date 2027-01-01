@@ -20,4 +20,5 @@ z72_u32 z72_menu_fonts_bytes(void);
 void z72_menu_fonts_install(unsigned char *storage,unsigned char *styles);
 /* A 24-pixel style for captions, or the menu default while the font tables are not installed. */
 unsigned char z72_menu_small_style(void);
+unsigned char z72_menu_help_style(void);
 #endif

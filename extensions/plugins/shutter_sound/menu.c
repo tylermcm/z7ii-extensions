@@ -213,5 +213,10 @@ static const unsigned short preview_label[]={TEXT_PREVIEW};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),preview_label,1};
 const struct z72_feature_setup sound_menu={
     .group=Z72_PHOTO_GROUP,.menu_font=&font,.label_count=TEXT_COUNT,.label=label,
-    .open=open_sound_menu,.value=status,.bind_page=bind_page
+    .open=open_sound_menu,.value=status,.bind_page=bind_page,
+    .help_text={
+        u"Play a sound when shooting silently.\nChoose a sound, volume, and when\nto repeat it during a burst.",
+        u"为静音拍摄播放快门音。可选择音\n效、音量和连拍时的播放方式。",
+        u"為靜音攝影播放快門聲。可選擇音\n效、音量和連拍時的播放方式。",
+    }
 };

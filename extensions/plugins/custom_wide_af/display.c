@@ -3,7 +3,7 @@
 #include "photo_af.h"
 #include "diagnostics.h"
 #include "inline_call.h"
-#include "../digital_teleconverter/live_zoom.h"
+#include "zoom_plan.h"
 
 /* C 1.70 focus overlay's primary drawing method. This runs after the AF
  * display task has built the stock rectangles, before emitting draw commands. */
@@ -175,7 +175,7 @@ static z72_u32 wide_display_draw(z72_u32 renderer,const struct z72_af_display_re
     int left=viewport[0],top=viewport[1],right=viewport[2],bottom=viewport[3];
     const int bitmap=(count==1 && request[0]==WIDE_DISPLAY_BITMAP) ||
         (count==2 && request[0]==WIDE_DISPLAY_WITH_SUBJECT);
-    const struct zoom_plan *zoom=right-left>=64 && bottom-top>=64 ? tele_zoom_boxes(display) : 0;
+    const struct zoom_plan *zoom=right-left>=64 && bottom-top>=64 ? z72_zoom_boxes(display) : 0;
     /* This is the sole owner of the LCD/EVF focus renderer. Dynamic AF
      * supplies the optional type-6 adjustment through its registered area. */
     struct z72_af_display_rect points[9];

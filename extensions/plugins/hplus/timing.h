@@ -30,13 +30,6 @@ static struct frame {
 } frames[SLOTS];
 #define FRAME(n) frames[(n)&(SLOTS-1)]
 
-static u32 micros(void)
-{
-    unsigned long long stamp;
-    CALL(0x103a30f1u,void,unsigned long long *)(&stamp);
-    return (u32)stamp;
-}
-
 static int ordinary(const struct timing_row *t)
 {
     /* The native integration time is rows - 2*SHS. Only accept the
@@ -122,6 +115,9 @@ static u32 program(void)
     if (n==2) prepare_next(n);
     u32 ready=LOAD(t->prepared),end=LOAD(prev->dma);
     struct dma_row *p=&FRAME(n).dma;
+    /* The readout of a shortened picture did not end as it should. Go back to
+     * the stock pace for the rest of this burst. */
+    if (n>2 && LOAD(prev->applied) && !end) STORE(trim_rows,0);
     if (!LOAD(held) || !ready || !t->trim || t->trim!=LOAD(trim_rows) || n<2 ||
         !LOAD(p->start) || t->config-p->start>3000u || !p->main ||
         (p->width!=8288 && (p->width!=2816 || !p->peer)) ||
@@ -164,8 +160,9 @@ static u32 program(void)
      * shortest validated preparation program, even at maximum trim. */
     u32 available=t->rows-(t->mode==4 ? 850u : 864u);
     if (t->trim>available) t->trim=available;
-    /* Keep a longer setup on every split, including the first. */
-    const u32 limit=3240u;
+    /* Keep a longer setup on every split, including the first, and more still
+     * if the second processor also took the picture before. */
+    const u32 limit=prev->full==8288 ? 3240u : 2400u;
     if (p->width==2816 && t->trim>limit) {
         t->trim=limit;
     }

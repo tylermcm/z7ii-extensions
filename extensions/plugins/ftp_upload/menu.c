@@ -780,7 +780,12 @@ static u32 root_status(void) { return 0xd7u; }
 
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,.open=open,
-    .value=root_status,.bind_page=bind_page
+    .value=root_status,.bind_page=bind_page,
+    .help_text={
+        u"Select photos to upload to an FTP\nserver over Wi-Fi. Choose a saved\nserver profile before uploading.",
+        u"通过 Wi-Fi 将选中的照片上传到\nFTP 服务器。上传前选择已保存的\n服务器配置。",
+        u"透過 Wi-Fi 將選取的相片上傳到\nFTP 伺服器。上傳前選擇已儲存的\n伺服器設定。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_ftp_upload={

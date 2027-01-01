@@ -261,7 +261,7 @@ class MenuHelpTextTests(unittest.TestCase):
         self.assertEqual(len(en), 8)
         overview = en[0].replace('\n', ' ')
         for phrase in ('automatically', 'tripod', 'Auto-area AF', 'Wide-area AF', 'Enable', 'AF-C',
-                       'MF', 'half-press', 'AF-ON', 'Disable', 'If not in focus'):
+                       'MF', 'half-press', 'AF-ON', 'Disable', 'Trap focus pauses', 'If not in focus'):
             self.assertIn(phrase, overview)
         self.assertIn('Skip the burst:', en[7])
         self.assertIn('Fire anyway:', en[7])

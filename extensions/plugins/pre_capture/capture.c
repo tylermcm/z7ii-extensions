@@ -3,6 +3,7 @@
 #include "extension_settings.h"
 #include "photo_capture_hooks.h"
 #include "photo_capture_state.h"
+#include "services.h"
 #include "card_slots.h"
 #include "shutter_input.h"
 #include "status_icons.h"
@@ -1044,7 +1045,13 @@ static const struct z72_menu_resources status_resources={
     .icons=sizeof(status_images)/sizeof(*status_images),.images=status_images,.bind=bind_status_icon
 };
 
+static void register_services(struct z72_services *services)
+{
+    services->pre_capture_on=pre_capture_switch_on;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_pre_capture={
+    .register_services=register_services,
     .setup=&z72_pre_capture_menu,.settings_profiles=pre_capture_profiles,.reset_custom=pre_capture_reset_custom,
     .prepare_hooks=pre_capture_ready,.install_hooks=pre_capture_install,
     .filter_shutter=pre_capture_shutter,.owns_photo_capture=pre_capture_owns_photo,

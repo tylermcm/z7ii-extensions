@@ -13,6 +13,7 @@
  * or write settings; it finalizes deferred runtime effects. The words cover DISP on both displays. */
 enum z72_reset_phase { Z72_RESET_SNAPSHOT, Z72_RESET_APPLY, Z72_RESET_RESTORE, Z72_RESET_COMMIT };
 enum { Z72_RESET_WORDS=14 };
+struct z72_services;
 struct z72_playback_client;
 struct z72_f2_action;
 struct z72_photo_af_area;
@@ -24,6 +25,7 @@ struct z72_menu_input_client;
 struct setup_switch_menu;
 struct z72_movie_options;
 struct z72_diagnostics_source;
+struct z72_delete_observer;
 struct z72_menu_dynamic_text;
 struct extension_settings_profile;
 struct z72_menu_page {
@@ -54,6 +56,7 @@ struct z72_feature_setup {
     /* Optional movie row for a photo page. Reuse the same setup for shared
      * settings or supply separate open/value callbacks for per-mode settings. */
     const struct z72_feature_setup *movie;
+    const unsigned short *help_text[3]; /* Appended help label: English, Simplified and Traditional Chinese. */
     z72_u32 (*changed)(void); /* Optional: nonzero shows Nikon's asterisk on the item code in Custom Settings. */
 };
 
@@ -68,7 +71,7 @@ struct z72_menu_resources {
     z72_u32 labels,icons;
     const unsigned short *(*label)(z72_u32 language,z72_u32 offset);
     const struct z72_icon_resource *images;
-    void (*bind)(z72_u32 first_label,z72_u32 first_icon);
+    void (*bind)(z72_u32 first_label,z72_u32 first_icon); /* Optional for dynamic text and font resources. */
     const struct z72_menu_font *menu_font; /* For features extending only a stock page. */
     struct z72_menu_dynamic_text *dynamic;
     /* Optional: a feature that widens a stock Custom Settings item supplies
@@ -80,6 +83,7 @@ struct z72_menu_resources {
 };
 
 struct z72_feature {
+    void (*register_services)(struct z72_services *services);
     /* Prepare checks native slots and initializes private buffers without publishing callbacks. */
     int (*prepare_hooks)(void);
     void (*install_hooks)(void);
@@ -136,10 +140,14 @@ struct z72_feature {
     z72_u32 (*photo_status_left_icon)(z72_u32 output);
     z72_u32 (*movie_status_icon)(void);
     const struct extension_settings_profile *settings_profiles; /* File-terminated list for native U modes. */
+    const struct z72_delete_observer *deletes; /* Stock photo deletions, see delete_hooks.h. */
     int (*reset_custom)(enum z72_reset_phase phase,z72_u32 state[Z72_RESET_WORDS]); /* Reset custom settings. */
 };
 
-extern __attribute__((visibility("hidden"))) const struct z72_feature *const
+extern __attribute__((visibility("hidden"))) const unsigned short z72_feature_start_order[Z72_FEATURE_COUNT];
+
+/* Registration finishes before any hook checks. Slots stay fixed for My Menu. */
+extern __attribute__((visibility("hidden"))) const struct z72_feature *
     z72_feature_registry[Z72_FEATURE_COUNT];
 
 static inline const struct z72_feature_setup *z72_feature_visible_menu(z72_u32 index)
@@ -162,6 +170,7 @@ void z72_features_update_live(void);
 void z72_features_after_live(void);
 int z72_custom_reset_run(void);
 z72_u32 z72_feature_label_count(z72_u32 index);
+z72_u32 z72_feature_help_offset(z72_u32 index);
 const unsigned short *z72_feature_setup_label(z72_u32 index,z72_u32 language,z72_u32 offset);
 __attribute__((visibility("hidden"))) z72_u32 z72_setup_menu_open(const z72_u32 *header,const z72_u32 *callbacks);
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup);

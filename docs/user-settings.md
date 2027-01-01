@@ -21,7 +21,9 @@
 
 ### 释放模式
 
-**设定菜单 → 操作改进 → 释放模式自动确认**（默认关闭）。开启后，在照片 i 菜单或通过释放模式按钮打开五档选择界面，把黄色选框移到单张、L、H、H+ 或自拍即可应用，无需按 OK。可以继续移动选框，最后选中的档位生效。低速连拍速度和自拍延迟仍在「详情」里按原厂方式设定。
+在照片拍摄菜单开启 [C 连拍](c-series.md) 后，H+ 和自拍之间会增加 C30、C60、C120。C 档只在当前会话中选择，不写入下述 `RELEASE.CFG`。
+
+**设定菜单 → 操作改进 → 释放模式自动确认**（默认关闭）。开启后，在照片 i 菜单或通过释放模式按钮打开释放模式选择界面，把黄色选框移到单张、L、H、H+ 或自拍即可应用，无需按 OK。可以继续移动选框，最后选中的档位生效。低速连拍速度和自拍延迟仍在「详情」里按原厂方式设定。
 
 开关单独保存在模块卡的 `EXTENSIONS/RELAUTO.CFG`（FAT32 为 `Z72EXT/RELAUTO.CFG`），各模式共用。
 
@@ -54,7 +56,9 @@ Pre-capture and pixel shift wait for the current capture to finish. RAW video, m
 
 ### Release mode
 
-**Setup Menu → Operation improvements → Auto apply release mode** is off by default. Turn it on to apply S, L, H, H extended or Self-timer as you move the highlight in the five-option selector. Open the selector from the photo i menu or with the release mode button. You can keep moving through the options without pressing OK. Use the native details screen to adjust continuous low speed or the self-timer delay.
+Enable [C-series bursts](c-series.md#english) in the photo shooting menu to add C30, C60 and C120 between H+ and the self-timer. The C mode selection lasts for the current session and is excluded from `RELEASE.CFG`.
+
+**Setup Menu → Operation improvements → Auto apply release mode** is off by default. Turn it on to apply S, L, H, H extended or Self-timer as you move the highlight in the release mode selector. Open the selector from the photo i menu or with the release mode button. You can keep moving through the options without pressing OK. Use the native details screen to adjust continuous low speed or the self-timer delay.
 
 All modes share `EXTENSIONS/RELAUTO.CFG` on the module card (`Z72EXT/RELAUTO.CFG` on FAT32).
 

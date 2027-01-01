@@ -13,7 +13,7 @@ struct z72_subject_areas {
     int (*prepare)(void);
     z72_u32 wide,automatic,legacy_mask;
     z72_u32 saved,pending[2],active,bank;
-    int changing;
+    int changing,borrowed;
 };
 
 int z72_subject_areas_valid(const struct z72_subject_areas *pair,z72_u32 value);

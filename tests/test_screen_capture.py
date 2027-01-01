@@ -25,7 +25,9 @@ static struct shot_frame info;
 static struct zoom_plan plan;
 static struct shot_display display;  /* Photo mode. */
 u32 zoomed;  /* Display that is enlarged. */
-const struct zoom_plan *tele_zoom_boxes(u32 output) { return zoomed && output==zoomed ? &plan : 0; }
+static const struct zoom_plan *zoom_boxes(u32 output) { return zoomed && output==zoomed ? &plan : 0; }
+static const struct z72_services services={.zoom_boxes=zoom_boxes};
+const struct z72_services *const z72_services=&services;
 int screenshots_can_write(int gui_only) { (void)gui_only; return 1; }
 void test_plan(u32 output,u32 scale,int x,int y) { zoomed=output; plan.scale=scale; plan.x=x; plan.y=y; }
 u32 test_frame(u32 route,u32 frame) { return (u32)screenshots_frame_info(route,frame,&info); }

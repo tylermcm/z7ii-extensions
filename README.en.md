@@ -23,15 +23,19 @@ On a Mac, [build Z7II Tools and its five standalone commands](tools/macos/README
 
 | Your current setup | What to do |
 | --- | --- |
-| First installation or host older than `1.70-r5` | Follow the [illustrated guide](docs/quick-start.md#install-the-host-firmware) to build and install the `1.70-r5` host from Nikon’s original C 1.70 update, then copy the module files. |
-| Host `1.70-r5` already installed | Update all four BIN files on the card. |
+| First installation or host older than `1.70-r5` | Follow the [illustrated guide](docs/quick-start.md#install-the-host-firmware) to build and install the `1.70-r5.1` host from Nikon’s original C 1.70 update, then copy the module files. |
+| R5, modules on CFexpress Type B/XQD (`BIN: CFB`) | No host upgrade needed. Update all four BIN files on the card. |
+| R5, modules on SD (`BIN: SD`) | **We recommend [upgrading to R5.1](docs/quick-start.md#install-the-host-firmware)** and updating all four BIN files. |
+| Host `1.70-r5.1` already installed | Update all four BIN files on the card. |
+
+Check the module card under **Setup Menu → Custom firmware version**, regardless of where photos or videos are stored.
 
 [Download the standard card package](https://github.com/JKWTCN/z7ii-extensions/releases) · [Tool checksums](releases/SHA256SUMS)
 
 ### Copy the module files
 
 1. Wait for card activity to stop. Turn off the camera, remove the battery, then remove the card. Always power down completely before replacing or removing modules.
-2. Extract the ZIP and copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN`, and `Z72SMAIN.BIN` to the **root of the same card**. Use the included `SHA256SUMS` to verify the files. [Card file guide](docs/quick-start.md#copy-the-module)
+2. Extract the ZIP and copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN`, and `Z72SMAIN.BIN` to the **root of the same card**. Use the included `SHA256SUMS` to verify the files. [Card file guide](docs/quick-start.md#copy-the-module) · [ASPEC fallback](docs/card-installation.md#aspec-fallback)
 3. Reinsert the card and battery. Wait for the card access lamp next to the **i** button to go out before turning on the camera.
 
 | File                                        | Purpose                                                                                                                               |
@@ -43,7 +47,7 @@ On a Mac, [build Z7II Tools and its five standalone commands](tools/macos/README
 
 Open **Setup Menu → Custom firmware version**. The first line shows the module version. Look for `BIN: SD` or `BIN: CFB` to see which card supplied the module at startup. Check the host version on your own camera. The [version screen](docs/firmware-version.md) below is an example.
 
-<img src="docs/images/host-firmware-version.jpg" alt="Custom firmware version screen showing the module version, source card, and host firmware version" width="460">
+<img src="docs/images/host-firmware-version.png" alt="Custom firmware version showing v0.49.0, host 1.70-r5.1 and BIN: CFB" width="460">
 
 ## Features
 
@@ -77,12 +81,13 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | [Pre-capture](docs/jpeg-pre-capture.md)                                | Half-press the shutter or press AF-ON to buffer 0.3, 0.5, 0.7, or 1 second of JPEG, RAW+JPEG, or RAW images before a full press                                                                                       |
 | [Digital teleconverter](docs/digital-teleconverter.md#english) | Select a 1.4× or 2.0× center crop from the Photo Shooting Menu or with an f2 shortcut. JPEGs are saved at the cropped size. NEFs keep all RAW pixels and a reversible crop. |
 | [Release mode](docs/user-settings.md#release-mode)                     | Remembers the release mode and self-timer delay across power cycles in AUTO, P, S, A, and M. Enable **Auto apply release mode** under **Setup Menu → Operation improvements** to switch modes without pressing OK. |
-| [Electronic shutter H+ boost](docs/hplus.md#english) | Speeds up silent H+ bursts with large FX 12-bit or 14-bit RAW and RAW + JPEG. Off by default. Gains may be smaller with subject detection. |
-| [Control-panel exposure countdown](docs/shoulder-countdown.md#english) | Automatically shows remaining seconds from 1″ to 30″ during standard timed exposures on host `1.70-r5`                                                                                                            |
+| [C-series bursts](docs/c-series.md#english) | Enable C30, C60 and C120 in the photo shooting menu. Off by default. C30 and C60 save 3:2 JPEGs, and C120 saves 16:9 JPEGs. |
+| [H+ speed boost](docs/hplus.md#english) | Enable faster JPEG, RAW or RAW + JPEG bursts separately for mechanical, electronic front-curtain and silent shooting. Upgrading preserves the silent setting. Both new switches default to off. |
+| [Control-panel exposure countdown](docs/shoulder-countdown.md#english) | Automatically shows remaining seconds from 1″ to 30″ during standard timed exposures on host `1.70-r5` or `1.70-r5.1`                                                                                                            |
 | [Self-timer lamp](docs/self-timer-lamp.md#english)                     | Turn off the green countdown light without changing AF assist, red-eye reduction, or the self-timer beep. On by default.                                                                                          |
 | [Trap focus](docs/trap-focus.md#english)                               | Releases on focus confirmation, with button or continuous detection and a selectable shot count. Non-CPU lenses can trigger it via the electronic rangefinder.                                                        |
 | [Auto capture](docs/auto-capture.md#english)                           | Focus and shoot a burst based on subject size or motion direction and speed. Set the target area, shot count, and interval                                                                                            |
-| [Pixel shift shooting](docs/pixel-shift.md#english)                    | Capture 4, 8, 16, or 32 uncompressed 14-bit NEFs using sensor shift. Merge in-camera or in NX Studio                                                                                                                  |
+| [Pixel shift shooting](docs/pixel-shift.md#english)                    | Capture 4, 8, 16, or 32 uncompressed 14-bit NEFs using sensor shift. Merge in-camera or in NX Studio. Play back merged photos on the camera                                                                             |
 | [Advanced pixel-shift merge](docs/advanced-pixel-shift/README.md) | Fast and Adaptive DNG, with dual EXPEED 6 processing across all six in-camera merge formats |
 | [Lens metadata](docs/advanced-pixel-shift/LENS_METADATA.md) | Fill photo lens brand completes blank LensMake fields in newly captured NEF and JPEG files from recognized lens models. Off by default |
 | [Photo 3D LUTs](docs/3d-lut.md#english)                                | Use the [Windows converter](releases/cube-to-lut.exe) to create file pairs in `LUT/` on the module card. L01–L16 offer ISP preview, a full 256³ lookup for JPEGs, and adjustable base Picture Control and strength |
@@ -109,9 +114,10 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | [Simple exposure comp display](docs/custom-disp.md#simple-exposure-comp-display) | Enable per DISP page to show compensation beside ±, including `0.0`. |
 | [Focal length display](docs/focal-length.md) | Show live focal length per page for lenses that report it electronically, including manual zoom lenses. |
 | [Manual focus distance](docs/focus-distance.md#english)           | Shows meters or `∞` above the stock focus scale, including focus-ring adjustments in MF, AF-S, and AF-C and rear-monitor portrait layouts                                                                                                                                                          |
+| [Custom focal length for non-CPU lenses](docs/non-cpu-lens-data.md#english) | Save focal lengths for 20 lenses in 0.1 mm increments. Hold an assigned button and turn a command dial to switch lenses and see the focal length and maximum aperture. |
 | [Non-CPU lens focus assist](docs/non-cpu-focus-assist.md#english) | Shows sharpness within the focus point on the rear monitor and EVF. The electronic rangefinder is on by default and shows near or far arrows and a green focus box near the center. Supports Nikon and reversed ring directions, an f2 long-press shortcut, and an optional persistent N/R indicator. |
 | [Battery percentage display](docs/battery-percent.md) | Show the battery percentage inside the monitor battery icon independently for each photo or movie page. |
-| [Control panel battery %](docs/control-panel-battery.md#english)  | Shows the battery percentage beside the battery icon on the control panel (top display) on host `1.70-r5`. Off by default.                                                                                                                                                                          |
+| [Control panel battery %](docs/control-panel-battery.md#english)  | Shows the battery percentage beside the battery icon on the control panel (top display) on host `1.70-r5` or `1.70-r5.1`. Off by default.                                                                                                                                                                          |
 | [Photo capture status icons](docs/photo-capture-status.md)        | Shows pixel shift, pre-capture, and trap focus status in live view                                                                                                                                                                                                                                    |
 
 ### Video
@@ -144,8 +150,10 @@ Follow the feature links for menu locations, supported modes, and on-camera test
 | [Inertial menu scrolling](docs/menu-scroll.md#english)             | Enable **Setup Menu → Operation improvements → Elegant animation** to flick through vertical lists and tap to stop. Off by default. |
 | [Menu help and values](docs/menu-help.md#english)                  | Press `?` for help in the Photo Shooting, Custom Settings, and Setup menus. Some settings show their current values as Nikon-style pictures.                            |
 | [Menu localization](docs/menu-localization.md)                     | English, Simplified Chinese, and Traditional Chinese labels for the extension settings                                                                |
+| [Feature modules](docs/feature-modules.md#english)                 | Set 62 extensions individually or in bulk from the Setup Menu. Reinsert the battery to apply. |
 | [Export log](docs/firmware-version.md#导出日志--export-log)        | Save startup, focus box, and recording diagnostics to the module card from the Setup Menu                                                             |
-| [Developer mode](docs/developer-mode.md#english) | Off by default. Upload and verify paired E6 builds over USB. Switch between trials with one restart or restart remotely to return to the stable pair. Multiple tasks can queue for USB access. |
+| [Camera USB Modules](docs/developer-mode.md#manage-stable-modules-in-ztools) | Enable Developer mode and use [ztools](https://github.com/JKWTCN/ztools) on Windows to check each card’s module version, update, uninstall or reinstall stable modules on the startup card, and [manage files on both cards](docs/usb-files.md#manage-both-cards-in-ztools). |
+| [Developer mode](docs/developer-mode.md#english) | Off by default. Upload and verify paired E6 builds over USB. Switch between trials with one restart. Use the [Agent USB developer mode debugging skill](docs/developer-mode.md#agent-usb-developer-mode-debugging-skill) to queue, switch builds, collect data and return to stable automatically. [View diagnostics, download E6 exception records and read files on both cards](docs/usb-files.md#english). |
 
 ### Playback and transfer
 
@@ -166,9 +174,9 @@ Choose the Wi-Fi region where you actually use the camera. On-camera tests do no
 
 ### Why does the camera still show the old module version?
 
-When both cards are ready and both contain `Z72APP.BIN`, the host gives **SD priority**. If you updated only the CFexpress card, check the version screen for `BIN: SD`. In testing, the module loaded faster from CFexpress. To load from that card, fully power down and move `Z72APP.BIN` off the SD card.
+When both cards are ready and contain `Z72APP.BIN`, r5.1 prefers CFexpress/XQD and r5 prefers SD. Check `BIN: CFB` or `BIN: SD` on the version screen. Use v0.49.0 or newer modules with r5.1 to load extensions when waking with MENU.
 
-To temporarily disable extensions, fully power down and remove `Z72APP.BIN` from both cards. The host firmware stays on the camera.
+If an extension causes a serious problem, try unchecking it under [Feature modules](docs/feature-modules.md#english) and reinserting the battery. To temporarily disable all card modules, fully power down and remove `Z72APP.BIN` from both cards. The host firmware stays on the camera.
 
 ### Where are settings and logs stored?
 
@@ -231,7 +239,7 @@ The first command builds the two feature images. The second generates both card 
 
 ### Host firmware
 
-Download [build-master.exe](releases/build-master.exe) for the standalone Windows GUI ([SHA-256](releases/SHA256SUMS)). It builds the `1.70-r5` dual EXPEED 6 host and writes the complete update and a JSON verification report. It selects Chinese or English from the Windows display language. On-camera tests verified companion-module startup from SD and separately verified offload for Bird and Vehicle AF on CFexpress. Its Rust source is in `tools/build-master`.
+Download [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe) for the standalone Windows GUI ([SHA-256](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe.sha256)). It builds the `1.70-r5.1` dual EXPEED 6 host and writes the complete update and a JSON verification report. It selects Chinese or English from the Windows display language. On-camera tests verified companion-module startup from SD and separately verified offload for Bird and Vehicle AF on CFexpress. Its Rust source is in `tools/build-master`.
 
 Build the desktop application with Rust on Windows.
 
@@ -243,7 +251,7 @@ Pop-Location
 
 Run `tools/build-master/target/release/build-master.exe`, select the original C 1.70 update package and a new output filename, then click **Build host firmware**. The Windows x64 MSVC build links the C runtime statically.
 
-With Python 3.12 and LLVM `clang`, `ld.lld`, `llvm-objcopy`, and `llvm-nm`, `tools/build-master.py` builds the `1.70-r5` dual EXPEED 6 update from the original C 1.70 package and writes a JSON verification report.
+With Python 3.12 and LLVM `clang`, `ld.lld`, `llvm-objcopy`, and `llvm-nm`, `tools/build-master.py` builds the `1.70-r5.1` dual EXPEED 6 update from the original C 1.70 package and writes a JSON verification report.
 
 ```powershell
 New-Item -ItemType Directory -Force artifacts | Out-Null
@@ -252,7 +260,7 @@ python -B tools/build-master.py --stock-package "path/to/original/Z7_2_0170.bin"
 
 You can also run `tools/build.py` with the arguments in the example above.
 
-Both scripts extract the two EXPEED 6 firmware members from the original package and verify the inputs, generated images, and complete output by SHA-256. They unpack the result again to verify every member. The fixed package header digest applies to the current `1.70-r5` build. Choose a new output filename and supply the original firmware package locally. The repository includes neither the original firmware nor a generated update package.
+Both scripts extract the two EXPEED 6 firmware members from the original package and verify the inputs, generated images, and complete output by SHA-256. They unpack the result again to verify every member. The fixed package header digest applies to the current `1.70-r5.1` build. Choose a new output filename and supply the original firmware package locally. The repository includes neither the original firmware nor a generated update package.
 
 ## License
 
