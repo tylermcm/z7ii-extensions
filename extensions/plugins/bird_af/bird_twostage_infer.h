@@ -34,11 +34,11 @@ struct bird_ts_gates {
     int32_t s2_eye_head_dist_q8;
 };
 
-/* Operating point aligned to <= 5% cross-domain FPR (-463). */
+/* Operating point calibrated on (cross_cal_neg, cub_cal) for <= 5% joint FPR and <= 2% eye FPR. */
 static const struct bird_ts_gates bird_ts_gates = {
-    -1280, -690, 150,
-    128, 128, -463,
-    -1245, -532, -124,
+    -1000, -690, 150,
+    128, 128, -447,
+    -1245, -418, -256,
     243
 };
 

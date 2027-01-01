@@ -3,9 +3,8 @@
 #include "host_version.h"
 #include "inline_call.h"
 #include "movie.h"
-#include "../custom_wide_af/movie.h"
 #include "subject_af.h"
-#include "../digital_teleconverter/live_zoom.h"
+#include "zoom_plan.h"
 
 typedef z72_u32 u32;
 typedef unsigned char byte;
@@ -398,7 +397,7 @@ static u32 wide_boxes(const byte *draw,u32 output)
         request[0xc]==2 ? (byte)active : (byte)(LOAD(palette_live)>>8),0,0};
     u32 count=build_boxes(wide_rects,stock,packet,&origin,&clip,&roi,0);
     /* Their places are for the whole picture. Switching still works. */
-    if (count<2 || tele_zoom_boxes(output)) return 0;
+    if (count<2 || z72_zoom_boxes(output)) return 0;
     u32 stroke=(uint16_t)HALF(draw,0x40);
     for (u32 i=0;i<count;++i) {
         const struct rectangle *r=&wide_rects[i];
@@ -534,7 +533,7 @@ void movie_boxes_update(void)
         u32 subject=z72_af_subject(af_bank,area);
         /* Never match history, directional picks or eye anchors across banks. */
         if ((!bank && !wide) || subject==1u || subject==2u)
-            mode=area|(subject<<3)|bank|(bank && wide ? wide_movie_active()<<9 : 0u);
+            mode=area|(subject<<3)|bank|(bank && wide && z72_services->movie_wide ? z72_services->movie_wide()<<9 : 0u);
         STORE(tick_live,z72_subject_af_tick()|1u);
         /* The normal focus palette uses 1..8, the alternate theme 20..27.
          * Find the closest stock neutral color to medium gray. */

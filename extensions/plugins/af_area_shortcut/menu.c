@@ -13,17 +13,7 @@ struct af_page {
     u32 events[MAX_ROWS][ROTATION_EVENTS+1][4],callbacks[5];
 };
 static struct af_page af_choice,cycle,subject_cycle;
-static u32 subject_choices[Z72_AF_SUBJECT_COUNT],subject_count;
-
-static const unsigned short *cycle_label(u32 language,u32 offset)
-{
-    static const unsigned short *const labels[][3]={
-        {u"Cycle AF-area mode",u"Done",u"Cycle subject detection"},
-        {u"循环切换 AF 区域模式",u"完成",u"循环切换主体识别"},
-        {u"循環切換 AF 區域模式",u"完成",u"循環切換主體識別"}
-    };
-    return labels[language][offset];
-}
+static u32 subject_choices[Z72_AF_SUBJECT_COUNT],subject_count,area_mask,subject_mask;
 
 static void bind(u32 first,u32 icon)
 {
@@ -32,7 +22,7 @@ static void bind(u32 first,u32 icon)
     af_subject_cycle_action.title=first+2;
 }
 
-const struct z72_menu_resources af_shortcut_resources={.labels=3,.label=cycle_label,.bind=bind};
+const struct z72_menu_resources af_shortcut_resources={.labels=3,.label=z72_af_cycle_label,.bind=bind};
 
 static void af_choice_init(const u32 *page)
 {
@@ -85,9 +75,8 @@ static u32 open_cycle(int subjects)
     u32 button=z72_f2_current_button(),count=subjects ? subject_count : z72_photo_af_count();
     if (button>=Z72_F2_BUTTONS || !count) return 1;
     af_choice_button=button;
-    u32 available=0;
-    for (u32 i=0;i<count;++i) available|=cycle_bit(subjects,i);
-    cycle_draft=subjects ? af_subject_cycle_mask(button)&available : af_cycle_mask(button);
+    u32 available=subjects ? subject_mask : area_mask;
+    cycle_draft=(subjects ? af_subject_cycle_mask(button) : af_cycle_mask(button))&available;
     if (!cycle_draft) cycle_draft=available;
     for (u32 i=0;i<count;++i) view->rows[i+!subjects][5]=checkmark(cycle_bit(subjects,i));
     return z72_setup_menu_open(view->header,view->callbacks);
@@ -192,32 +181,43 @@ static struct z72_menu_page prepare(struct af_page *view,int multi)
 }
 
 static struct z72_menu_page af_choice_prepare(void) { return prepare(&af_choice,0); }
-static struct z72_menu_page cycle_prepare(void) { return prepare(&cycle,1); }
+static struct z72_menu_page cycle_prepare(void)
+{
+    area_mask=0;
+    for (u32 i=0;i<z72_photo_af_count();++i) area_mask|=cycle_bit(0,i);
+    return prepare(&cycle,1);
+}
 static struct z72_menu_page subject_cycle_prepare(void)
 {
-    subject_count=0;
+    subject_count=subject_mask=0;
     for (u32 i=0;i<Z72_AF_SUBJECT_COUNT;++i) {
         u32 subject=z72_photo_af_subjects[i].subject;
-        if (subject && z72_photo_af_subject_label(subject)) subject_choices[subject_count++]=subject;
+        if (!subject || !z72_photo_af_subject_label(subject)) continue;
+        subject_choices[subject_count++]=subject;
+        subject_mask|=1u<<subject;
     }
     return prepare(&subject_cycle,1);
 }
+
+/* An assignment with no registered targets must not claim the button. */
+static u32 active_cycle(u32 button) { return af_cycle_mask(button)&area_mask; }
+static u32 active_subject_cycle(u32 button) { return af_subject_cycle_mask(button)&subject_mask; }
 
 static u32 cycle_icon(u32 mask) { (void)mask; return 0xd5u; }
 static u32 cycle_name(u32 mask) { (void)mask; return af_cycle_action.title; }
 static u32 subject_cycle_name(u32 mask) { (void)mask; return af_subject_cycle_action.title; }
 
 struct z72_f2_action af_subject_cycle_action={
-    .prepare_choice=subject_cycle_prepare,.open=subject_cycle_open,.target=af_subject_cycle_mask,
+    .prepare_choice=subject_cycle_prepare,.open=subject_cycle_open,.target=active_subject_cycle,
     .save=af_subject_cycle_save,.icon=cycle_icon,.name=subject_cycle_name
 };
 
 struct z72_f2_action af_cycle_action={
-    .prepare_choice=cycle_prepare,.open=cycle_open,.target=af_cycle_mask,.save=af_cycle_save,
+    .prepare_choice=cycle_prepare,.open=cycle_open,.target=active_cycle,.save=af_cycle_save,
     .icon=cycle_icon,.name=cycle_name,.next=&af_subject_cycle_action
 };
 
 const struct z72_f2_action af_action={
-    .title=0x22a,.prepare_choice=af_choice_prepare,.open=af_menu_open,.target=af_shortcut_target,.save=af_shortcut_save,
+    .title=Z72_AF_AREA_LABEL,.prepare_choice=af_choice_prepare,.open=af_menu_open,.target=af_shortcut_target,.save=af_shortcut_save,
     .icon=z72_photo_af_icon,.name=z72_photo_af_name,.next=&af_cycle_action
 };

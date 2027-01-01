@@ -3,7 +3,7 @@
 #include "inline_call.h"
 #include "open_gate_playback_preview.h"
 #include "playback.h"
-#include "../photo_xpan/xpan.h"
+#include "services.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -62,7 +62,7 @@ __attribute__((used,noinline)) static u32 metadata_cached(u32 entry,u32 file,u32
     const int preview=caller==0x1066e2fbu || caller==0x1066dcf1u || caller==0x1055f1a3u,photo=photo_caller(caller);
     if (cached!=1u || !playback_ready() || (!preview && !photo)) return cached;
     const u32 info=CALL(0x105294b1u,u32,u32)(entry);
-    if (photo && z72_xpan_stale_metadata(file,(const u32 *)info)) {
+    if (photo && z72_services->stale_photo && z72_services->stale_photo(file,(const u32 *)info)) {
         /* As Pre-Capture does: invalidate it with the native function. The caller then
          * reads it from the card, as after a restart. */
         CALL(0x10567fffu,void,u32)(entry);

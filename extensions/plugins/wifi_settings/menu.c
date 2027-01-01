@@ -205,5 +205,10 @@ static const struct z72_menu_font region_font={
 
 const struct z72_feature_setup wifi_settings_menu={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,.open=open,.value=value,.bind_page=bind_page,
-    .menu_font=&region_font
+    .menu_font=&region_font,
+    .help_text={
+        u"Set the Wi-Fi region and whether\nto enable 80 MHz Wi-Fi.",
+        u"设置 Wi-Fi 地区和是否启用\n80 MHz Wi-Fi。",
+        u"設定 Wi-Fi 地區和是否啟用\n80 MHz Wi-Fi。",
+    }
 };

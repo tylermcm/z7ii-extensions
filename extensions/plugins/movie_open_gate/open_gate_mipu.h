@@ -44,9 +44,12 @@ static u32 mipu_record_pitch(void)
     return MIPU_PITCH;
 }
 
+enum { MIPU_BURST_ROWS=(MIPU_HEIGHT+31u)&~31u };
+_Static_assert(!(MIPU_PITCH*MIPU_BURST_ROWS&511u),"Burst UV plane alignment");
+
 static u32 mipu_record_uv(void)
 {
-    return MIPU_PITCH*MIPU_HEIGHT;
+    return MIPU_PITCH*(og_burst(load(&og_active_choice)) ? MIPU_BURST_ROWS : MIPU_HEIGHT);
 }
 
 enum {
@@ -59,9 +62,21 @@ _Static_assert(2u*MIPU_PITCH*MIPU_HEIGHT<=MIPU_RING_STRIDE &&
                "Four ISP surfaces must fit within the original reservation");
 static u32 mipu_ring_hook;
 
+static void mipu_burst_pad_plane(u32 address,u32 height,u32 rows,u32 tone)
+{
+    /* ISP writes only the visible rectangle. Initialize the JPEG MCU padding
+     * while the pool has no assigned descriptors. */
+    for (u32 row=0;row<height;++row)
+        for (u32 offset=MIPU_WIDTH;offset<MIPU_PITCH;offset+=2u)
+            HALF(address+row*MIPU_PITCH+offset)=tone;
+    for (u32 offset=height*MIPU_PITCH;offset<rows*MIPU_PITCH;offset+=4u)
+        WORD(address+offset)=tone|(tone<<16);
+    CALL(0x1034fa5du,void,u32,u32)(address,rows*MIPU_PITCH);
+}
+
 __attribute__((used,noinline)) static void mipu_seed_ring_work(u32 layout,u32 capture,u32 pool,u32 work)
 {
-    if (pool==MIPU_SOURCE_POOL && load(&og_active_choice)==OG_50 &&
+    if (pool==MIPU_SOURCE_POOL && og_high_rate(load(&og_active_choice)) &&
         load(&state)==WIDE && !load(&og_stock_requested) &&
         known_ram(work,0x148u) && BYTE(work+0xdu)==RAW_TYPE && WORD(work+0x144u)==capture &&
         known_ram(capture,0x4d7u) && BYTE(capture)==1u && !BYTE(capture+1u) &&
@@ -77,6 +92,12 @@ __attribute__((used,noinline)) static void mipu_seed_ring_work(u32 layout,u32 ca
             !WORD(pool+0x18u) && !WORD(pool+0x38u) && !WORD(pool+0x58u) && !WORD(pool+0x78u)) {
             /* No ISP output descriptors exist yet. The native seeder reads
              * this count and obtains each address through the category owner. */
+            if (og_burst(load(&og_active_choice)))
+                for (u32 slot=0;slot<RAW_SLOT_COUNT;++slot) {
+                    const u32 source=MIPU_RING_BASE+slot*MIPU_RING_STRIDE;
+                    mipu_burst_pad_plane(source,MIPU_HEIGHT,MIPU_BURST_ROWS,0x1010u);
+                    mipu_burst_pad_plane(source+mipu_record_uv(),MIPU_HEIGHT/2u,MIPU_BURST_ROWS/2u,0x8080u);
+                }
             WORD(layout+8u)=MIPU_RING_STRIDE;
             WORD(layout+12u)=RAW_SLOT_COUNT;
         }
@@ -112,7 +133,7 @@ static u32 mipu_arena(void)
         if (base<0xc0000000u || (base&0x1ffu) || base>0xffffffffu-MIPU_SLOTS*MIPU_ARENA_SIZE) continue;
         int valid=stride==MIPU_ARENA_SIZE && count==MIPU_SLOTS;
         valid|=base==MIPU_RING_BASE && stride==MIPU_RING_STRIDE && count==RAW_SLOT_COUNT &&
-               load(&og_active_choice)==OG_50;
+               og_high_rate(load(&og_active_choice));
         if (!valid) continue;
         mipu_slot_stride=stride;
         mipu_slot_count=count;

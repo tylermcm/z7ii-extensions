@@ -73,7 +73,12 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 ro
 static const struct z72_feature_setup shield_menu={
     .group=Z72_PHOTO_GROUP,.movie=&shield_menu,
     .labels={u"Subject AF occlusion guard",u"主体识别 AF 防遮挡",u"主體辨識 AF 防遮擋"},
-    .open=open,.value=status,.prepare=prepare
+    .open=open,.value=status,.prepare=prepare,
+    .help_text={
+        u"Help subject AF stay on the target\nwhen branches or other foreground\nobjects interrupt it. Use subject\nAF in photo mode.",
+        u"当前景树枝等遮住主体时，帮助\n主体识别 AF 保持对焦。适用于照\n片模式的主体识别区域。",
+        u"當前景樹枝等遮住主體時，協助\n主體辨識 AF 保持對焦。適用於相\n片模式的主體辨識區域。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_subject_shield={

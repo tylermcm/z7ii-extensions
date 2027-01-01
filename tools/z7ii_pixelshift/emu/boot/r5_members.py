@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Rebuild the released C 1.70-r5 host members from the owner's own stock members.
+"""Rebuild the released C 1.70-r5.1 host members from the owner's own stock members.
 
-The released host builder (tools/build-master/src/patch.rs) carries the exact r5 host code
+The released host builder (tools/build-master/src/patch.rs) carries the exact r5.1 host code
 and patch sites. This script applies them the way tools/build-master/src/firmware.rs does
 (patch, append, CRC-16) and checks every input and output hash, so the emulator boots the
-same master and slave bytes a camera flashed with 1.70-r5 runs. The stock members come from
+same master and slave bytes a camera flashed with 1.70-r5.1 runs. The stock members come from
 the owner's own Z7_2_0170.bin and are never written anywhere but the output directory.
 """
 import argparse

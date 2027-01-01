@@ -109,7 +109,7 @@ def replay(firmware):
 
     call(0x106349f0, stop=0x10634aba)  # Language, font, palette and icon tables
     write(0xb1810764, 0x1073a607)  # Text measurement callback
-    call(symbol('z72_f2_extend'), symbol('controls'))
+    call(symbol('z72_control_grid_bind'), symbol('controls'), 1)
     write(symbol('added'), 1)
     write(symbol('actions'), symbol('z72_fn_action'))
     call(symbol('z72_f2_install'))

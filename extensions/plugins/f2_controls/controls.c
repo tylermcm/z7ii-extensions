@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "f2_menu.h"
+#include "modules.h"
 #include "display_state.h"
 #include "release_page.h"
 #include "extension_settings.h"
@@ -215,7 +216,7 @@ static void bind(u32 first,u32 icon)
     controls.factory_label=first+FACTORY_LABEL;
     controls.dial_label=first+DIAL_LABEL;
     controls.overflow_label=first+OVERFLOW_LABEL;
-    z72_f2_extend(&controls);
+    z72_control_grid_bind(&controls,z72_feature_active(f2_controls));
 }
 
 static const struct z72_icon_resource images[]={
@@ -245,6 +246,8 @@ static const struct z72_menu_resources resources={
     .bind=bind,.menu_font=&factory_font
 };
 
+const struct z72_feature z72_control_grid={.resources=&resources};
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_f2_controls={
-    .resources=&resources,.f2=&play_action,.load_settings=load,.update_live=z72_fn_update
+    .f2=&play_action,.load_settings=load,.update_live=z72_fn_update
 };

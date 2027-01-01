@@ -6,7 +6,7 @@ Each of the five tabs runs a Rust command that also works directly from the term
 
 | Tab | Command | When to use it |
 | --- | --- | --- |
-| Camera Update | `build-master` | Build host `1.70-r5` for first installation or an upgrade from an older host. The tab also copies and verifies the bundled card modules. |
+| Camera Update | `build-master` | Build host `1.70-r5.1` for first installation or an upgrade from an older host. The tab also copies and verifies the bundled card modules. |
 | Photo LUT | `cube-to-lut` | Prepare an SDR Cube for the [camera’s photo LUT slots](../../docs/3d-lut.md#english). Keep the resulting .LUT and .Y3D together. |
 | Parsek NEFX | `parsek-nefx` | [Merge pixel-shift photos](../../docs/pixel-shift.md#english) on the Mac or check alignment. In-camera merging is also available. |
 | CinemaDNG | `zrv-cinemadng` | Turn [RAW video](../../docs/movie-raw.md#english) into numbered DNGs and any available audio for editing. Standard MOV/MP4 recordings can be used directly. |
@@ -31,14 +31,14 @@ Press **⌘1** through **⌘5** to switch tools. Each tab keeps its files, setti
 
 **Modified firmware can brick a camera.** Read the [project warnings and illustrated instructions](../../docs/quick-start.md#english), back up your photos and settings, confirm the camera is a Nikon Z 7II, and fully charge the battery. The Mac prepares files. The camera performs the firmware update.
 
-Check **Setup Menu → Custom firmware version** on the camera first. For `1.70-r5`, go straight to step 2. The standard card package requires `1.70-r5`.
+Check **Setup Menu → Custom firmware version** on the camera first. Use `1.70-r5.1` for a first installation. **If you have R5, keep it for CFexpress Type B/XQD loading. We recommend upgrading to R5.1 for SD loading.** If you are keeping the installed host, go straight to step 2. Use v0.49.0 or newer modules on r5.1.
 
 1. **Host firmware** — For a first installation or a host upgrade, choose Nikon’s original `Z7_2_0170.bin` and a separate output folder on the Mac. Click **Build Host Firmware**. The app keeps the verification report on the Mac. Use **Copy to Card…** to copy the verified BIN to a camera-formatted card in a reader. Eject it, use the camera’s primary slot, and follow **Setup Menu → Firmware version**. Never interrupt the update. After it finishes, power off and move the update BIN off the card before step 2.
 2. **Card modules** — Use **Copy to Card…** to install all four BIN files in the root of the same card. [Standard card package instructions](../../docs/quick-start.md#copy-the-module)
 
 Select the top level of a writable exFAT or FAT32 card. Review the volume name and file list before confirming. The app moves existing affected modules to a new `Z7II Backup …` folder on that card and checks SHA-256 after copying. It leaves photos and settings alone. Existing firmware BINs must be moved off the card manually. **Save to Folder…** exports modules locally without replacing existing files.
 
-The app bundles the standard card package from `releases/latest` at build time. The version is shown in the tab. Rebuild after updating the checkout to get newer modules. The app does not include a Nikon firmware package or check for updates online.
+Before building the app, extract the matching [card release](https://github.com/JKWTCN/z7ii-extensions/releases) into `releases/latest`. The app bundles those files and checks the version against `extensions/sdk/core/version.h`. The BIN files in a fresh checkout may be older. The app does not include a Nikon firmware package or check for updates online.
 
 ## Command line and automation
 
@@ -103,14 +103,16 @@ If Terminal cannot access the original file, choose it in **Camera Update → Ho
 
 ## 简体中文
 
-在 macOS 13 或更高版本上安装 Xcode 命令行工具和稳定版 Rust。从仓库根目录运行 `tools/macos/build.sh`，打开 `artifacts/macos/Z7II Tools.app`。构建脚本会为应用及内置工具进行本地临时签名（ad hoc）。
+在 macOS 13 或更高版本上安装 Xcode 命令行工具和稳定版 Rust。将与 `extensions/sdk/core/version.h` 版本一致的[卡包](https://github.com/JKWTCN/z7ii-extensions/releases)解压到 `releases/latest`，再从仓库根目录运行 `tools/macos/build.sh`，打开 `artifacts/macos/Z7II Tools.app`。构建脚本会为应用及内置工具进行本地临时签名（ad hoc）。
 
 应用默认跟随 macOS 的语言设置。可在菜单栏选择 **Language / 语言 → 简体中文** 或 **English**，切换后立即生效并自动保存。系统对话框跟随 macOS。按 **⌘1–⌘5** 可在相机更新、照片 LUT、Parsek 合成、CinemaDNG 导出和 NEFX 修复之间切换。
 
 **刷入修改版固件有变砖风险。** 请先备份数据、充满电并阅读[快速开始](../../docs/quick-start.md#简体中文)。正常拍摄无需连接 Mac。
 
+首次安装请使用 `1.70-r5.1`。已安装 R5 时，**从 CFexpress Type B／XQD 加载模块无需升级宿主，从 SD 加载模块建议升级至 R5.1**。
+
 1. **宿主固件**　首次安装或升级宿主时，打开「相机更新」，选择尼康原厂 `Z7_2_0170.bin` 和 Mac 上的另一个输出文件夹。点击「生成宿主固件」，通过校验后点击「复制到存储卡…」，核对目标卡和文件列表。写入后推出存储卡，插入相机主插槽，按「设定菜单 → 固件版本」中的提示操作。升级完成后关机并从卡中移走升级文件。
-2. **卡上模块**　已有 r5 宿主时直接从这一步开始。使用「复制到存储卡…」将四个 BIN 一起复制到同一张卡的根目录。 [标准包安装说明](../../docs/quick-start.md#复制模块)
+2. **卡上模块**　保留当前宿主时直接从这一步开始。使用「复制到存储卡…」将四个 BIN 一起复制到同一张卡的根目录。 [标准包安装说明](../../docs/quick-start.md#复制模块)
 
 无需连接相机即可试用「照片 LUT」。选择 [Identity.cube](Identity.cube) 和一个空文件夹，点击「生成 LUT 文件组」，确认已生成同名的 .LUT 和 .Y3D 文件。
 

@@ -10,8 +10,10 @@ typedef z72_u32 u32;
 enum { LANGUAGES=36, STYLE_TEMPLATE=0x2cb, LATIN_STYLE=4 };
 enum {
     ICON_ATLAS_ROOT=0xb18107acu, ICON_ATLAS_CAPACITY=0xb181079cu,
-    /* C 1.70 live-view AF-area switching verified on camera at this total. */
-    LIVE_VIEW_ICON_LIMIT=5683u
+    /* Measured on C 1.70 with an AF-area change in the live view i menu:
+     * 5701 entries ran, 5733 froze the camera, whatever the pictures showed.
+     * Never register more than the total that ran. */
+    LIVE_VIEW_ICON_LIMIT=5701u
 };
 
 z72_u32 z72_feature_icon_limit(void)
@@ -43,11 +45,11 @@ static int resource_help(const struct z72_feature *feature,u32 label)
     return resources && resources->help && label>=titles+resources->help;
 }
 
-static u32 style_source(const struct z72_feature *feature,u32 label,u32 style)
+static u32 style_source(u32 index,u32 label,u32 style)
 {
-    const struct z72_feature_setup *setup=feature->setup;
-    return style==Z72_LABEL_STYLE_HELP || (setup && setup->help && label==setup->help) ||
-        resource_help(feature,label) ? Z72_HELP_STYLE_TEMPLATE : STYLE_TEMPLATE;
+    const u32 help=z72_feature_help_offset(index);
+    return style==Z72_LABEL_STYLE_HELP || (help && label==help) ||
+        resource_help(z72_feature_registry[index],label) ? Z72_HELP_STYLE_TEMPLATE : STYLE_TEMPLATE;
 }
 
 static u32 label_bytes(const unsigned short *text)
@@ -126,8 +128,9 @@ int z72_feature_labels_install(void)
         const struct z72_feature_setup *setup=z72_feature_registry[i]->setup;
         for (u32 n=0;n<z72_feature_label_count(i);++n) {
             u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-            u32 template=style_source(z72_feature_registry[i],n,selected);
-            style[style_id++]=template==Z72_HELP_STYLE_TEMPLATE || !selected ? styles[template] : selected;
+            u32 template=style_source(i,n,selected);
+            style[style_id++]=template==Z72_HELP_STYLE_TEMPLATE ? z72_menu_help_style() :
+                !selected ? styles[template] : selected;
         }
     }
     for (;style_id<total;++style_id) style[style_id]=styles[STYLE_TEMPLATE];
@@ -147,7 +150,7 @@ int z72_feature_labels_install(void)
                 copy(text,label,length);
                 text+=length;
                 u32 selected=setup && setup->label_styles && n<setup->label_count ? setup->label_styles[n] : 0;
-                attr[id]=attrs[lang][style_source(z72_feature_registry[i],n,selected)];
+                attr[id]=attrs[lang][style_source(i,n,selected)];
             }
         }
         const u32 end=(u32)text-(u32)texts[lang];

@@ -50,7 +50,7 @@ enum Tool: String, CaseIterable {
     var summary: String {
         switch self {
         case .firmware:
-            return tr("Check Setup Menu → Custom firmware version. Start with the host for a first install. Already on 1.70-r5? Skip to Card modules.")
+            return tr("Check Setup Menu → Custom firmware version. Start with the host for a first install. Already on 1.70-r5 or 1.70-r5.1? Skip to Card modules.")
         case .lut:
             return tr("Convert an SDR 3D Cube of size 2–65 at full strength. Copy the preview and JPEG lookup files together to LUT/ on the module card.")
         case .merge:

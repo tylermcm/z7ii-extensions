@@ -89,5 +89,10 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 ro
 
 const struct z72_feature_setup reacquire_menu={
     .group=Z72_PHOTO_GROUP,.movie=&reacquire_menu,.labels={u"Reacquire after occlusion",u"遮挡后找回主体",u"遮擋後找回主體"},
-    .open=open,.value=status,.prepare=prepare
+    .open=open,.value=status,.prepare=prepare,
+    .help_text={
+        u"Try to find the tracked subject\nagain after brief occlusion.\nStart subject tracking first.",
+        u"启动对象跟踪后，主体短暂被遮\n挡时，尝试找回原来的主体。",
+        u"啟動主體追蹤後，主體短暫被遮\n擋時，嘗試找回原來的主體。",
+    }
 };

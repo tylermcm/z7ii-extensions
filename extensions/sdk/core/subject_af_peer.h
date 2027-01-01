@@ -110,6 +110,9 @@ extern __attribute__((visibility("hidden"))) z72_subject_af_infer *const
 struct z72_subject_af_detector;
 struct z72_diagnostic_log;
 int z72_subject_af_bird_peer_ready(void);
+/* Reserve the companion for H+ readout. False while an earlier AF job drains. */
+int z72_subject_af_reserve_for_burst(void);
+int z72_subject_af_burst_active(void);
 /* Worker-only. Returns -1 if the companion or requested model is unavailable. */
 int z72_subject_af_peer_infer_with_data(enum z72_subject_af_model model,const unsigned char *frame,
                                       const struct z72_subject_af_roi *roi,uint32_t epoch,uint32_t request_data,

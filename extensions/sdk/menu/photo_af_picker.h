@@ -12,7 +12,6 @@ enum { AF_SUBJECTS=Z72_AF_SUBJECT_COUNT,AF_OFF=AF_SUBJECTS-1 };
 struct af_picker {
     z72_u32 available,area_count,subject_count,area,subject,row;
     z72_u32 original_area,original_subject;
-    z72_u32 (*subject_label)(z72_u32 subject);
     unsigned char areas[Z72_AF_MAX],subjects[AF_SUBJECTS];
     unsigned char draft[Z72_AF_MAX+1];
 };
@@ -42,7 +41,6 @@ static void af_picker_open(struct af_picker *p,z72_u32 available,z72_u32 selecte
 {
     p->available=available;
     p->area_count=p->area=p->row=0;
-    p->subject_label=0;
     static const unsigned char order[]={
         AF_PINPOINT,AF_SINGLE,AF_DYNAMIC,Z72_AF_DYNAMIC_M,Z72_AF_DYNAMIC_L,AF_WIDE_S,AF_WIDE_L,
         Z72_AF_C1,Z72_AF_C2,Z72_AF_TRACKING,AF_AUTO
@@ -69,7 +67,6 @@ static void af_picker_open(struct af_picker *p,z72_u32 available,z72_u32 selecte
         p->areas[p->area_count++]=id;
         if (id!=Z72_AF_C1 && id!=Z72_AF_C2) continue;
         const struct z72_photo_af_area *preset=z72_photo_af_extension(id);
-        p->subject_label=preset->subject_label;
         z72_u32 subject=preset->read_subject(id);
         for (z72_u32 i=0;i<AF_SUBJECTS;++i)
             if (z72_photo_af_subjects[i].subject==subject) p->draft[id]=i;

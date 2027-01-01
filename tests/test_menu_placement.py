@@ -19,7 +19,7 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_AR
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'extensions'))
 import build_modules
-from tools import module
+from tools import module, module_registry
 
 BASE, STACK, STOP, BUFFER = 0x2000000, 0x4000000, 0x5000000, 0x6000000
 HOSTS = [(0xb1853e64, 0x117d2e48, 0x11810d08, 42, 0xb2bbc6c8),
@@ -51,17 +51,18 @@ SHIPPED_GROUPS = {
     0: ('portrait_display', 'custom_disp', 'custom_movie_disp', 'operation_improvements', 'iso_double_click',
         'screenshots', 'wifi_settings', 'ftp_upload',
         'android_mta_send', 'browser_gallery', 'control_panel_battery'),
-    5: ('firmware_info', 'diagnostics'),
-    4: ('hplus', 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'pixel_shift',
+    5: ('firmware_info', 'diagnostics', 'module_menu'),
+    4: ('hplus', 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view', 'c_series_switch',
+        'release_mode', 'pixel_shift',
         'pre_capture', 'photo_highlights', 'shutter_sound', 'trap_focus', 'non_cpu_focus',
         'subject_boxes', 'photo_xpan', 'digital_teleconverter', 'date_stamp', 'composition_reference',
-        'tracking_reacquire', 'people_af', 'pet_af', 'afc_tracking', 'subject_shield', 'custom_wide_af',
+        'tracking_reacquire', 'people_af', 'pet_af', 'afc_tracking', 'subject_shield', 'custom_wide_af', 'unified_af',
         'self_timer_lamp', 'auto_capture', 'lens_exif'),
     1: ('movie_raw', 'slow_shutter', 'movie_nlog'),
     6: ('movie_bitrate', 'movie_record_countup', 'movie_af', 'movie_wide'),
     3: ('filtered_playback',), 2: ('inverted_playback',)}
 # Photo features with a second row in the Movie Shooting Menu.
-SHIPPED_MOVIE_ROWS = ('non_cpu_focus', 'tracking_reacquire', 'people_af', 'pet_af', 'subject_shield')
+SHIPPED_MOVIE_ROWS = ('non_cpu_focus', 'tracking_reacquire', 'people_af', 'pet_af', 'subject_shield', 'unified_af')
 INDEX = {name[4:]: i for i, name in enumerate(build_modules.FEATURES)}
 SHIPPED_LABELS = {0: {11: 0x724, 22: 0x517, 30: 0x75b, 35: 0x3fe, 38: 0x795}, 1: {27: 0x22a, 34: 0x673},
                   2: {5: 0x3e1, 6: 0x5f9}, 3: {3: 0x7b9, 7: 0x178}}
@@ -72,12 +73,12 @@ SHIPPED_BLOCKS = {
         (30, 'ftp_upload', 'browser_gallery', 'wifi_settings'),    # Connect to PC
         (35, 'control_panel_battery'),                             # Battery info
         (38, 'screenshots'),                                       # Save/load menu settings
-        (41, 'firmware_info', 'diagnostics')),
+        (41, 'firmware_info', 'diagnostics', 'module_menu')),
     1: ((27, 'custom_wide_af', 'people_af'),                       # AF-area mode
         (34, 'pixel_shift', 'auto_capture'),                       # Focus shift shooting
         (35, 'hplus', 'flexible_color', 'film_simulation', 'soft_glow', 'skin_softening', 'starlight_view',
-         'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'digital_teleconverter', 'date_stamp', 'pet_af',
-         'afc_tracking', 'subject_shield', 'self_timer_lamp', 'lens_exif')),
+         'c_series_switch', 'release_mode', 'non_cpu_focus', 'subject_boxes', 'photo_xpan', 'digital_teleconverter', 'date_stamp', 'pet_af',
+         'afc_tracking', 'subject_shield', 'unified_af', 'self_timer_lamp', 'lens_exif')),
     2: ((5, 'movie_bitrate'),                                      # Movie quality
         (6, 'movie_raw', 'slow_shutter', 'movie_nlog'),            # Movie file type
         (28, 'movie_record_countup', 'movie_af', 'movie_wide', *SHIPPED_MOVIE_ROWS)),
@@ -103,8 +104,9 @@ class Fixture(unittest.TestCase):
         # so their policy entries compile but take no part in these checks.
         names = ['z72_'+n for n in cls.first]
         names += [n for n in build_modules.FEATURES if n not in names]
-        (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {len(names)}u\n' + ''.join(
-            f'#define Z72_ID_{name} {i}u\n' for i, name in enumerate(names)))
+        module_registry.write(d, names)
+        (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {len(names)}u\n'
+                                            f'#define Z72_MODULE_COUNT {len(module_registry.MODULES)}u\n')
         registry = []
         for i in range(len(names)):
             group = next((g for g, members in cls.groups.items() if i in members), None)
@@ -115,6 +117,8 @@ class Fixture(unittest.TestCase):
             else:
                 registry.append(f'static const struct z72_feature f{i}={{0}};\n')
         (d/'fixture.c').write_text('''#include "features.h"
+#include "modules.h"
+#include "extension_settings.h"
 #include "setup_switch.h"
 #include "movie_options.h"
 #include "menu_placement.h"
@@ -126,6 +130,13 @@ static struct setup_switch_menu choice;
 static z72_u32 value(void) { return 0xd2; }
 __attribute__((unused)) static z72_u32 movie_value(void) { return 0xd1; }
 __attribute__((unused)) static const struct z72_feature_setup movie_row={.value=movie_value};
+static z72_u32 modules_off[3];
+z72_u32 extension_settings_load_record(struct extension_settings_file *s,z72_u32 *w,z72_u32 n,extension_record_valid v) {
+    (void)s; (void)n; (void)v; for (z72_u32 i=0;i<3;++i) w[i]=modules_off[i]; return 3;
+}
+int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v) {
+    (void)s; (void)n; (void)v; for (z72_u32 i=0;i<3;++i) modules_off[i]=w[i]; return 1;
+}
 static z72_u32 prepared;
 static const struct setup_switch_menu *prepare(z72_u32 label,z72_u32 *cell,z72_u32 row,z72_open_setup_choice open) {
     (void)cell; (void)row; (void)open; choice.header[0]=label; ++prepared; return &choice;
@@ -134,7 +145,7 @@ __attribute__((unused)) static const unsigned short *label(z72_u32 language,z72_
 __attribute__((unused)) static const unsigned short *empty_label(z72_u32 language,z72_u32 offset) { (void)language; return offset ? u"" : u"Text"; }
 static int hidden;
 static int visible(void) { return !hidden; }
-z72_u32 z72_feature_icon_limit(void) { return 5683; }
+z72_u32 z72_feature_icon_limit(void) { return 5701; }
 /* Every row's map: one event, the stock ? list route and the end marker. */
 static z72_u32 maps[80],events[80][4][4];
 static int custom_available;
@@ -143,11 +154,13 @@ void extension_settings_finish_startup(void) {}
 struct z72_menu_page z72_movie_options_bind(z72_u32 i,const struct z72_movie_options *options,z72_u32 label,z72_u32 *cell,z72_u32 row) {
     (void)i; (void)options; (void)label; (void)cell; (void)row; return (struct z72_menu_page){0};
 }
-''' + ''.join(registry) + 'const struct z72_feature *const z72_feature_registry[]={' +
+''' + ''.join(registry) + '__attribute__((visibility("hidden"))) const struct z72_feature *const z72_feature_catalog[]={' +
             ','.join(f'&f{i}' for i in range(len(names))) + '''};
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c) {
     (void)c;
-    if (!op) { z72_placement_init(); z72_code_images_set_base(0x15e4); z72_code_images_reserve(79); z72_code_images_plan(); return 0; }
+    if (op==12) { modules_off[0]=a; modules_off[1]=b; modules_off[2]=c; return 0; }
+    /* Start of the camera: switches, then places for the codes, then the rows. */
+    if (!op) { z72_modules_register(); z72_code_images_set_base(0x15e4); z72_code_images_reserve(97); z72_placement_init(); z72_code_images_plan(); return 0; }
     if (op==1) { struct z72_placed_row r=z72_placement_row(a,b); return (r.feature<<16)|r.row; }
     if (op==2) {
         for (z72_u32 r=0;r<80;++r) {
@@ -180,7 +193,7 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
         try:
             subprocess.run = run
             cls.image, cls.report = module.build(ROOT/'extensions/sdk/menu/menu_placement.c',
-                ROOT/'extensions/sdk/core/features.c', ROOT/'extensions/sdk/menu/native_code_images.c',
+                ROOT/'extensions/sdk/core/features.c', ROOT/'extensions/sdk/core/modules.c', ROOT/'extensions/sdk/menu/native_code_images.c',
                 ROOT/'extensions/sdk/menu/value_pictures.c', ROOT/'extensions/sdk/menu/value_picture_codec.c',
                 ROOT/'extensions/sdk/core/runtime.c', d/'fixture.c', sdk_dir=build_modules.SDK,
                 include_dirs=(*build_modules.SDK_INCLUDE_DIRS, d))
@@ -401,7 +414,7 @@ class PlacementTests(Fixture):
         for row, label in ((20,0x26c),(30,0x707)): self.write(0x116e0130+row*28,label)
         self.init()
         in_d = [struct.unpack_from('<4I', self.original_policy, i*16)[1] for i in range(POLICY)].count(5)
-        self.assertEqual(self.call('z72_code_images_reserve',79), 2*in_d)  # d15 and up, plain and changed
+        self.assertEqual(self.call('z72_code_images_reserve',97), 2*in_d)  # d15 and up, plain and changed
         self.assertLessEqual(self.call('z72_code_images_plan'), 2*in_d)
         for room in range(40):  # Never more than there is room for; value pictures come second.
             places = self.call('z72_code_images_reserve',room)
@@ -437,11 +450,11 @@ class PlacementTests(Fixture):
 
     def test_every_code_is_shown_in_any_order(self):
         rng = random.Random(3)
-        self.place_six_codes(79)
+        self.place_six_codes(97)
         # The policy also counts features without a row in this fixture.
         least = next(room for room in range(40) if self.call('z72_code_images_reserve',room))
         self.assertIn(least,(6,7))
-        for room in (least,9,10,11,12,15,79):
+        for room in (least,9,10,11,12,15,17,97):
             for _ in range(6):
                 self.setUp()
                 known = self.place_six_codes(room)
@@ -699,5 +712,101 @@ class ShippedLayoutTests(Fixture):
         self.init()
         self.assertEqual([len(self.rows(h)) for h in (4, 5, 6)], [0, 0, 0])
         self.assertEqual(sum(len(self.rows(h)) for h in range(7)), self.count-1)
+
+
+MODULE_OF = {name: number for number, members, *_ in module_registry.MODULES for name in members.split()}
+PLACED = [name for codes in SHIPPED_CODES.values() for name in codes.values()]
+ALL_MODULES = {number for number, *_ in module_registry.MODULES}
+
+
+class ModuleSelectionTests(ShippedLayoutTests):
+    """The shipped layout after features were switched off in Setup > Feature modules."""
+    # Nikon's own items in a, d and f, and after which of them the extension rows go.
+    STOCK = {4: (0, 12), 5: (19, 14), 6: (40, 12)}
+
+    def select(self, off):
+        words = [0]*3
+        for number in off: words[(number-1)//32] |= 1 << (number-1) % 32
+        self.call('test_call', 12, *words)
+        self.init()
+
+    def gone(self, off):
+        """Features without an entry, worked out from the module list alone."""
+        on = ALL_MODULES-set(off)
+        for feature, needs in module_registry.REQUIRES_ANY.items():
+            if not any(MODULE_OF[n] in on for n in needs): on -= {MODULE_OF[feature]}
+        return ({name for name, number in MODULE_OF.items() if number not in on} |
+                {name for name, clients in module_registry.SERVICES.items() if not any(MODULE_OF[c] in on for c in clients)})
+
+    def check(self, off):
+        self.select(off)
+        gone = self.gone(off)
+        for index, name in enumerate(build_modules.FEATURES):
+            self.assertEqual(bool(self.call('z72_feature_registered', index)), name[4:] not in gone, name)
+        for host in SHIPPED_BLOCKS:
+            shown = {f: r for f, r in self.expected(host, gone).items()}
+            self.assertEqual(self.rows(host), shown, (host, sorted(gone)))
+        added = 0
+        for host, (first, count) in self.STOCK.items():
+            # The group as the user should see it: Nikon's items with our rows between them.
+            group = []
+            for native in range(1, count+1):
+                group.append(native)
+                if host == 5 and native == 2: group.append('pre_capture')
+            group += [name for n, name in sorted(SHIPPED_CODES[host].items()) if name != 'pre_capture']
+            group = [item for item in group if item not in gone]
+            codes = {item: n for n, item in enumerate(group, 1)}
+            got = {}
+            for i, feature in enumerate(self.rows(host)): got[feature] = self.call('z72_placement_code', host, i)
+            self.assertEqual(got, {INDEX[item]: n for item, n in codes.items() if isinstance(item, str)}, (host, off))
+            for native in range(1, count+1):
+                self.assertEqual(self.call('z72_placement_stock_code', host, first+native-1), codes[native], (host, off))
+            # The list itself: the same order, one line after the other.
+            lines = {**{item: self.call('z72_placement_stock_row', host, first+item-1) for item in group if isinstance(item, int)},
+                     **{item: self.rows(host)[INDEX[item]] for item in group if isinstance(item, str)}}
+            self.assertEqual([lines[item] for item in group], list(range(first+added, first+added+len(group))), (host, off))
+            added += len(group)-count
+            # A picture for every code, plain and with asterisk, none twice. Nikon draws f1 to f12 itself.
+            pictures = [self.call('z72_code_image', host, n, changed) for n in range(13 if host == 6 else 1, len(group)+1) for changed in (0, 1)]
+            self.assertNotIn(0, pictures)
+            self.assertEqual(len(set(pictures)), len(pictures), (host, off))
+
+    def test_every_feature_on(self): self.check(())
+
+    def test_every_feature_off(self):
+        """Only the three rows without a switch stay, and Custom Settings is Nikon's own list."""
+        self.check(ALL_MODULES)
+        self.assertEqual({h: len(self.rows(h)) for h in range(7)}, {0: 3, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0})
+        self.assertEqual(self.call('z72_code_images_reserve', 97), 0)
+
+    def test_each_switch_alone(self):
+        for number in sorted(ALL_MODULES):
+            with self.subTest(off=number): self.check({number})
+            with self.subTest(on=number): self.check(ALL_MODULES-{number})
+
+    def test_every_mix_of_the_custom_settings_rows(self):
+        numbers = sorted({MODULE_OF[name] for name in PLACED})
+        for bits in range(1 << len(numbers)):
+            self.check({n for i, n in enumerate(numbers) if bits >> i & 1})
+
+    def test_random_mixes(self):
+        rng = random.Random(49)
+        for _ in range(60): self.check({n for n in ALL_MODULES if rng.random() < .5})
+
+    def test_rows_that_are_off_take_no_picture_places(self):
+        for off, codes in ((set(), 5), ({MODULE_OF['pre_capture']}, 4), ({MODULE_OF['custom_disp']}, 3)):
+            self.select(off)
+            self.assertEqual(self.call('z72_code_images_reserve', 97), 2*codes)
+
+    def test_first_start_after_a_switch_uses_the_old_rows(self):
+        """A switch takes effect at the next start, not in the running camera."""
+        self.select(())
+        before = [self.rows(h) for h in range(7)]
+        row = [name for _, members, *_ in module_registry.MODULES for name in [members.split()[0]]].index('trap_focus')
+        self.assertEqual(self.call('z72_module_toggle_next_boot', row), 1)
+        self.assertEqual([self.rows(h) for h in range(7)], before)
+        self.init()
+        self.assertEqual(self.rows(4), {INDEX['tracking_reacquire']: 12})
+
 
 if __name__=='__main__': unittest.main(verbosity=2)

@@ -11,7 +11,7 @@ FIXTURE = r'''
 #include "live_zoom.h"
 #include "user_settings.h"
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset,z72_digital_teleconverter;
-const struct z72_feature *const z72_feature_registry[]={&z72_digital_teleconverter,&z72_custom_reset};
+const struct z72_feature *z72_feature_registry[]={&z72_digital_teleconverter,&z72_custom_reset};
 static z72_u32 card[3],writes,deny,area;
 int extension_settings_save_record(const struct extension_settings_file *s,const z72_u32 *w,z72_u32 n,extension_record_valid v)
 { (void)s; if (!v(w,n) || ++writes==deny) return 0; for (z72_u32 i=0;i<3;++i) card[i]=w[i]; return 1; }
@@ -28,6 +28,10 @@ int z72_f2_pressed(z72_u32 p,z72_u32 b) { (void)p; (void)b; return 0; }
 z72_u32 z72_f2_active_target(const struct z72_f2_action *a,z72_u32 b) { return a->target(b); }
 int z72_xpan_photos_finished(void) { return 1; }
 void tele_zoom_update(void) {}
+const struct zoom_plan *tele_zoom_boxes(z72_u32 o) { (void)o; return 0; }
+z72_u32 tele_zoom_crop(void) { return 0; }
+int tele_zoom_cropped(z72_u32 s) { (void)s; return 0; }
+int tele_zoom_running(void) { return 0; }
 void tele_zoom_before(enum z72_display_channel a,void *b) { (void)a; (void)b; }
 void tele_zoom_after(z72_u32 a,z72_u32 b) { (void)a; (void)b; }
 z72_u32 test_bind(void) { z72_digital_teleconverter.resources->bind(100,200); return tele_actions[0].buttons; }

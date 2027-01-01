@@ -1,7 +1,7 @@
 # Advanced pixel shift and lens metadata (Nikon Z 7II)
 
 The six in-camera merge formats were verified on a Z 7II running C 1.70.
-With host 1.70-r5 and matching master and slave modules, the standard formats
+With host 1.70-r5.1 or 1.70-r5 and matching master and slave modules, the standard formats
 share registration checks, RAW decoding and accumulation. The second processor
 also handles output processing. Advanced DNG distributes frame alignment and
 complete output bands between the processors. [Single and dual E6 camera timings](../pixel-shift.md#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)

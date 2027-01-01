@@ -91,6 +91,11 @@ To use both shortcuts, assign the toggle to [Fn2 as shown above](#对焦模式�
 
 ## 版本更新 / Version history
 
+### v0.49.0
+
+- 修复切换照片和视频模式时，机身读取 f2 按键分配可能卡死的问题。请将同一版本的四个 BIN 一起更新到模块加载卡，已有按键分配可继续使用。已通过 Z 7II 1.70-r5.1 实机验证。 [卡载模块安装](card-installation.md)
+- Fixed a freeze that could occur when the camera read f2 button assignments while switching between photo and movie modes. Update all four BIN files together on the module card. Existing button assignments carry over. Verified on a Z 7II running 1.70-r5.1. [Card installation](card-installation.md#english)
+
 ### v0.47.0
 
 - 修复照片 f2 总览的触摸错位。点按图块会高亮该按键并打开对应的分配页。已通过 Z 7 II 实机验证。

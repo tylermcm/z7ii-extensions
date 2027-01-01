@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "people.h"
 #include "af_mode.h"
+#include "subject_af_face.h"
 #include "photo_menu.h"
 #include "extension_settings.h"
 #include "setup_switch.h"
@@ -25,17 +26,23 @@ static u32 enabled_epoch(u32 bank)
     return value&1u ? value : 0;
 }
 
+static u32 runtime_epoch(u32 bank)
+{
+    u32 route=z72_subject_af_face_epoch(Z72_FACE_PEOPLE);
+    return route ? route : enabled_epoch(bank);
+}
+
 u32 people_af_enabled_epoch(void)
 {
     u32 bank=z72_af_bank();
-    return bank<=Z72_AF_MOVIE ? enabled_epoch(bank) : 0;
+    return bank<=Z72_AF_MOVIE ? runtime_epoch(bank) : 0;
 }
 
 /* Keep property calls out of the peer polling loop. */
 int people_af_poll_current(u32 focus,u32 epoch)
 {
     u32 bank=focus>>8;
-    return bank<=Z72_AF_MOVIE && bank==z72_af_selector() && epoch==enabled_epoch(bank);
+    return bank<=Z72_AF_MOVIE && bank==z72_af_selector() && epoch==runtime_epoch(bank);
 }
 
 static void set_enabled(u32 bank,u32 value)
@@ -121,7 +128,12 @@ static const struct z72_feature_setup movie_menu={.open=open_movie,.value=movie_
 static const struct z72_feature_setup people_menu={
     .group=Z72_PHOTO_GROUP,.movie=&movie_menu,
     .labels={u"Enhanced face detection",u"增强人脸识别",u"增強人臉辨識"},
-    .open=open,.value=status,.prepare=prepare
+    .open=open,.value=status,.prepare=prepare,
+    .help_text={
+        u"Improve face and eye detection\nwhen using a people-detection\nAF area.",
+        u"使用支持人物识别的 AF 区域时，\n增强人脸和人眼识别。",
+        u"使用支援人物辨識的 AF 區域時，\n增強人臉和人眼辨識。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_people_af={

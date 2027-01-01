@@ -39,6 +39,11 @@ void z72_photo_publish_image(z72_u32 event,z72_u32 argument)
     photo_notice(Z72_PHOTO_IMAGE_NOTICE,IMAGE_NATIVE,event,argument);
 }
 
+void z72_photo_publish_image_native(z72_u32 event,z72_u32 argument)
+{
+    CALL(IMAGE_NATIVE,void,z72_u32,z72_u32)(event,argument);
+}
+
 static void image_notice(z72_u32 event,z72_u32 argument)
 {
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {

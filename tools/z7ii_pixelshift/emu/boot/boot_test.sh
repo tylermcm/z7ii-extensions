@@ -3,7 +3,7 @@
 #
 # End-to-end boot test of the module in the qemu-expeed `z7ii` machine (opt-in, slow).
 #
-# Boots the emulated Z 7II with the released 1.70-r5 host, rebuilt byte for byte from the
+# Boots the emulated Z 7II with the released 1.70-r5.1 host, rebuilt byte for byte from the
 # owner's own stock members (r5_members.py), and a memory card image per scenario: the
 # module, no card, a card without the module, damaged and wrong-version modules, the
 # module on SD (not readable in the emulator yet). Each boot must reach live view, the host's loader must end with the

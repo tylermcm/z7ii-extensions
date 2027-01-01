@@ -171,9 +171,9 @@ def registry_check(header, relocated, symbols, report_relocs, feature_count, wor
     problems = []
     image, memory = header[4], header[4] + header[5]
     reloc_set = set(report_relocs)
-    registry = symbols.get("z72_feature_registry")
+    registry = symbols.get("z72_feature_catalog")
     if registry is None:
-        return ["z72_feature_registry symbol missing"]
+        return ["z72_feature_catalog symbol missing"]
     sizes = []
     for i in range(feature_count):
         at = registry + 4 * i
@@ -261,7 +261,7 @@ def main():
             print(f"FAIL registry: {p}")
         failures += len(problems)
         # Self-test: an absolute (firmware-style) value in a feature word must be reported.
-        first = struct.unpack_from("<I", relocated, symbols["z72_feature_registry"])[0] - TEST_BASE
+        first = struct.unpack_from("<I", relocated, symbols["z72_feature_catalog"])[0] - TEST_BASE
         free = next((first + 4 * w for w in range(words)
                      if not struct.unpack_from("<I", relocated, first + 4 * w)[0]), None)
         if free is not None:

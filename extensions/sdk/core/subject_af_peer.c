@@ -10,7 +10,7 @@ typedef z72_u32 u32;
 /* The subject worker accepts snapshots up to 125 ms old and its tracking
  * handoff rejects results older than 650 ms. Leave room for that handoff. */
 enum { PEER_WAIT_MS=500, PEER_POLL_MS=5, PEER_WAKE_ATTEMPTS=3 };
-enum { PEER_JOB=1, PEER_EYE_JOB=2, EYE_WAIT_MS=32 };
+enum { PEER_JOB=1, PEER_EYE_JOB=2, PEER_READOUT=3, EYE_WAIT_MS=32 };
 struct z72_subject_af_work;
 enum peer_result { PEER_LOCAL,PEER_MISS,PEER_HIT,PEER_TIMEOUT,PEER_CANCELLED };
 static struct z72_subject_af_mailbox *mailbox;
@@ -199,6 +199,41 @@ static enum peer_result peer_detect(enum z72_subject_af_model model,const unsign
     }
 }
 
+/* Let the last readout finish even if the buffer guard drops the boost.
+ * The longest gap observed after a failed readout was 420 ms. */
+static u32 last_burst;
+int z72_subject_af_burst_active(void)
+{
+    u32 last=__atomic_load_n(&last_burst,__ATOMIC_ACQUIRE);
+    return last && (z72_subject_af_tick()|1u)-last<600u;
+}
+
+int z72_subject_af_reserve_for_burst(void)
+{
+    __atomic_store_n(&last_burst,z72_subject_af_tick()|1u,__ATOMIC_RELEASE);
+    u32 owner=0;
+    if (!__atomic_compare_exchange_n(&peer_busy,&owner,PEER_READOUT,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))
+        return 0;
+    /* A cancelled worker can leave a request running on the companion.
+     * Never wait in the release task or overwrite the remote request. */
+    int ready=1;
+    if (mailbox && sequence) {
+        z72_slave_peer_invalidate(&mailbox->reply,sizeof(mailbox->reply));
+        ready=mailbox->reply.sequence==sequence;
+    }
+    __atomic_store_n(&peer_busy,0,__ATOMIC_RELEASE);
+    return ready;
+}
+
+/* A boosted H+ burst needs the second processor for every other picture. On a
+ * camera, readouts failed when it also ran our detection. The main processor
+ * takes over what it can. Its face search is too slow for the results to be used
+ * (120 to 370 ms) and it has no pet model, so those two wait. */
+static enum peer_result burst_route(enum z72_subject_af_model model)
+{
+    return model==Z72_SUBJECT_AF_PEOPLE || model==Z72_SUBJECT_AF_PET ? PEER_CANCELLED : PEER_LOCAL;
+}
+
 static enum peer_result try_peer(enum z72_subject_af_model model,const unsigned char *frame,
                                  const struct z72_subject_af_roi *roi,u32 epoch,u32 source_tick,int (*current)(u32),
                                  struct z72_subject_af_hit *hit,struct af_peer_sample *sample)
@@ -207,10 +242,15 @@ static enum peer_result try_peer(enum z72_subject_af_model model,const unsigned 
     if (model==Z72_SUBJECT_AF_PEOPLE) people_work.tag=0;
 #endif
     if (!current(epoch)) return PEER_CANCELLED;
+    if (z72_subject_af_burst_active()) return burst_route(model);
     u32 owner=0;
-    if (!__atomic_compare_exchange_n(&peer_busy,&owner,PEER_JOB,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))
+    if (!__atomic_compare_exchange_n(&peer_busy,&owner,PEER_JOB,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)) {
+        if (owner==PEER_READOUT || z72_subject_af_burst_active()) return burst_route(model);
         return owner==PEER_EYE_JOB && model==Z72_SUBJECT_AF_PEOPLE ? PEER_CANCELLED : PEER_LOCAL;
-    enum peer_result result=peer_detect(model,frame,roi,epoch,source_tick,current,hit,sample,0);
+    }
+    /* A release can start between the fast check and acquiring peer_busy. */
+    enum peer_result result=z72_subject_af_burst_active() ? burst_route(model) :
+        peer_detect(model,frame,roi,epoch,source_tick,current,hit,sample,0);
     __atomic_store_n(&peer_busy,0,__ATOMIC_RELEASE);
     return result;
 }
@@ -221,11 +261,13 @@ enum z72_eye_route z72_people_eye_try(const struct z72_people_eye_input *input,
                                     int (*current)(u32),struct z72_subject_af_work *eyes)
 {
     if (!current(epoch)) return Z72_EYE_CANCELLED;
+    if (z72_subject_af_burst_active()) return Z72_EYE_LOCAL;
     u32 owner=0;
     if (!__atomic_compare_exchange_n(&peer_busy,&owner,PEER_EYE_JOB,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))
         return Z72_EYE_LOCAL;
-    enum peer_result result=peer_detect(Z72_SUBJECT_AF_PEOPLE,(const unsigned char *)input,roi,epoch,
-                                        Z72_PEOPLE_EYES_REQUEST,current,0,0,eyes);
+    enum peer_result result=z72_subject_af_burst_active() ? PEER_LOCAL :
+        peer_detect(Z72_SUBJECT_AF_PEOPLE,(const unsigned char *)input,roi,epoch,
+                    Z72_PEOPLE_EYES_REQUEST,current,0,0,eyes);
     __atomic_store_n(&peer_busy,0,__ATOMIC_RELEASE);
     if (result==PEER_CANCELLED) return Z72_EYE_CANCELLED;
     if (result==PEER_LOCAL || result==PEER_TIMEOUT || eyes->tag!=Z72_PEOPLE_EYES_REQUEST)

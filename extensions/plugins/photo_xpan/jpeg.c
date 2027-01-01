@@ -4,7 +4,7 @@
 #include "photo_capture_state.h"
 #include "xpan.h"
 #include "preview_crop.h"
-#include "../live_lut/full_master.h"
+#include "jpeg_pipeline.h"
 #include "../live_lut/jpeg_preview.h"
 
 static z72_u32 active_area,live_source,playback_ready,nef_ready;

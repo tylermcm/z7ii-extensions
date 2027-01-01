@@ -5,7 +5,7 @@
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
 enum { NX_OK=0x043a0080u };
 
-int pixel_nef_path(z72_u32 id,char path[96])
+int nx_photo_path(z72_u32 id,char path[96],const char extension[4])
 {
     /* The same reference, path and release calls used by native playback. */
     void *image=CALL(0x1063ea8bu,void *,z72_u32)(id);
@@ -17,8 +17,10 @@ int pixel_nef_path(z72_u32 id,char path[96])
     CALL(0x1056788bu,void,void *)(image);
     return i>=16 && i<95 && (path[0]=='A' || path[0]=='B') && path[1]==':' &&
         nx_equal((const unsigned char *)path+2,(const unsigned char *)"\\DCIM\\",6) &&
-        nx_equal((const unsigned char *)path+i-4,(const unsigned char *)".NEF",4);
+        nx_equal((const unsigned char *)path+i-4,(const unsigned char *)extension,4);
 }
+
+int pixel_nef_path(z72_u32 id,char path[96]) { return nx_photo_path(id,path,".NEF"); }
 
 int nx_open(z72_u32 *file,const char *path)
 {

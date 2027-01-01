@@ -86,7 +86,7 @@ void cloud_install_shooting_menu(void);
 u32 cloud_shooting_profile(void);
 char *cloud_slot_label(char *label,u32 index);
 void cloud_start_photo_init(void);
-void cloud_before_live_update(void);
+__attribute__((visibility("hidden"))) void cloud_before_live_update(void);
 void cloud_restore_selection(void);
 struct z72_diagnostic_log;
 void cloud_isp_diagnostics(struct z72_diagnostic_log *log);
@@ -106,7 +106,5 @@ enum { CLOUD_LUT_MENU_LABEL_COUNT=23 };
 extern const struct z72_feature_setup cloud_lut_menu;
 extern const struct z72_menu_font cloud_lut_font;
 void cloud_lut_load_settings(void);
-u32 cloud_film_notice_label(int combined);
-u32 cloud_glow_notice_label(int combined);
 
 #endif

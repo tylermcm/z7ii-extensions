@@ -1,9 +1,14 @@
 /* SPDX-License-Identifier: MIT */
+#include "dcf_jpeg.h"
 #include "features.h"
 #include "gallery.h"
+#include "import.h"
+#include "link.h"
 #include "native_task.h"
 #include "photo_capture_state.h"
+#include "photo_capture_hooks.h"
 #include "pixel_merge.h"
+#include "proxy.h"
 #include "shutter_input.h"
 #include "../pixel_shift/pixel_shift.h"
 #ifdef Z72_PIXEL_MERGE_PEER
@@ -16,7 +21,7 @@
 
 enum {
     REFRESH_DISPLAY_TIMER=0x106533d5u, REFRESH_STANDBY_TIMER=0x103db2c1u,
-    DISPLAY_REFRESH_MS=500
+    DISPLAY_REFRESH_MS=500, SETTLE_TRIES=200
 };
 static struct merge_status job;
 static struct merge_gallery *scan_gallery;
@@ -35,15 +40,54 @@ static void merge_diagnostics(struct z72_diagnostic_log *log)
     z72_diagnostics_u32(log,"state",LOAD(job.state));
     z72_diagnostics_u32(log,"result",LOAD(job.result));
     merge_output_log(log);
+    merge_proxy_log(log);
     z72_pixel_merge_peer_log(log);
 }
 
 static const struct z72_diagnostics_source merge_diagnostic_source={"pixel_merge",merge_diagnostics};
 #endif
 
+/* Percent of the progress bar for writing the merged file; the rest is the playback copy. */
+enum { MERGE_SHARE=80 };
+
+/* No integer divide instruction on the Cortex-A9. The quotient is below 1<<16. */
+static unsigned job_ratio(unsigned numerator,unsigned denominator)
+{
+    unsigned quotient=0;
+    for (unsigned bit=1u<<15;bit;bit>>=1)
+        if ((quotient|bit)*denominator<=numerator) quotient|=bit;
+    return quotient;
+}
+
 static void progress(unsigned percent)
 {
+    /* 100 waits for the playback copy. */
+    if (percent>99) percent=99;
+    percent=job_ratio(percent*MERGE_SHARE,100);
     if (percent!=LOAD(job.percent)) STORE(job.percent,percent);
+}
+
+/* The playback copy: its progress follows the merge's, and its encoder borrows the helper. */
+static void proxy_progress(unsigned percent)
+{
+    const unsigned total=MERGE_SHARE+job_ratio((99-MERGE_SHARE)*percent,100);
+    if (total>LOAD(job.percent)) STORE(job.percent,total);
+}
+
+static void proxy_other(void *ctx,unsigned lane,unsigned unused)
+{
+    (void)unused;
+    const struct { void (*run)(void *,unsigned); void *arg; } *call=ctx;
+    call->run(call->arg,lane);
+}
+
+static void proxy_parallel(void (*run)(void *,unsigned),void *arg)
+{
+    struct { void (*run)(void *,unsigned); void *arg; } call={run,arg};
+    ps_assist_offer(&assist,proxy_other,&call,1,0);
+    run(arg,0);
+    if (ps_assist_withdraw(&assist)) run(arg,1);
+    else while (ps_assist_state(&assist)==PS_RUNNING) merge_sleep(1);
 }
 
 /* Leaving the progress screen (any other menu page, playback or shooting) cancels the
@@ -51,6 +95,41 @@ static void progress(unsigned percent)
 int merge_stop_requested(void)
 {
     return LOAD(job.cancel) || z72_photo_powering_off() || !merge_menu_current();
+}
+
+static void show_progress(unsigned number,unsigned total,unsigned percent)
+{
+    STORE(job.used,number);
+    STORE(job.frames,total);
+    percent=job_ratio((number-1)*100+percent,total);
+    STORE(job.percent,percent>99 ? 99 : percent);
+}
+
+/* The menu keeps its place until the end, as for a merge. */
+static void show_earlier(void)
+{
+    /* A deleted photo whose merge is still to be deleted must not come back. */
+    int settled=0;
+    for (unsigned i=0;i<SETTLE_TRIES && !merge_stop_requested();++i) {
+        settled=merge_import_ready() && !merge_link_import_blocked() && !merge_link_busy();
+        if (settled) break;
+        merge_sleep(50);
+    }
+    STORE(job.state,MERGE_SHOWING);
+    while (merge_link_busy()) merge_sleep(20);
+    const unsigned stopped=(unsigned)merge_stop_requested();
+    struct merge_import_total sum={0,!stopped,0,stopped};
+    if (settled && !stopped) {
+        STORE(assist.state,helper_started ? PS_IDLE : PS_ASLEEP);
+        sum=merge_import_all(merge_stop_requested,show_progress,helper_started ? proxy_parallel : 0);
+        STORE(assist.state,PS_ASLEEP);
+    }
+    STORE(job.used,sum.shown);
+    STORE(job.frames,sum.total);
+    const unsigned result=sum.failed ? MERGE_SHOW_ERROR :
+        sum.stopped && (!sum.total || sum.shown<sum.total) ? MERGE_CANCELLED : 0;
+    STORE(job.result,result);
+    if (!result) STORE(job.percent,100);
 }
 
 static void merge_worker(void *arg)
@@ -69,6 +148,10 @@ static void merge_worker(void *arg)
             STORE(last_elapsed_ms,0);
             z72_pixel_merge_peer_reset();
 #endif
+            /* A linked delete that was already running finishes first. */
+            /* So does a photo import, which stops when a merge starts. Both share the
+             * playback copy code with this task. */
+            while (merge_link_busy()) merge_sleep(20);
             unsigned result=merge_write_image(selected_group.ids,selected_group.count,merge_stop_requested,
                                               &ca,&used,output_format,progress,helper_started ? &assist : 0);
             STORE(assist.state,PS_ASLEEP);
@@ -79,6 +162,17 @@ static void merge_worker(void *arg)
 #ifdef Z72_PIXEL_MERGE_PEER
             STORE(last_elapsed_ms,merge_tick()-start);
 #endif
+            /* The job stays in MERGE_WRITING, so the shutter stays held. Cancelling now
+             * only skips the proxy. */
+            if (!result) {
+                STORE(assist.state,helper_started ? PS_IDLE : PS_ASLEEP);
+                merge_proxy_save(merge_stop_requested,proxy_progress,
+                                 helper_started ? proxy_parallel : 0);
+                STORE(assist.state,PS_ASLEEP);
+                STORE(job.percent,100);
+            }
+        } else if (state==MERGE_SETTLING) {
+            show_earlier();
         } else {
             merge_sleep(50);
             continue;
@@ -100,7 +194,7 @@ static void menu_watcher(void *arg)
     z72_u32 last_refresh=0;
     for (;;) {
         unsigned state=LOAD(job.state);
-        if ((state==MERGE_SCANNING || state==MERGE_WRITING) && !merge_stop_requested()) {
+        if (state>=MERGE_SCANNING && !merge_stop_requested()) {
             z72_u32 now=merge_tick();
             if (now-last_refresh>=DISPLAY_REFRESH_MS) {
                 merge_refresh_timers();
@@ -176,6 +270,15 @@ void merge_output(const struct merge_group *group,unsigned format)
     STORE(job.state,MERGE_WRITING);
 }
 
+void merge_show_earlier(void)
+{
+    STORE(job.percent,0);
+    STORE(job.result,0);
+    STORE(job.used,0);
+    STORE(job.frames,0);
+    STORE(job.state,MERGE_SETTLING);
+}
+
 void merge_set_cancel(int cancel) { STORE(job.cancel,(unsigned)cancel); }
 
 struct merge_status merge_get_status(void)
@@ -215,8 +318,11 @@ static int prepare(void)
         WORD(REFRESH_STANDBY_TIMER&~1u)==0x22004931u && merge_menu_prepare();
 }
 
+static const struct z72_photo_capture_events photo_events={.defer_image=dcf_jpeg_defer_image};
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_pixel_merge={
     .prepare_hooks=prepare,.resources=&pixel_merge_resources,.menu_input=&pixel_merge_input,
+    .photo_events=&photo_events,
 #ifdef Z72_PIXEL_MERGE_PEER
     .diagnostics=&merge_diagnostic_source,
 #endif

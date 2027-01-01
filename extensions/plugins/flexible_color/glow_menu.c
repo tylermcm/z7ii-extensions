@@ -5,7 +5,8 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
-#include "../live_lut/full_master.h"
+#include "jpeg_pipeline.h"
+#include "services.h"
 #include "../live_lut/glow_settings.h"
 #include "glow_glyphs.h"
 
@@ -36,7 +37,7 @@ static void load_settings(void)
     full_set_glow_strength(strength<0 ? GLOW_MEDIUM : (u32)strength);
 }
 
-u32 cloud_glow_notice_label(int combined)
+static u32 notice_label(int combined)
 {
     return first_label ? first_label+(combined ? COMBINED_NOTICE : NOTICE) : 0;
 }
@@ -195,9 +196,20 @@ static const struct z72_menu_font font={
 
 static const struct z72_feature_setup glow_menu={
     .group=Z72_PHOTO_GROUP,.menu_font=&font,.label_count=LABEL_COUNT,.label=label,
-    .open=open,.value=status,.bind_page=bind_page
+    .open=open,.value=status,.bind_page=bind_page,
+    .help_text={
+        u"Apply black or white mist to JPEGs.\nWorks with 3D LUTs and film grain.\nContinuous release switches to\nsingle frame. Self-timer takes\none shot per countdown.",
+        u"为 JPEG 添加黑柔或白柔。可与\n3D LUT 和胶片颗粒叠加。开启后不\n能连拍，自拍每次倒计时只拍一张。",
+        u"為 JPEG 加上黑柔或白柔。可與\n3D LUT 和底片顆粒疊加。啟用後無\n法連拍，自拍每次倒數只拍一張。",
+    }
 };
 
+static void register_services(struct z72_services *services)
+{
+    services->glow_label=notice_label;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_soft_glow={
+    .register_services=register_services,
     .setup=&glow_menu,.load_settings=load_settings,
 };

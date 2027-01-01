@@ -145,7 +145,7 @@ def replay(firmware, packed, info, *, movie, evf):
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     # Stub sibling features, the event queue, widget allocation and rasterization.
-    for name in [stock_nav, 'og_i_event', 'cloud_i_notify', 'mf_observe_frame',
+    for name in ['extension_settings_load_record', stock_nav, 'og_i_event', 'cloud_i_notify', 'mf_observe_frame',
                  'waveform_observe_frame', 'screenshots_frame',
                  'rotation_enabled', 'z72_inline_call_install', 'z72_photo_af_count',
                  'z72_photo_af_i_prepare', 0x104d756e, 0x104bd99e, 0x10634030,
@@ -161,6 +161,7 @@ def replay(firmware, packed, info, *, movie, evf):
     write(ROOTS+12, MENU)
     write(ROOTS+16, MENU)
     write(MENU, 0x1053cf67)
+    call('z72_modules_register')
     assert call('portrait_input_ready') and call('z72_i_menu_prepare')
     call('portrait_input_install')
     call('z72_i_menu_publish')

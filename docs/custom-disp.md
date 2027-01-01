@@ -160,6 +160,11 @@ Local checks execute native visibility and input instructions, including 153 leg
 
 ## 版本更新 / Version history
 
+### v0.49.0
+
+- 修复机身 d12 开启时，后屏自定义照片 DISP 的取景网格在 H+ 连拍中闪烁的问题。设为「关闭」的页保持隐藏，选定样式的页保持该样式，「跟随 d12」继续使用机身设置。已通过 Z 7 II 实机验证。
+- Fixed framing-grid flicker during H+ bursts on custom photo monitor pages when d12 was enabled. Pages set to **Off** keep the grid hidden, pages with a selected pattern keep that pattern, and **Follow d12** uses the camera setting. Verified on a Z 7 II.
+
 ### v0.47.0
 
 - 照片后屏使用测光或对焦组合快捷键时保留当前 DISP 预设。关闭该页的「其他信息」后，调整测光或从 i 菜单返回取景时，右下角的张数和括号保持隐藏。启用「电池电量 (%)」的页面在调整对焦模式时继续显示百分比。已通过 Z 7 II 实机验证。

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include "movie.h"
+#include "photo_af.h"
+#include "modules.h"
 #include "../screenshots/screenshots.h"
-#include "../af_area_shortcut/shortcut.h"
 #include "setup_switch.h"
 
 typedef z72_u32 u32;
@@ -12,7 +13,7 @@ typedef z72_u32 u32;
 /* G2 has six stock controls. Keep shutter and lens ring on their own
  * pages. The eight rear controls share a list on the SDK child page. */
 enum { ROOT=Z72_G2_ROOT, ROOT_ID=0x1ce, CONTROLS=Z72_G2_CONTROLS,
-       FOCUS_ROW=2, DIRECTION_ROW=3, SHOT_ROW=DIRECTION_ROW+4, ACTIONS=SHOT_ROW+1, ROWS=20+ACTIONS,
+       FOCUS_ROW=2, DIRECTION_ROW=3, ROWS=20+DIRECTION_ROW+4+1,
        ROOT_ROWS=CONTROLS+Z72_F2_EXTRA_BUTTONS, FIRST=0x3940, STAY=0x430, BACK=0x431 };
 static const struct {
     u32 id,header,callbacks,count,bindings,values;
@@ -31,6 +32,7 @@ static struct {
     u32 header[6],layout[4],widgets[9][8],rows[ROOT_ROWS][7],maps[ROOT_ROWS],callbacks[5];
     u32 events[ROOT_ROWS][GRID_EVENTS+2][4];
 } root;
+static u32 action_count,shot_row,cycle_title;
 static struct list keys[G2_NATIVE],rear,areas,cycle;
 static const struct z72_f2_extra_controls *extra;
 static u32 editing,draft,cycle_kind,focus_title;
@@ -39,6 +41,7 @@ static const unsigned short *focus_label(u32 language,u32 offset)
 {
     static const unsigned short *const titles[]={u"Cycle focus mode",u"循环切换对焦模式",u"循環切換對焦模式"};
     static const unsigned short *const modes[]={u"AF-S",u"AF-C",u"AF-F"};
+    if (offset>G2_FOCUS_MODES) return z72_af_cycle_label(language,offset-G2_FOCUS_MODES-1);
     return offset ? modes[offset-1] : titles[language];
 }
 
@@ -46,10 +49,11 @@ static void bind_focus(u32 label,u32 icon)
 {
     (void)icon;
     focus_title=label;
+    cycle_title=label+1+G2_FOCUS_MODES;
 }
 
-const struct z72_menu_resources g2_resources={
-    .labels=1+G2_FOCUS_MODES,.label=focus_label,.bind=bind_focus
+static const struct z72_menu_resources g2_resources={
+    .labels=1+G2_FOCUS_MODES+2,.label=focus_label,.bind=bind_focus
 };
 
 static u32 page_id(u32 id) { return ROOT+(id-ROOT_ID)*44; }
@@ -77,28 +81,28 @@ static u32 icon(u32 value)
 static u32 selected(u32 key)
 {
     u32 value=g2_binding(key);
-    if (value==G2_SCREENSHOT) return SHOT_ROW;
+    if (value==G2_SCREENSHOT) return shot_row;
     if ((value&G2_KIND)==G2_FIXED) return 0;
     if ((value&G2_KIND)==G2_CYCLE) return 1;
     if ((value&G2_KIND)==G2_FOCUS) return FOCUS_ROW;
     if ((value&G2_KIND)==G2_DIRECTION) return DIRECTION_ROW+(value&3);
-    if (key>=G2_NATIVE) return ACTIONS;
+    if (key>=G2_NATIVE) return action_count;
     u32 table=native_keys[key].bindings;
     u32 assignment=g2_native_value(key);
     for (u32 i=0;i<native_keys[key].values;++i) {
         if (WORD(table+8*i)!=assignment) continue;
         u32 id=HALF(table+8*i+4);
-        for (u32 r=ACTIONS;r<ACTIONS+native_keys[key].count;++r)
+        for (u32 r=action_count;r<action_count+native_keys[key].count;++r)
             if (keys[key].rows[r][6]==id) return r;
     }
-    return ACTIONS+native_keys[key].count-1;
+    return action_count+native_keys[key].count-1;
 }
 
 static void refresh_key(u32 key,u32 page)
 {
     struct list *list=key<G2_NATIVE ? &keys[key] : &rear;
     u32 chosen=selected(key);
-    for (u32 i=0;i<ACTIONS;++i) {
+    for (u32 i=0;i<action_count;++i) {
         u32 value=i==chosen ? icon(g2_binding(key)) : 0xd7;
         if (page) setup_set_row_status(page,&list->rows[i][5],i,value);
         else list->rows[i][5]=value;
@@ -129,7 +133,7 @@ static void grid_focus(const u32 *page,u32 r)
     if (r<G2_NATIVE || r>=CONTROLS) {
         u32 value=g2_binding(button(r));
         if ((value&G2_KIND)==G2_FIXED) label=area_label(value&G2_MASK);
-        else if ((value&G2_KIND)==G2_CYCLE) label=af_cycle_action.title;
+        else if ((value&G2_KIND)==G2_CYCLE) label=cycle_title;
         else if ((value&G2_KIND)==G2_FOCUS) label=focus_title;
         else if ((value&G2_KIND)==G2_DIRECTION) label=subject_boxes_directions[value&3].title;
         else if (value==G2_SCREENSHOT) label=screenshots_title();
@@ -262,7 +266,7 @@ static u32 pick(u32 a,u32 b,u32 c,u32 d)
     u32 r=focus(ROTATION_PAGE),header=WORD(ROTATION_PAGE+0x28);
     if (current_page()!=ROTATION_PAGE || editing>=Z72_F2_BUTTONS) return 1;
     u32 value;
-    if (header==(u32)areas.header && r<G2_AREAS) value=G2_FIXED+r;
+    if (header==(u32)areas.header && r<g2_area_count()) value=G2_FIXED+r;
     else if (header==(u32)cycle.header && r<(cycle.header[5]&0xffffu)) {
         if (r) {
             u32 bit=1u<<(r-1);
@@ -292,18 +296,18 @@ static u32 assign(u32 a,u32 b,u32 c,u32 d)
     if (editing>=Z72_F2_BUTTONS || !page) return 1;
     if (page!=(editing<G2_NATIVE ? page_id(native_keys[editing].id) : ROTATION_PAGE)) return 1;
     u32 r=focus(page);
-    if (r>ACTIONS || (r==ACTIONS && editing<G2_NATIVE)) return 1;
-    if (r==SHOT_ROW) return !g2_save(editing,G2_SCREENSHOT);
-    if (r>=DIRECTION_ROW) return !g2_save(editing,r==ACTIONS ? 0 : G2_DIRECTION+r-DIRECTION_ROW);
+    if (r>action_count || (r==action_count && editing<G2_NATIVE)) return 1;
+    if (r==shot_row && r<action_count) return !g2_save(editing,G2_SCREENSHOT);
+    if (r>=DIRECTION_ROW) return !g2_save(editing,r==action_count ? 0 : G2_DIRECTION+r-DIRECTION_ROW);
     u32 multi=r!=0;
     struct list *list=multi ? &cycle : &areas;
     int modes=r==FOCUS_ROW;
-    u32 value=g2_binding(editing),count=modes ? G2_FOCUS_MODES : G2_AREAS;
-    u32 mask=modes ? G2_FOCUS_MASK : G2_MASK;
+    u32 value=g2_binding(editing),count=modes ? G2_FOCUS_MODES : g2_area_count();
+    u32 mask=(1u<<count)-1;
     cycle_kind=modes ? G2_FOCUS : G2_CYCLE;
     draft=(value&G2_KIND)==cycle_kind ? value&mask : mask;
-    prepare(list,modes ? focus_title : multi ? af_cycle_action.title : af_action.title,count+multi);
-    if (multi) row(list,0,af_cycle_action.title+1,0xffff,FIRST+60,(u32)pick,BACK);
+    prepare(list,modes ? focus_title : multi ? cycle_title : Z72_AF_AREA_LABEL,count+multi);
+    if (multi) row(list,0,cycle_title+1,0xffff,FIRST+60,(u32)pick,BACK);
     for (u32 i=0;i<count;++i) {
         u32 label=modes ? focus_title+1+i : area_label(i);
         u32 image=multi ? (draft&(1u<<i) ? 0xd5 : 0xd6) : area_icon(i);
@@ -320,7 +324,7 @@ static u32 open_rear(u32 a,u32 b,u32 c,u32 d)
     if (r<CONTROLS || r>=ROOT_ROWS) return 1;
     editing=button(r);
     rear.title[0]=root.rows[r][0];
-    rear.rows[ACTIONS][5]=extra->factory_icon[r-CONTROLS];
+    rear.rows[action_count][5]=extra->factory_icon[r-CONTROLS];
     refresh_key(editing,0);
     return z72_setup_menu_open(rear.header,rear.callbacks);
 }
@@ -339,21 +343,21 @@ static void build_key(struct list *list,u32 key)
 {
     int added=key==G2_NATIVE;
     u32 n=added ? 1 : native_keys[key].count;
-    prepare(list,added ? 0 : root.rows[key][0],ACTIONS+n);
-    for (u32 i=0;i<ACTIONS;++i) {
-        u32 label=i==0 ? af_action.title : i==1 ? af_cycle_action.title :
-            i==FOCUS_ROW ? focus_title : i==SHOT_ROW ? screenshots_title() : subject_boxes_directions[i-DIRECTION_ROW].title;
+    prepare(list,added ? 0 : root.rows[key][0],action_count+n);
+    for (u32 i=0;i<action_count;++i) {
+        u32 label=i==0 ? Z72_AF_AREA_LABEL : i==1 ? cycle_title :
+            i==FOCUS_ROW ? focus_title : i==shot_row ? screenshots_title() : subject_boxes_directions[i-DIRECTION_ROW].title;
         row(list,i,label,0xd7,FIRST+20+i,(u32)assign,i<DIRECTION_ROW ? STAY : BACK);
     }
     if (added) {
-        row(list,ACTIONS,extra->factory_label,0xd7,FIRST+30,(u32)assign,BACK);
+        row(list,action_count,extra->factory_label,0xd7,FIRST+30,(u32)assign,BACK);
         return;
     }
     /* Follow the shortcut rows with the original grouped assignments,
      * including their confirmation, parameter and help routes. */
     const u32 *stock=(const u32 *)native_keys[key].header;
     for (u32 i=0;i<n;++i) {
-        u32 r=ACTIONS+i;
+        u32 r=action_count+i;
         const u32 *item=(const u32 *)stock[3]+7*i;
         const u32 *map=(const u32 *)WORD(stock[4]+4*i);
         /* Stock g2 skips headings and gives them empty maps. Like f2,
@@ -425,7 +429,9 @@ static void prepare_grid(void)
 
 int g2_install(void)
 {
-    extra=z72_f2_extra_buttons();
+    shot_row=DIRECTION_ROW+(z72_feature_active(subject_boxes) ? 4 : 0);
+    action_count=shot_row+z72_feature_active(screenshots);
+    extra=z72_control_grid_buttons();
     if (!extra || WORD(0xb1850b4cu)!=0x2a210u || WORD(ROOT+0x28)!=0xb185108cu || WORD(ROOT+0x10)!=0x109692a0u ||
         WORD(0xb18510a0u)!=0x70006u || WORD(0xb1851094u)!=0x116db698u ||
         WORD(0xb1851098u)!=0x116e4df8u || WORD(0xb185109cu)!=0x1171efe0u) return 0;
@@ -449,3 +455,5 @@ int g2_install(void)
     WORD(ROOT+0x28)=(u32)root.header;
     return 1;
 }
+
+const struct z72_feature z72_g2_controls={.resources=&g2_resources};

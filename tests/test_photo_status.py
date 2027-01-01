@@ -46,7 +46,7 @@ static z72_u32 left_1(z72_u32 output) { return for_display(left[1],output); }
 static z72_u32 movie_icon(void) { return movie; }
 static const struct z72_feature a={.photo_status_icon=right_0},b={.photo_status_icon=right_1},c={.photo_status_left_icon=left_0},
     d={.photo_status_icon=right_2},e={.photo_status_left_icon=left_1},f={.photo_status_icon=right_3,.movie_status_icon=movie_icon};
-const struct z72_feature *const z72_feature_registry[]={&a,&b,&c,&d,&e,&f};
+const struct z72_feature *z72_feature_registry[]={&a,&b,&c,&d,&e,&f};
 z72_u32 z72_lcd_live_orientation(void) { return orientation; }
 static z72_u32 (*draw_hook)(z72_u32,z72_u32);
 enum z72_inline_result z72_inline_call_install(const struct z72_inline_site *s,z72_u32 t) { (void)s; draw_hook=(z72_u32 (*)(z72_u32,z72_u32))t; return Z72_INLINE_READY; }

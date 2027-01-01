@@ -1,4 +1,4 @@
-"""Build the Z7II C 1.70-r5 dual-E6 update or development members."""
+"""Build the Z7II C 1.70-r5.1 dual-E6 update or development members."""
 import argparse
 import binascii
 import hashlib
@@ -17,11 +17,11 @@ HOOKS = ((0x1044E010, 10, 'extension_init_hook'),)
 STOCK_SHA = '478caf02dba41fa9144c0c4b6e1a051dc556d40e51a79a308bdd1169efb9dbbe'
 STOCK_PACKAGE_SHA = 'fc0e94f57500a1f0e287c6b9a036c81a5ffceccb8432a377d645b3fa35a19b6a'
 STOCK_SLAVE_SHA = 'e0d2589cf036bbf8ce6e4c32f5f2bab61fe35e863660bf6a0ee8082d8a64e1bb'
-R5_MASTER_SHA = '49d8526e6d3f872660ab408887ff62a51b4170aae650e24e5af4baf2ed4a8bc3'
-R5_SLAVE_SHA = '495b5fffbf4ace89ab5fc9274f3c3ad372d351533c8d188d4d1e243e8729b6b7'
-R5_PACKAGE_SHA = '5620bc096b66f702106156711cbd0994bc876408081727b5dab1f1e0d8c9d91e'
-# This public digest is bound to the exact r5 package hash, not signing material.
-R5_HEADER = bytes.fromhex('76d37bcec2ced3329a66804d9117ede5037fa187')
+R51_MASTER_SHA = 'b1dc7a013070d62bb530a37b9da62c4a1cd352102504e5e36688c07d286fe4bf'
+R51_SLAVE_SHA = '495b5fffbf4ace89ab5fc9274f3c3ad372d351533c8d188d4d1e243e8729b6b7'
+R51_PACKAGE_SHA = 'b2861504d96dcc96037acfba6c9332af62c38ce7775d6a5b1b67a4a7ac88fcd6'
+# This public digest is bound to the exact r5.1 package hash, not signing material.
+R51_HEADER = bytes.fromhex('7445ea2c36241da050c21be4add83b870f080bdb')
 
 # Static container encoding tables for C 1.70; not private signing material.
 ENCODING_TABLES = bytes.fromhex(
@@ -167,7 +167,7 @@ def build_package(stock_package, stock_master, candidate, candidate_slave):
     # Fixed hashes bind each header to exactly one complete output package.
     if sha(stock_package) != STOCK_PACKAGE_SHA or sha(stock_master) != STOCK_SHA:
         raise ValueError('Requires the exact original C 1.70 package and master')
-    if sha(candidate) != R5_MASTER_SHA:
+    if sha(candidate) != R51_MASTER_SHA:
         raise ValueError('Host differs from the package bound to its header')
     original = container_members(b' ' * 32 + transform_payload(stock_package[64:]))
     targets = [i for i, (name, _) in enumerate(original) if name.startswith(b'eg1840_mas_')]
@@ -177,7 +177,7 @@ def build_package(stock_package, stock_master, candidate, candidate_slave):
     members[targets[0]] = (original[targets[0]][0], candidate)
     slaves = [i for i, (name, _) in enumerate(original) if name.startswith(b'eg1840_sla_')]
     if (len(slaves) != 1 or sha(original[slaves[0]][1]) != STOCK_SLAVE_SHA or
-            sha(candidate_slave) != R5_SLAVE_SHA):
+            sha(candidate_slave) != R51_SLAVE_SHA):
         raise ValueError('Original or candidate slave mismatch')
     members[slaves[0]] = (original[slaves[0]][0], candidate_slave)
     offset = 48 + 32 * len(members)
@@ -187,8 +187,8 @@ def build_package(stock_package, stock_master, candidate, candidate_slave):
         offset += len(value)
     body = b' ' * 32 + directory + b''.join(value for _, value in members)
     body += binascii.crc_hqx(body, 0).to_bytes(2, 'big') + bytes(14)
-    packed = R5_HEADER + bytes(12) + b' ' * 32 + transform_payload(body[32:])
-    if sha(packed) != R5_PACKAGE_SHA:
+    packed = R51_HEADER + bytes(12) + b' ' * 32 + transform_payload(body[32:])
+    if sha(packed) != R51_PACKAGE_SHA:
         raise ValueError('Complete package differs from its bound output')
     decoded = b' ' * 32 + transform_payload(packed[64:])
     if container_members(decoded) != members:
@@ -216,7 +216,7 @@ def main():
                 import build_slave
             stock_slave = args.slave.read_bytes()
             slave = build_slave.build_slave(stock_slave)
-            report['host_version'] = '1.70-r5'
+            report['host_version'] = '1.70-r5.1'
             report['slave'] = dict(stock_sha256=sha(stock_slave), sha256=sha(slave),
                                    hook=hex(build_slave.HOOK), append=hex(build_slave.APPEND))
         args.output.mkdir()
@@ -249,7 +249,7 @@ def main():
                   package_bytes=len(packed), slave_sha256=sha(slave),
                   changed_members=['eg1840_mas_01700', 'eg1840_sla_01700'],
                   roundtrip_verified=True, camera_verified=False,
-                  host_version='1.70-r5', max_module_file_bytes=4_194_304,
+                  host_version='1.70-r5.1', max_module_file_bytes=4_194_304,
                   max_module_memory_bytes=12_582_912)
     with args.output.open('xb') as output:
         output.write(packed)

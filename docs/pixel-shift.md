@@ -55,21 +55,37 @@ flowchart TD
 | TIF | 14 位未压缩 NEF，也可读取早期的 14 位无损压缩照片组 | 16 位 RGB TIFF，写入可用的 EXIF，并在有适用镜头参数时校正横向色差 |
 | NEFX | 14 位未压缩 NEF | 可在尼康工坊继续显影和导出的合成文件 |
 | JPEG | 14 位未压缩或早期 14 位无损压缩 NEF | 全尺寸 8 位 sRGB JPEG，保留可用的 EXIF 和方向 |
-| DNG | 14 位未压缩或早期 14 位无损压缩 NEF | 未压缩的 16 位线性 RGB DNG，保留拍摄白平衡供后期调整 |
+| DNG | 14 位未压缩或早期 14 位无损压缩 NEF | 未压缩的 16 位线性 RGB DNG，保留拍摄白平衡，写入可用的暗角和畸变校正数据 |
 | DNG advanced: fast | 14 位未压缩或无损压缩 NEF | 亚像素整体对齐，输出线性 DNG |
 | DNG advanced: adaptive | 14 位未压缩或无损压缩 NEF | 使用局部位移和运动判断合成，输出线性 DNG |
 
-TIF、NEFX、JPEG 和普通 DNG 会检查每张原片的位置，再按预定位移合成。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。完成后，文件保存在原片所在卡根目录的 `Synthesis` 文件夹。进度条下方显示百分比和「取消」按钮。需要取消时，按 OK 或点按该按钮，也可以按 MENU 或点右上角的返回键。打开其他菜单页、回放或拍摄同样会停止合成。未完成的文件会被删除。输出 TIF、NEFX、JPEG 或 DNG 时，若显示「已保存，部分照片位置有误」，表示文件已保存，但部分照片与预定位置不符，画面可能出现重影。下方数字为位置正确的张数和总张数。
+TIF、NEFX、JPEG 和普通 DNG 会检查每张原片的位置，再按预定位移合成。4 张和 8 张输出 8256 × 5504，16 张和 32 张输出 16512 × 11008。成片先写入原片所在卡根目录的 `Synthesis` 文件夹，随后按[回放方式](#合成照片回放)决定是否移入 `DCIM`。进度条下方显示百分比和「取消」按钮。需要取消时，按 OK 或点按该按钮，也可以按 MENU 或点右上角的返回键。打开其他菜单页、回放或拍摄同样会停止合成。未完成的文件会被删除。输出 TIF、NEFX、JPEG 或 DNG 时，若显示「已保存，部分照片位置有误」，表示文件已保存，但部分照片与预定位置不符，画面可能出现重影。下方数字为位置正确的张数和总张数。
+
+TIF、NEFX、JPEG 和普通 DNG 会检测帧间变化，减轻云、树枝、车辆移动或光线变化造成的细密网格。变化区域会采用局部平均值或首帧内容，细节可能减少，快速移动的主体仍可能出现模糊或残影。位移较大时可试用 **DNG advanced: adaptive**。
+
+普通 DNG 和高级 DNG 的机型标识统一为 Adobe 配置文件使用的 `Nikon Z 7 2`。普通 DNG 会写入可用的暗角和畸变校正数据，畸变校正遵循机身设置。唯卓仕 AF 35mm f/1.2 LAB Z 在四种普通格式下使用实测横向色差系数，测量光圈为 f/8。 [v0.49.0 实机数据](#v0490)
 
 如需记录本次合成耗时，请在待机或开始下一次合成前，选择「设定菜单 → [导出日志](firmware-version.md#导出日志--export-log)」。完成、取消或失败后均不会自动写入日志。双卡使用时，日志保存在加载模块的卡上，成品保存在原片所在卡上。
 
-自 v0.44.0 起，使用 `1.70-r5` 宿主并按[安装说明](quick-start.md#复制模块)复制完整卡载包，六种格式均可使用双 E6。普通格式由两核分摊配准探测、RAW 解码与累加，副 E6 负责色差校正和成片处理。高级 DNG 的两核分别配准部分原片，并交替计算完整条带。主 E6 统一读写卡。副 E6 不可用时，合成可以走兼容路径。 [单 E6 与双 E6 实机数据](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
+自 v0.44.0 起，六种格式均可使用双 E6。首次安装请使用 `1.70-r5.1` 宿主，并按[安装说明](quick-start.md#复制模块)复制完整卡载包。普通格式由两核分摊配准探测、RAW 解码与累加，副 E6 负责色差校正和成片处理。高级 DNG 的两核分别配准部分原片，并交替计算完整条带。主 E6 统一读写卡。副 E6 不可用时，合成可以走兼容路径。 [单 E6 与双 E6 实机数据](#单-e6-与双-e6-实机合成对照--single-and-dual-e6-camera-timings)
 
 2026-12-01 的 16 张实机测试中，输出 JPEG 约 **4 分钟**，输出 DNG 约 **8 分钟**。
 
 在「照片拍摄菜单 → 像素变化拍摄 → 位移标定」中可分别设置「X 半格位移」和「Y 半格位移」，默认值分别为 11 和 9，设置保存在加载模块的卡上的 `EXTENSIONS/PIXELDEV.CFG` 中。16 张和 32 张模式会使用半格位移。[标定指南](IBIS-calibration.md)
 
 从 `v0.1.0-preview.53` 起，**位移标定**可为 4、8、16、32 张分别自动标定。每次拍摄优先读取当前档位的有效标定表。[机内自动标定和 CSV 核对](IBIS-calibration.md#机内自动标定)
+
+### 合成照片回放
+
+新合成的照片保存后，相机会在同一张卡的 `DCIM` 中生成 JPEG 预览。这一步需要额外时间，取消生成预览会保留已保存的成片。支持直接回放的成片会移入 `DCIM`，沿用预览的编号。16／32 张合成的超大 JPEG 留在 `Synthesis`，相机显示与它关联的缩小副本。
+
+**删除前请同时备份 `DCIM` 和 `Synthesis`。** 在机身上删除关联副本时，相机也会删除对应的完整成片。「全部删除」同样适用。建议用读卡器复制 DNG、TIF 和 NEFX。
+
+1. 回放时找带 `MERGED` 标记的照片。按 DISP 或多重选择器上、下键切换信息页。「曝光数据」可查看 ISO、快门速度和光圈，「文件信息」可查看格式和尺寸。[查看实机截图](#merged-playback)
+2. 要一次性导入旧成片，断开 USB 后选择「照片拍摄菜单 → 像素变化拍摄 → 显示以前的合成照片」。
+3. 要让相机在空闲时分批导入，可在同一子菜单开启「自动导入以前的合成照片」。默认 OFF，关闭后已导入的照片仍可回放。连接 USB 主机期间，手动导入和自动扫描都会暂停。
+
+新成片的回放信息优先采用第一张 NEF 的 ISO、快门速度、光圈、焦距和拍摄时间。DNG、TIF 和 NEFX 的回放 EXIF 记录合成后的实际尺寸。导入旧成片时只能使用文件里保留的信息，更新模块不会改写已在 `DCIM` 中的成片。
 
 ### 用 Parsek NEFX 在电脑上合成
 
@@ -121,11 +137,15 @@ Go to **Photo Shooting Menu → Pixel shift shooting → In-camera merge** and s
 | TIF | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | 16-bit RGB TIFF with available EXIF and lateral chromatic aberration correction when applicable lens data is available |
 | NEFX | 14-bit uncompressed | A merged file that NX Studio can develop and export |
 | JPEG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Full-resolution 8-bit sRGB JPEG with available EXIF and orientation |
-| DNG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Uncompressed 16-bit linear RGB DNG with the as-shot white balance available for editing |
+| DNG | 14-bit uncompressed or a 14-bit lossless compressed series from an earlier version | Uncompressed 16-bit linear RGB DNG with as-shot white balance and available vignetting and distortion corrections |
 | DNG advanced: fast | 14-bit uncompressed or lossless compressed NEF | Linear DNG with global subpixel alignment |
 | DNG advanced: adaptive | 14-bit uncompressed or lossless compressed NEF | Linear DNG with local alignment and motion-aware merging |
 
-TIF, NEFX, JPEG and standard DNG check where each original was taken and merge it at its planned position. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The result is saved in `Synthesis` at the root of the card holding the originals. The percentage and a **Cancel** button appear below the progress bar. Press OK or tap the button to cancel. MENU and the back button in the top-right corner also cancel, and so does opening another menu page, playback or shooting. The unfinished file is deleted. With TIF, NEFX, JPEG and DNG, **Saved, some frames misplaced** means that the file was saved, but some shots do not match their planned position and the picture may show double edges. The numbers below give the shots in place and the shots in the series. A series whose shots differ in ISO, shutter speed, aperture, focal length or lens is not merged.
+TIF, NEFX, JPEG and standard DNG check where each original was taken and merge it at its planned position. With 4 or 8 shots it produces an 8256 × 5504 image, and with 16 or 32 shots it produces a 16512 × 11008 image. The camera first saves the merge in `Synthesis` on the source card. Its [playback method](#playing-back-merged-photos) determines whether it moves to `DCIM`. The percentage and a **Cancel** button appear below the progress bar. Press OK or tap the button to cancel. MENU and the back button in the top-right corner also cancel, and so does opening another menu page, playback or shooting. The unfinished file is deleted. With TIF, NEFX, JPEG and DNG, **Saved, some frames misplaced** means that the file was saved, but some shots do not match their planned position and the picture may show double edges. The numbers below give the shots in place and the shots in the series. A series whose shots differ in ISO, shutter speed, aperture, focal length or lens is not merged.
+
+TIF, NEFX, JPEG and standard DNG detect changes between frames to reduce fine grid artifacts from moving clouds, branches, vehicles or changing light. Affected areas use a local average or the first frame. They may lose detail, and fast motion can still cause blur or ghosting. For larger movements, try **DNG advanced: adaptive**.
+
+Standard and advanced DNGs use the Adobe profile name `Nikon Z 7 2`. Standard DNGs include vignetting and distortion corrections when suitable coefficients are available. Distortion correction follows the camera setting. The four standard formats use lateral chromatic aberration coefficients measured at f/8 for the Viltrox AF 35mm f/1.2 LAB Z. [v0.49.0 camera tests](#v0490)
 
 To record merge times, choose **Setup Menu → [Export log](firmware-version.md#导出日志--export-log)** before standby or the next merge. A completed, cancelled or failed merge does not create a log automatically. With two cards, the log goes to the module card and the merged picture goes to the card containing the originals.
 
@@ -136,6 +156,18 @@ In the December 1, 2026 camera test, merging 16 shots took about **4 minutes** f
 In **Photo Shooting Menu → Pixel shift shooting → Shift calibration**, set **X half-step** and **Y half-step** separately. The defaults are 11 and 9. The module card's `EXTENSIONS/PIXELDEV.CFG` stores both values, which are used for 16- and 32-shot series. [Calibration guide](IBIS-calibration.md#why-calibrate)
 
 From `v0.1.0-preview.53`, **Shift calibration** can automatically calibrate each of the four shot counts. Each series uses the active profile for its shot count when available. [In-camera calibration and CSV review](IBIS-calibration.md#in-camera-automatic-calibration)
+
+### Playing back merged photos
+
+After saving a merge, the camera takes extra time to create a JPEG preview in `DCIM` on the same card. Cancelling the preview leaves the saved merge intact. If the camera can play the full file directly, it moves the file into `DCIM` under the preview’s number. Large 16- and 32-shot JPEGs stay in `Synthesis` and appear in playback as linked, reduced-size copies.
+
+**Back up both `DCIM` and `Synthesis` before deleting photos.** Deleting a linked copy on the camera also deletes the full merge. This includes **Delete all**. Use a card reader to copy DNG, TIF and NEFX files.
+
+1. Look for `MERGED` in playback. Press DISP or use the multi selector up or down to change pages. Check ISO, shutter speed and aperture under **Exposure data**, and format and dimensions under **File information**. [See the camera screens](#merged-playback)
+2. To import earlier merges once, disconnect USB and choose **Photo shooting menu → Pixel shift shooting → Show earlier merges**.
+3. To process earlier merges in batches while the camera is idle, enable **Auto-import earlier merges** in the same submenu. It defaults to OFF. Turning it off keeps photos already imported. Both manual import and background scanning pause while connected to a USB host.
+
+New merges use the first NEF’s ISO, shutter speed, aperture, focal length and capture time when available. Playback EXIF for DNG, TIF and NEFX records the full merged dimensions. Earlier merges can supply only the metadata still in the file. Updating the module leaves existing files in `DCIM` unchanged.
 
 ### Merge on a computer with Parsek NEFX
 
@@ -210,7 +242,25 @@ The photographer recorded a 2-second delay for the two earlier four-shot sets. T
 
 ## 机内合成界面 / In-camera merge screens
 
-![像素变化拍摄菜单中的机内合成入口 / In-camera merge under Pixel shift shooting](images/pixel-shift/camera-pixel-shift-menu.jpg)
+<a id="merged-playback"></a>
+
+「像素变化拍摄」子菜单下方有两个旧成片导入选项。自动导入默认关闭。
+
+The two import options appear at the bottom of the Pixel shift shooting submenu. Automatic import defaults to OFF.
+
+![像素变化拍摄菜单与导入开关 / Pixel shift shooting and import settings](images/pixel-shift/v0490-playback-menu.png)
+
+全屏回放时，SD 卡上的合成照片 108-7590 显示 `MERGED`、M、F5.6 和 ISO 64。
+
+Full-screen playback of photo 108-7590 on the SD card shows `MERGED`, M, F5.6 and ISO 64.
+
+![合成照片的曝光数据 / Exposure data for a merged photo](images/pixel-shift/v0490-merged-exposure.png)
+
+四宫格显示 7587 至 7590，当前选中 7590。
+
+The four-thumbnail view shows photos 7587 through 7590 with 7590 selected.
+
+![合成照片四宫格 / Four merged photos in thumbnail view](images/pixel-shift/v0490-merged-thumbnails.png)
 
 ![机内合成照片组六宫格 / Six-thumbnail series picker](images/pixel-shift/camera-merge-groups.jpg)
 
@@ -239,6 +289,29 @@ DSC_8019 至 DSC_8026 合成为 8256 × 5504 的 NEFX。DSC_8019 through DSC_802
 ![8 张合成照片 / Eight-shot merge](images/pixel-shift/nx-8-merged.png)
 
 ## 版本更新 / Version history
+
+### v0.49.0
+
+[PR #85](https://github.com/JKWTCN/z7ii-extensions/pull/85) 增加[合成照片回放](#合成照片回放)。Z 7II 实机已验证导入菜单、全屏回放、ISO 显示和四宫格缩略图。下表为加入回放功能前的计时，未计入生成预览所需的时间。
+
+[Playback of merged photos](#playing-back-merged-photos) was verified on a Z 7II, including the import menu, full-screen view, ISO display and four-thumbnail view. The timings below predate playback support and exclude preview generation.
+
+Z 7II 使用 1.70-r5.1 宿主和 v0.49.0 测试模块，在 CFexpress 卡上合成普通 DNG。每组原片合成两次。第一次使用双 E6，第二次模拟副 E6 后处理缓冲区分配失败，由主 E6 接手。表中为从开始合成到保存完成的机内计时。 [PR #81](https://github.com/JKWTCN/z7ii-extensions/pull/81)
+
+On a Z 7II with host 1.70-r5.1 and a v0.49.0 test build, each series was merged to standard DNG on CFexpress twice. One run used both processors. The other simulated the secondary E6 declining the post-processing buffer allocation. Each time covers one merge through file save.
+
+| 原片 / Frames | 双 E6 / Dual E6 | 主 E6 回退 / Main E6 fallback |
+|---|---:|---:|
+| 16 | 105.746 s | 216.889 s |
+| 32 | 132.784 s | 198.245 s |
+
+两组均使用了全部原片。同组原片的两份 DNG 文件 SHA-256 完全一致。四份 16512 × 11008 的 16 位线性 RGB DNG 均通过 LibRaw 0.22.2 全尺寸解码，机型标识和 D65 色彩矩阵与 Adobe Standard 配置文件一致。
+
+Every frame contributed. For each series, the two complete files had identical SHA-256 hashes. LibRaw 0.22.2 decoded all four 16512 × 11008, 16-bit linear RGB DNGs at full resolution. Their camera model identifier and D65 color matrix matched the Adobe Standard profile.
+
+本次使用腾龙 28–75mm F/2.8 Di III VXD G2 A063Z 在 28 mm、f/2.8 下拍摄。合成 DNG 保留了镜头型号。由于原片中的暗角和畸变参数未通过校验，写入时跳过了这两项校正。用尼克尔 Z 24–70mm f/2.8 S 的样例参数离线验证时，两项校正均成功写入。
+
+The Tamron 28–75mm F/2.8 Di III VXD G2 A063Z samples at 28 mm and f/2.8 retained the lens model. Their vignetting and distortion coefficients failed validation, so the writer omitted both corrections. An offline check with sample coefficients for the NIKKOR Z 24–70mm f/2.8 S wrote both corrections.
 
 ### v0.45.0
 

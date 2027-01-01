@@ -2,7 +2,7 @@
 #ifndef Z72_XPAN_PREVIEW_ENLARGE_H
 #define Z72_XPAN_PREVIEW_ENLARGE_H
 
-#include "aspect.h"
+#include "crop_aspect.h"
 
 /* One plane of a preview and a copy of it without the row ends. Rows outside
  * top..top+rows are black bars and stay. */

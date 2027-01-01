@@ -64,6 +64,11 @@ static const struct z72_feature_setup slow_menu={
     .open=open,
     .value=status,
     .prepare=prepare,
+    .help_text={
+        u"Use longer shutter speeds in movie\nmode M. Exit the 1372P Open Gate\nframe size before enabling.",
+        u"扩展视频 M 档的慢速快门。\n开启前请先退出 1372P Open Gate\n画面尺寸。",
+        u"延長短片 M 模式的快門速度範圍。\n啟用前請先退出 1372P Open Gate\n畫面大小。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_slow_shutter={

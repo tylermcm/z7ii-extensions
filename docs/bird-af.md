@@ -32,6 +32,36 @@ Starting with v0.47.0, movie AF-S, AF-C and AF-F also offer Birds detection. In 
 
 鸟身、鸟头、小鸟与鸟眼的公开数据训练流程，包含小目标缩放合成与定点回放。 Public-data training for bird bodies, heads, small birds, and eyes. [训练指南 / Training guide](af-model-training.md)
 
+## v0.49.0
+
+[PR #86](https://github.com/JKWTCN/z7ii-extensions/pull/86) 保留 v0.45.0 的两阶段模型权重，调整鸟头和眼点的筛选门槛，减少把翅羽当作眼睛的情况。训练工具也改用与机内相同的定点双线性插值，将局部图像缩放到 48 × 48 像素。
+
+Bird AF keeps the two-stage weights from v0.45.0 and adjusts the thresholds for head and eye detection to reject more false eye candidates on feathers. The training tools now use the camera’s fixed-point bilinear interpolation for 48 × 48 crops.
+
+### 离线盲测 / Offline blind test
+
+PR 作者 ADTouGou 用相同权重和同一批 CUB 盲测图片比较两组门槛。端到端命中率以所有有可见眼点标注的图片为分母，未输出眼点也计为未命中。翅羽测试只统计头部以外的局部图像中，眼点评分达到门槛的比例。
+
+ADTouGou compared both settings on the same held-out CUB images with identical weights. End-to-end rates count every image with a visible annotated eye, including those where the model returned no eye point. The feather test measures how often the eye score crosses the threshold on crops away from the head.
+
+| 指标 / Metric | 调整前 / Before | v0.49.0 |
+| --- | ---: | ---: |
+| 端到端命中率，误差 ≤ 3 px / End-to-end hit rate within 3 px | 40.49% | 41.26% |
+| 端到端命中率，误差 ≤ 5 px / End-to-end hit rate within 5 px | 47.43% | 47.89% |
+| 已输出眼点中误差 ≤ 3 px / Returned eye points within 3 px | 74.00% | 76.32% |
+| 已输出眼点的误差中位数 / Median error of returned eye points | 1.73 px | 1.66 px |
+| 翅羽区域误过眼点门槛 / Feather crops above the eye threshold | 6.12% | 1.63% |
+
+### 同图回放 / Matched replay
+
+在电脑上分别运行更新前后的定点模型，输入 6 张鸟类照片和 1 张纯灰图。每张 384 × 256 灰度图连续提交两次，按不同图片计数。两版都在同样的 4 张鸟类照片上输出眼点，另 2 张信天翁照片和纯灰图均未出框。
+
+在 Z 7II（1.70-r5.1）上通过 USB 回放新版模型，共发出 14 次请求。每次是否出框、是否输出眼点，都与电脑结果一致。回放直接调用鸟类模型，未测自动分类、连续追焦或镜头合焦精度。
+
+On the desktop, both fixed-point models returned eye points on the same 4 of 6 bird photos. Neither returned a box on the two albatross photos or the plain gray control. Each 384 × 256 grayscale image was submitted twice and counted once.
+
+USB replay on a Z 7II (1.70-r5.1) matched the updated desktop model on the presence of a box and an eye point for all 14 requests. Replay called the bird detector directly. It did not measure automatic subject selection, continuous tracking or lens focus accuracy.
+
 ## v0.45.0
 
 [PR #58](https://github.com/JKWTCN/z7ii-extensions/pull/58) 改进了鸟头跟随和眼点定位，无需额外开启。完整检测找到鸟头后，下一帧会先在预测位置附近查找鸟头和眼睛。置信度不足时，同一帧立即恢复完整检测。局部检测成功后，下一帧仍会做完整检测，避免长时间沿用旧位置。
@@ -98,9 +128,9 @@ The on-camera `[bird_eye]` log recorded 654 dual-core runs on the second process
 
 ## v0.40.0
 
-鸟身、鸟头和小鸟联合模型使用全量训练数据及缩放增强重新训练。副 EXPEED 6 会比较多路运动候选，用相邻帧的位置和运动证据复核选点，并抑制持续停在同一位置且缺少运动支持的低置信度输出。使用 `1.70-r5` 时请一起更新主、副模块。鸟类区域继续使用 `BIRDDEV.CFG`。
+鸟身、鸟头和小鸟联合模型使用全量训练数据及缩放增强重新训练。副 EXPEED 6 会比较多路运动候选，用相邻帧的位置和运动证据复核选点，并抑制持续停在同一位置且缺少运动支持的低置信度输出。使用 `1.70-r5.1` 或 `1.70-r5` 时请一起更新主、副模块。鸟类区域继续使用 `BIRDDEV.CFG`。
 
-The joint body, head and small-bird detector was retrained on the full training set with scale augmentation. The second EXPEED 6 compares motion candidates across neighboring frames and suppresses persistent low-confidence points without motion support. Update both modules together on `1.70-r5`. Bird-area settings continue to use `BIRDDEV.CFG`.
+The joint body, head and small-bird detector was retrained on the full training set with scale augmentation. The second EXPEED 6 compares motion candidates across neighboring frames and suppresses persistent low-confidence points without motion support. Update both modules together on `1.70-r5.1` or `1.70-r5`. Bird-area settings continue to use `BIRDDEV.CFG`.
 
 | 同批留出回放 / Matched held-out replay | 样本 / Samples | v0.39.4 | v0.40.0 |
 | --- | ---: | ---: | ---: |
@@ -212,9 +242,9 @@ For the eye-distance row, v0.35.0 used the subject center because it had no sepa
 
 ## v0.32.0 双 EXPEED 6 / Dual EXPEED 6
 
-在 `1.70-r5` 宿主上，按[安装说明](quick-start.md#复制模块)将完整卡载包放在同一张卡的根目录。副 E6 按当前 AF 模式执行鸟身和鸟头、飞机或车辆检测。主 E6 负责鸟眼定位、取帧、跟踪、显示和提交原厂 AF。使用 `1.70-r4` 或仅加载主模块时，全部检测均由主 E6 执行。 [飞机 AF](aircraft-af.md) · [车辆 AF](vehicle-af.md)
+在 `1.70-r5.1` 宿主上，按[安装说明](quick-start.md#复制模块)将完整卡载包放在同一张卡的根目录。副 E6 按当前 AF 模式执行鸟身和鸟头、飞机或车辆检测。主 E6 负责鸟眼定位、取帧、跟踪、显示和提交原厂 AF。使用 `1.70-r4` 或仅加载主模块时，全部检测均由主 E6 执行。 [飞机 AF](aircraft-af.md) · [车辆 AF](vehicle-af.md)
 
-On host `1.70-r5`, follow the [installation guide](quick-start.md#copy-the-module) to copy the complete package to the root of the same card. The second EXPEED 6 runs bird-body and head detection, aircraft detection, or vehicle detection according to the selected AF mode. The main processor localizes bird eyes, captures frames, tracks the subject, displays the box, and submits results to the camera's autofocus. On `1.70-r4` or when only the main module loads, the main processor runs all stages. [Aircraft AF](aircraft-af.md#english) · [Vehicle AF](vehicle-af.md#english)
+On host `1.70-r5.1`, follow the [installation guide](quick-start.md#copy-the-module) to copy the complete package to the root of the same card. The second EXPEED 6 runs bird-body and head detection, aircraft detection, or vehicle detection according to the selected AF mode. The main processor localizes bird eyes, captures frames, tracks the subject, displays the box, and submits results to the camera's autofocus. On `1.70-r4` or when only the main module loads, the main processor runs all stages. [Aircraft AF](aircraft-af.md#english) · [Vehicle AF](vehicle-af.md#english)
 
 从源码生成配对模块 / Build both modules from source
 

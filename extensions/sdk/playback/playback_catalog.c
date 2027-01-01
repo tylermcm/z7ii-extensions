@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-#include "filter.h"
-#include "../burst_playback/burst.h"
+#include "playback.h"
+#include "playback_criteria.h"
+#include "services.h"
 #define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
 #define WORD(a) (*(volatile z72_u32 *)(a))
@@ -24,7 +25,7 @@ static _Alignas(4) unsigned char ordinal_view[0x3f0];
  * slideshows and capture-source playback retain their original conditions. */
 static z72_u32 ordinary_query(const unsigned char *spec)
 {
-    if (grouping) return burst_browsing(spec[0x1a]);
+    if (grouping) return z72_services->burst_browsing(spec[0x1a]);
     return (playback_settings&Z72_FILTER_ENABLED) && spec[0x1a]==1 &&
            (spec[0x26]==0 || spec[0x26]==4) && !WORD(0xb188b580u);
 }
@@ -76,7 +77,7 @@ static void build_filter(unsigned char *spec,unsigned char *descriptor,unsigned 
 
 static z72_u32 metadata_matches(z72_u32 id)
 {
-    if (grouping) return burst_visible(id);
+    if (grouping) return z72_services->burst_visible(id);
     z72_u32 protection=(playback_settings>>Z72_PROTECTION_SHIFT)&3;
     z72_u32 date=playback_settings>>Z72_DATE_SHIFT;
     /* Read the native catalogue object's protection bit and packed capture date. */
@@ -184,7 +185,7 @@ static int count_bursts(const unsigned char *descriptor,const unsigned short *fi
     z72_u32 total=NATIVE(0x106d32cdu,z72_u32,const void *,const unsigned short *)(descriptor,0);
     z72_u32 directory=((z72_u32)descriptor[0]<<29)|((z72_u32)folder<<19);
     z72_u32 cursor=0,hidden=0;
-    z72_u32 key=total ? burst_next_hidden(directory,&cursor) : 0;
+    z72_u32 key=total ? z72_services->burst_next_hidden(directory,&cursor) : 0;
     if (!key) { *count=total; return 1; }
 
     /* A reused folder can have hundreds of obsolete burst numbers. Bound
@@ -202,7 +203,7 @@ static int count_bursts(const unsigned char *descriptor,const unsigned short *fi
         if (result==NATIVE_NO_MATCH) continue;
         if (result!=NATIVE_FOUND || (id&~31u)!=key) return 0;
         if ((id&15u)<=3) ++hidden;
-    } while (hidden<total && (key=burst_next_hidden(directory,&cursor)));
+    } while (hidden<total && (key=z72_services->burst_next_hidden(directory,&cursor)));
     *count=total-hidden;
     return 1;
 }
@@ -309,12 +310,12 @@ static int configure(void)
         z72_playback_patch_calls(requested,COUNT(requested),(z72_u32)requested_ordinal);
 }
 
-void filter_snapshot(void)
+void z72_catalog_snapshot(void)
 {
     /* A rating/date filter can match a member without matching its cover.
      * Let the filtered catalogue show every match individually. */
-    playback_settings=filter_value();
-    grouping=burst_snapshot(!(playback_settings&Z72_FILTER_ENABLED));
+    playback_settings=z72_services->filter_value ? z72_services->filter_value() : 0;
+    grouping=z72_services->burst_snapshot && z72_services->burst_snapshot(!(playback_settings&Z72_FILTER_ENABLED));
     if (grouping) playback_settings=0;
 }
-const struct z72_playback_client filter_client={filter_target,configure};
+const struct z72_playback_client z72_catalog_client={filter_target,configure};

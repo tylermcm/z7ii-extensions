@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "ca_rows.h"
 #include "work_buffer.h"
+#include "core/ps_lens.h"
 
 struct merge_ca_profile { int coefficients[2][3]; unsigned present; };
 
@@ -42,6 +43,20 @@ static void merge_ca_read(z72_u32 *file,struct merge_ca_profile *profile)
             profile->coefficients[c][term]=coefficient;
         }
     }
+    profile->present=1;
+}
+
+/* The Viltrox AF 35mm f/1.2 LAB Z reports lateral CA data that do not describe the
+ * lens: applied, they leave up to 0.9 px in the corners, as much as no correction. These
+ * coefficients, in the same form, were measured on the RAW planes of three f/8 series focused at
+ * 2.4 m to 45 m. Each series is within 0.15 px with a fit of the other two. `lens` was found by
+ * name: other Viltrox lenses report the same LensID, 2820. */
+static void merge_ca_measured(struct merge_ca_profile *profile,const ps_lens_entry *lens)
+{
+    static const short measured[2][3]={{127,-655,374},{-155,1026,-707}};
+    if (!lens || lens->lens_id!=2820u) return;
+    for (unsigned c=0;c<2;++c)
+        for (unsigned term=0;term<3;++term) profile->coefficients[c][term]=measured[c][term];
     profile->present=1;
 }
 

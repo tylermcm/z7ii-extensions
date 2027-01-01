@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "teleconverter.h"
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
 #include "display_state.h"
 #include "photo_menu.h"
 #include "setup_switch.h"

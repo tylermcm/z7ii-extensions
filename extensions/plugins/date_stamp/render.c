@@ -20,8 +20,26 @@ enum { COLS=8, ROWS=12, TEXT_MAX=28, BACKUP_BYTES=512*1024,
        PREVIEW_BACKUP_BYTES=128*1024,PREVIEWS=3 };
 static u32 occupied,preview_busy;
 
+/* One scanline workspace per encoder guard, private to this processor.
+ * Previews share preview_busy and are drawn sequentially. Each transfer
+ * rebuilds the state it needs from the current photo's plan.
+ * At unit <= 14 the text is <= 3136 px,
+ * above that the backup limit bounds its length to 512 KiB / (12 * 15).
+ * The short axis is at most 12 * 33 px. Allow one glow sample on each end. */
+enum { LINE_MAX=3200, PAD=34 };
+struct stamp_span { uint16_t begin,end; };
+struct stamp_scan {
+    uint16_t edge[TEXT_MAX*COLS+1];
+    byte vertex[(TEXT_MAX*COLS+1)*(ROWS+1)];
+    struct stamp_span spans[TEXT_MAX*COLS];
+    _Alignas(4) uint16_t core[LINE_MAX+2*PAD];
+    uint16_t above[LINE_MAX],below[LINE_MAX];
+};
+static struct stamp_scan scans[2];
+
 struct stamp_plan {
     u32 left,top,right,bottom,origin_x,origin_y,columns,step,unit,orientation;
+    struct stamp_scan *scan;
     byte dots[TEXT_MAX][ROWS];
 };
 
@@ -156,6 +174,8 @@ static __attribute__((target("hwdiv"))) int plan_stamp(struct stamp_plan *p,
     p->columns=columns;
     p->unit=unit;
     p->step=65536u/unit;
+    p->scan=&scans[!!preview];
+    if (p->right-p->left>LINE_MAX || unit>PAD) return 0;
     for (int i=0;i<count;++i) glyph(p->dots[i],text[i],style->font);
     return 1;
 }
@@ -166,13 +186,83 @@ static inline unsigned dot(const struct stamp_plan *p,u32 x,u32 y)
     return (p->dots[x/COLS][y]>>(x%COLS))&1u;
 }
 
-static unsigned alpha(const struct stamp_plan *p,u32 x,u32 y)
+/* Keep the exact fixed-point phase across glyphs. Truncating 65536/unit
+ * can put the next cell a pixel past an integer multiple of unit. */
+static void prepare_scan(const struct stamp_plan *p)
 {
-    u32 gx=(x*p->step+128u)>>8,gy=(y*p->step+128u)>>8;
-    u32 col=gx>>8,row=gy>>8,fx=gx&255u,fy=gy&255u;
-    u32 a=dot(p,col,row)*(256-fx)+dot(p,col+1,row)*fx;
-    u32 b=dot(p,col,row+1)*(256-fx)+dot(p,col+1,row+1)*fx;
-    return (a*(256-fy)+b*fy)>>8;
+    u32 cells=p->orientation ? ROWS : p->columns;
+    u32 length=cells*p->unit,cell=0;
+    uint16_t *edge=p->scan->edge;
+    edge[0]=0;
+    for (u32 i=0,q=128;i<length;++i,q+=p->step)
+        if ((q>>16)>cell) edge[++cell]=i;
+    edge[cells]=length;
+
+    /* At each vertex store the two adjacent dots on the fixed axis. The
+     * four possible interpolation results only depend on the row phase. */
+    u32 bands=p->orientation ? p->columns : ROWS;
+    byte *v=p->scan->vertex;
+    for (u32 r=0;r<bands;++r) {
+        for (u32 k=0;k<cells;++k)
+            *v++=p->orientation ? dot(p,r,k)+2*dot(p,r+1,k)
+                                : dot(p,k,r)+2*dot(p,k,r+1);
+        *v++=0;
+    }
+}
+
+/* A cell with four blank corners cannot affect either plane. Derive the
+ * same disjoint, pair-aligned spans on apply and undo. They depend only on
+ * this photo's immutable plan, never on the condition of the image. */
+static u32 band_spans(const struct stamp_plan *p,u32 band,u32 gap)
+{
+    struct stamp_scan *scan=p->scan;
+    u32 cells=p->orientation ? ROWS : p->columns;
+    const byte *v=scan->vertex+band*(cells+1);
+    u32 n=0,k=0;
+    while (k<cells) {
+        if (!(v[k]|v[k+1])) { ++k; continue; }
+        u32 first=scan->edge[k];
+        do { ++k; } while (k<cells && (v[k]|v[k+1]));
+        u32 end=scan->edge[k];
+        if (p->orientation==1) {
+            u32 length=scan->edge[cells],tmp=first;
+            first=length-end;
+            end=length-tmp;
+        }
+        scan->spans[n++]=(struct stamp_span){(gap+first)&~1u,(gap+end+1u)&~1u};
+    }
+    return n;
+}
+
+/* Interpolate the fixed axis once per grid vertex. The two axes can be
+ * evaluated in either order since the only rounding is at the end. */
+static void coverage(const struct stamp_plan *p,u32 fixed,uint16_t *out)
+{
+    const uint16_t *edge=p->scan->edge;
+    u32 cells=p->orientation ? ROWS : p->columns;
+    u32 gy=(fixed*p->step+128u)>>8,row=gy>>8,fy=gy&255u;
+    u32 reverse=p->orientation==1,length=edge[cells];
+    if (row>=(p->orientation ? p->columns : ROWS)) {
+        for (u32 i=0;i<length;++i) out[i]=0;
+        return;
+    }
+    const byte *v=p->scan->vertex+row*(cells+1);
+    const u32 value[]={0,256u-fy,fy,256};
+    u32 a=value[v[0]];
+    for (u32 k=0;k<cells;++k) {
+        u32 b=value[v[k+1]],first=edge[k],end=edge[k+1];
+        if (a==b) {
+            u32 start=reverse ? length-end : first;
+            for (u32 i=0;i<end-first;++i) out[start+i]=a;
+        } else {
+            u32 q=first*p->step+128u;
+            for (u32 i=first;i<end;++i,q+=p->step) {
+                u32 fx=(q>>8)&255u;
+                out[reverse ? length-1-i : i]=(a*(256u-fx)+b*fx)>>8;
+            }
+        }
+        a=b;
+    }
 }
 
 static unsigned blend(unsigned a,unsigned b,unsigned weight)
@@ -180,33 +270,63 @@ static unsigned blend(unsigned a,unsigned b,unsigned weight)
     return (a*(256u-weight)+b*weight+128u)>>8;
 }
 
-static void paint(const struct z72_xpan_nv16 *s,const struct stamp_plan *p,
-                  const struct stamp_style *style,byte *y,byte *uv,u32 row)
+static void scan_row(const struct stamp_plan *p,u32 fixed,u32 gap,int glow)
 {
-    for (u32 x=p->left;x<p->right;x+=2) {
-        unsigned both=0;
-        for (u32 i=0;i<2;++i) {
-            u32 u=x+i,v=row;
-            if (p->orientation==1) { u=row; v=s->width-1u-x-i; }
-            if (p->orientation==2) { u=s->height-1u-row; v=x+i; }
-            u-=p->origin_x;
-            v-=p->origin_y;
-            if (u>=p->columns*p->unit || v>=ROWS*p->unit) continue;
-            unsigned core=alpha(p,u,v)*style->opacity/255u;
-            if (style->glow) {
-                u32 distance=p->unit;
-                unsigned glow=alpha(p,u+distance,v)+alpha(p,u-distance,v)+
-                              alpha(p,u,v+distance)+alpha(p,u,v-distance);
-                glow=glow*style->opacity/4096u;
-                if (y[x+i]<235) y[x+i]=(byte)blend(y[x+i],235,glow);
-                both+=glow;
-            }
-            y[x+i]=(byte)blend(y[x+i],style->y,core);
-            both+=core;
+    struct stamp_scan *scan=p->scan;
+    u32 width=p->right-p->left,unit=p->unit;
+    uint16_t *core=scan->core+PAD;
+    core[0]=core[width-1]=0;
+    coverage(p,fixed,core+gap);
+    if (glow) {
+        /* The last column and row of every glyph are blank. Beyond the
+         * text both glow taps are zero, even at the rounded final cell. */
+        for (u32 i=0;i<unit;++i) {
+            scan->core[PAD-1-i]=0;
+            core[width+i]=0;
         }
-        unsigned weight=both>512u ? 256u : both/2u;
-        uv[x]=(byte)blend(uv[x],style->cb,weight);
-        uv[x+1]=(byte)blend(uv[x+1],style->cr,weight);
+        coverage(p,fixed-unit,scan->above+gap);
+        coverage(p,fixed+unit,scan->below+gap);
+    }
+}
+
+/* Work from the CPU backup. Native NV16 planes may be uncached. A pair of
+ * pixels shares its chroma, including at an odd left/right stamp boundary. */
+static void paint(const struct stamp_plan *p,const struct stamp_style *style,
+                  byte *y,byte *uv,const byte *saved_y,const byte *saved_uv,
+                  struct stamp_span span,u32 gap)
+{
+    const struct stamp_scan *scan=p->scan;
+    const uint16_t *core=scan->core+PAD;
+    u32 unit=p->unit,length=(p->orientation ? ROWS : p->columns)*unit;
+    for (u32 x=span.begin;x<span.end;x+=2) {
+        unsigned a=core[x],b=core[x+1],weight;
+        if (!style->glow) {
+            if (!(a|b)) continue;
+            if (style->opacity!=255) {
+                a=a*style->opacity/255u;
+                b=b*style->opacity/255u;
+            }
+            y[x]=(byte)blend(saved_y[x],style->y,a);
+            y[x+1]=(byte)blend(saved_y[x+1],style->y,b);
+            weight=(a+b)/2u;
+        } else {
+            unsigned both=0;
+            for (u32 i=x;i<x+2;++i) {
+                if (i-gap>=length) continue;
+                unsigned ink=core[i]*style->opacity/255u;
+                unsigned halo=core[i+unit]+(core-unit)[i]+scan->above[i]+scan->below[i];
+                halo=halo*style->opacity/4096u;
+                if (!(ink|halo)) continue;
+                unsigned value=saved_y[i];
+                if (value<235) value=blend(value,235,halo);
+                y[i]=(byte)blend(value,style->y,ink);
+                both+=ink+halo;
+            }
+            if (!both) continue;
+            weight=both>512u ? 256u : both/2u;
+        }
+        uv[x]=(byte)blend(saved_uv[x],style->cb,weight);
+        uv[x+1]=(byte)blend(saved_uv[x+1],style->cr,weight);
     }
 }
 
@@ -267,7 +387,30 @@ static void cache_row(byte *address,u32 bytes,int clean)
 
 static void copy(byte *to,const byte *from,u32 count)
 {
-    for (u32 i=0;i<count;++i) to[i]=from[i];
+    /* Do not widen an access past a crop edge or assume a native pitch is
+     * even. Both the source and backup must meet the access alignment. */
+    typedef uint32_t word __attribute__((may_alias));
+    typedef uint16_t half __attribute__((may_alias));
+    uintptr_t alignment=(uintptr_t)to|(uintptr_t)from;
+    u32 i=0;
+    if (!(alignment&3u)) {
+        for (;i+16<=count;i+=16) {
+            word *d=(void *)(to+i);
+            const word *s=(const void *)(from+i);
+            word a=s[0],b=s[1],c=s[2],d3=s[3];
+            d[0]=a; d[1]=b; d[2]=c; d[3]=d3;
+        }
+    }
+    if (!(alignment&1u)) {
+        for (;i+8<=count;i+=8) {
+            half *d=(void *)(to+i);
+            const half *s=(const void *)(from+i);
+            half a=s[0],b=s[1],c=s[2],d3=s[3];
+            d[0]=a; d[1]=b; d[2]=c; d[3]=d3;
+        }
+        for (;i+2<=count;i+=2) *(half *)(to+i)=*(const half *)(from+i);
+    }
+    for (;i<count;++i) to[i]=from[i];
 }
 
 static void transfer(const struct stamp_surface *image,const struct stamp_plan *p,
@@ -275,20 +418,40 @@ static void transfer(const struct stamp_surface *image,const struct stamp_plan *
 {
     const struct z72_xpan_nv16 *s=&image->shape;
     u32 width=p->right-p->left,offset=0;
+    u32 start=p->orientation==1 ? s->width-p->origin_y-ROWS*p->unit :
+              p->orientation==2 ? p->origin_y : p->origin_x;
+    u32 gap=start-p->left,band=UINT32_MAX,count=1;
+    /* Small previews have short runs. Glow extends beyond the ink, so it
+     * also uses the entire width. Each preview rebuilds its own grid. */
+    int sparse=!style->glow && p->unit>=4;
+    if (!restore || sparse) prepare_scan(p);
+    struct stamp_span *spans=p->scan->spans;
+    spans[0]=(struct stamp_span){0,width};
     for (u32 row=p->top;row<p->bottom;++row,offset+=width) {
-        byte *y=(void *)(s->y+row*s->pitch_y),*uv=(void *)(s->uv+row*s->pitch_uv);
-        if (image->cy) cache_row(y+p->left,width,0);
-        if (image->cuv) cache_row(uv+p->left,width,0);
-        if (restore) {
-            copy(y+p->left,saved_y+offset,width);
-            copy(uv+p->left,saved_uv+offset,width);
-        } else {
-            copy(saved_y+offset,y+p->left,width);
-            copy(saved_uv+offset,uv+p->left,width);
-            paint(s,p,style,y,uv,row);
+        u32 fixed=p->orientation==2 ? p->bottom-1-row : row-p->top;
+        u32 grid=(fixed*p->step+128u)>>16;
+        if (sparse && grid!=band) {
+            band=grid;
+            count=band_spans(p,band,gap);
         }
-        if (image->cy) cache_row(y+p->left,width,1);
-        if (image->cuv) cache_row(uv+p->left,width,1);
+        if (!count) continue;
+        if (!restore) scan_row(p,fixed,gap,style->glow);
+        byte *y=(void *)(s->y+row*s->pitch_y+p->left),*uv=(void *)(s->uv+row*s->pitch_uv+p->left);
+        if (image->cy) cache_row(y,width,0);
+        if (image->cuv) cache_row(uv,width,0);
+        for (u32 j=0;j<count;++j) {
+            u32 x=spans[j].begin,bytes=spans[j].end-x;
+            if (restore) {
+                copy(y+x,saved_y+offset+x,bytes);
+                copy(uv+x,saved_uv+offset+x,bytes);
+            } else {
+                copy(saved_y+offset+x,y+x,bytes);
+                copy(saved_uv+offset+x,uv+x,bytes);
+                paint(p,style,y,uv,saved_y+offset,saved_uv+offset,spans[j],gap);
+            }
+        }
+        if (image->cy) cache_row(y,width,1);
+        if (image->cuv) cache_row(uv,width,1);
     }
     __asm__ volatile("dsb sy" ::: "memory");
 }

@@ -237,7 +237,8 @@ static const unsigned short *const help_text[][AUTO_MENU_ROWS]={
         u"Auto capture pauses for menus,\n"
         u"playback, a half-press or AF-ON. Only\n"
         u"Disable or turning the camera off\n"
-        u"ends it.\n"
+        u"ends it. Trap focus pauses while Auto\n"
+        u"capture is on.\n"
         u"If not in focus: skip the burst or\n"
         u"fire anyway.\n"
         u"Changes in light or movement in the\n"
@@ -301,6 +302,7 @@ static const unsigned short *const help_text[][AUTO_MENU_ROWS]={
         u"使用菜单、播放、半按快门或\n"
         u"AF-ON时暂停。只有选择“禁用”\n"
         u"或关闭照相机才会结束。\n"
+        u"开启后暂停陷阱对焦。\n"
         u"未合焦时：选择不拍摄或仍然拍摄。\n"
         u"光线变化或背景中的移动可能会引\n"
         u"起误拍。",
@@ -351,6 +353,7 @@ static const unsigned short *const help_text[][AUTO_MENU_ROWS]={
         u"使用選單、播放、半按快門或\n"
         u"AF-ON時暫停。只有選擇「停用」\n"
         u"或關閉相機才會結束。\n"
+        u"啟用後暫停陷阱對焦。\n"
         u"未合焦時：選擇不拍攝或仍然拍攝。\n"
         u"光線變化或背景中的移動可能會引\n"
         u"起誤拍。",

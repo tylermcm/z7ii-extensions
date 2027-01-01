@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 #include "features.h"
+#include "../c_series/c_series.h"
 #include "extension_settings.h"
 #include "i_menu.h"
 #include "inline_call.h"
@@ -22,14 +24,16 @@ enum { OG_SHOOTING_MODE=0xb25519b8u };
 static u32 og_icon_base,og_size_title,og_wheel_title;
 
 enum {
-    OG_25=1, OG_30, OG_50,
+    OG_25=1, OG_30, OG_50, OG_C60, OG_C30,
     OG_CHOICES=OG_50, OG_SIZE_FHD25=10u
 };
 struct og_rate { u32 sensor,codec,period,lines,preset,label,pick; };
 static const struct og_rate og_rates[]={
     [OG_25]={5u,3u,40000u,5770u,10u,25u,0x105941c3u},
     [OG_30]={4u,2u,33367u,4814u, 9u,30u,0x105941adu},
-    [OG_50]={3u,1u,20000u,2884u, 8u,50u,0x10594199u}
+    [OG_50]={3u,1u,20000u,2884u, 8u,50u,0x10594199u},
+    [OG_C30]={4u,2u,33367u,4814u, 9u,30u,0x105941adu},
+    [OG_C60]={2u,0u,16683u,2406u, 7u,60u,0x1059416bu}
 };
 static u32 og_active_choice=OG_25;
 static u32 og_menu_pending;
@@ -37,6 +41,16 @@ static u32 og_menu_pending;
 static const struct og_rate *og_active_rate(void)
 {
     return &og_rates[__atomic_load_n(&og_active_choice,__ATOMIC_ACQUIRE)];
+}
+
+static int og_burst(u32 choice)
+{
+    return choice==OG_C60 || choice==OG_C30;
+}
+
+static int og_high_rate(u32 choice)
+{
+    return choice==OG_50 || og_burst(choice);
 }
 
 #include "open_gate_sensor_start.h"
@@ -82,6 +96,7 @@ static u32 og_stock_requested,og_i_requested;
 static u32 og_preference;
 static int og_resume_after_photo;
 static int og_restore_choice(const u32 *words,u32 count);
+static u32 burst_owned;
 static int og_start_live_choice(u32 choice);
 static void og_i_request_reapply(void);
 static u32 og_i_refresh_pending;
@@ -753,8 +768,12 @@ __attribute__((naked)) static u32 capture_notify(void)
 /* Count consecutive frames over two passes through the four DMA slots. */
 static void standby_frame(void)
 {
+    const u32 status=WORD(PREVIEW+0x70u);
+    /* Mode 9 at 59.94p can post bit 6 before the status changes to 3.
+     * The hardware's slot address and full-height tail still have to match. */
     if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE) || WORD(PENDING_STOP) ||
-        geometry()!=TEST_VIEW || WORD(PREVIEW+8u)!=CFB_PITCH || WORD(PREVIEW+0x70u)!=3u) return;
+        geometry()!=TEST_VIEW || WORD(PREVIEW+8u)!=CFB_PITCH ||
+        (status!=3u && (og_active_rate()->label!=60u || status!=0u))) return;
 
     const u32 slot=WORD(PREVIEW+0x74u), base=WORD(PREVIEW+0x78u);
     const u32 tail=(CFB_PACKED_PITCH*CFB_TEST)&~511u;
@@ -765,7 +784,8 @@ static void standby_frame(void)
     if (frames && slot==view_last_slot) return;
     const u32 now=clock_us(), period=now-view_last_time;
     const u32 expected=og_active_rate()->period;
-    if (frames && (slot!=(view_last_slot+1u)%RAW_SLOT_COUNT || period<expected-2000u || period>expected+2000u))
+    const u32 jitter=og_active_rate()->label==60u ? 4000u : 2000u;
+    if (frames && (slot!=(view_last_slot+1u)%RAW_SLOT_COUNT || period<expected-jitter || period>expected+jitter))
         frames=0;
     view_last_time=now;
     view_last_slot=slot;
@@ -786,7 +806,7 @@ static int raw_capture_active(void)
 static void reset_recording_setup(void)
 {
     for (u32 i=0;i<OG_REC_FIELDS;++i) store(&og_record_trace[i],0u);
-    if (load(&og_active_choice)==OG_50) {
+    if (og_high_rate(load(&og_active_choice))) {
         store(&og_record_release_active,0u);
         og_record_reset_inputs();
     }
@@ -981,8 +1001,8 @@ static int arm_expand(u32 choice)
         return 0;
     }
     if (!start_worker() || !install_replay_hook()) goto failed;
-    if (!og_record_prepare() || !install()) goto failed;
-    if (choice==OG_50) {
+    if (!og_record_prepare(choice) || !install()) goto failed;
+    if (og_high_rate(choice)) {
         mipu_install_ring_seed();
         og_record_install_release();
     }
@@ -1019,6 +1039,16 @@ failed:
 static int og_start_live_choice(u32 choice)
 {
     const struct og_rate *rate=&og_rates[choice];
+    if (og_burst(choice)) {
+        /* The selector and source tag can precede sensor reprogramming.
+         * Wait on the C worker only, before the one capture request. */
+        for (u32 i=0;i<100 && WORD(OG_SHOOTING_MODE);++i) {
+            if (WORD(0xb202f728u)==0xb1821b1cu && og_size_preset()==rate->preset &&
+                BYTE(SENSOR_MODE)==FX_HD_SENSOR_MODE && og_sensor_period_matches(rate) &&
+                geometry()==STOCK_VIEW && !WORD(PENDING_STOP) && four_slots()) break;
+            CALL(0x103dc539u,void,u32)(10);
+        }
+    }
     if (!WORD(OG_SHOOTING_MODE) || WORD(0xb202f728u)!=0xb1821b1cu || og_size_preset()!=rate->preset ||
         BYTE(SENSOR_MODE)!=FX_HD_SENSOR_MODE || !og_sensor_period_matches(rate) || geometry()!=STOCK_VIEW ||
         load(&state)!=IDLE || WORD(PENDING_STOP) || !four_slots() || !og_i_arm(choice)) return 0;
@@ -1046,6 +1076,39 @@ static int og_restore_choice(const u32 *words,u32 count)
         return 0;
     }
     if (stage==IDLE && og_start_live_choice(wanted)) store(&og_menu_pending,0u);
+    return 0;
+}
+
+
+int z72_og_burst_ready(void)
+{
+    return load(&state)==WIDE && load(&view_frames)>=VIEW_FRAMES;
+}
+
+int z72_og_burst_start(u32 fps)
+{
+    const u32 choice=fps==30 ? OG_C30 : OG_C60;
+    if (!og_fx_selected() || !og_start_live_choice(choice)) return 0;
+    store(&burst_owned,1);
+    return 1;
+}
+
+int z72_og_burst_retire(void)
+{
+    if (!load(&burst_owned)) return 1;
+    const u32 stage=load(&state);
+    if (stage==IDLE) {
+        store(&burst_owned,0);
+        return 1;
+    }
+    if (BYTE(RAW_MOVIE_PHASE) || BYTE(RAW_ENCODER_PHASE)) return 0;
+    if (stage==PRIME) {
+        u32 expected=PRIME;
+        __atomic_compare_exchange_n(&state,&expected,DECLINED,0,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED);
+    } else if (stage==SUSPENDED || stage==WIDE) {
+        if (!__atomic_exchange_n(&og_stock_requested,1,__ATOMIC_ACQ_REL) && stage==WIDE)
+            og_i_request_reapply();
+    }
     return 0;
 }
 
@@ -1108,7 +1171,13 @@ static const struct z72_menu_resources og_resources={
 
 static const struct z72_i_menu_client og_i_menu={og_i_input,og_i_event};
 
+static void register_services(struct z72_services *services)
+{
+    services->open_gate_rate=z72_open_gate_matches_bitrate_rate;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_open_gate={
+    .register_services=register_services,
     .resources=&og_resources,.movie_i=&og_i_menu,.settings_profiles=og_profiles,
     .prepare_hooks=og_prepare,
     .install_hooks=og_size_publish,

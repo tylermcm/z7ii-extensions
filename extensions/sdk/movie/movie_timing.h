@@ -10,6 +10,9 @@ struct z72_movie_timing {
     z72_u32 (*finish)(z72_u32 context,z72_u32 flags,z72_movie_finish next);
 };
 const struct z72_movie_timing *z72_active_movie_timing(void);
+enum { Z72_MOVIE_RECORD_NATIVE=0x104a5aa3u, Z72_MUX_CONTROL=0xb1f2d858u, Z72_MUX_CONTROL_SLOT=0xb1811540u };
+int z72_movie_dispatch_prepare(void);
+void z72_movie_dispatch_install(void);
 int z72_movie_ui_prepare(void);
 void z72_movie_ui_install(void);
 int z72_movie_capture_owned(void);

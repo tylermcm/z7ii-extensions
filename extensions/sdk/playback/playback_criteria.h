@@ -4,6 +4,7 @@
 #include "dcim_date.h"
 
 enum {
+    RATING_ALL=0x7f,
     Z72_FILTER_ENABLED=1, Z72_PROTECTION_SHIFT=1, Z72_MEDIA_SHIFT=3,
     Z72_RATING_SHIFT=5, Z72_DATE_SHIFT=12
 };

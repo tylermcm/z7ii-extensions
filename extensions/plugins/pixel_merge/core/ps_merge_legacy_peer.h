@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "../legacy_accumulate.h"
+#include "../motion_sums.h"
 
 enum {
     LEGACY_PEER_FRAMES=4,
@@ -9,7 +10,7 @@ enum {
 
 struct merge_legacy_batch {
     _Alignas(64) unsigned first;
-    unsigned last,scale,count;
+    unsigned last,scale,count,frame;
     struct merge_alignment align[LEGACY_PEER_FRAMES];
     unsigned packed[LEGACY_PEER_FRAMES];
 };
@@ -18,6 +19,7 @@ struct merge_legacy_buffer {
     _Alignas(64) struct merge_legacy_batch batch[2];
     _Alignas(64) unsigned char input[2][LEGACY_PEER_FRAMES][LEGACY_PEER_FRAME_BYTES];
     _Alignas(64) unsigned short decoded[MERGE_PEER_HALF_ROWS*NX_RAW_WIDTH];
+    struct merge_motion_sums sums;
     _Alignas(64) unsigned short result[LEGACY_PEER_MAX_PIXELS*3];
 };
 
@@ -43,7 +45,10 @@ static unsigned merge_legacy_peer_work(struct merge_legacy_buffer *buffer,unsign
     unsigned scale=batch->scale;
     if ((scale!=1 && scale!=2) || (batch->count!=2 && batch->count!=LEGACY_PEER_FRAMES)) return 0;
     uint32_t bytes=merge_legacy_output_bytes(scale);
-    if (batch->first) ps_zero(buffer->result,bytes);
+    if (batch->first) {
+        ps_zero(buffer->result,bytes);
+        ps_zero(&buffer->sums,sizeof(buffer->sums));
+    }
     for (unsigned i=0;i<batch->count;++i) {
         const struct merge_alignment *plan=&batch->align[i];
         int packed=batch->packed[i]!=0;
@@ -56,9 +61,15 @@ static unsigned merge_legacy_peer_work(struct merge_legacy_buffer *buffer,unsign
             nx_unpack_packed_rows(buffer->decoded,input,MERGE_PEER_HALF_ROWS);
             raw=buffer->decoded;
         }
+        if (merge_motion_second(batch->frame+i))
+            merge_motion_frame(&buffer->sums,buffer->result,raw,plan,scale,MERGE_PEER_HALF_ROWS,MERGE_PEER_HALF_ROWS,
+                               merge_motion_cycle(batch->frame+i,scale));
         merge_accumulate_rows(buffer->result,raw,plan,scale,MERGE_PEER_HALF_ROWS);
     }
-    if (batch->last) z72_slave_peer_clean(buffer->result,bytes);
+    if (batch->last) {
+        z72_slave_peer_clean(buffer->result,bytes);
+        z72_slave_peer_clean(&buffer->sums,sizeof(buffer->sums));
+    }
     return 1;
 }
 #endif

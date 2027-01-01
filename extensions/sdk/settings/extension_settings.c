@@ -9,9 +9,20 @@ static int startup_settings;
 static z72_u32 startup_cfg_ms;
 static extension_settings_save_route save_route;
 
+/* Startup is serial. The card manager only reads DEVMODE, so defer the scan
+ * until a second lookup in the same directory. */
+enum index_state { UNUSED, SEEN, SCANNING, INDEXED, FALLBACK };
+struct startup_index {
+    enum index_state state;
+    z72_u32 bits[64];
+};
+static struct startup_index indexes[Z72_SETTINGS_USER_SLOTS+1];
+static struct startup_index *scanning;
+
 static void extension_settings_use_drive(char drive,int startup)
 {
     startup_settings=startup;
+    for (z72_u32 i=0;i<=Z72_SETTINGS_USER_SLOTS;++i) indexes[i].state=UNUSED;
     directory[0]=0;
     if (drive!='A' && drive!='B') return;
 
@@ -87,6 +98,64 @@ int extension_settings_record_valid(const struct extension_settings_file *settin
     return valid ? valid(words,count) : count==1 && settings->valid && settings->valid(words[0]);
 }
 
+enum { SCAN_BATCH=16, CFG_NAME_BYTES=sizeof("12345678.CFG"), FILE_MISSING=0x043a0084u };
+typedef z72_u32 (*directory_callback)(const struct settings_directory_entry *,z72_u32);
+
+/* A collision only causes an extra open. The file service and read_record
+ * still check the actual name, magic, length, complements and validator. */
+static z72_u32 filename_hash(const char *alias,const unsigned short *wide)
+{
+    z72_u32 hash=2166136261u;
+    for (z72_u32 i=0;i<CFG_NAME_BYTES;++i) {
+        z72_u32 c=wide ? wide[i] : (unsigned char)alias[i];
+        if (!c) return hash;
+        if (c>='a' && c<='z') c-=32;
+        hash=(hash^c)*16777619u;
+    }
+    return 0;
+}
+
+static z72_u32 index_files(const struct settings_directory_entry *entries,z72_u32 count)
+{
+    for (z72_u32 i=0;i<count;++i) {
+        const struct settings_directory_entry *entry=&entries[i];
+        if (entry->attributes&0x18u) continue;
+        z72_u32 h=filename_hash(entry->alias,0);
+        scanning->bits[(h>>5)&63u]|=1u<<(h&31u);
+        if (entry->name[0]) {
+            h=filename_hash(0,entry->name);
+            scanning->bits[(h>>5)&63u]|=1u<<(h&31u);
+        }
+        scanning->state=INDEXED;
+    }
+    return 0;
+}
+
+static int may_exist(z72_u32 slot,const char *name)
+{
+    struct startup_index *index=&indexes[slot];
+    if (index->state==UNUSED) {
+        index->state=SEEN;
+        return 1;
+    }
+    if (index->state==SEEN) {
+        char path[SLOT_DIRECTORY_BYTES+1];
+        char *end=slot_directory(path,slot);
+        *end++='\\';
+        *end=0;
+        for (z72_u32 i=0;i<64;++i) index->bits[i]=0;
+        scanning=index;
+        index->state=SCANNING;
+        z72_u32 status=Z72_CARD_CALL(0x104d3e93u,z72_u32,const char *,z72_u32,directory_callback,z72_u32)(
+            path,0x27u,index_files,0xf00u);
+        scanning=0;
+        /* The native scanner can signal EOF as FILE_MISSING after callbacks. */
+        if (index->state!=INDEXED || (status!=FS_OK && status!=FILE_MISSING)) index->state=FALLBACK;
+    }
+    z72_u32 h=filename_hash(name,0);
+    return index->state!=INDEXED || (index->bits[(h>>5)&63u] & (1u<<(h&31u)));
+}
+
 /* Magic, both copies of each word, and an EOF byte, rounded to cache lines. */
 enum { RECORD_BUFFER_WORDS=(2u+2u*Z72_SETTINGS_RECORD_WORDS+15u)&~15u };
 
@@ -116,11 +185,12 @@ z72_u32 extension_settings_read_slot(struct extension_settings_file *settings,z7
     z72_u32 start=startup ? Z72_CARD_CALL(0x1062e59du,z72_u32,void)() : 0;
     _Alignas(64) z72_u32 data[RECORD_BUFFER_WORDS];
     char path[SLOT_PATH_BYTES];
-    settings_path(path,settings->stem,"CFG",slot);
-    z72_u32 count=read_record(settings,path,capacity,valid,data);
+    char *name=settings_path(path,settings->stem,"CFG",slot);
+    z72_u32 count=0;
+    if (!startup || may_exist(slot,name)) count=read_record(settings,path,capacity,valid,data);
     if (!count) {
         settings_path(path,settings->stem,"BAK",slot);
-        count=read_record(settings,path,capacity,valid,data);
+        if (!startup || may_exist(slot,name)) count=read_record(settings,path,capacity,valid,data);
     }
     for (z72_u32 i=0;i<count;++i) words[i]=data[i];
     if (startup) startup_cfg_ms+=Z72_CARD_CALL(0x1062e59du,z72_u32,void)()-start;
@@ -164,15 +234,6 @@ int extension_settings_slot_exists(z72_u32 slot)
     return directory_exists(path);
 }
 
-/* C 1.70 directory scan records, as used by the native Picture Control list. */
-struct settings_directory_entry {
-    char alias[14];
-    unsigned short name[256];
-    unsigned char attributes,remainder[17];
-};
-_Static_assert(sizeof(struct settings_directory_entry)==0x220,"directory record size");
-
-enum { SCAN_BATCH=16, CFG_NAME_BYTES=sizeof("12345678.CFG"), FILE_MISSING=0x043a0084u };
 /* The file service runs the callback while scanning. Delete only after it returns. */
 static struct {
     char names[SCAN_BATCH][CFG_NAME_BYTES];
@@ -209,7 +270,6 @@ static z72_u32 collect_settings_files(const struct settings_directory_entry *ent
 
 static int remove_slot_files(char *path,char *filename,int primary)
 {
-    typedef z72_u32 (*directory_callback)(const struct settings_directory_entry *,z72_u32);
     do {
         reset_scan.count=0;
         reset_scan.primary=primary;
@@ -245,6 +305,7 @@ int extension_settings_write_slot(const struct extension_settings_file *settings
     if (slot>Z72_SETTINGS_USER_SLOTS || !count || count>Z72_SETTINGS_RECORD_WORDS ||
         !extension_settings_record_valid(settings,words,count,valid) ||
         !extension_settings_directory_ready(settings->drive)) return 0;
+    if (startup_settings) indexes[slot].state=FALLBACK;
     if (slot) {
         char dir[SLOT_DIRECTORY_BYTES];
         slot_directory(dir,slot);

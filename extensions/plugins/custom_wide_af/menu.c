@@ -87,9 +87,16 @@ static void wide_page_init(const z72_u32 *page)
     }
     if (wide_view==WIDE_ROOT) row=wide_editing;
     if (wide_view==WIDE_PRESET) row=wide_preset_row;
-    if (wide_view==WIDE_SUBJECT_VIEW)
-        for (z72_u32 i=0;i<wide_subject_count;++i)
-            if (wide_subject_values[i]==editor_subject()) row=i;
+    if (choice) {
+        u32 subject=editor_subject();
+        if (!wide_subject_available(subject,movie_editor)) subject=0;
+        for (z72_u32 i=0;i<wide_subject_count;++i) {
+            u32 option=wide_subject_values[i];
+            CALL(0x1063ad1bu,void,const u32 *,u32,u32)(page,wide_row_id(wide_view,i),
+                                                      !wide_subject_available(option,movie_editor));
+            if (option==subject) row=i;
+        }
+    }
     z72_u32 id=wide_row_id(wide_view,row);
     if (CALL(0x1063bf77u,z72_u32,void)()!=1)
         CALL(0x10638983u,void,const z72_u32 *,z72_u32)(page,id);
@@ -105,9 +112,10 @@ static u32 wide_show(u32 view)
     u32 previous=wide_view;
     wide_views[WIDE_PRESET].title[0]=first_label+TEXT_C1+wide_editing;
     u32 subject=editor_subject();
+    if (!wide_subject_available(subject,movie_editor)) subject=0;
     const struct wide_subject_provider *provider=wide_subject_provider(subject);
     wide_views[WIDE_PRESET].rows[1][5]=subject<3 ? z72_photo_af_icon(5u+subject) :
-        (provider ? provider->icon : 0xd7u);
+        (provider ? provider->icon : z72_photo_af_icon(5u));
     wide_view=view;
     u32 result=z72_setup_menu_show_child(wide_views[previous].header,wide_views[view].header,wide_callbacks);
     if (result) wide_view=previous;
@@ -155,6 +163,7 @@ static z72_u32 wide_pick(z72_u32 row)
     }
     u32 size=wide_view==WIDE_SIZE ? wide_size_draft : editor_size();
     u32 subject=wide_view==WIDE_SIZE ? editor_subject() : wide_subject_values[row];
+    if (wide_view==WIDE_SUBJECT_VIEW && !wide_subject_available(subject,movie_editor)) return 1;
     int saved=movie_editor ? wide_movie_save(wide_editing,size,subject) :
         wide_save_preset(wide_editing,size,subject);
     if (!saved) return 1;
@@ -171,6 +180,7 @@ WIDE_PICK(3)
 WIDE_PICK(4)
 WIDE_PICK(5)
 WIDE_PICK(6)
+WIDE_PICK(7)
 #undef WIDE_PICK
 
 static z72_u32 wide_size_adjust(z72_u32 shift,int direction)
@@ -217,7 +227,7 @@ static struct z72_menu_page prepare(u32 label,z72_open_setup_choice opener)
     const u32 titles[]={label+TEXT_ROOT,label+TEXT_C1,label+TEXT_SIZE,label+TEXT_SUBJECT};
     const u32 labels[]={label+TEXT_C1,0,0,label+TEXT_PEOPLE};
     const u32 preset_labels[]={label+TEXT_SIZE,label+TEXT_SUBJECT};
-    const z72_menu_callback picks[]={wide_pick0,wide_pick1,wide_pick2,wide_pick3,wide_pick4,wide_pick5,wide_pick6};
+    const z72_menu_callback picks[]={wide_pick0,wide_pick1,wide_pick2,wide_pick3,wide_pick4,wide_pick5,wide_pick6,wide_pick7};
     _Static_assert(sizeof(picks)/sizeof(*picks)==WIDE_MAX_ROWS,"One action per preset subject row");
     for (z72_u32 i=1;i<4;++i) wide_layout[i]=WORD(setup[1]+4*i);
     wide_layout[0]=2;
@@ -314,7 +324,12 @@ static const unsigned short *text(u32 language,u32 offset)
 static u32 status(void) { return 0xd7u; }
 
 const struct z72_feature_setup wide_menu={
-    .group=Z72_PHOTO_GROUP,.label_count=TEXT_COUNT,.label=text,.open=wide_open,.value=status,.bind_page=prepare
+    .group=Z72_PHOTO_GROUP,.label_count=TEXT_COUNT,.label=text,.open=wide_open,.value=status,.bind_page=prepare,
+    .help_text={
+        u"Set the size and subject detection\nfor custom Wide-area AF presets\nC1 and C2.",
+        u"设置自定义宽区域 AF（C1、C2）\n的区域大小和主体识别。",
+        u"設定自訂寬區域 AF（C1、C2）的\n區域大小和主體辨識。",
+    }
 };
 
 /* The photo menu binds the common editor once during startup. */
@@ -325,5 +340,10 @@ static struct z72_menu_page movie_bind(u32 label,z72_open_setup_choice opener)
 }
 
 const struct z72_feature_setup wide_movie_menu={
-    .group=Z72_MOVIE_BOTTOM_GROUP,.label_count=1,.label=text,.open=wide_movie_open,.value=status,.bind_page=movie_bind
+    .group=Z72_MOVIE_BOTTOM_GROUP,.label_count=1,.label=text,.open=wide_movie_open,.value=status,.bind_page=movie_bind,
+    .help_text={
+        u"Set the size and subject detection\nfor custom Wide-area AF presets\nC1 and C2 in movie mode.",
+        u"设置视频模式的自定义宽区域 AF\n（C1、C2）的区域大小和主体识别。",
+        u"設定短片模式的自訂寬區域 AF\n（C1、C2）的區域大小和主體辨識。",
+    }
 };

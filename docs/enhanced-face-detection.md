@@ -14,7 +14,7 @@
 
 原厂只找到一张脸且缺少眼点时，扩展只处理脸部的 48 × 48 灰度图。副 E6 空闲时负责补眼，忙于整帧搜索时由主 E6 同时处理。相机刚找到人脸时，扩展可先用上一帧的候选补眼，前提是脸框位置、尺寸和画面纹理仍匹配。保留原厂已有的眼点，无需手动选择处理器。
 
-使用 `1.70-r5` 宿主时，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN`、`Z72SMAIN.BIN` 一起更新到同一张卡的根目录。请勿混用新旧文件。
+使用 `1.70-r5.1` 宿主时，将同一套 `Z72APP.BIN`、`Z72MAIN.BIN`、`Z72SLV.BIN`、`Z72SMAIN.BIN` 一起更新到同一张卡的根目录。请勿混用新旧文件。
 
 ## 按帧唤醒 / Wake on frame arrival
 
@@ -91,7 +91,7 @@ When Nikon finds no face, the two cores of the companion EXPEED 6 share the full
 
 When Nikon finds one face with a missing eye point, the module processes a 48 × 48 grayscale crop. The companion normally handles this step. While it searches a full frame, the main processor can work on the crop in parallel. A recent full-frame result can supply an eye point for a newly detected face only if its position, size and texture still match. Nikon's existing eye points take priority. Processor selection is automatic.
 
-With host `1.70-r5`, copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN` and `Z72SMAIN.BIN` from the same package to the root of one card. Keep all four files together when updating.
+With host `1.70-r5.1`, copy `Z72APP.BIN`, `Z72MAIN.BIN`, `Z72SLV.BIN` and `Z72SMAIN.BIN` from the same package to the root of one card. Keep all four files together when updating.
 
 ### Earlier models through v0.43.0
 

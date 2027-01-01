@@ -167,5 +167,10 @@ static const unsigned short *label(u32 lang,u32 offset)
 
 const struct z72_feature_setup zebra_setup={
     .group=Z72_PHOTO_GROUP,.label_count=3,.label=label,
-    .open=open_zebra_menu,.value=status,.bind_page=bind_page,.changed=changed
+    .open=open_zebra_menu,.value=status,.bind_page=bind_page,.changed=changed,
+    .help_text={
+        u"Show a pattern over bright areas\nin photo live view. Choose the\npattern and brightness threshold.",
+        u"在照片取景时用图案标出高亮区域。\n可选择图案和亮度阈值。",
+        u"在相片取景時用圖案標出高亮區域。\n可選擇圖案和亮度閾值。",
+    }
 };

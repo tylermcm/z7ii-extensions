@@ -51,7 +51,7 @@ void z72_diagnostics_u32(struct z72_diagnostic_log *l,const char *k,z72_u32 v) {
 #include "extension_settings.h"
 #include "graphics.h"
 #include "guides.h"
-z72_u32 stored,save_ok=1,native_calls,native_rect[4],photo=1,overlays=-1;
+z72_u32 stored,save_ok=1,native_calls,native_rect[4],photo=1,overlays=-1,photo_grid=-1;
 int extension_settings_save(const struct extension_settings_file *s,z72_u32 value)
 {
     if (!save_ok || !s->valid(value)) return 0;
@@ -59,6 +59,7 @@ int extension_settings_save(const struct extension_settings_file *s,z72_u32 valu
 }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 int z72_lcd_preset_overlays(void) { return (int)overlays; }
+int z72_lcd_photo_grid_style(void) { return (int)photo_grid; }
 int z72_f2_photo_context(void) { return (int)photo; }
 int composition_owns_clear(void) { return 0; }
 void z72_graphics_native(volatile z72_u32 *m)
@@ -81,7 +82,7 @@ void grid_menu_publish(void) {}
 void z72_custom_menu_stock_values(void) {}
 const struct z72_menu_resources grid_resources;
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_framing_grid;
-const struct z72_feature *const z72_feature_registry[]={&z72_framing_grid};
+const struct z72_feature *z72_feature_registry[]={&z72_framing_grid};
 int xy[96]; unsigned char commands[48]; z72_u32 anchors[8],anchor_count;
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
 {
@@ -355,6 +356,13 @@ class FramingGuideTests(unittest.TestCase):
         self.assertEqual(self.live_clear((0, 0, 720, 480)), 0)   # Custom DISP page with 3x3
         self.write(self.symbol('overlays'), 5 << 8); self.op(5)
         self.assertEqual(self.live_clear((0, 0, 720, 480)), 1)   # page follows d13
+        self.write(self.symbol('photo_grid'), 5); self.op(5)
+        self.assertEqual(self.live_clear((0, 0, 720, 480)), 1)
+        # A capture hides the page with 3x3 from the overlay policy.
+        self.write(self.symbol('overlays'), 0xffffffff); self.write(self.symbol('photo_grid'), 2); self.op(5)
+        self.assertEqual(self.live_clear((0, 0, 720, 480)), 0)
+        self.write(self.symbol('photo_grid'), 0xffffffff); self.op(5)
+        self.assertEqual(self.live_clear((0, 0, 720, 480)), 1)
         self.assertEqual(self.live_clear((0, 0, 100, 100), target=1), 0)   # scratch: full clears only
         self.assertEqual(self.live_clear((0, 0, 720, 480), target=1), 1)
 

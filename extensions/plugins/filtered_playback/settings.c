@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 #include "filter.h"
 #include "extension_settings.h"
 
@@ -22,7 +23,13 @@ int filter_save(z72_u32 value)
     return 1;
 }
 
+static void register_services(struct z72_services *services)
+{
+    services->filter_value=filter_value;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_filtered_playback={
-    .setup=&filter_setup,.playback_i=&filter_i_menu,.playback=&filter_client,
-    .before_playback=filter_snapshot,.prepare_hooks=filter_menu_ready,.load_settings=load
+    .register_services=register_services,
+    .setup=&filter_setup,.playback_i=&filter_i_menu,
+    .prepare_hooks=filter_menu_ready,.load_settings=load
 };

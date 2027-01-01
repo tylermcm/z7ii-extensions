@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "z72.h"
+#include "modules.h"
 #include "inline_call.h"
 #include "full_master.h"
 #include "full_copy.h"
@@ -11,7 +12,7 @@
 #endif
 #ifdef Z72_PHOTO_XPAN
 #include "../photo_xpan/jpeg_crop.h"
-#include "../photo_xpan/xpan.h"
+#include "photo_crop.h"
 #endif
 #ifdef Z72_DATE_STAMP
 #include "../date_stamp/stamp.h"
@@ -211,7 +212,7 @@ static void master_grain(const struct luma_surface *s,struct film_grain grain,u3
 static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
 {
 #ifdef Z72_SKIN_SOFTENING
-    if(z72_skin_level()) {
+    if(z72_feature_active(skin_softening) && z72_skin_level()) {
         struct luma_surface surface;
         if(main_luma(request,&surface)) {
             const struct z72_skin_surface image={(void *)surface.address,(const void *)surface.uv,
@@ -252,12 +253,12 @@ static __attribute__((used)) u32 master_jpeg(u32 request,u32 owner)
         __atomic_store_n(&busy,JPEG_IDLE,__ATOMIC_RELEASE);
     }
 #ifdef Z72_PHOTO_XPAN
-    const u32 area=z72_xpan_capture_area();
+    const u32 area=z72_feature_active(photo_crop) ? z72_xpan_capture_area() : 0;
 #ifdef Z72_DATE_STAMP
     struct stamp_jpeg stamp;
     stamp.encoder=MAIN_JPEG;
     stamp.owner=owner;
-    if (z72_stamp_master_snapshot(&stamp.style))
+    if (z72_feature_active(date_stamp) && z72_stamp_master_snapshot(&stamp.style))
         return z72_xpan_crop_jpeg(request,z72_stamp_encode,&stamp,0xb1800000u,0xb5f00000u,area);
 #endif
     if (area)

@@ -6,7 +6,8 @@
 #include "photo_menu.h"
 #include "setup_switch.h"
 #include "value_images.h"
-#include "../live_lut/full_master.h"
+#include "jpeg_pipeline.h"
+#include "services.h"
 #include "../live_lut/film_grain.h"
 #include "grain_glyphs.h"
 
@@ -28,7 +29,7 @@ static u32 first_label,root_focus;
 static z72_open_setup_choice open_choice;
 static const struct z72_feature_setup film_menu;
 
-u32 cloud_film_notice_label(int combined)
+static u32 notice_label(int combined)
 {
     return first_label ? first_label+(combined ? COMBINED_NOTICE : NOTICE) : 0u;
 }
@@ -278,10 +279,20 @@ static const struct z72_menu_font font={
 
 static const struct z72_feature_setup film_menu={
     .group=Z72_PHOTO_GROUP,.menu_font=&font,.label_count=LABEL_COUNT,.label=text,
-    .open=open,.value=status,.bind_page=bind_page
+    .open=open,.value=status,.bind_page=bind_page,
+    .help_text={
+        u"Add grain to JPEGs. Works with\nstock Picture Controls and 3D LUTs.\nContinuous release switches to\nsingle frame. Self-timer takes\none shot per countdown.",
+        u"为 JPEG 添加颗粒。可搭配原厂优\n化校准或 3D LUT。开启后不能连拍，\n自拍每次倒计时只拍一张。",
+        u"為 JPEG 加上顆粒。可搭配原廠\nPicture Control 或 3D LUT。啟用後\n無法連拍，自拍每次倒數只拍一張。",
+    }
 };
 
+static void register_services(struct z72_services *services)
+{
+    services->film_label=notice_label;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_film_simulation={
+    .register_services=register_services,
     .setup=&film_menu,.load_settings=load_settings,
-    .after_live=full_update_grain,.after_live_idle=full_update_grain,
 };

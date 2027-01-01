@@ -230,7 +230,12 @@ static const struct z72_menu_font font={
 };
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_GROUP,.label_count=LABEL_COUNT,.label=label,.open=open,.value=value,
-    .bind_page=bind_page,.menu_font=&font
+    .bind_page=bind_page,.menu_font=&font,
+    .help_text={
+        u"Browse and download photos in a\nbrowser on a device connected to\nthe camera's Wi-Fi.",
+        u"用设备连接相机 Wi-Fi，在浏览器\n中浏览和下载照片。",
+        u"用裝置連接相機 Wi-Fi，在瀏覽器\n中瀏覽和下載相片。",
+    }
 };
 
 static void install(void)

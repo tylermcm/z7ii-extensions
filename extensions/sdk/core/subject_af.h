@@ -50,7 +50,17 @@ struct z72_subject_af_detector {
 #endif
     enum z72_subject_af_model peer_model;
     struct z72_subject_af_eye_output *eye;
+    int (*enabled)(z72_u32 bank);
+    /* LOCAL means no confident class. verify can request one specialist
+     * confirmation on the same frame before choosing the route. */
+    enum z72_subject_af_model (*classify)(const unsigned char *,const struct z72_subject_af_roi *,
+                                         enum z72_subject_af_model *verify);
 };
+
+static inline int z72_subject_af_detector_enabled(const struct z72_subject_af_detector *detector,z72_u32 bank)
+{
+    return !detector->enabled || detector->enabled(bank);
+}
 
 struct z72_subject_af_task { z72_u32 descriptor[7],control[8],started; };
 int z72_subject_af_start_task(struct z72_subject_af_task *task,unsigned affinity,void (*entry)(void *));
@@ -65,6 +75,7 @@ void z72_subject_af_set(const struct z72_subject_af_detector *detector,z72_u32 a
 /* Read-only observer of every recognition job (C 1.70 jobs 200/203), called on
  * the recognition task after the candidates are final. One observer. */
 int z72_subject_af_observe(void (*watch)(z72_u32 job));
+void z72_subject_af_invalidate(const struct z72_subject_af_detector *detector,z72_u32 bank);
 int z72_subject_af_active(const struct z72_subject_af_detector *detector);
 int z72_subject_af_custom_mode(void);
 __attribute__((visibility("hidden"))) int z72_subject_af_current(z72_u32 epoch);

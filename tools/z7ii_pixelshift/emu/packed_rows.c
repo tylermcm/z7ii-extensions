@@ -8,6 +8,7 @@
 static _Alignas(64) unsigned char input[8][MERGE_ROW_BYTES];
 static _Alignas(64) unsigned short raw[4][MERGE_RAW_WIDTH];
 static _Alignas(64) unsigned short reference[6*MERGE_WIDTH],actual[6*MERGE_WIDTH];
+static struct merge_motion_sums sums;
 
 static inline __attribute__((always_inline))
 void original_row(unsigned short *restrict row,const unsigned short *a,const unsigned short *b,
@@ -41,7 +42,7 @@ static __attribute__((noinline)) void staged(unsigned short *row,unsigned scale,
 static __attribute__((noinline)) void fused(unsigned short *row,unsigned scale,int odd,int add)
 {
     unsigned j=4*add;
-    merge_quad_row(row,input[j],input[j+1],input[j+2],input[j+3],scale,odd,add);
+    merge_quad_row(row,input[j],input[j+1],input[j+2],input[j+3],scale,odd,add,&sums,0);
 }
 
 static void number(const emu_plat *p,const char *name,unsigned value)

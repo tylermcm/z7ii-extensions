@@ -74,5 +74,10 @@ const struct z72_feature_setup panel_menu={
     /* Nikon's name for this display, as in the stock Control panel brightness
      * row, and only characters the stock menu fonts have. */
     .group=Z72_SETUP_GROUP,.labels={u"Control panel battery %",u"控制面板电量显示",u"控制面板電量顯示"},
-    .open=open,.value=status,.prepare=prepare,.visible=panel_supported
+    .open=open,.value=status,.prepare=prepare,.visible=panel_supported,
+    .help_text={
+        u"Show the remaining battery level\nas a percentage on the top control\npanel.",
+        u"在机顶控制面板上，以百分比\n显示剩余电量。",
+        u"在機頂控制面板上，以百分比\n顯示剩餘電量。",
+    }
 };

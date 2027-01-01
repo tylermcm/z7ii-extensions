@@ -68,7 +68,7 @@ static void og_isp_capture_notice(u32 event,u32 reason)
 
 static u32 og_isp_ring_callback(u32 callback)
 {
-    if (callback!=OG_ISP_CAPTURE_CALLBACK || load(&og_active_choice)!=OG_50) return callback;
+    if (callback!=OG_ISP_CAPTURE_CALLBACK || !og_high_rate(load(&og_active_choice))) return callback;
     store(&og_isp_ring_armed,1u);
     return (u32)og_isp_capture_notice;
 }

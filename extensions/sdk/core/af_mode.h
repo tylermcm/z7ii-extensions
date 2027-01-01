@@ -14,6 +14,8 @@ static inline z72_u32 z72_af_read(z72_u32 id)
     return ((z72_u32 (*)(z72_u32))0x1063c7d5u)(id);
 }
 
+int z72_c_photo_settings(void);
+
 static inline z72_u32 z72_af_selector(void)
 {
     return *(const volatile z72_u32 *)0xb25519b8u;

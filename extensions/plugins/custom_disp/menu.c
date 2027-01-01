@@ -493,10 +493,20 @@ static const unsigned short font_labels[]={1+LEVEL};
 static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),font_labels,1};
 const struct z72_feature_setup disp_menu={
     .group=Z72_SETUP_GROUP,.label_count=1+LABEL_COUNT,.label=label,.open=photo_open,.value=status,
-    .prepare=prepare,.menu_font=&font,.changed=photo_changed
+    .prepare=prepare,.menu_font=&font,.changed=photo_changed,
+    .help_text={
+        u"Set up the photo DISP pages for\nthe monitor and viewfinder. Choose\nwhich pages to cycle through and\nwhich information each one shows.",
+        u"设置后屏和取景器的照片 DISP 页面。\n可选择参与循环的页面，以及每页\n显示的信息。",
+        u"設定背面螢幕與觀景器的相片 DISP\n頁面。可選擇參與循環的頁面，以及\n各頁顯示的資訊。",
+    }
 };
 static const struct z72_feature_setup movie_menu={
     .group=Z72_SETUP_GROUP,.labels={u"Custom movie DISP",u"自定义视频 DISP",u"自訂短片 DISP"},
-    .open=movie_open,.value=status,.prepare=prepare_movie,.changed=movie_changed
+    .open=movie_open,.value=status,.prepare=prepare_movie,.changed=movie_changed,
+    .help_text={
+        u"Set up the movie DISP pages for\nthe monitor and viewfinder. Choose\nwhich pages to cycle through and\nwhich information each one shows.",
+        u"设置后屏和取景器的视频 DISP 页面。\n可选择参与循环的页面，以及每页\n显示的信息。",
+        u"設定背面螢幕與觀景器的短片 DISP\n頁面。可選擇參與循環的頁面，以及\n各頁顯示的資訊。",
+    }
 };
 __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_movie_disp={.setup=&movie_menu,.reset_custom=disp_reset_movie};

@@ -7,7 +7,7 @@
 - 从 v0.45.0 起，开启「图片裁切」时，JPG 和 NEF 的内嵌缩略图、小预览和大预览也采用相同的居中裁切。机内回放使用裁后的预览。缩略图沿用 160 × 120 画布，裁后构图居中显示。
 - 从 v0.47.0 起，开启「图片裁切」后，NEF 可按裁切预览正常放大回放。JPG 拍后自动回显使用裁切构图，照片信息显示实际尺寸。FX L、RAW+JPEG、1:1 裁切的 JPG 显示为 `5440 × 5440`。 [PR #75](https://github.com/JKWTCN/z7ii-extensions/pull/75)
 
-进入任一子菜单时会聚焦当前选项。按 OK 保存，右侧状态随之刷新。返回或取消时保留原设置。图片裁切适用于原厂 FX 或 16:9 影像区域下的 JPEG L、NEF L，需使用 `1.70-r5` 宿主及同一卡上的配对主、副模块。
+进入任一子菜单时会聚焦当前选项。按 OK 保存，右侧状态随之刷新。返回或取消时保留原设置。图片裁切适用于原厂 FX 或 16:9 影像区域下的 JPEG L、NEF L，需使用 `1.70-r5.1` 或 `1.70-r5` 宿主及同一卡上的配对主、副模块。
 
 画幅与开关分别保存为 `XPANVIEW.CFG` 和 `XPANCROP.CFG`，位于加载 `Z72APP.BIN` 的卡上的 `EXTENSIONS/`（exFAT）或 `Z72EXT/`（FAT32）。同一卡上已保存的画幅设置可继续使用。
 
@@ -46,7 +46,7 @@
 - Starting in v0.45.0, **Image crop** also applies the same centered crop to thumbnails and both embedded previews in JPG and NEF files. Camera playback uses the cropped previews. Thumbnails center the cropped image on the standard 160 × 120 canvas.
 - Starting in v0.47.0, playback zoom follows the cropped preview of NEF photos. Automatic image review shows the cropped JPEG framing and actual dimensions. A 1:1 JPEG captured in FX Large with RAW+JPEG shows `5440 × 5440`. [PR #75](https://github.com/JKWTCN/z7ii-extensions/pull/75)
 
-Each submenu opens on the saved selection. Press OK to save and refresh the value. Back and Cancel keep the previous selection. Image crop supports JPEG Large and NEF Large with Nikon FX or 16:9 image area. It requires host firmware `1.70-r5` and matching main and companion modules on the same card.
+Each submenu opens on the saved selection. Press OK to save and refresh the value. Back and Cancel keep the previous selection. Image crop supports JPEG Large and NEF Large with Nikon FX or 16:9 image area. It requires host firmware `1.70-r5.1` or `1.70-r5` and matching main and companion modules on the same card.
 
 The framing selection and switch are saved in `XPANVIEW.CFG` and `XPANCROP.CFG` on the card that loaded `Z72APP.BIN`, under `EXTENSIONS/` on exFAT or `Z72EXT/` on FAT32. Existing framing settings on that card carry over.
 

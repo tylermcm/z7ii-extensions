@@ -6,6 +6,7 @@
 #include "card_read.h"
 #include "../flexible_color/flexible.h"
 #include "features.h"
+#include "color_publisher.h"
 #include "isp_peer.h"
 #include "extension_settings.h"
 #include "host_version.h"
@@ -17,6 +18,10 @@
 #include "subject_af.h"
 #include "full_domain0.h"
 #include "full_unpack.h"
+#include "modules.h"
+#ifdef Z72_SKIN_SOFTENING
+#include "../skin_softening/skin.h"
+#endif
 
 static struct lut_peer *remote;
 /* One full-capacity master allocation for the life of the module.
@@ -47,9 +52,10 @@ static int valid_saved_release(const u32 *words,u32 count)
 static struct extension_settings_file release_settings=
     Z72_EXTENSION_SETTINGS("LUTTIMER",0x31544c52u,0);
 
-void full_load_release(void)
+int full_load_release(void)
 {
     extension_settings_load_record(&release_settings,saved_release,SAVED_RELEASE_WORDS,valid_saved_release);
+    return saved_release[SAVED_TIMER_COUNT] || saved_release[SAVED_BURST];
 }
 
 int full_burst_suspended(void)
@@ -115,7 +121,15 @@ static int full_lut_selected(void)
 
 static int full_requires_single(void)
 {
-    return (full_lut_selected() || full_grain_enabled() || full_glow_mode()) && cloud_photo_mode();
+    if (!z72_color_photo_mode()) return 0;
+    if (full_lut_selected() || full_grain_enabled() || full_glow_mode()) return 1;
+#ifdef Z72_DATE_STAMP
+    if (z72_feature_active(date_stamp) && z72_stamp_enabled()) return 1;
+#endif
+#ifdef Z72_SKIN_SOFTENING
+    if (z72_feature_active(skin_softening) && z72_skin_level()!=SKIN_OFF) return 1;
+#endif
+    return 0;
 }
 
 static u32 release_write(u32 property,u32 value)
@@ -326,7 +340,7 @@ static int stream_load(const struct raw_source *source)
 static int renew_owner(void)
 {
     u32 now=FN(0x1062e59du,u32,void)();
-    int live=__atomic_load_n(&lookup_wanted,__ATOMIC_ACQUIRE) && cloud_photo_mode() &&
+    int live=__atomic_load_n(&lookup_wanted,__ATOMIC_ACQUIRE) && z72_color_photo_mode() &&
              !z72_photo_powering_off();
     /* The native UI clock can pause. Keep the liveness signal moving
      * while the worker continues to run, even with a frozen UI clock. */
@@ -609,7 +623,7 @@ uint32_t full_master_grain_settings(void)
 {
     /* The alternate master encoder gets its own luma effects path.
      * The existing LUT transaction still owns L-slot color processing. */
-    if(full_lut_selected() && cloud_photo_mode() && cloud_lut_strength()) return 0;
+    if(full_lut_selected() && z72_color_photo_mode() && cloud_lut_strength()) return 0;
     u32 level=active_grain_level();
     u32 glow=active_glow();
     if(!level && !glow) return 0;
@@ -697,7 +711,7 @@ static void update_enabled(u32 paused)
 {
     int want=selected && selected==loaded;
     __atomic_store_n(&lut_selected,want,__ATOMIC_RELEASE);
-    int photo=want && !changing && cloud_photo_mode();
+    int photo=want && !changing && z72_color_photo_mode();
     u32 active=photo && !paused && full_single_release();
     /* The worker and its peer lease can stay live while JPEG dispatch is paused. */
     __atomic_store_n(&lookup_wanted,active || (photo && paused),__ATOMIC_RELEASE);
@@ -801,7 +815,7 @@ void full_update_release(void)
     }
     if (!full_lut_selected() || __atomic_load_n(&enabled,__ATOMIC_ACQUIRE)) return;
     FN(0x103d5919u,void,u32 *)(cloud_style_mutex);
-    if (full_lut_selected() && cloud_photo_mode()) update_enabled(__atomic_load_n(&base_paused,__ATOMIC_ACQUIRE));
+    if (full_lut_selected() && z72_color_photo_mode()) update_enabled(__atomic_load_n(&base_paused,__ATOMIC_ACQUIRE));
     FN(0x103d58fbu,void,u32 *)(cloud_style_mutex);
 }
 

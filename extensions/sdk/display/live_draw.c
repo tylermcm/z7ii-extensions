@@ -11,6 +11,31 @@ typedef z72_u32 u32;
 #define LOAD(v) __atomic_load_n(&(v),__ATOMIC_ACQUIRE)
 #define STORE(v,x) __atomic_store_n(&(v),x,__ATOMIC_RELEASE)
 
+static const struct z72_inline_site widget_layout_site={
+    .site=0x105232a2u,.original=0xfe11f7ffu,.continuation=0x2c401c64u,.island=0x100ffd00u
+};
+static void (*widget_layouts[64])(u32);
+
+static void layout_live_widget(u32 widget)
+{
+    void (*layout)(u32)=widget<64 ? __atomic_load_n(&widget_layouts[widget],__ATOMIC_ACQUIRE) : 0;
+    if (layout) layout(widget);
+    else CALL(0x10522ec9u,void,u32)(widget);
+}
+
+enum z72_inline_result z72_live_layout_install(u32 widget,void (*layout)(u32))
+{
+    if (widget>=64 || !layout) return Z72_INLINE_MISMATCH;
+    static enum z72_inline_result result;
+    if (result==Z72_INLINE_BUSY) result=z72_inline_call_install(&widget_layout_site,(u32)layout_live_widget);
+    if (result==Z72_INLINE_READY) {
+        void (*previous)(u32)=0;
+        if (!__atomic_compare_exchange_n(&widget_layouts[widget],&previous,layout,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED)
+            && previous!=layout) return Z72_INLINE_MISMATCH;
+    }
+    return result;
+}
+
 static const struct z72_inline_site request_site={
     .site=0x10631856u,.original=0xf852f006u,.continuation=0xb17868e0u,.island=0x100ffb40u
 };

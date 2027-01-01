@@ -12,7 +12,7 @@ void z72_placement_init(void);
 void z72_placement_submenu(const z72_u32 *header);
 z72_u32 z72_placement_feature_host(z72_u32 feature); /* Z72_HOST_COUNT without a row. */
 z72_u32 z72_placement_count(z72_u32 host);
-/* Rows the policy may put in a host, known before settings and visibility. */
+/* Rows of the loaded modules the policy may put in a host, known before settings and visibility. */
 z72_u32 z72_placement_planned(z72_u32 host);
 /* Custom Settings numbering (a/d/f hosts): code of an added row, displayed code
  * of a stock row after mid-group inserts, display index of a stock row, and the

@@ -2,7 +2,7 @@
 #include "usb_af.h"
 #include "photo_af.h"
 #include "subject_areas.h"
-#include "../custom_wide_af/subject.h"
+#include "wide_subject.h"
 #include "icons.h"
 
 typedef z72_u32 u32;

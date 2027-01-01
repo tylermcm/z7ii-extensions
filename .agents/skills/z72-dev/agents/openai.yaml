@@ -1,0 +1,3 @@
+interface:
+  display_name: "agent usb 开发者模式调试 skill"
+  short_description: "自动排队使用 USB，切换 Z 7II 试用包、采集并回到稳定组合"

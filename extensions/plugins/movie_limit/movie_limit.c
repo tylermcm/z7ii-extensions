@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 #include "features.h"
 
 #define ML_WORD(a) (*(volatile z72_u32 *)(a))
@@ -7,8 +8,6 @@
 #define ML_STOCK_MS 1799000u
 /* The native alternative duration policy's existing 99:59:59 ceiling. */
 #define ML_MAX_MS 359999000u
-#define ML_RECORD_SLOT 0xb1f5926cu
-#define ML_RECORD_NATIVE 0x104a5aa3u
 
 static z72_u32 movie_limit_normal(z72_u32 config)
 {
@@ -43,11 +42,6 @@ static z72_u32 movie_limit_capacity(z72_u32 config)
 
 static void movie_limit_record(z72_u32 events)
 {
-    const struct z72_movie_timing *timing=z72_active_movie_timing();
-    if (timing) {
-        timing->record(events);
-        return;
-    }
     /* 10486614 has already validated the native short duration. The queued
      * writer/encoder configuration is private to this task until its native
      * start handler copies it onwards. Never clear stop or error events. */
@@ -68,7 +62,7 @@ static void movie_limit_record(z72_u32 events)
             ML_WORD(parent+0x5c)=duration;
         }
     }
-    ML_CALL(ML_RECORD_NATIVE,void,z72_u32)(events);
+    ML_CALL(Z72_MOVIE_RECORD_NATIVE,void,z72_u32)(events);
     /* 4K 60/50p also has a native chunk-count ceiling (3596/3749).
      * Its initializer clamps that budget independently of the millisecond
      * field. Extend it after initialization, before this task handles frames. */
@@ -112,24 +106,12 @@ static void movie_limit_ui(void)
         ML_CALL(0x10457c27u,void,void)();
 }
 
-int z72_movie_record_owned(void)
+static void register_services(struct z72_services *services)
 {
-    return ML_WORD(ML_RECORD_SLOT)==(z72_u32)movie_limit_record;
-}
-
-static int movie_limit_ready(void)
-{
-    return ML_WORD(ML_RECORD_SLOT)==ML_RECORD_NATIVE;
-}
-
-static void movie_limit_install(void)
-{
-    __asm__ volatile("dmb sy" ::: "memory");
-    ML_WORD(ML_RECORD_SLOT)=(z72_u32)movie_limit_record;
+    services->movie_record=movie_limit_record;
 }
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_limit={
+    .register_services=register_services,
     .after_movie_ui=movie_limit_ui,
-    .prepare_hooks=movie_limit_ready,
-    .install_hooks=movie_limit_install,
 };

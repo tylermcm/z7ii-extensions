@@ -6,14 +6,7 @@
 #include "movie_menu.h"
 #include "settings.h"
 #include "setup_switch.h"
-#include "../movie_open_gate/open_gate.h"
-
-/* The standalone bitrate test does not link the Open Gate feature. */
-__attribute__((weak)) int z72_open_gate_matches_bitrate_rate(z72_u32 rate)
-{
-    (void)rate;
-    return 0;
-}
+#include "services.h"
 
 typedef z72_u32 u32;
 #define CALL(a,r,...) ((r (*)(__VA_ARGS__))(a))
@@ -75,7 +68,7 @@ static void *copy_profile(const unsigned char *request,struct video_mode *output
     const int stock_pipeline=!z72_movie_mode_claimed(Z72_MOVIE_OPEN_GATE);
     /* Only the recording constructor passes rates to the expanded H.264 encoder. */
     const int open_gate=record_lookup && !stock_pipeline && request[0]==1u &&
-        z72_open_gate_matches_bitrate_rate(request[1]);
+        z72_services->open_gate_rate && z72_services->open_gate_rate(request[1]);
     if ((stock_pipeline || open_gate) && profile && index<sizeof(bitrate_overrides)/sizeof(bitrate_overrides[0]) &&
         bitrate_overrides[index].peak &&
         request[0]==bitrate_overrides[index].size && request[1]==bitrate_overrides[index].rate &&
@@ -216,7 +209,12 @@ static void collect(struct z72_diagnostic_log *log)
 static const struct z72_diagnostics_source diagnostics={"video_bitrate",collect};
 static const struct z72_feature_setup menu={
     .group=Z72_MOVIE_BOTTOM_GROUP,.labels={u"Increase video bitrate",u"提升视频码率",u"提升視訊碼率"},
-    .open=open_choice,.value=status,.prepare=prepare
+    .open=open_choice,.value=status,.prepare=prepare,
+    .help_text={
+        u"Raise the target bitrate for\nsupported high-quality movie sizes\nand frame rates, including 1372P.",
+        u"提高受支持规格的高画质录像码率，\n包括 1372P Open Gate。",
+        u"提高支援規格的高品質短片位元率，\n包括 1372P Open Gate。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_movie_bitrate={

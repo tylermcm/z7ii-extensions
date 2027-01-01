@@ -81,5 +81,10 @@ static const struct setup_switch_menu *prepare(u32 label,u32 *status_cell,u32 ro
 
 const struct z72_feature_setup lens_exif_menu={
     .group=Z72_PHOTO_GROUP,.labels={u"Fill photo lens brand",u"补写照片镜头品牌",u"補寫相片鏡頭品牌"},
-    .open=open,.value=status,.prepare=prepare,.menu_font=&font
+    .open=open,.value=status,.prepare=prepare,.menu_font=&font,
+    .help_text={
+        u"Fill missing lens brand information\nin newly captured photos when the\nbrand can be identified.",
+        u"拍摄新照片时，如能识别镜头品\n牌，自动补写缺失的品牌信息。",
+        u"拍攝新相片時，若能辨識鏡頭品\n牌，自動補寫缺少的品牌資訊。",
+    }
 };

@@ -174,8 +174,17 @@ static void og_record_prepare_native_slots(void)
     }
 }
 
-static int og_record_prepare(void)
+static int og_record_prepare(u32 choice)
 {
+    if (og_burst(choice)) {
+        /* The private recorder supplies one immutable frame for both FX burst modes. */
+        struct z72_buffer *const storage=&og_record_frames[0].storage;
+        if (!z72_buffer_acquire_local(storage,NATIVE_2K_SLOT,512u,0u)) return 0;
+        og_record_frames[0].y=(u32)storage->data;
+        og_record_neutral(og_record_frames[0].y);
+        og_record_count=1u;
+        return 1;
+    }
     while (og_record_count<OG_RECORD_WORK_SLOTS) {
         const u32 i=og_record_count;
         /* These slots survive in standby alongside movie screenshots. */
@@ -203,12 +212,13 @@ static void og_record_reset_inputs(void)
 
 static int og_record_ready(void)
 {
-    if (og_record_count<OG_RECORD_MIN_SLOTS || !raster_ready() ||
+    const int burst=og_burst(load(&og_active_choice));
+    if ((burst ? !og_record_count : og_record_count<OG_RECORD_MIN_SLOTS || !raster_ready()) ||
         !load(&native_pool_ready) || WORD(PENDING_STOP)) return 0;
     const u32 arena=native_encoder_arena(WORD(NATIVE_A8_HANDLE));
     if (!arena || WORD(arena+4u)!=NATIVE_REGION_BASE || WORD(arena+8u)!=NATIVE_REGION_MIN ||
         WORD(arena+0xcu)!=NATIVE_2K_SLOT || WORD(NATIVE_POOL_TABLE+0x34u) ||
-        WORD(NATIVE_POOL_TABLE+0x30u)!=NATIVE_REGION_BASE+NATIVE_REGION_MIN) return 0;
+        WORD(NATIVE_POOL_TABLE+0x30u)!=(u32)NATIVE_REGION_BASE+NATIVE_REGION_MIN) return 0;
 
     /* The original arena still owns the entire range. Native frame lookup
      * wraps at the reduced slot count and cannot reach this codec workspace. */
@@ -367,9 +377,9 @@ static void og_record_attach_notice(void)
 {
     const u32 driver=WORD(OG_RECORD_DRIVER);
     og_record_mode=BYTE(OG_RECORD_MODE);
-    if (load(&og_record_release_hook)==Z72_INLINE_READY && load(&og_active_choice)==OG_50 &&
+    if (load(&og_record_release_hook)==Z72_INLINE_READY && og_high_rate(load(&og_active_choice)) &&
         og_isp_ring_active() && !og_record_mode && !BYTE(OG_RECORD_ARGS+0x64u)) {
-        og_record_prepare_native_slots();
+        if (!og_burst(load(&og_active_choice))) og_record_prepare_native_slots();
         store(&og_record_trace[OG_REC_POOL_SLOTS],og_record_count>og_record_pool_first ?
               og_record_count-og_record_pool_first : 0u);
         store(&og_record_release_active,1u);
@@ -642,9 +652,21 @@ static void og_record_enqueue(u32 slot,int fresh)
         NATIVE_2K_ROWS|(NATIVE_2K_PITCH<<16),NATIVE_2K_ROWS,0u,y,y+NATIVE_2K_UV,0u};
     /* Same writer mutex and first-frame descriptor as 0x10486376. Record
      * the input reference before the recorder can dequeue the entry. */
+    const int burst=og_burst(load(&og_active_choice));
     int queued=0;
     if (CALL(0x10360f19u,int,u32)(OG_RECORD_MUTEX)) {
-        const u32 phase=BYTE(RAW_MOVIE_PHASE);
+        /* 0x10486382 gates native uploads on the encoder byte. The
+         * recorder can remain in phase 2 after the encoder has retired. */
+        const u32 phase=burst ? BYTE(RAW_ENCODER_PHASE) : BYTE(RAW_MOVIE_PHASE);
+        if (burst && phase==1u && BYTE(RAW_MOVIE_PHASE)==1u && !WORD(PENDING_STOP)) {
+            /* Keep the hidden recorder running on a private neutral surface. */
+            const u32 depth=CALL(0x10550d43u,u32,u32,u32)(OG_RECORD_QUEUE,0u)+
+                            CALL(0x10550d43u,u32,u32,u32)(OG_RECORD_QUEUE,1u);
+            if (depth>=2u*OG_RECORD_GROUP) {
+                CALL(0x10360f13u,void,u32)(OG_RECORD_MUTEX);
+                return;
+            }
+        }
         if (phase && phase!=3u) {
             queued=CALL(0x10550bb3u,int,u32,u32,const u32 *)(OG_RECORD_QUEUE,0u,image);
             if (queued) {
@@ -655,7 +677,7 @@ static void og_record_enqueue(u32 slot,int fresh)
                 og_record_frames[slot].uses=1u;
                 __atomic_fetch_add(&og_record_trace[fresh ? OG_REC_FRESH : OG_REC_REPEAT],1u,__ATOMIC_RELAXED);
                 /* The native mux trims the old frames fed to the encoder during stop. */
-                if (!fresh && load(&og_active_choice)==OG_50 && BYTE(RAW_ENCODER_PHASE)>=2u)
+                if (!fresh && og_high_rate(load(&og_active_choice)) && BYTE(RAW_ENCODER_PHASE)>=2u)
                     __atomic_fetch_add(&og_record_trace[OG_REC_STOP_PADDING],1u,__ATOMIC_RELAXED);
             } else {
                 __atomic_fetch_add(&og_record_trace[OG_REC_INPUT_QUEUE_FULL],1u,__ATOMIC_RELAXED);
@@ -667,7 +689,7 @@ static void og_record_enqueue(u32 slot,int fresh)
     }
     /* MOV_CDC loads three inputs per lane. Leave steady-state completion
      * notifications active and only add a recorder wake for a full group. */
-    if (queued && !BYTE(OG_RECORD_MODE) && ++og_record_drain_pending>=OG_RECORD_GROUP &&
+    if (queued && (!burst || BYTE(RAW_ENCODER_PHASE)<3u) && !BYTE(OG_RECORD_MODE) && ++og_record_drain_pending>=OG_RECORD_GROUP &&
         !WORD(PENDING_STOP) &&
         (int)WORD(OG_RECORD_EVENTS+0x20u)>0 &&
         !CALL(0x103606e5u,u32,u32,u32)(OG_RECORD_EVENTS,0x10u)) {
@@ -675,10 +697,51 @@ static void og_record_enqueue(u32 slot,int fresh)
     }
 }
 
+int z72_og_burst_source_valid(u32 source,u32 generation)
+{
+    const u32 slot=og_isp_ring_slot(source);
+    return og_isp_ring_active() && slot<RAW_SLOT_COUNT &&
+        WORD(OG_ISP_WRITER_READBACK)!=source && load(&og_isp_written[slot])==generation;
+}
+
+static void og_burst_offer_frame(u32 work)
+{
+    if (!mipu_work(work)) return;
+    const u32 desc=WORD(work+0x94u);
+    if (!known_ram(desc,MIPU_PAYLOAD) || !mipu_stock_slot(desc,mipu_base)) return;
+    const u32 source=WORD(desc+0x2cu),slot=og_isp_ring_slot(source);
+    const u32 span=MIPU_PITCH*MIPU_BURST_ROWS*3u/2u;
+    if (slot>=RAW_SLOT_COUNT || !z72_raw_identity_span(source,span)) return;
+    const u32 generation=load(&og_isp_written[slot]);
+    if (!generation || !z72_og_burst_source_valid(source,generation)) return;
+    z72_c_series_offer(source,source+mipu_record_uv(),MIPU_PITCH,WORD(work+0x34u),generation);
+}
+
+static void og_record_burst_upload(u32 work)
+{
+    if (!og_record_count) return;
+    if (!raw_capture_active()) {
+        if (og_record_last_request) og_record_enqueue(0u,0);
+        return;
+    }
+    const u32 id=WORD(work+8u);
+    if (!id || id==og_record_last_request) return;
+    const int first=!og_record_last_request;
+    og_record_last_request=id;
+    og_burst_offer_frame(work);
+    /* The recorder owns slot zero for as long as its normal references live. */
+    og_record_enqueue(0u,first);
+}
+
 static void og_record_upload(const u32 *request,u32 work)
 {
     if (request[1]!=1u || request[2] || !known_ram(work,0x148u) ||
         request[0]!=WORD(work+0xa8u)+0x18u || __atomic_exchange_n(&og_record_busy,1u,__ATOMIC_ACQUIRE)) return;
+    if (og_burst(load(&og_active_choice))) {
+        og_record_burst_upload(work);
+        store(&og_record_busy,0u);
+        return;
+    }
     const u32 id=WORD(work+8u),slot=og_record_frame(work,id);
     if (slot!=OG_RECORD_NO_SLOT) {
         og_record_last_request=id;

@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 #include "wireless.h"
+#include "features.h"
+#include "services.h"
+#include "wifi_regions.h"
+#include "modules.h"
+#include "wireless_offsets.h"
 #include "wireless_aux_blob.h"
 #include "tcp_send_buffer.h"
 #include "work_buffer.h"
@@ -64,24 +69,24 @@ int z72_wireless_acquire(struct z72_buffer *buffer,u32 bytes,u32 keep)
     return 0;
 }
 
-int z72_wireless_install(u32 fallback,u32 options)
+static void install(void)
 {
-    if (!CALL(0x104a1385u,u32,void)()) return 0;
+    if (!CALL(0x104a1385u,u32,void)()) return;
     const u32 count=sizeof(routes)/sizeof(*routes);
     for (u32 i=0;i<count;++i)
         if (WORD(routes[i].address-4)!=routes[i].command ||
-            WORD(routes[i].address)!=routes[i].original) return 0;
+            WORD(routes[i].address)!=routes[i].original) return;
     /* Once an address is published, an in-flight callback may still hold it. */
     static struct z72_buffer image;
     if (!wifi_aux) {
-        if (!z72_wireless_acquire(&image,WIFI_AUX_BYTES,2u<<20)) return 0;
+        if (!z72_wireless_acquire(&image,WIFI_AUX_BYTES,2u<<20)) return;
         wifi_aux=image.data;
     }
     for (u32 i=0;i<WIFI_AUX_IMAGE_BYTES;++i) wifi_aux[i]=wifi_aux_blob[i];
     for (u32 i=WIFI_AUX_IMAGE_BYTES;i<WIFI_AUX_BYTES;++i) wifi_aux[i]=0;
     for (u32 i=0;i<WIFI_AUX_RELOCATION_COUNT;++i)
         *(u32 *)(wifi_aux+wifi_aux_relocations[i])+=(u32)wifi_aux;
-    WORD((u32)wifi_aux+WIFI_AUX_CONTROL_OFFSET)=fallback;
+    WORD((u32)wifi_aux+WIFI_AUX_CONTROL_OFFSET)=Z72_WIFI_REGION_BODY;
     CALL(0x1034f9edu,void,void *,u32)(wifi_aux,WIFI_AUX_BYTES);
     for (u32 i=0;i<count;++i) WORD(routes[i].address)=((u32)wifi_aux+routes[i].offset)|1u;
     __asm__ volatile("dsb sy" ::: "memory");
@@ -89,10 +94,11 @@ int z72_wireless_install(u32 fallback,u32 options)
         for (u32 i=0;i<count;++i) WORD(routes[i].address)=routes[i].original;
         __asm__ volatile("dsb sy" ::: "memory");
         invalidate_routes();
-        return 0;
+        return;
     }
-    z72_wireless_set_options(options);
-    publish(WIFI_AUX_ENABLE_OFFSET,1);
+    if (z72_services->wifi_options) z72_wireless_set_options(z72_services->wifi_options());
+    publish(WIFI_AUX_ENABLE_OFFSET,Z72_AUX_CLIENT_MASK);
     __atomic_store_n(&installed,1,__ATOMIC_RELEASE);
-    return 1;
 }
+
+const struct z72_feature z72_wireless={.install_hooks=install};

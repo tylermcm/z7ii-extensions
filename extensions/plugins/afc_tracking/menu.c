@@ -87,7 +87,12 @@ static const struct z72_menu_font font={glyphs,sizeof(glyphs)/sizeof(*glyphs),fo
 static const struct z72_feature_setup tracking_menu={
     .group=Z72_PHOTO_GROUP,.menu_font=&font,
     .labels={u"AF-C tracking optimization",u"追焦优化",u"追焦最佳化"},
-    .open=open,.value=status,.prepare=prepare
+    .open=open,.value=status,.prepare=prepare,
+    .help_text={
+        u"Improve AF-C tracking for birds\nand aircraft in photo mode. Select\na matching subject AF area.",
+        u"优化照片模式中鸟类、飞机的 AF-C\n追焦。请选择匹配的主体 AF 区域。",
+        u"最佳化相片模式中鳥類、飛機的\nAF-C 追焦。請選擇對應的主體\nAF 區域。",
+    }
 };
 
 __attribute__((visibility("hidden"))) const struct z72_feature z72_afc_tracking={

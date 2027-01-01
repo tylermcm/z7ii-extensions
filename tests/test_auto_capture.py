@@ -437,7 +437,7 @@ class AutoCaptureLogicTests(unittest.TestCase):
 
     def test_focus_hold_drives_af_on(self):
         """AF starts through AF-ON too, so it works with half-press AF turned off."""
-        trap = (ROOT / 'extensions/plugins/trap_focus/capture.c').read_text(encoding='utf-8')
+        trap = (ROOT / 'extensions/sdk/core/photo_release.c').read_text(encoding='utf-8')
         self.assertIn('AFON_DOWN=0x1022d0a7u', trap)
         self.assertIn('AFON_UP=0x1022d08fu', trap)
         hold = trap[trap.index('static void trap_set_hold'):]
@@ -473,7 +473,7 @@ class AutoCaptureLogicTests(unittest.TestCase):
 
     def test_trap_focus_stays_out_while_armed(self):
         """Auto capture no longer owns capture while watching, so trap focus checks it directly."""
-        trap = (ROOT / 'extensions/plugins/trap_focus/capture.c').read_text(encoding='utf-8')
+        trap = (ROOT / 'extensions/sdk/core/photo_release.c').read_text(encoding='utf-8')
         enabled = trap[trap.index('static z72_u32 trap_detection_enabled'):]
         self.assertIn('auto_armed()', enabled[:enabled.index('switch')])
 

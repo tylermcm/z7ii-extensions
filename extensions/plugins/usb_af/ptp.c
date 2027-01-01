@@ -1,16 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 #include "usb_af.h"
+#include "usb_ptp.h"
 
 typedef z72_u32 u32;
 #define NATIVE(a,r,...) ((r (*)(__VA_ARGS__))(a))
-#define WORD(a) (*(volatile u32 *)(a))
 #define LOAD(a) __atomic_load_n(&(a),__ATOMIC_ACQUIRE)
 #define STORE(a,b) __atomic_store_n(&(a),b,__ATOMIC_RELEASE)
 
 enum {
     USB_EXCHANGE=0x94e0, USB_PTP_OK=0x2001, USB_BAD_PARAMETER=0x201d, USB_INCOMPLETE=0x2007,
-    USB_COMMAND_SLOT=0xb188b778u, USB_COMMAND_NATIVE=0x10463a41u,
-    USB_TABLE_CACHE=0xb2a4e220u, USB_TRANSPORT=0xb18118b4u, USB_DEVICE=0xb1811968u,
     USB_NONE=0, USB_ACCEPTED, USB_EXPIRED, USB_INVALID, USB_BUSY, USB_MISS
 };
 enum {
@@ -243,45 +241,18 @@ static int exchange(u32 context,const u32 *packet)
     return 1;
 }
 
-static const struct {
-    u32 opcode,phase,context,before;
-    int (*prepare)(u32,const u32 *);
-    int (*execute)(u32,const u32 *);
-    u32 init;
-} operation={USB_EXCHANGE,1,0,0,prepare,exchange,0};
+static int active(void) { return z72_subject_af_active(&usb_detector); }
 
-static void command(void *task,u32 events)
-{
-    const u32 *packet=0;
-    if ((events&8u) && WORD(USB_TRANSPORT)==USB_DEVICE)
-        packet=NATIVE(0x1063c3c9u,const u32 *,void)();
-    if ((events&0x182u) || (packet && (packet[1]>>16)==0x1003u)) disconnect();
-    if (packet && packet[1]==((USB_EXCHANGE<<16)|1u) && z72_subject_af_active(&usb_detector)) {
-        /* The native dispatcher still validates the session and transaction. */
-        u32 previous=WORD(USB_TABLE_CACHE),entry=(u32)&operation;
-        WORD(USB_TABLE_CACHE)=entry;
-        NATIVE(USB_COMMAND_NATIVE,void,void *,u32)(task,events);
-        if (WORD(USB_TABLE_CACHE)==entry) WORD(USB_TABLE_CACHE)=previous;
-        return;
-    }
-    NATIVE(USB_COMMAND_NATIVE,void,void *,u32)(task,events);
-}
+static const struct z72_ptp_operation operation={
+    .opcode=USB_EXCHANGE,.phase=1,.prepare=prepare,.execute=exchange,.active=active,.disconnect=disconnect
+};
 
-/* The developer manager installs after the features and chains the
- * existing command handler. Register before it wraps the native slot.
- * Starting the detector still requires the user to select an area. */
-static u32 registered;
 void z72_usb_af_install(void)
 {
-    u32 expected=USB_COMMAND_NATIVE;
-    if (!LOAD(registered) &&
-        (__atomic_compare_exchange_n(&WORD(USB_COMMAND_SLOT),&expected,(u32)command,0,
-                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE) || expected==(u32)command))
-        STORE(registered,1);
+    z72_ptp_register(Z72_PTP_AF,&operation);
 }
 
 int z72_usb_af_prepare(void)
 {
-    z72_usb_af_install();
-    return LOAD(registered) && z72_subject_af_prepare();
+    return z72_ptp_register(Z72_PTP_AF,&operation) && z72_subject_af_prepare();
 }

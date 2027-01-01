@@ -72,12 +72,30 @@ def bird_extent_int(log_size_q9: np.ndarray) -> np.ndarray:
 
 
 def crop_roi_48_int(frame_u8: np.ndarray, center_x: float, center_y: float, side: int):
-    """Zero-division integer 48x48 grayscale ROI crop matching bird_twostage_infer.h."""
+    """Exact fixed-point bilinear 48x48 grayscale ROI crop matching bird_ts_crop_roi_48()."""
     s = int(np.clip(int(round(side)), 16, min(IMAGE_W, IMAGE_H)))
-    left = int(np.clip(int(round(center_x)) - s // 2, 0, IMAGE_W - s))
-    top = int(np.clip(int(round(center_y)) - s // 2, 0, IMAGE_H - s))
-    off = ((2 * _ROI_LUT_IDX + 1) * s * 683) >> 16
-    return frame_u8[np.ix_(top + off, left + off)], left, top, s
+    left = int(np.clip(int(round(center_x)) - (s >> 1), 0, IMAGE_W - s))
+    top = int(np.clip(int(round(center_y)) - (s >> 1), 0, IMAGE_H - s))
+    max_q8 = (s - 1) << 8
+    pos = np.clip((((2 * _ROI_LUT_IDX + 1) * s * 683) >> 8) - 128, 0, max_q8)
+    ip = pos >> 8
+    fp = (pos & 255).astype(np.int32)
+    p0 = ip
+    p1 = np.minimum(ip + 1, s - 1)
+    y0 = top + p0[:, None]
+    y1 = top + p1[:, None]
+    x0 = left + p0[None, :]
+    x1 = left + p1[None, :]
+    fx = fp[None, :]
+    fy = fp[:, None]
+    p00 = frame_u8[y0, x0].astype(np.int32)
+    p01 = frame_u8[y0, x1].astype(np.int32)
+    p10 = frame_u8[y1, x0].astype(np.int32)
+    p11 = frame_u8[y1, x1].astype(np.int32)
+    tv = (p00 << 8) + (p01 - p00) * fx
+    bv = (p10 << 8) + (p11 - p10) * fx
+    roi = ((((tv << 8) + (bv - tv) * fy) + (1 << 15)) >> 16).astype(np.uint8)
+    return roi, left, top, s
 
 
 def _dw_single(ch: int, stride: int = 1) -> ConvNorm:

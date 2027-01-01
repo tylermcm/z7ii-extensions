@@ -25,6 +25,11 @@ static inline int z72_is_release_r4(z72_u32 copy_size)
     return copy_size==0xaedc0u && z72_host_code_hash(2316u)==0xb1473216u;
 }
 
+static inline int z72_is_host_r51(void)
+{
+    return z72_host_code_hash(3820u)==0x5e6a69a5u;
+}
+
 enum { Z72_LOAD_SLOT_UNKNOWN=-1, Z72_LOAD_SLOT_CFB, Z72_LOAD_SLOT_SD };
 
 /* The streaming r4 hosts share this diagnostic layout. */
@@ -61,6 +66,7 @@ static inline enum z72_host_revision z72_host_detect(void)
         if (z72_host_code_hash(1848u)==0xce8202c0u) return Z72_HOST_R4_CFB;
         if (z72_host_code_hash(2604u)==0x902ef339u) return Z72_HOST_R4_DEV;
         if (z72_host_code_hash(3236u)==0x638b83f7u) return Z72_HOST_R5;
+        if (z72_is_host_r51()) return Z72_HOST_R5;
     }
     return Z72_HOST_UNKNOWN;
 }
@@ -87,6 +93,11 @@ static inline const unsigned short *z72_r4_host_label(void)
 static inline const unsigned short *z72_r5_host_label(void)
 {
     const int slot=z72_r4_load_slot();
+    if (z72_is_host_r51()) {
+        if (slot==Z72_LOAD_SLOT_SD) return u"Host: 1.70-r5.1 | BIN: SD";
+        if (slot==Z72_LOAD_SLOT_CFB) return u"Host: 1.70-r5.1 | BIN: CFB";
+        return u"Host: 1.70-r5.1 | BIN: unknown";
+    }
     if (slot==Z72_LOAD_SLOT_SD) return u"Host: 1.70-r5 | BIN: SD";
     if (slot==Z72_LOAD_SLOT_CFB) return u"Host: 1.70-r5 | BIN: CFB";
     return u"Host: 1.70-r5 | BIN: unknown";

@@ -141,12 +141,12 @@ private struct Workspace: View {
     private var updateOptions: some View {
         VStack(alignment: .leading, spacing: 16) {
             Picker(tr("Update step"), selection: $session.modules) {
-                Text(tr("1   Host firmware   ·   1.70-r5")).tag(false)
+                Text(tr("1   Host firmware   ·   1.70-r5.1")).tag(false)
                 Text(tr("2   Card modules   ·   %@", CameraUpdate.version)).tag(true)
             }
             .labelsHidden().pickerStyle(.segmented).controlSize(.large)
             if session.modules {
-                Text(tr("Requires host firmware 1.70-r5. Move the firmware update file off the card first."))
+                Text(tr("Requires host firmware 1.70-r5 or 1.70-r5.1. Move the firmware update file off the card first."))
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         Label(tr("Main     Z72APP.BIN + Z72MAIN.BIN"), systemImage: "cpu")
@@ -155,7 +155,7 @@ private struct Workspace: View {
                         Toggle(tr("Include Flexible Color calibration (Z72NPCAL.BIN)"), isOn: $session.calibration)
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(tr("Copy all four BIN files to the same card. Eject it, insert it with the camera off, then power on and check Setup Menu → Custom firmware version for %@. SD takes priority if both cards contain modules.", CameraUpdate.version))
+                Text(tr("Copy all four BIN files to the same card. Eject it, insert it with the camera off, then power on and check Setup Menu → Custom firmware version for %@. With modules on both cards, r5.1 prefers CFexpress/XQD and r5 prefers SD.", CameraUpdate.version))
                     .foregroundStyle(.secondary)
             } else {
                 inputRow

@@ -45,7 +45,7 @@ static const struct z72_inline_site f2_touch_site={
 };
 static enum z72_inline_result f2_touch_hook;
 static const struct z72_f2_action *actions[AF_ACTIONS];
-static const struct z72_f2_extra_controls *extra;
+static const struct z72_f2_extra_controls *grid,*extra;
 static u32 added;
 static const u32 properties[]={0x1145,0x114a,0x114f,0x1153,0x1156};
 /* C 1.70 switch groups built by 1038b47e, in f2 button order. */
@@ -67,14 +67,25 @@ static int available(const struct z72_f2_action *action,u32 button)
     return !action->buttons || (action->buttons&(1u<<button));
 }
 
-const struct z72_f2_extra_controls *z72_f2_extra_buttons(void)
+const unsigned short *z72_af_cycle_label(u32 language,u32 offset)
 {
-    return extra;
+    static const unsigned short *const labels[][3]={
+        {u"Cycle AF-area mode",u"Done",u"Cycle subject detection"},
+        {u"循环切换 AF 区域模式",u"完成",u"循环切换主体识别"},
+        {u"循環切換 AF 區域模式",u"完成",u"循環切換主體識別"}
+    };
+    return labels[language][offset];
 }
 
-void z72_f2_extend(const struct z72_f2_extra_controls *controls)
+const struct z72_f2_extra_controls *z72_control_grid_buttons(void)
 {
-    extra=controls;
+    return grid;
+}
+
+void z72_control_grid_bind(const struct z72_f2_extra_controls *controls,int photo)
+{
+    grid=controls;
+    extra=photo ? controls : 0;
 }
 
 void z72_f2_observe_input(u32 packet)
@@ -368,8 +379,8 @@ static int af_wrap_grid_text(u32 widget,unsigned short *wrapped)
 
 static void af_fit_grid_text(u32 widget,unsigned short *wrapped)
 {
-    if (extra && WORD(widget+0x44) && WORD(widget+0xc)==1 && !af_wrap_grid_text(widget,wrapped))
-        CALL(0x106361cdu,void,u32,u32)(widget,extra->overflow_label);
+    if (grid && WORD(widget+0x44) && WORD(widget+0xc)==1 && !af_wrap_grid_text(widget,wrapped))
+        CALL(0x106361cdu,void,u32,u32)(widget,grid->overflow_label);
 }
 
 static u32 af_title_draw(u32 widget,u32 predicate)
@@ -574,6 +585,8 @@ int z72_f2_assign(const struct z72_f2_action *action,u32 button,u32 target,u32 a
 int z72_f2_prepare(struct z72_menu_page *initial)
 {
     added=0;
+    /* Other modules can offer actions without opting the user into f2. */
+    if (!extra) return 1;
     for (u32 i=0;i<Z72_FEATURE_COUNT;++i)
         for (const struct z72_f2_action *action=z72_feature_registry[i]->f2;action;action=action->next) {
             if (added==AF_ACTIONS) return 0;
@@ -672,8 +685,8 @@ static u32 draw_rear(u32 widget,u32 predicate,u32 page,u32 first)
 
     /* A hidden overlapping widget still clears its rectangle in the stock
      * painter. Submit only the opaque patches in the body widget's draw pass. */
-    af_grid_draw_patch(widget,&extra->rear_cover);
-    af_grid_draw_patch(widget,&extra->rear_highlight[key]);
+    af_grid_draw_patch(widget,&grid->rear_cover);
+    af_grid_draw_patch(widget,&grid->rear_highlight[key]);
     WORD(widget+8)=F2_REAR;
     return result;
 }
@@ -697,7 +710,7 @@ void z72_control_grid_picture(const u32 *page,u32 row,u32 label)
     if (row>=first) {
         u32 key=row-first;
         u32 title=CALL(0x10635cefu,u32,u32,u32)(F2_TITLE_WIDGET,window);
-        CALL(0x106361cdu,void,u32,u32)(title,extra->title[key]);
+        CALL(0x106361cdu,void,u32,u32)(title,grid->title[key]);
         CALL(0x106361cdu,void,u32,u32)(body,F2_REAR);
     }
     if (label) {
@@ -733,7 +746,7 @@ void z72_control_grid_keys(const u32 *page,u32 first)
         WORD(widget+0xc)=0;
         CALL(0x10636321u,void,u32)(widget);
         CALL(0x106395b5u,void,const u32 *,const u32 *,u32,u32)(page,rows[index],widget,index);
-        CALL(0x106361cdu,void,u32,u32)(widget,extra->button_icon[i]);
+        CALL(0x106361cdu,void,u32,u32)(widget,grid->button_icon[i]);
     }
     CALL(0x10637dc7u,void,const u32 *,u32)(page,0);
 }
@@ -874,7 +887,7 @@ static void af_prepare_grid(void)
         if (row==F2_RING_ROW) item[5]=UNASSIGNED;
         if (added_button) {
             u32 key=row-F2_ROOT_NATIVE_ROWS;
-            item[0]=extra->title[key];
+            item[0]=grid->title[key];
             item[5]=extra->factory_icon[key];
             item[6]=FACTORY_ROW_ID+key;
         }
@@ -927,7 +940,7 @@ void z72_f2_install(void)
         }
         for (u32 i=0;i<6;++i) af_menus[button].header[i]=setup[i];
         for (u32 i=0;i<24;++i) af_menus[button].title[i]=title[i];
-        af_menus[button].title[0]=added_button ? extra->title[button-AF_NATIVE_BUTTONS] : titles[button];
+        af_menus[button].title[0]=added_button ? grid->title[button-AF_NATIVE_BUTTONS] : titles[button];
         af_menus[button].title[1]=1;
         u32 choices=0;
         for (u32 i=0;i<added;++i) {

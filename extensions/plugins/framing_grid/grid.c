@@ -13,9 +13,7 @@ typedef z72_u32 u32;
 static u32 selected_style;
 static u32 startup_refresh,output_before;
 
-/* The live refresh checks d12 twice. The viewport update at 0x105b0264
- * independently requests layer 4 on geometry changes and pending refreshes.
- * All four decisions must follow the same EVF preset. */
+/* Native refresh and viewport updates both read d12 for layer 4. */
 static const struct z72_inline_site grid_sites[]={
     {.site=0x105b0112u,.original=0xfb5ff08cu,.continuation=0xd1082801u,.island=0x100ffb58u},
     {.site=0x105b0194u,.original=0xfb1ef08cu,.continuation=0xf06f4605u,.island=0x100ffb68u},
@@ -24,10 +22,27 @@ static const struct z72_inline_site grid_sites[]={
 };
 enum { GRID_HOOK_COUNT=sizeof(grid_sites)/sizeof(grid_sites[0]) };
 static enum z72_inline_result grid_hooks[GRID_HOOK_COUNT];
+static const struct z72_inline_site lcd_refresh_site={
+    .site=0x104e188eu,.original=0xfc79f0ceu,.continuation=0xfceff045u,.island=0x100ffb00u
+};
+static enum z72_inline_result lcd_refresh_hook;
 static u32 evf_overrides,evf_viewport_blocks,evf_repairs,evf_layer_state,evf_retry_after;
+
+static int custom_lcd_grid(void)
+{
+    return z72_lcd_photo_grid_style()!=Z72_LCD_NATIVE && !CALL(0x10632495u,u32,void)();
+}
+
+static void refresh_grid(void)
+{
+    /* The periodic refresh can also hide layer 4 on a snapshot change,
+     * even with d12 suppressed. The custom LCD path updates it after draw. */
+    if (!custom_lcd_grid()) CALL(0x105b0185u,void,void)();
+}
 
 static u32 effective_grid_property(u32 property,int viewport)
 {
+    if (property==0x112d && lcd_refresh_hook==Z72_INLINE_READY && custom_lcd_grid()) return 0;
     u32 native=CALL(0x1063c7d5u,u32,u32)(property);
     if (property!=0x112d || !z72_live_photo_ready() || z72_settled_output()!=Z72_EVF_OUTPUT) return native;
     u32 style=z72_lcd_grid_style(z72_lcd_preset_overlays());
@@ -195,7 +210,11 @@ static void observe_packet(enum z72_display_channel channel,void *message)
     if (!count || count>5 || !ram(batch[1],count*8)) return;
     const u32 *entries=(const u32 *)batch[1];
     u32 style=grid_style();
-    if (channel==Z72_DISPLAY_SECONDARY &&
+    int lcd_style=channel==Z72_DISPLAY_SECONDARY && command==0x42060004u
+        ? z72_lcd_photo_grid_style() : Z72_LCD_NATIVE;
+    if (lcd_style!=Z72_LCD_NATIVE && lcd_style!=Z72_LCD_GRID_FOLLOW) {
+        style=(u32)lcd_style;
+    } else if (lcd_style==Z72_LCD_NATIVE && channel==Z72_DISPLAY_SECONDARY &&
         z72_settled_output()==(command==0x42062004u ? Z72_EVF_OUTPUT : Z72_LCD_OUTPUT)) {
         u32 local=z72_lcd_grid_style(z72_lcd_preset_overlays());
         if (local!=Z72_LCD_GRID_FOLLOW) style=local;
@@ -219,6 +238,9 @@ static void before_live(void)
         u32 target=(u32)(i<2 ? grid_property : viewport_grid_property);
         grid_hooks[i]=z72_inline_call_install(&grid_sites[i],target);
     }
+    if (lcd_refresh_hook==Z72_INLINE_BUSY && grid_hooks[0]==Z72_INLINE_READY &&
+        grid_hooks[2]==Z72_INLINE_READY && grid_hooks[3]==Z72_INLINE_READY)
+        lcd_refresh_hook=z72_inline_call_install(&lcd_refresh_site,(u32)refresh_grid);
 }
 
 /* 0x10636668 reads the per-output widget flag. The renderer can reset
@@ -253,7 +275,11 @@ static int update_preset_grid(void)
     struct layer *last=&layers[output==Z72_EVF_OUTPUT];
     int overlays=z72_lcd_preset_overlays();
     u32 style=z72_lcd_grid_style(overlays);
-    int owned=style!=Z72_LCD_GRID_FOLLOW;
+    int lcd_style=output==Z72_LCD_OUTPUT ? z72_lcd_photo_grid_style() : Z72_LCD_NATIVE;
+    int lcd_owned=lcd_style!=Z72_LCD_NATIVE;
+    if (lcd_owned) style=(u32)lcd_style;
+    int follow=style==Z72_LCD_GRID_FOLLOW;
+    int owned=lcd_owned || !follow;
     /* A menu or mode transition can rebuild the stock layer without
      * changing viewport dimensions or the saved DISP style. */
     int stale=register_hook==Z72_INLINE_READY && Z72_DISPLAY_WORD(0xb25519b8u)==1 &&
@@ -262,7 +288,8 @@ static int update_preset_grid(void)
     int evf_preset=z72_live_photo_ready() && output==Z72_EVF_OUTPUT && overlays!=Z72_LCD_NATIVE;
     if (!owned && last->style==style && !evf_preset && !stale) return 0;
     u32 origin=Z72_DISPLAY_WORD(0xb23cd1d0u),size=Z72_DISPLAY_WORD(0xb23cd1d4u);
-    u32 enabled=owned ? style!=GRID_OFF : CALL(0x1063c7d5u,u32,u32)(0x112d)==1;
+    u32 enabled=follow ? CALL(0x1063c7d5u,u32,u32)(0x112d)==1 : style!=GRID_OFF;
+    if (lcd_owned && follow) style=grid_style();
     u32 visible=!!CALL(0x10636669u,u32,u32,u32)(output,4);
     int repair=evf_preset && evf_grid_needs_sync(style,enabled,visible);
     if (!owned && last->style==style && !repair && !stale) return 0;

@@ -13,7 +13,7 @@
 "Drop .NEF files here" = "将多张 .NEF 原片拖到这里";
 "Drop a .ZRV or numbered segment here" = "将 .ZRV 文件或带编号的分段文件拖到这里";
 "Drop .NEFX files or folders here" = "将 .NEFX 文件或文件夹拖到这里";
-"Check Setup Menu → Custom firmware version. Start with the host for a first install. Already on 1.70-r5? Skip to Card modules." = "请在相机的「设定菜单 → 自定义固件版本」中查看宿主版本。首次安装请先生成宿主固件。已有 1.70-r5 时，可直接选择「卡上模块」。";
+"Check Setup Menu → Custom firmware version. Start with the host for a first install. Already on 1.70-r5 or 1.70-r5.1? Skip to Card modules." = "请在相机的「设定菜单 → 自定义固件版本」中查看宿主版本。首次安装请先生成宿主固件。已有 1.70-r5 或 1.70-r5.1 时，可直接选择「卡上模块」。";
 "Convert an SDR 3D Cube of size 2–65 at full strength. Copy the preview and JPEG lookup files together to LUT/ on the module card." = "按 100% 强度转换边长为 2–65 的 SDR 3D Cube。请将预览和 JPEG 使用的两个查找表文件一起复制到模块卡根目录下的 LUT 文件夹。";
 "Merge 4, 8, 16 or 32 full-size 14-bit FX NEFs. Use Calculate Only to measure alignment for 2–32 frames without writing a file." = "合成 4、8、16 或 32 张全尺寸 14 位 FX 格式 NEF 原片。「仅计算配准」可检查 2–32 张原片的对齐情况，不写入文件。";
 "Select the first .ZRV segment to include the whole recording, or a numbered segment to export it alone. Audio is exported when available." = "选择首段 .ZRV 文件可导出整段录制内容。选择带编号的分段文件可单独导出该段。如有音频，将一并导出。";
@@ -28,8 +28,8 @@
 "Wait for this task to finish before quitting Z7II Tools." = "请等待任务完成后再退出 Z7II Tools。";
 "Tools" = "工具";
 "Update step" = "更新步骤";
-"1   Host firmware   ·   1.70-r5" = "1   宿主固件   ·   1.70-r5";
-"Requires host firmware 1.70-r5. Move the firmware update file off the card first." = "需要 1.70-r5 宿主。请先将固件升级文件移出存储卡。";
+"1   Host firmware   ·   1.70-r5.1" = "1   宿主固件   ·   1.70-r5.1";
+"Requires host firmware 1.70-r5 or 1.70-r5.1. Move the firmware update file off the card first." = "需要 1.70-r5 或 1.70-r5.1 宿主。请先将固件升级文件移出存储卡。";
 "Main     Z72APP.BIN + Z72MAIN.BIN" = "主核     Z72APP.BIN + Z72MAIN.BIN";
 "Companion     Z72SLV.BIN + Z72SMAIN.BIN" = "副核     Z72SLV.BIN + Z72SMAIN.BIN";
 "Include Flexible Color calibration (Z72NPCAL.BIN)" = "一并复制灵活颜色校准文件 (Z72NPCAL.BIN)";
@@ -68,7 +68,7 @@
 "Save to Folder…" = "保存到文件夹…";
 "Copy to Card…" = "复制到存储卡…";
 
-"Ready to copy 1.70-r5" = "可复制宿主固件 1.70-r5";
+"Ready to copy 1.70-r5.1" = "可复制宿主固件 1.70-r5.1";
 "Choose input files to begin" = "请选择输入文件";
 "Merge requires 4, 8, 16 or 32 NEFs" = "合成需要 4、8、16 或 32 张 NEF 原片";
 "Choose a readable ZRV clip" = "请选择可读取的 ZRV 文件";
@@ -115,12 +115,12 @@
 
 "Ready to copy %@" = "可复制 %@ 模块";
 "Copy %@ to %@?" = "将 %1$@ 复制到「%2$@」吗？";
-"host 1.70-r5" = "宿主固件 1.70-r5";
+"host 1.70-r5.1" = "宿主固件 1.70-r5.1";
 "Write %@." = "将写入 %@。";
 "Move %@ to a new backup folder on this card first." = "复制前会先将 %@ 移入卡上新建的备份文件夹。";
 "Invalid selection. %@." = "选择无效。%@。";
 "2   Card modules   ·   %@" = "2   卡上模块   ·   %@";
-"Copy all four BIN files to the same card. Eject it, insert it with the camera off, then power on and check Setup Menu → Custom firmware version for %@. SD takes priority if both cards contain modules." = "请将四个 BIN 复制到同一张卡。推出存储卡，在相机关机时插卡，开机后在「设定菜单 → 自定义固件版本」中确认模块版本为 %@。若两张卡都有模块，相机会优先从 SD 卡加载。";
+"Copy all four BIN files to the same card. Eject it, insert it with the camera off, then power on and check Setup Menu → Custom firmware version for %@. With modules on both cards, r5.1 prefers CFexpress/XQD and r5 prefers SD." = "请将四个 BIN 复制到同一张卡。推出存储卡，在相机关机时插卡，开机后在「设定菜单 → 自定义固件版本」中确认模块版本为 %@。若两张卡都有模块，r5.1 优先 CFexpress／XQD，r5 优先 SD。";
 "%@ items selected" = "已选择 %@ 项";
 "Recorded %@" = "记录值 %@";
 "%@ unclassified" = "%@ 帧未分类";

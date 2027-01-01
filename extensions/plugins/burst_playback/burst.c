@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 #include "burst.h"
 #include "features.h"
 #include "playback.h"
@@ -10,6 +11,8 @@
 #include "value_picture_codec.h"
 #include "extension_settings.h"
 #include "photo_capture_state.h"
+#include "delete_hooks.h"
+#include "dcim_identity.h"
 
 typedef z72_u32 u32;
 #define LOAD(x) __atomic_load_n(&(x),__ATOMIC_ACQUIRE)
@@ -22,10 +25,9 @@ static u32 down,bursts,grouping;
 static u32 enabled=1;
 static struct burst_record { u32 key,press; } notices[LIMIT];
 static u32 confirmed[LIMIT],revision;
-static u32 media_generation[2],capture_generation[LIMIT];
+static u32 capture_generation[LIMIT];
 static u32 capture_peer[LIMIT];
-struct burst_file_identity { u32 time,size,high; };
-static struct burst_file_identity capture_files[LIMIT][2];
+static struct z72_file_identity capture_files[LIMIT][2];
 static int capture_identity(u32 index,u32 type);
 
 static int valid(u32 value) { return value<=1; }
@@ -62,11 +64,11 @@ static u32 record(u32 id,u32 batch)
     u32 n=LOAD(used);
     for (u32 j=0;j<8 && j<n && n<=LIMIT;++j)
         if (n-j-1>=restored && LOAD(notices[n-j-1].key)==key &&
-            LOAD(capture_generation[n-j-1])==LOAD(media_generation[dcim_id_card(id)]) &&
+            LOAD(capture_generation[n-j-1])==z72_card_generation(dcim_id_card(id)) &&
             LOAD(confirmed[n-j-1])!=BURST_REMOVED) return n-j;
     u32 i=__atomic_fetch_add(&used,1,__ATOMIC_RELAXED);
     if (i>=LIMIT) return 0;
-    STORE(capture_generation[i],LOAD(media_generation[dcim_id_card(id)]));
+    STORE(capture_generation[i],z72_card_generation(dcim_id_card(id)));
     notices[i].press=batch;
     STORE(notices[i].key,key);
     return i+1;
@@ -318,7 +320,16 @@ static const struct z72_menu_resources resources={.bind=bind,.icons=BADGES,.imag
 static const struct z72_photo_capture_events capture={
     .notices={[Z72_PHOTO_FILE_NOTICE]={file_before,0},[Z72_PHOTO_IMAGE_NOTICE]={image_before,image_after}}
 };
+static void register_services(struct z72_services *services)
+{
+    services->burst_snapshot=burst_snapshot;
+    services->burst_browsing=burst_browsing;
+    services->burst_visible=burst_visible;
+    services->burst_next_hidden=burst_next_hidden;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_burst_playback={
+    .register_services=register_services,
     .prepare_hooks=z72_shutter_input_ready,.install_hooks=install,.observe_shutter=shutter,
     .load_settings=load_settings,
     .photo_events=&capture,.resources=&resources,.update_live=update,.observe_input=final_stick,

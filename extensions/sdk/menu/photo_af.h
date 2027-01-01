@@ -3,11 +3,12 @@
 #define Z72_PHOTO_AF_H
 #include "features.h"
 #include "af_mode.h"
-enum { Z72_AF_NATIVE=10, Z72_AF_MOVIE_NATIVE=8, Z72_AF_ROWS=23, Z72_AF_AIRCRAFT=16, Z72_AF_VEHICLE_AUTO=17,
+enum { Z72_AF_NATIVE=10, Z72_AF_MOVIE_NATIVE=8, Z72_AF_ROWS=25, Z72_AF_AIRCRAFT=16, Z72_AF_VEHICLE_AUTO=17,
        Z72_AF_VEHICLE_WIDE=18, Z72_AF_AIRCRAFT_WIDE=19, Z72_AF_USB_WIDE=20, Z72_AF_USB_AUTO=21,
-       Z72_AF_DYNAMIC_M=22, Z72_AF_DYNAMIC_L=23, Z72_AF_MAX=Z72_AF_DYNAMIC_L };
+       Z72_AF_DYNAMIC_M=22, Z72_AF_DYNAMIC_L=23, Z72_AF_UNIFIED_WIDE=24, Z72_AF_UNIFIED_AUTO=25,
+       Z72_AF_MAX=Z72_AF_UNIFIED_AUTO };
 enum { Z72_AF_WIDE_S=4, Z72_AF_C1=11, Z72_AF_C2=12, Z72_AF_TRACKING=13, Z72_AF_BIRD_WIDE=14, Z72_AF_BIRD_AUTO=15 };
-enum { Z72_AF_SUBJECT_COUNT=7 };
+enum { Z72_AF_SUBJECT_COUNT=8 };
 struct z72_photo_af_subject {
     unsigned char subject,wide,automatic;
 };
@@ -31,7 +32,6 @@ struct z72_photo_af_area {
     z72_u32 base_icon,base_outline;
     int (*base_selected)(void);
     /* A preset can commit a new subject and the area in one settings write. */
-    z72_u32 (*subject_label)(z72_u32 subject);
     z72_u32 (*read_subject)(z72_u32 target);
     int (*select_subject)(z72_u32 bank,z72_u32 target,z72_u32 subject);
     int (*switch_subject)(z72_u32 target,z72_u32 subject); /* Live photo override. */

@@ -42,7 +42,8 @@ Two rows were added to the merge **Output format** page, after the four legacy f
   the code of upstream, except for the points below.
 - The scale follows the legacy rule: ×2 for 16 and 32 frames, ×1 for 4 and 8.
 - Output: `X:\Synthesis\PSnnnnnn.DNG`, written through `PSnnnnnn.TMP` and renamed, like the
-  other formats. It is LinearRaw 16-bit RGB, black 0, white 65535, written by `core/ps_dng.c`.
+  other formats. After saving, [in-camera playback](../pixel-shift.md#playing-back-merged-photos)
+  can move the DNG into `DCIM` on the same card. It is LinearRaw 16-bit RGB, black 0, white 65535, written by `core/ps_dng.c`.
 - On success the result screen says "Saved to memory card". ps_core does not use the lateral
   CA profile, so `*ca_status = MERGE_CA_NOT_USED` (appended to the CA status enum) and the
   menu treats it like `MERGE_CA_APPLIED`. Before this, `MERGE_CA_NO_PROFILE` made every

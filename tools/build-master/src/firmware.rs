@@ -323,7 +323,7 @@ pub fn build(
         "package_sha256": digest, "package_bytes": package.len(),
         "build_method": "rust_binary_patch", "changed_members": [
             "eg1840_mas_01700", "eg1840_sla_01700"],
-        "roundtrip_verified": true, "host_version": "1.70-r5",
+        "roundtrip_verified": true, "host_version": "1.70-r5.1",
         "camera_verified": false,
         "max_module_file_bytes": 4_194_304, "max_module_memory_bytes": 12_582_912
     });

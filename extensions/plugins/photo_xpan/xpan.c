@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "services.h"
 #include "display_state.h"
 #include "extension_settings.h"
 #include "graphics.h"
@@ -6,7 +7,6 @@
 #include "photo_capture_state.h"
 #include "photo_menu.h"
 #include "xpan.h"
-#include "../digital_teleconverter/live_zoom.h"
 
 typedef z72_u32 u32;
 typedef unsigned short u16;
@@ -108,7 +108,7 @@ static int scanout_view(u32 output,struct viewport *view)
         driver!=WORD(0xb180856cu) || (WORD(bank+0x1100)&255u)!=route ||
         origin!=WORD(bank+0x600) || size!=WORD(bank+0x204) || extent!=WORD(bank+0x2204) ||
         /* The teleconverter turns the scaler off for moments. The whole picture is larger. */
-        tele_zoom_cropped(size)) return 0;
+        (z72_services->zoom_cropped && z72_services->zoom_cropped(size))) return 0;
     *view=(struct viewport){origin,packed(left+width,top+height),extent};
     return 1;
 }
@@ -196,7 +196,7 @@ static __attribute__((target("hwdiv"))) void bands(const struct viewport *view,u
 /* An enlarged live view shows the crop itself and needs no shade. */
 static u32 shaded_area(u32 area)
 {
-    return area>=Z72_VIEW_COUNT && tele_zoom_running() ? Z72_VIEW_ORIGINAL : area;
+    return area>=Z72_VIEW_COUNT && z72_services->zoom_running && z72_services->zoom_running() ? Z72_VIEW_ORIGINAL : area;
 }
 
 static void frame(const struct viewport *view,u32 size,u32 area,struct rect mask[MASK_BANDS])
@@ -533,9 +533,20 @@ int z72_xpan_save_crop(u32 enabled)
  * installer is busy now, z72_xpan_jpeg_update() asks again. */
 static void install_hooks(void) { z72_xpan_jpeg_playback_ready(); }
 
+static void register_services(struct z72_services *services)
+{
+    services->stale_photo=z72_xpan_stale_metadata;
+}
+
 __attribute__((visibility("hidden"))) const struct z72_feature z72_photo_xpan={
+    .setup=&z72_xpan_menu,.load_settings=load
+};
+
+/* The teleconverter also needs frame, JPEG, NEF and playback handling. */
+const struct z72_feature z72_photo_crop={
+    .register_services=register_services,
     .install_hooks=install_hooks,
-    .setup=&z72_xpan_menu,.load_settings=load,.after_live=update,.after_live_idle=update,
+    .after_live=update,.after_live_idle=update,
     .before_card_peer=z72_xpan_nef_xmp_peer,.photo_events=&z72_xpan_photo_events,
     .playback=&z72_xpan_playback_client,
     .draw_content=draw

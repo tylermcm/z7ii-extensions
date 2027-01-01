@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include "features.h"
+#include "card_load_metrics.h"
+#include "diagnostics.h"
+#include "modules.h"
+#include "jpeg_pipeline.h"
 #include "extension_settings.h"
 #include "user_settings.h"
 #include "live_hooks.h"
@@ -28,6 +32,12 @@
 #include "slave_peer.h"
 
 static struct z72_menu_storage menu;
+static const struct z72_card_load_api *card_load_stats;
+
+const struct z72_card_load_api *z72_card_load_stats(void)
+{
+    return card_load_stats;
+}
 
 void z72_setup_menu_refresh_status(const struct z72_feature_setup *setup)
 {
@@ -77,6 +87,7 @@ static z72_u32 dispatch_live(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
     z72_u32 result=Z72_LIVE_UPDATE_NATIVE(a,b,c,d);
     z72_live_draw_end();
     z72_photo_af_hud_after();
+    full_update_release();
     z72_features_after_live();
     z72_live_status_update(output_before);
     return result;
@@ -90,6 +101,7 @@ static z72_u32 dispatch_live_idle(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
         if (z72_feature_registry[i]->before_live_idle) z72_feature_registry[i]->before_live_idle();
     z72_u32 output_before=Z72_DISPLAY_WORD(Z72_ACTIVE_OUTPUT_BITS)&7u;
     z72_u32 result=Z72_LIVE_IDLE_NATIVE(a,b,c,d);
+    full_update_release();
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i)
         if (z72_feature_registry[i]->after_live_idle) z72_feature_registry[i]->after_live_idle();
     if (Z72_DISPLAY_WORD(0xb25519b8u)==1u) z72_live_status_update(output_before);
@@ -98,9 +110,11 @@ static z72_u32 dispatch_live_idle(z72_u32 a,z72_u32 b,z72_u32 c,z72_u32 d)
 
 z72_u32 z72_main(const struct z72_api *api)
 {
-    if (!api || api->abi!=Z72_ABI || api->size<sizeof(*api) || api->target!=Z72_TARGET ||
-        !z72_input_hook_ready() || !z72_live_update_hook_ready() || !z72_movie_ui_prepare() ||
-        !z72_photo_capture_hooks_ready() || !z72_features_prepare_hooks() || !z72_menu_input_prepare() ||
+    if (!api || api->abi!=Z72_ABI || api->size<sizeof(*api) || api->target!=Z72_TARGET) return 1;
+    extension_settings_init();
+    z72_modules_register();
+    if (!z72_input_hook_ready() || !z72_live_update_hook_ready() || !z72_movie_ui_prepare() ||
+        !z72_movie_dispatch_prepare() || !z72_photo_capture_hooks_ready() || !z72_features_prepare_hooks() || !z72_menu_input_prepare() ||
         !z72_display_packets_ready() || !z72_playback_prepare() ||
         !z72_graphics_prepare()) return 1;
     for (z72_u32 i=0;i<Z72_FEATURE_COUNT;++i) {
@@ -109,10 +123,11 @@ z72_u32 z72_main(const struct z72_api *api)
         has_live_idle |= feature->before_live_idle!=0 || feature->after_live_idle!=0 ||
                          feature->show_capture_review!=0 || feature->movie_status_icon!=0;
     }
+    /* Even the last JPEG client can be disabled while single-shot limits are saved. */
+    has_live_idle |= full_load_release();
     if (has_live_keys && Z72_LIVE_KEY_SLOT!=(z72_u32)Z72_LIVE_KEY_NATIVE) return 1;
     if (has_live_idle && (Z72_LIVE_IDLE_SLOT!=(z72_u32)Z72_LIVE_IDLE_NATIVE ||
         Z72_LIVE_IDLE_OTHER_SLOT!=(z72_u32)Z72_LIVE_IDLE_NATIVE)) return 1;
-    extension_settings_init();
     if (!z72_user_settings_load()) return 1;
     z72_features_load_settings();
     z72_custom_menu_probe();
@@ -140,6 +155,9 @@ z72_u32 z72_main(const struct z72_api *api)
         struct z72_menu_page p=z72_placement_bind(Z72_HOST_SETUP,menu.rows,menu.maps,Z72_MENU_EVENTS,z72_setup_menu_open);
         if (p.header) initial=p;
     }
+    const struct z72_card_load_api *card_api=(const void *)api;
+    if (api->size>=sizeof(*card_api) && card_api->format==Z72_CARD_LOAD_METRICS_V1)
+        card_load_stats=card_api;
     if (initial.header) z72_setup_menu_publish_choice(initial.header,initial.callbacks);
     if (count) z72_menu_publish_rows(&menu,count);
     z72_playback_menu_publish();
@@ -150,6 +168,7 @@ z72_u32 z72_main(const struct z72_api *api)
     z72_my_menu_install();
     z72_movie_ui_install();
     z72_photo_capture_hooks_install();
+    z72_movie_dispatch_install();
     z72_features_install_hooks();
     z72_wifi_idle_install();
     z72_photo_af_publish();

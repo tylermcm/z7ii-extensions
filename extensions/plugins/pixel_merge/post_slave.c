@@ -4,6 +4,7 @@
 #include "post_window.h"
 #include "slave_peer.h"
 #include "pixels.h"
+#include "motion.h"
 #include "placement.h"
 #include "ca_rows.h"
 #include "nefx_pixels.h"
@@ -45,6 +46,7 @@ void merge_post_parallel_rows(void (*run)(void *,unsigned,unsigned),void *ctx,un
  * The JPEG sink appends to a bounded shared buffer for the master to write. */
 static struct {
     struct merge_ca ca;
+    struct merge_motion *motion;
     struct merge_nefx nefx;
     struct merge_jpeg *jpeg;
     struct merge_post_buffer *buffer;
@@ -157,14 +159,16 @@ static int post_batch_quad(const struct merge_post_batch *batch,unsigned count)
 
 static void post_quad_row(unsigned y,unsigned lane)
 {
+    if (!post.frames)
+        nx_unpack_packed_rows(merge_motion_reference(post.motion)+y*MERGE_RAW_WIDTH,
+                              strip.batch->frame[0]+y*MERGE_ROW_BYTES,1);
     const struct merge_post_config *c=strip.config;
     const struct merge_alignment *plan=strip.batch->alignment;
-    (void)lane;
     unsigned offset=y*MERGE_ROW_BYTES;
     unsigned short *out=strip.band+(y*c->scale+plan->suby)*strip.stride+3*plan->subx;
     merge_quad_row(out,strip.batch->frame[0]+offset,strip.batch->frame[1]+offset,
                    strip.batch->frame[2]+offset,strip.batch->frame[3]+offset,
-                   c->scale,(y+plan->suby)&1u,post.frames>=4*c->scale*c->scale);
+                   c->scale,(y+plan->suby)&1u,post.frames>=4*c->scale*c->scale,&post.motion->lane[lane],y);
 }
 
 static void post_frame_row(unsigned y,unsigned lane)
@@ -178,6 +182,11 @@ static void post_frame_row(unsigned y,unsigned lane)
         row=raw;
     }
     plan.y+=(int)y;
+    if (!strip.batch->index[strip.slot])
+        __aeabi_memcpy4(merge_motion_reference(post.motion)+y*MERGE_RAW_WIDTH,row,MERGE_RAW_WIDTH*2u);
+    if (merge_motion_second(strip.batch->index[strip.slot]))
+        merge_motion_frame(&post.motion->lane[lane],strip.band+y*scale*strip.stride,row,&plan,scale,y,1,
+                           merge_motion_cycle(strip.batch->index[strip.slot],scale));
     merge_accumulate_rows(strip.band+y*scale*strip.stride,row,&plan,scale,1);
 }
 
@@ -187,13 +196,45 @@ static void post_clear_row(unsigned row,unsigned lane)
     ps_zero(strip.band+row*strip.stride,strip.stride*2u);
 }
 
-static void post_keep_row(unsigned row,unsigned lane)
+/* The cores take short runs of blocks, because the blocks with movement take longer. */
+enum { POST_MOTION_RUN=12 };
+_Static_assert(NX_IMAGE_WIDTH/MERGE_MOTION_BLOCK%6==0,"The runs cover the strip at both scales");
+
+static void post_motion_run(unsigned run,unsigned lane)
 {
     (void)lane;
-    struct merge_ca *ca=&post.ca;
-    unsigned slot=ca->head+row;
-    if (slot>=ca->capacity) slot-=ca->capacity;
-    __aeabi_memcpy4(ca->rows+slot*ca->stride,strip.band+row*strip.stride,strip.stride*2u);
+    unsigned end=(run+1)*POST_MOTION_RUN,blocks=merge_motion_blocks(post.motion);
+    for (unsigned b=run*POST_MOTION_RUN;b<end && b<blocks;++b) merge_motion_weigh(post.motion,strip.band,b);
+}
+
+static void post_motion_carry(unsigned row,unsigned lane)
+{
+    (void)lane;
+    merge_motion_keep(post.motion,strip.band,row);
+}
+
+static void post_motion_keep(unsigned row,unsigned lane)
+{
+    (void)lane;
+    merge_motion_keep(post.motion,strip.band,merge_motion_carried(post.motion->scale)+row);
+}
+
+/* The first frame of a strip that the master accumulated. */
+static void post_reference_row(unsigned y,unsigned lane)
+{
+    (void)lane;
+    __aeabi_memcpy4(merge_motion_reference(post.motion)+y*MERGE_RAW_WIDTH,post.buffer->decoded+y*MERGE_RAW_WIDTH,
+                    MERGE_RAW_WIDTH*2u);
+}
+
+/* The finished rows go to the ring of the lens correction. Without a correction the ring only
+ * separates them from the rows that are still read. */
+static unsigned short *post_ring[MERGE_MOTION_ROWS];
+
+static void post_motion_apply(unsigned run,unsigned lane)
+{
+    unsigned end=(run+1)*POST_MOTION_RUN,blocks=merge_motion_blocks(post.motion);
+    merge_motion_apply(post.motion,strip.band,run*POST_MOTION_RUN,end<blocks ? end : blocks,lane,post_ring);
 }
 
 static void post_finish_row(unsigned row,unsigned lane)
@@ -201,7 +242,8 @@ static void post_finish_row(unsigned row,unsigned lane)
     (void)lane;
     const struct merge_post_config *c=strip.config;
     unsigned short *out=strip.band+row*strip.stride;
-    if (post.ca.rows) merge_ca_row(&post.ca,strip.first+row,out);
+    if (c->correct) merge_ca_row(&post.ca,strip.first+row,out);
+    else __aeabi_memcpy4(out,merge_ca_source(&post.ca,strip.first+row),strip.stride*2u);
     if (c->format==MERGE_NEFX) {
         for (unsigned i=post.nefx.next_preview_row;i<NEFX_PREVIEW_H;++i) {
             unsigned y=nefx_preview_source(i,c->scale);
@@ -312,22 +354,28 @@ static unsigned post_init(struct merge_post_buffer *buffer)
     merge_huffman(&post_codes);
     merge_render_prepare();
     post.buffer=buffer;
+    unsigned width=MERGE_WIDTH*c->scale;
+    unsigned stride=width*3u,capacity=c->ring_bytes/(stride*2u);
+    /* One strip more than the correction needs: its rows are kept before any is corrected. */
+    unsigned needed=2u*c->margin+MERGE_ROWS*c->scale;
+    if (c->margin>(c->correct ? MERGE_CA_MAX_MARGIN*c->scale : 0u) ||
+        c->lookup_bytes!=(c->correct ? MERGE_CA_RADIUS_SIZE*sizeof(struct merge_ca_factors)+width*2u : 0u) ||
+        c->ring_bytes!=capacity*stride*2u || capacity<needed ||
+        c->motion_bytes!=merge_motion_size(c->scale,0)) return 0;
+    struct merge_ca_factors *factors=(void *)merge_post_lookup(buffer);
+    post.ca=(struct merge_ca){.width=width,.height=MERGE_HEIGHT*c->scale,.stride=stride,
+        .margin=c->margin,.capacity=capacity,.scale=c->scale,.center_x=c->center_x,
+        .center_y=c->center_y,.factors=factors,.radius_x=(void *)(factors+MERGE_CA_RADIUS_SIZE),
+        .rows=(void *)(merge_post_lookup(buffer)+c->lookup_bytes)};
     if (c->correct) {
-        unsigned width=MERGE_WIDTH*c->scale;
-        unsigned stride=width*3u,capacity=c->ring_bytes/(stride*2u);
-        /* One strip more than the correction needs: its rows are kept before any is corrected. */
-        unsigned needed=2u*c->margin+MERGE_ROWS*c->scale;
-        if (c->margin>MERGE_CA_MAX_MARGIN*c->scale ||
-            c->lookup_bytes!=MERGE_CA_RADIUS_SIZE*sizeof(struct merge_ca_factors)+width*2u ||
-            c->ring_bytes!=capacity*stride*2u || capacity<needed) return 0;
-        struct merge_ca_factors *factors=(void *)merge_post_lookup(buffer);
-        post.ca=(struct merge_ca){.width=width,.height=MERGE_HEIGHT*c->scale,.stride=stride,
-            .margin=c->margin,.capacity=capacity,.scale=c->scale,.center_x=c->center_x,
-            .center_y=c->center_y,.factors=factors,.radius_x=(void *)(factors+MERGE_CA_RADIUS_SIZE),
-            .rows=(void *)(merge_post_lookup(buffer)+c->lookup_bytes)};
         z72_slave_peer_invalidate(factors,c->lookup_bytes);
         merge_ca_prepare(&post.ca);
     }
+    post.motion=merge_post_motion(buffer);
+    merge_motion_start(post.motion,c->scale,c->repeated,c->black[1],c->iso);
+    /* The master writes the sums of the first core to DRAM. */
+    ps_zero(post.motion->lane,sizeof(post.motion->lane));
+    z72_slave_peer_clean(post.motion->lane,sizeof(post.motion->lane));
     if (c->format==MERGE_NEFX) {
         if (c->format_bytes<NEFX_PREVIEW_BYTES) return 0;
         post.nefx.preview=merge_post_format(buffer);
@@ -399,19 +447,33 @@ static int post_finish_strip(struct merge_post_buffer *buffer,const struct merge
 {
     struct merge_ca *ca=&post.ca;
     strip.first=post.rows;
-    if (ca->rows) {
-        unsigned input=rows;
-        if (input>ca->height-ca->input_rows) return 0;
-        post_parallel(post_keep_row,input);
-        ca->head+=input;
-        if (ca->head>=ca->capacity) ca->head-=ca->capacity;
-        ca->input_rows+=input;
-        /* A row needs the rows below it within the margin. Empty input drains what is left. */
-        unsigned ready=ca->input_rows>ca->margin ? ca->input_rows-ca->margin : 0;
-        if (!input) ready=ca->height;
-        rows=ready>ca->output_rows ? ready-ca->output_rows : 0;
-        if (rows>MERGE_ROWS*c->scale) rows=MERGE_ROWS*c->scale;
+    struct merge_motion *motion=post.motion;
+    const int drain=!rows;
+    const unsigned runs=(merge_motion_blocks(motion)+POST_MOTION_RUN-1)/POST_MOTION_RUN;
+    if (!drain) post_parallel(post_motion_run,runs);
+    merge_motion_join(motion,drain);
+    unsigned input=merge_motion_count(motion);
+    if (input>ca->height-ca->input_rows) return 0;
+    for (unsigned i=0;i<input;++i) {
+        unsigned slot=ca->head+i;
+        if (slot>=ca->capacity) slot-=ca->capacity;
+        post_ring[i]=ca->rows+slot*ca->stride;
     }
+    if (input) post_parallel(post_motion_apply,runs);
+    if (!drain) {
+        const unsigned carried=merge_motion_carried(c->scale);
+        post_parallel(post_motion_carry,carried);
+        post_parallel(post_motion_keep,merge_motion_kept_rows(c->scale)-carried);
+    }
+    merge_motion_next(motion);
+    ca->head+=input;
+    if (ca->head>=ca->capacity) ca->head-=ca->capacity;
+    ca->input_rows+=input;
+    /* A row needs the rows below it within the margin, up to the end of the picture. */
+    unsigned ready=ca->input_rows>ca->margin ? ca->input_rows-ca->margin : 0;
+    if (ca->input_rows==ca->height) ready=ca->height;
+    rows=ready>ca->output_rows ? ready-ca->output_rows : 0;
+    if (rows>MERGE_ROWS*c->scale) rows=MERGE_ROWS*c->scale;
     unsigned row_bytes=c->format==MERGE_NEFX ? strip.width*21/4 : strip.width*6u,n=rows*row_bytes;
     strip.rows=rows;
     strip.row_bytes=row_bytes;
@@ -419,7 +481,7 @@ static int post_finish_strip(struct merge_post_buffer *buffer,const struct merge
     if (!post.jpeg && n && buffer->request.inbox)
         strip.to=merge_window_map(buffer->request.inbox,c->band_bytes+MERGE_POST_TAIL_BYTES);
     post_parallel(post_finish_row,rows);
-    if (ca->rows) ca->output_rows+=rows;
+    ca->output_rows+=rows;
     post.rows+=rows;
     if (c->format==MERGE_NEFX) {
         while (post.nefx.next_preview_row<NEFX_PREVIEW_H &&
@@ -441,6 +503,12 @@ static int post_finish_strip(struct merge_post_buffer *buffer,const struct merge
     /* The master writes the next strip straight to this buffer's DRAM. Leave no dirty line
      * behind, or its write-back could land on top of that strip. */
     z72_slave_peer_clean(strip.band,c->band_bytes);
+    if (!drain && !post.quad) z72_slave_peer_clean(buffer->decoded,sizeof(buffer->decoded));
+    if (!drain) {
+        /* Ready for the next strip, on either processor. */
+        ps_zero(motion->lane,sizeof(motion->lane));
+        z72_slave_peer_clean(motion->lane,sizeof(motion->lane[0]));
+    }
     buffer->reply.bytes=n;
     buffer->reply.rows=rows;
     return 1;
@@ -485,8 +553,13 @@ unsigned merge_post_slave_work(struct merge_post_buffer *buffer,unsigned bytes)
         if (!post_input(buffer,c)) return 0;
         rows=MERGE_ROWS*c->scale;
     } else if (action==MERGE_POST_BAND) {
-        if (rows>MERGE_ROWS*c->scale) return 0;
-        if (rows) z72_slave_peer_invalidate(strip.band,rows*strip.stride*2u);
+        if (rows && rows!=MERGE_ROWS*c->scale) return 0;
+        if (rows) {
+            z72_slave_peer_invalidate(strip.band,rows*strip.stride*2u);
+            z72_slave_peer_invalidate(&post.motion->lane[0],sizeof(post.motion->lane[0]));
+            z72_slave_peer_invalidate(buffer->decoded,sizeof(buffer->decoded));
+            post_parallel(post_reference_row,MERGE_ROWS);
+        }
     }
     if (action==MERGE_POST_BAND || (action==MERGE_POST_INPUT && buffer->request.last)) {
         if (!post_finish_strip(buffer,c,rows)) return 0;
@@ -495,7 +568,7 @@ unsigned merge_post_slave_work(struct merge_post_buffer *buffer,unsigned bytes)
         /* More frames of this strip follow. */
         buffer->reply.helped=post_job.helped;
     } else if (action==MERGE_POST_FINISH) {
-        if (post.ca.rows && post.ca.output_rows!=post.ca.height) return 0;
+        if (post.ca.output_rows!=post.ca.height) return 0;
         if (post.jpeg) {
             if (!merge_jpeg_finish(0,post.jpeg)) return 0;
             buffer->reply.bytes=post.encoded;

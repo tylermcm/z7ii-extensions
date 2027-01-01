@@ -37,7 +37,7 @@ typedef struct ps_dng_meta {
     uint8_t  orientation;            /* 1..8                                             */
     const char *make;                /* "NIKON CORPORATION"                              */
     const char *model;               /* "NIKON Z 7_2"                                    */
-    const char *unique_model;        /* "Nikon Z 7II"                                    */
+    const char *unique_model;        /* "Nikon Z 7 2", the name in Adobe's profiles      */
     const char *software;            /* "z7ii-pixelshift adaptive x2"                    */
     const char *datetime;            /* "YYYY:MM:DD HH:MM:SS" or 0                       */
     const char *subsec;              /* or 0                                             */

@@ -8,11 +8,23 @@ typedef z72_u32 u32;
 enum { EXEC_BASE=0x10000000u, WRITE_BASE=0xbaa00000u, CODE_BYTES=0x900000u,
        TABLE=0xb2b74000u, LOAD_PC=0xf000f8dfu, SPIN_LIMIT=600000u };
 enum { WAITING=1, PARKED, RELEASE, FINISHED };
-static u32 busy,sequence,state;
+static u32 busy,sequence,state,peer_ready;
 static const struct z72_inline_site property_reader={
-    .site=0x101017d8u,.original=0x460cb538u,.continuation=0x60212100u,.island=0x100fff08u
+    .site=0x101017d8u,.original=0x460cb538u,.continuation=0x60212100u
 };
-static u32 property_reader_target;
+static u32 property_reader_target,property_reader_slot;
+
+/* The first resident image supplies the page and its coarse table. The card
+ * loader and main image share the lock and never recycle a published slot.
+ * Their bases are only 64-byte aligned, so align within permanent BSS. */
+enum { ISLAND=0x0ff00000u, PAGE=4096, POOL_TAG=0x3149535au };
+struct island_pool {
+    struct { u32 instruction,target; } slots[PAGE/8];
+    u32 leaves[256];
+    u32 tag,lock;
+};
+static _Alignas(64) unsigned char storage[sizeof(struct island_pool)+PAGE-64];
+#define DESCRIPTOR WORD(TABLE+4u*(ISLAND>>20))
 
 static u32 core_id(void)
 {
@@ -39,7 +51,7 @@ static int code_table(void)
     __asm__ volatile("mrc p15,0,%0,c2,c0,0\n mrc p15,0,%1,c2,c0,2\n"
                      "mrc p15,0,%2,c1,c0,0\n mrc p15,0,%3,c3,c0,0"
                      : "=r"(ttbr),"=r"(ttbcr),"=r"(sctlr),"=r"(dacr));
-    return !ttbcr && (ttbr&~0x3fffu)==TABLE && (sctlr&1u) && (dacr&12u)==4u;
+    return !ttbcr && (ttbr&~0x3fffu)==TABLE && (sctlr&0x10000001u)==1u && (dacr&12u)==4u;
 }
 
 static u32 alias(u32 address) { return WRITE_BASE+address-EXEC_BASE; }
@@ -68,6 +80,68 @@ static void publish(u32 address,u32 bytes)
     sync_fetch();
 }
 
+static int resident(u32 base)
+{
+    /* Only the card image's private RAM and the resident loader's RTOS RAM. */
+    if (!((base>=0xac200000u && base<=0xaf100000u-sizeof(struct island_pool)) ||
+          (base>=0xb2c00000u && base<=0xb5f00000u-sizeof(struct island_pool)))) return 0;
+    for (u32 section=base>>20;section<=((base+sizeof(struct island_pool)-1u)>>20);++section)
+        if (WORD(TABLE+4u*section)!=((section<<20)|0x14426u)) return 0;
+    return 1;
+}
+
+static struct island_pool *active_pool(void)
+{
+    u32 descriptor=DESCRIPTOR;
+    if ((descriptor&0xfffu)!=0x21u) return 0;
+    u32 base=(descriptor&~0xfffu)-PAGE;
+    if (!resident(base)) return 0;
+    struct island_pool *pool=(void *)base;
+    if (pool->tag!=POOL_TAG || pool->leaves[0]!=(base|0x716u)) return 0;
+    u32 physical;
+    __asm__ volatile("mcr p15,0,%1,c7,c8,0\n isb sy\n mrc p15,0,%0,c7,c4,0"
+                     : "=r"(physical) : "r"(ISLAND) : "memory");
+    return (physical&0xfffff001u)==base ? pool : 0;
+}
+
+static struct island_pool *prepare_pool(int install)
+{
+    u32 previous=DESCRIPTOR;
+    if (!install || (previous && previous!=ISLAND)) return active_pool();
+    u32 base=((u32)storage+PAGE-1u)&~(PAGE-1u);
+    if (!resident(base)) return 0;
+    struct island_pool *pool=(void *)base;
+    /* Only a freshly zeroed image may claim the original fault descriptor. */
+    if (pool->tag) return 0;
+    pool->tag=POOL_TAG;
+    pool->leaves[0]=base|0x716u;
+    publish(base,sizeof(*pool));
+    if (!__atomic_compare_exchange_n(&DESCRIPTOR,&previous,(u32)pool->leaves|0x21u,
+                                     0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return active_pool();
+    __asm__ volatile("mcr p15,0,%0,c7,c10,1\n dsb sy\n mcr p15,0,%1,c8,c3,3\n dsb sy\n"
+                     "mcr p15,0,%2,c7,c1,0\n dsb sy\n isb sy"
+                     :: "r"(&DESCRIPTOR),"r"(ISLAND),"r"(0u) : "memory");
+    return active_pool();
+}
+
+static u32 find_slot(struct island_pool *pool,u32 target,int install)
+{
+    for (u32 i=0;i<PAGE/8;++i) {
+        u32 address=ISLAND+i*8u;
+        volatile u32 *slot=&pool->slots[i].instruction;
+        if (!*slot) {
+            if (!install || pool->slots[i].target) return 0;
+            pool->slots[i].target=target;
+            *slot=LOAD_PC;
+            publish((u32)slot,8);
+        }
+        if (*slot!=LOAD_PC) return 0;
+        if (pool->slots[i].target==target)
+            return WORD(address)==LOAD_PC && WORD(address+4u)==target ? address : 0;
+    }
+    return 0;
+}
+
 static int change(u32 previous,u32 next)
 {
     return __atomic_compare_exchange_n(&state,&previous,next,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
@@ -76,7 +150,8 @@ static int change(u32 previous,u32 next)
 static void park_peer(void *argument)
 {
     u32 saved=mask_interrupts(),token=(u32)argument;
-    if (code_table() && change(token|WAITING,token|PARKED)) {
+    peer_ready=code_table() ? (u32)active_pool() : 0;
+    if (change(token|WAITING,token|PARKED)) {
         while (__atomic_load_n(&state,__ATOMIC_ACQUIRE)==(token|PARKED)) {}
         sync_fetch();
         __atomic_store_n(&state,token|FINISHED,__ATOMIC_RELEASE);
@@ -133,35 +208,37 @@ enum inline_kind { CALL, ENTRY, REPLACE };
 
 static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 target,int install,enum inline_kind kind)
 {
-    const u32 site=patch->site,island=patch->island;
+    const u32 site=patch->site;
     const u32 branch_kind=patch->original&0xd000f800u;
     const int narrow_prologue=(patch->original&0xff00ff00u)==0x4600b500u;
-    if (!(target&1u) || (site&1u) || (island&7u) || !code_table() ||
-        !mapped(site) || !mapped(site+7u) || !mapped(island) || !mapped(island+7u) ||
+    if (!(target&1u) || (site&1u) || !code_table() ||
+        !mapped(site) || !mapped(site+7u) ||
         (kind==CALL && branch_kind!=0xd000f000u) ||
         (kind==ENTRY && (patch->original&0xffffu)!=0xe92du && branch_kind!=0x9000f000u && !narrow_prologue))
         return Z72_INLINE_MISMATCH;
 
-    /* The entire checked code cache fits within the signed branch range. */
-    const u32 redirect=branch(site,island,kind==CALL);
-    const u32 previous=install ? patch->original : redirect;
-    const u32 next=install ? redirect : patch->original;
     if (__atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) return Z72_INLINE_BUSY;
+    struct island_pool *pool=prepare_pool(install);
+    if (!pool || __atomic_exchange_n(&pool->lock,1,__ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
+        return pool ? Z72_INLINE_BUSY : Z72_INLINE_MISMATCH;
+    }
     u32 saved=mask_interrupts();
     u32 token=(++sequence)<<3;
     enum z72_inline_result result=Z72_INLINE_BUSY;
     if (park(token)) {
         result=Z72_INLINE_MISMATCH;
-        int bridge=same(island,LOAD_PC) && same(island+4u,target);
-        if (same(site,previous) && same(site+4u,patch->continuation) &&
-            (bridge || (install && same(island,0) && same(island+4u,0)))) {
-            if (!bridge) {
-                WORD(alias(island+4u))=target;
-                WORD(alias(island))=LOAD_PC;
-                publish(alias(island),8);
-                bridge=same(island,LOAD_PC) && same(island+4u,target);
-            }
-            if (bridge) {
+        if (peer_ready==(u32)pool && active_pool()==pool && mapped(site) && mapped(site+7u) &&
+            same(site+4u,patch->continuation) && (!install || same(site,patch->original))) {
+            u32 island=find_slot(pool,target,install);
+            u32 redirect=branch(site,island,kind==CALL);
+            u32 previous=install ? patch->original : redirect;
+            u32 next=install ? redirect : patch->original;
+            if (island && same(site,previous)) {
+                if (patch==&property_reader && install) {
+                    property_reader_slot=island;
+                    __atomic_store_n(&property_reader_target,target,__ATOMIC_RELEASE);
+                }
                 write_site(site,next);
                 if (same(site,next)) result=Z72_INLINE_READY;
                 else write_site(site,previous);
@@ -173,6 +250,7 @@ static enum z72_inline_result modify(const struct z72_inline_site *patch,u32 tar
         while (__atomic_load_n(&state,__ATOMIC_ACQUIRE)!=(token|FINISHED)) {}
     }
     restore_interrupts(saved);
+    __atomic_store_n(&pool->lock,0,__ATOMIC_RELEASE);
     __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
     return result;
 }
@@ -209,8 +287,6 @@ enum z72_inline_result z72_inline_replace_restore(const struct z72_inline_site *
 
 enum z72_inline_result z72_property_reader_hook_install(u32 target)
 {
-    /* Publish the F2 callback before the entry can branch to it. */
-    __atomic_store_n(&property_reader_target,target,__ATOMIC_RELEASE);
     return z72_inline_entry_install(&property_reader,target);
 }
 
@@ -220,6 +296,7 @@ int z72_property_reader_ready(void)
     if (code_word(property_reader.site+4u)!=property_reader.continuation) return 0;
     if (entry==property_reader.original) return 1;
     const u32 target=__atomic_load_n(&property_reader_target,__ATOMIC_ACQUIRE);
-    return (target&1u) && entry==branch(property_reader.site,property_reader.island,0) &&
-           code_word(property_reader.island)==LOAD_PC && code_word(property_reader.island+4u)==target;
+    const u32 slot=property_reader_slot;
+    return (target&1u) && entry==branch(property_reader.site,slot,0) && code_table() && active_pool() &&
+           code_word(slot)==LOAD_PC && code_word(slot+4u)==target;
 }

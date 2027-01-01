@@ -3,7 +3,6 @@
 #include "extension_settings.h"
 #include "f2_menu.h"
 #include "setup_switch.h"
-#include "../live_lut/full_master.h"
 #include "../live_lut/lut_peer.h"
 
 enum { TITLE, PREVIEW, BASE, STRENGTH, NEUTRAL, PERCENT_0, SHORT_BASE=PERCENT_0+LUT_STRENGTH_MAX+1 };
@@ -43,7 +42,6 @@ void cloud_lut_load_settings(void)
     cloud_set_lut_preview(extension_settings_select(&preview_config)!=0);
     value=extension_settings_select(&strength_config);
     cloud_set_lut_strength(value>=0 ? (u32)value : LUT_STRENGTH_MAX);
-    full_load_release();
 }
 
 static u32 base_label(u32 option)
@@ -319,5 +317,10 @@ static const unsigned short *text(u32 language,u32 offset)
 
 const struct z72_feature_setup cloud_lut_menu={
     .group=Z72_PHOTO_GROUP,.label_count=CLOUD_LUT_MENU_LABEL_COUNT,.label=text,
-    .open=open,.value=root_status,.bind_page=bind_page,.menu_font=&cloud_lut_font
+    .open=open,.value=root_status,.bind_page=bind_page,.menu_font=&cloud_lut_font,
+    .help_text={
+        u"Select an L slot in Set Picture\nControl to grade JPEGs. Active LUTs\nlimit release to single frame or\none shot per self-timer countdown.",
+        u"在设定优化校准中选 L 槽，给 JPEG\n套色。使用 L 槽时不能连拍，自拍\n每次倒计时只拍一张。",
+        u"在設定 Picture Control 中選 L 槽，\n為 JPEG 套色。使用 L 槽時無法連拍，\n自拍每次倒數只拍一張。",
+    }
 };

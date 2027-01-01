@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include "diagnostics.h"
+#include "card_read.h"
+#include "photo_capture_state.h"
+#include "usb_ptp.h"
+#include "work_buffer.h"
 #include "slave_peer.h"
 #include "exception.h"
 #include "extension_settings.h"
@@ -56,6 +60,42 @@ void z72_diagnostics_u32(struct z72_diagnostic_log *out,const char *key,u32 valu
     z72_diagnostics_text(out,key,digit);
 }
 
+/* C 1.70: ErrorInformationService loads property 0x4000 at 0x103d26a0.
+ * 0x103d281e prepends a 32-byte record and shifts the previous four down.
+ * Sample only the RAM mirror; never lock the service or read the card here. */
+static void collect_error_history(void)
+{
+    static u32 history[5][8];
+    const volatile u32 *source=(const volatile u32 *)0xb25d8fe8u;
+    append(&log,"\r\n[error_history]\r\n");
+    for (u32 i=0;i<5;++i)
+        for (u32 j=0;j<8;++j) history[i][j]=source[8*i+j];
+    for (u32 i=0;i<5;++i)
+        for (u32 j=0;j<8;++j)
+            if (history[i][j]!=source[8*i+j]) {
+                append(&log,"status=changing\r\n");
+                return;
+            }
+    /* Same camera clock as the writer (0x103dc25a). */
+    z72_diagnostics_u32(&log,"clock",*(const volatile u32 *)0xb1810624u);
+    append(&log,"fields=type,code,time,value,arg0,arg1,arg2,arg3,arg4\r\n");
+    for (u32 i=0;i<5;++i) {
+        char key[]="entry0";
+        char row[72];
+        u32 n=0;
+        key[5]+=(char)i;
+        for (u32 j=0;j<9;++j) {
+            u32 value=j ? history[i][j-1] : history[i][0];
+            if (j==1) value>>=16;
+            if (j) row[n++]=',';
+            for (u32 k=j==0 ? 2 : j==1 ? 4 : 8;k;--k)
+                row[n++]="0123456789ABCDEF"[(value>>(4*(k-1)))&15u];
+        }
+        row[n]=0;
+        z72_diagnostics_text(&log,key,row);
+    }
+}
+
 static void collect_log(char drive)
 {
     log.size=0;
@@ -74,6 +114,8 @@ static void collect_log(char drive)
     z72_diagnostics_text(&log,"host",host);
     z72_diagnostics_text(&log,"export_volume",slot);
     z72_diagnostics_u32(&log,"startup_cfg_ms",extension_settings_startup_ms());
+    append(&log,"\r\n[card_module_reads]\r\n");
+    z72_card_load_collect(&log);
     for (i=0;i<Z72_FEATURE_COUNT;++i) {
         const struct z72_diagnostics_source *source=z72_feature_registry[i]->diagnostics;
         if (!source) continue;
@@ -155,25 +197,38 @@ static int write_log(int file,const struct export_file *source)
     return 1;
 }
 
-static int save_log(char drive)
+static const char *const names[]={"Z72DG000","EXMAS000","EXSLA000"};
+static u32 collecting;
+
+static void snapshot(char drive,struct export_file files[3])
 {
-    struct export_file files[3]={0};
-    static const char *const names[]={"Z72DG000","EXMAS000","EXSLA000"};
+    collect_log(drive);
+    collect_error_history();
     append(&log,"\r\n[exception]\r\n");
     collect_exception(&files[1],"master",(const volatile unsigned char *)0x12960000u);
     collect_exception(&files[2],"slave",slave_exception());
-    if (log.overflow || !extension_settings_directory_ready(drive)) return 0;
     files[0].data=(const volatile unsigned char *)log.bytes;
     files[0].size=log.size;
+}
+
+static void log_path(char *path,u32 kind,u32 index,const char *suffix)
+{
+    char *digits=extension_settings_path(path,names[kind],suffix)+5;
+    digits[0]=(char)('0'+index/100);
+    digits[1]=(char)('0'+index/10%10);
+    digits[2]=(char)('0'+index%10);
+}
+
+/* Return the published index plus one, reserving zero for failure. */
+static u32 save_log(char drive,struct export_file files[3])
+{
+    if (log.overflow || !extension_settings_directory_ready(drive)) return 0;
     for (u32 i=0;i<1000;++i) {
         u32 j=0;
         for (;j<3;++j) {
             /* A previous interrupted export may have left only a sidecar. */
-            char *digits=extension_settings_path(files[j].path,names[j],"LOG")+5;
-            char *temp_digits=extension_settings_path(files[j].temp,names[j],"TMP")+5;
-            digits[0]=temp_digits[0]=(char)('0'+i/100);
-            digits[1]=temp_digits[1]=(char)('0'+i/10%10);
-            digits[2]=temp_digits[2]=(char)('0'+i%10);
+            log_path(files[j].path,j,i,"LOG");
+            log_path(files[j].temp,j,i,"TMP");
             u32 status=file_status(files[j].path);
             if (status==FILE_OK) break;
             if (status!=FILE_MISSING) return 0;
@@ -196,10 +251,12 @@ static int save_log(char drive)
                 return 0;
             }
         }
-        return 1;
+        return i+1;
     }
     return 0;
 }
+
+#include "usb_log.h"
 
 static int feedback_active(void)
 {
@@ -224,9 +281,11 @@ static u32 export_log(u32 a,u32 b,u32 c,u32 d)
     z72_setup_menu_refresh_status(&setup);
     char drive=extension_settings_module_drive();
     int saved=0;
-    if (drive=='A' || drive=='B') {
-        collect_log(drive);
-        saved=save_log(drive);
+    if ((drive=='A' || drive=='B') && !__atomic_exchange_n(&collecting,1,__ATOMIC_ACQUIRE)) {
+        struct export_file files[3]={0};
+        snapshot(drive,files);
+        saved=save_log(drive,files)!=0;
+        __atomic_store_n(&collecting,0,__ATOMIC_RELEASE);
     }
     feedback_visible=saved;
     /* Native confirmation redraws the row from its descriptor. */
@@ -260,8 +319,13 @@ static const struct z72_menu_font font={
 
 static const struct z72_feature_setup setup={
     .group=Z72_SETUP_BOTTOM_GROUP,.labels={u"Export log",u"导出日志",u"匯出記錄"},
-    .open=export_log,.value=status,.bind_page=bind,.menu_font=&font
+    .open=export_log,.value=status,.bind_page=bind,.menu_font=&font,
+    .help_text={
+        u"Save extension diagnostics to the\ncard that loaded the module.",
+        u"将扩展诊断日志保存到加载模块的\n存储卡。",
+        u"將擴充模組的診斷記錄儲存到載入\n模組的記憶卡。",
+    }
 };
 __attribute__((visibility("hidden"))) const struct z72_feature z72_diagnostics={
-    .setup=&setup,.menu_input=&menu_input,.diagnostics=&z72_boot_diagnostics
+    .setup=&setup,.install_hooks=install_usb_log,.menu_input=&menu_input,.diagnostics=&z72_boot_diagnostics
 };

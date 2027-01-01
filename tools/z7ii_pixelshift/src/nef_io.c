@@ -1039,7 +1039,7 @@ void nef_fill_dng_meta(const nef_meta *m, uint32_t out_w, uint32_t out_h, const 
     dng->orientation = m->info.orientation >= 1 && m->info.orientation <= 8 ? m->info.orientation : 1;
     dng->make = "NIKON CORPORATION";
     dng->model = m->model[0] ? m->model : NEF_Z7II_MODEL;
-    dng->unique_model = "Nikon Z 7II";
+    dng->unique_model = "Nikon Z 7 2";
     dng->software = software;
     dng->datetime = m->datetime[0] ? m->datetime : 0;
     dng->subsec = m->subsec[0] ? m->subsec : 0;

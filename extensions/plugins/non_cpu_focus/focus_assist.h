@@ -3,9 +3,9 @@
 #define Z72_FOCUS_ASSIST_H
 
 #include "inline_call.h"
+#include "services.h"
 
 enum mf_direction { MF_DIRECTION_NONE, MF_DIRECTION_FARTHER, MF_DIRECTION_NEARER };
-enum mf_range_state { MF_RANGE_UNKNOWN, MF_RANGE_DEFOCUSED, MF_RANGE_CONFIRMED };
 enum mf_ring_option { MF_RING_REVERSED=1u, MF_RING_PERSISTENT=2u };
 enum { MF_RANGE_TOLERANCE=9400 };
 
@@ -15,7 +15,7 @@ int mf_rangefinder_enabled(void);
 void mf_rangefinder_set_enabled(z72_u32 value);
 z72_u32 mf_range_session(z72_u32 time);
 int mf_rangefinder_confirmed(z72_u32 time);
-enum mf_range_state mf_rangefinder_state(z72_u32 time);
+__attribute__((visibility("hidden"))) enum mf_range_state mf_rangefinder_state(z72_u32 time);
 enum z72_inline_result mf_rangefinder_install(void);
 int mf_ring_option_enabled(enum mf_ring_option option);
 int mf_ring_save_option(enum mf_ring_option option,int enabled);
@@ -24,7 +24,7 @@ void mf_ring_load(void);
 void mf_ring_input(z72_u32 packet);
 void mf_update_shortcut(z72_u32 time,int live);
 extern __attribute__((visibility("hidden"))) struct z72_f2_action mf_ring_action;
-z72_u32 mf_session(void);
+__attribute__((visibility("hidden"))) z72_u32 mf_session(void);
 void mf_before_live(void);
 void mf_after_live(void);
 void mf_observe_frame(z72_u32 route,z72_u32 frame);

@@ -52,13 +52,14 @@ int extension_settings_save(const struct extension_settings_file *s,z72_u32 valu
 }
 int extension_settings_select(struct extension_settings_file *s) { (void)s; return -1; }
 int z72_lcd_preset_overlays(void) { return -1; }
+int z72_lcd_photo_grid_style(void) { return -1; }
 int z72_f2_photo_context(void) { return 1; }
 int composition_owns_clear(void) { return 0; }
 void z72_graphics_native(volatile z72_u32 *m) { (void)m; }
 int z72_graphics_draw_content_after(z72_u32 (*handler)(volatile z72_u32 *),volatile z72_u32 *m) { (void)handler; z72_graphics_native(m); return 0; }
 void z72_graphics_defer_completion(z72_u32 c,z72_u32 r) { (void)c; (void)r; }
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_framing_grid;
-const struct z72_feature *const z72_feature_registry[]={&z72_framing_grid};
+const struct z72_feature *z72_feature_registry[]={&z72_framing_grid};
 z72_u32 test_call(z72_u32 op,z72_u32 a,z72_u32 b,z72_u32 c)
 {
     const struct z72_menu_resources *r=z72_framing_grid.resources;

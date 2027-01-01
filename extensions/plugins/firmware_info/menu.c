@@ -81,7 +81,12 @@ static const struct z72_feature_setup setup={
     .group=Z72_SETUP_BOTTOM_GROUP,
     .labels={u"Custom firmware version",u"自定义固件版本",u"自訂韌體版本",u"사용자 펌웨어 버전"},
     .label_styles=styles,.label_count=LABEL_COUNT,.label=label,
-    .open=open,.value=status,.bind_page=bind_page
+    .open=open,.value=status,.bind_page=bind_page,
+    .help_text={
+        u"Show the installed host version\nand the version of the extensions\nloaded from the memory card.",
+        u"查看已安装的宿主固件版本和从存\n储卡加载的扩展模块版本。",
+        u"查看已安裝的宿主韌體版本和從記\n憶卡載入的擴充模組版本。",
+    }
 };
 __attribute__((visibility("hidden"))) const struct z72_feature z72_firmware_info={
     .prepare_hooks=prepare,.setup=&setup

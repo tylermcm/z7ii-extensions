@@ -2,13 +2,19 @@
 
 简体中文 | [English](#english)
 
-从「照片拍摄菜单 → 日期水印」设置拍摄日期或时间。功能默认关闭。请使用 `1.70-r5` 宿主，并按[安装说明](quick-start.md#复制模块)复制完整卡载包。
+从「照片拍摄菜单 → 日期水印」设置拍摄日期或时间。功能默认关闭。首次安装请使用 `1.70-r5.1` 宿主，并按[安装说明](quick-start.md#复制模块)复制完整卡载包。
 
 - **水印样式**提供四个内置格式，菜单用 `2006-01-02` 和 `15:04:05` 一类的示例显示格式。选「关闭」停用水印。
 - **编辑水印**可调大小、水平位置、垂直位置、边距和颜色。大小以照片短边的百分比计。水平位置 0% 为左、100% 为右，垂直位置 0% 为上、100% 为下。
 - **颜色**用方向键或触屏移动网格光标。按 X（放大）切换到 B 滑条，再按一次返回网格。短按方向键调 1，长按每步调 16。按 OK 保存，按 MENU 取消。
 
 水印用于新拍摄的 JPEG，包括 NEF+JPEG 中的独立 JPG，以及机内回放预览。竖拍按回放方向定位，XPAN 图片裁切开启时按裁切后画幅定位。
+
+每张水印使用对应照片的拍摄时间。水印按行绘制，常用大小的无发光样式会跳过笔画间的空白，减少 JPEG 编码前后的像素备份和还原。开启发光时保留光晕所需的完整范围。
+
+从 v0.49.0 起，开启日期水印会自动将连拍切到单张 S。自拍沿用倒计时，每次拍一张。这些 JPEG 后期效果会增加处理耗时。需要连拍时，请关闭日期水印、柔光、胶片颗粒、皮肤柔和及照片 3D LUT。全部停用后，相机会在拍摄空闲时恢复原来的连拍档位和自拍张数。
+
+在「日期水印」一行按机身 `?` 键也可查看这项限制。 [功能互斥与连拍限制](feature-compatibility.md)
 
 ### 自定义样式
 
@@ -29,13 +35,19 @@ glow=off
 
 ## English
 
-Use **Photo Shooting Menu → Date stamp** to add the capture date or time. Date stamp is off by default. Use host `1.70-r5` and follow the [installation guide](quick-start.md#copy-the-module) to copy the complete card package.
+Use **Photo Shooting Menu → Date stamp** to add the capture date or time. Date stamp is off by default. For a first installation, use host `1.70-r5.1` and follow the [installation guide](quick-start.md#copy-the-module) to copy the complete card package.
 
 - **Stamp style** shows four built-in formats using examples such as `2006-01-02` and `15:04:05`. Select **Off** to disable the stamp.
 - **Edit stamp** adjusts size, horizontal and vertical position, margin, and color. Size is a percentage of the short edge. Set horizontal to 0% for left or 100% for right, and vertical to 0% for top or 100% for bottom.
 - **Color** lets you move the cursor with the multi selector or by touch. Press X (zoom in) to switch to the B slider and again to return to the grid. A direction press changes a value by 1, and holding changes it by 16 per repeat. Press OK to save or MENU to cancel.
 
 Stamps appear on newly captured JPEGs, including the separate JPG in NEF+JPEG, and in camera playback previews. Positions follow portrait orientation and the cropped frame when XPAN image crop is enabled.
+
+Each stamp uses the capture time of its photo. Stamps are drawn one row at a time. At typical sizes with glow off, the renderer skips blank regions between strokes to reduce pixel backup and restoration around JPEG encoding. Glow retains the full stamp area.
+
+Starting in v0.49.0, enabling Date stamp automatically switches continuous release to single frame (S). The self-timer keeps its delay and takes one photo per countdown. These JPEG effects add processing time. For bursts, turn off Date stamp, Soft glow, film grain, Skin softening and photo 3D LUTs. When all are off, the camera restores the previous burst mode and self-timer shot count once shooting is idle.
+
+Highlight **Date stamp** and press `?` to see this limit on the camera. [Feature compatibility and burst limits](feature-compatibility.md#english)
 
 To use the [custom style example](#自定义样式), save it to `EXTENSIONS/STAMPSTYLE.TXT` on the module's loading card. exFAT also accepts `EXTENSIONS/STAMPSTY.TXT`. On FAT32 use `Z72EXT/STAMPSTY.TXT`. Reopen **Stamp style** to select it.
 

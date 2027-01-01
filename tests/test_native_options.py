@@ -7,6 +7,7 @@ C 1.70 values from docs/native-menu-options-port.md, with no firmware bytes.
 """
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_AR
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'extensions'))
 import build_modules
-from tools import module
+from tools import module, module_registry
 
 BASE, STACK, STOP = 0x2000000, 0x4000000, 0x5000000
 HEADER, ROWS, MAPS, YES_MAP, NO_MAP, YES = 0xb185054c, 0x116e00f8, 0x1171e4e0, 0x116e60d0, 0x116e61c0, 0x106c690a
@@ -63,7 +64,7 @@ static int reset0(enum z72_reset_phase phase,z72_u32 *state) { return reset_valu
 static int reset1(enum z72_reset_phase phase,z72_u32 *state) { return reset_value(1,phase,state); }
 static const struct z72_feature f0={.reset_custom=reset0},f1={.f2=&action,.reset_custom=disp_reset_photo},f2={.reset_custom=reset1};
 extern __attribute__((visibility("hidden"))) const struct z72_feature z72_custom_reset;
-const struct z72_feature *const z72_feature_registry[]={&f0,&f1,&f2,&z72_custom_reset};
+const struct z72_feature *z72_feature_registry[]={&f0,&f1,&f2,&z72_custom_reset};
 static z72_u32 which(const struct extension_settings_file *s) /* DISPDEV, EVFDISP, VDISP, VEVFDISP */
 {
     static const z72_u32 magic[]={0x31505344u,0x31445645u,0x31534456u,0x31445656u};
@@ -141,11 +142,19 @@ z72_u32 z72_main(const struct z72_api *api) { (void)api; return 0; }
 '''
 
 
+# Stands in for Setup > Feature modules. The registry of a fixture already leaves out what is off.
+SWITCHES = r'''#include "modules.h"
+z72_u32 f2_off;
+int z72_feature_registered(z72_u32 index) { return index!=Z72_INDEX_f2_controls || !f2_off; }
+'''
+
+
 def build(directory, features, fixture, *sources, include=()):
     """Module image and symbols of the sources with a fixture."""
     d = Path(directory)
     (d/'feature_registry.h').write_text(f'#define Z72_FEATURE_COUNT {features}u\n')
-    (d/'fixture.c').write_text(fixture)
+    module_registry.write(d, build_modules.FEATURES)
+    (d/'fixture.c').write_text(SWITCHES+fixture)
     original = subprocess.run
     zig = os.environ.get('Z72_ZIG')
     def run(args, *a, **kw):
@@ -319,6 +328,47 @@ class NativeOptionsTests(Module):
         self.write(self.symbol('snapshot_count'), 0)
         self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 42)
         self.assertEqual(self.native_calls, 1)
+
+    def test_f2_controls_off_keeps_the_saved_functions(self):
+        """The buttons have no extension function then. Switched on again, they are as before."""
+        self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)
+        self.write(self.symbol('values'), 21, 22)
+        self.write(self.symbol('f2_off'), 1)
+        self.assertEqual(self.call(self.reset_wrapper(), 40, 0, 0, 2), 42)
+        self.assertEqual(self.read(self.symbol('targets'), 8), (3, 4, 5, 0, 6, 7, 8, 9))
+        self.assertEqual(self.read(self.symbol('save_count'))[0], 0)
+        self.assertEqual(self.read(self.symbol('values'), 2), (0, 0))
+        self.assertEqual((self.native_calls, self.read(self.symbol('commits'))[0]), (1, 2))
+
+    def test_rows_that_are_off_are_not_touched(self):
+        """A feature that is off is an empty entry, whatever its own state says."""
+        registry, empty = self.symbol('z72_feature_registry'), STACK+0x800
+        on = self.read(registry, 4)
+        self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)
+        wrapper = self.reset_wrapper()
+        for off in range(3):
+            with self.subTest(off=off):
+                self.write(registry, *(empty if i == off else f for i, f in enumerate(on)))
+                self.write(self.symbol('values'), 21, 22)
+                self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)
+                changed = [PHOTO[0] | ON, 1, *PHOTO[2:]]
+                self.assertEqual([self.save(LCD, changed), self.save(EVF, changed)], [1, 1])
+                self.write(self.symbol('snapshot_count'), 0 if off == 1 else 1)  # the fixture wants two before the first write
+                self.native_calls = 0
+                self.assertEqual(self.call(wrapper, 40, 0, 0, 2), 42)
+                self.assertEqual(self.native_calls, 1)
+                self.assertEqual(self.read(self.symbol('values'), 2), (21 if off == 0 else 0, 22 if off == 2 else 0))
+                kept = off == 1
+                self.assertEqual(self.read(self.symbol('targets'), 8), (3, 4, 5, 0, 6, 7, 8, 9) if kept else (0, 4, 0, 0, 0, 7, 8, 9))
+                self.assertEqual(self.words(LCD) == changed, kept)
+
+    def test_every_feature_with_a_reset_keeps_the_reset_on(self):
+        """custom_reset runs while one of its clients is on, so each feature with a reset has to be one."""
+        found = set()
+        for path in (ROOT/'extensions/plugins').rglob('*.c'):
+            for name, entry in re.findall(r'struct z72_feature z72_(\w+)=\{(.*?)\};', path.read_text(encoding='utf-8'), re.S):
+                if '.reset_custom=' in entry: found.add(name)
+        self.assertEqual(found | {'f2_controls'}, set(module_registry.SERVICES['custom_reset']))
 
     def test_mid_f2_failure_restores_already_written_assignment(self):
         self.write(self.symbol('targets'), 3, 4, 5, 0, 6, 7, 8, 9)

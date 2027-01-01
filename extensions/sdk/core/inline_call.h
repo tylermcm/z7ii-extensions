@@ -4,8 +4,8 @@
 
 #include "z72.h"
 
-/* Four Thumb instruction bytes and an eight-byte caller-owned branch island in the
- * C 1.70 main engine's relocated code. The next four bytes are checked too. */
+/* The SDK checks the four Thumb instruction bytes and their continuation.
+ * It owns all branch slots. The legacy island field is ignored and may be zero. */
 struct z72_inline_site {
     z72_u32 site, original, continuation, island;
 };

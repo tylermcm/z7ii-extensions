@@ -5,7 +5,6 @@
 
 enum {
     MUX_TASK_SLOT=0xb1f2d84cu, MUX_TASK_NATIVE=0x104df59du,
-    MUX_CONTROL_SLOT=0xb1811540u, MUX_CONTROL=0xb1f2d858u,
     MUX_TASK_SIZE=0x418, MUX_CLOSE_SIZE=0x264
 };
 
@@ -44,7 +43,7 @@ static z72_u32 movie_mux_relocate(unsigned char *code,z72_u32 size,
 
 static int movie_mux_prepare(z72_u32 open,z72_u32 split,z72_u32 header)
 {
-    if (*(volatile z72_u32 *)MUX_CONTROL_SLOT!=MUX_CONTROL || *(volatile z72_u32 *)MUX_TASK_SLOT!=MUX_TASK_NATIVE ||
+    if (*(volatile z72_u32 *)Z72_MUX_CONTROL_SLOT!=Z72_MUX_CONTROL || *(volatile z72_u32 *)MUX_TASK_SLOT!=MUX_TASK_NATIVE ||
         copy_code(movie_mux_task,MUX_TASK_NATIVE&~1u,MUX_TASK_SIZE,0xae9e7b13u) ||
         copy_code(movie_mux_close,0x104deaf0u,MUX_CLOSE_SIZE,0x9832d685u)) return 0;
 

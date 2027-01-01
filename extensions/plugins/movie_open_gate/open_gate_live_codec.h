@@ -37,7 +37,7 @@ static void live_set_crop(u32 result)
     if (result || !known_ram(config,0x70u)) return;
     if (HALF(config+2u)!=LIVE_PITCH || HALF(config+4u)!=LIVE_ROWS ||
         BYTE(config+0x60u)!=100u || WORD(config+0x64u) || WORD(config+0x68u) || WORD(config+0x6cu)) return;
-    BYTE(config+0x61u)=50u;
+    BYTE(config+0x61u)=load(&og_active_choice)==OG_C60 ? 51u : 50u;
     HALF(config+0x68u)=LIVE_CROP_LEFT/2u;
     HALF(config+0x6au)=(LIVE_PITCH-LIVE_W-LIVE_CROP_LEFT)/2u;
     HALF(config+0x6eu)=(LIVE_ROWS-LIVE_H)/2u;

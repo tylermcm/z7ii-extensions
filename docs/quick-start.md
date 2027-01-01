@@ -10,13 +10,25 @@
 
 操作前请备份数据，核对机型、固件版本及文件校验值，确保电量充足，切勿中断固件更新。如果无法理解或接受上述风险，请勿刷入或使用。使用风险由使用者自行承担；本项目不提供任何担保，详见 [MIT 许可证](../LICENSE)。
 
-标准卡载包使用主副核独立内存，需要 `1.70-r5` 宿主。可在「设定菜单 → 自定义固件版本」查看已安装的宿主。已安装 r5 时只需更新卡上的四个 BIN，无需重刷宿主。
+### R5 升级建议
+
+首次安装请使用 `1.70-r5.1`。已安装 `1.70-r5` 时，按「设定菜单 → 自定义固件版本」显示的模块加载卡决定是否升级。
+
+- **CFexpress Type B／XQD（`BIN: CFB`）**　无需升级宿主。保留 R5，更新卡上的四个 BIN 即可。
+- **SD（`BIN: SD`）**　建议升级到 R5.1，并更新卡上的四个 BIN。R5.1 支持提前读取入口文件、分阶段重试和按 MENU 唤醒加载。
+
+以实际加载模块的卡为准，与照片或视频的保存位置无关。若两卡都能加载，R5 优先 SD，R5.1 优先 CFexpress／XQD。升级后请复查 `BIN` 和该卡上的配置。
+
+已安装 R5.1 时只需更新卡包。R5.1 请配合 v0.49.0 或更新的卡包。
 
 ```mermaid
 flowchart TD
     host{"当前安装状态"}
-    host -->|首次安装或宿主早于 r5| flash["安装现有 1.70-r5 宿主"]
-    host -->|已安装 r5| copy["在同一卡根目录更新四个 BIN"]
+    host -->|首次安装或宿主早于 r5| flash["安装 1.70-r5.1 宿主"]
+    host -->|R5，SD 加载| upgrade["建议升级到 R5.1"]
+    host -->|R5，CFexpress 或 XQD 加载| copy["在同一卡根目录更新四个 BIN"]
+    host -->|已安装 R5.1| copy
+    upgrade --> copy
     flash --> copy
 ```
 
@@ -28,7 +40,7 @@ flowchart TD
 
 #### 下载最新固件生成器
 
-在 [最新构建](https://github.com/JKWTCN/z7ii-extensions/releases) 中找到最新的版本.下载最新的 [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/blob/main/releases/build-master.exe)
+从 [GitHub Releases](https://github.com/JKWTCN/z7ii-extensions/releases) 下载 [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe)
 
 ![在 GitHub Release 中下载 build-master.exe](images/quick-start/download-build-master.png)
 
@@ -38,7 +50,7 @@ flowchart TD
 
 #### 构建宿主固件
 
-打开 [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/blob/main/releases/build-master.exe),然后选中原厂 C 1.70 固件位置和输出宿主固件位置,点击生成宿主固件.
+打开生成器并确认窗口显示 `1.70-r5.1`，选择原厂 C 1.70 文件与输出位置，然后点击「生成宿主固件」。
 
 生成成功后在选择的输出位置找到宿主固件.
 
@@ -61,17 +73,25 @@ flowchart TD
 
 | 文件 | 用途 |
 | --- | --- |
-| `Z72APP.BIN` | r5 加载的主侧卡载入口 |
+| `Z72APP.BIN` | 宿主加载的主侧卡载入口 |
 | `Z72MAIN.BIN` | 主侧独立内存中的功能模块 |
-| `Z72SLV.BIN` | r5 加载的副侧卡载入口 |
+| `Z72SLV.BIN` | 宿主加载的副侧卡载入口 |
 | `Z72SMAIN.BIN` | 副侧独立内存中的功能模块 |
 | `LUT/` | [照片 3D LUT](3d-lut.md) 的同名 `.LUT` 和 `.Y3D` 文件 |
 | `Z72NPCAL.BIN` | 风味灵活颜色校准文件 |
 | `SHUTTER1.WAV` 至 `SHUTTER5.WAV` | 五个自定义快门声样例 |
 
+使用 [ASPEC 备用路径](card-installation.md#aspec-备用路径) 时，根目录保留两个卡载入口。只有 `Z72MAIN.BIN` 和 `Z72SMAIN.BIN` 都不在根目录时，加载器才会读取同卡的 `ASPEC/COREM.APM` 和可选的 `ASPEC/CORES.APM`。
+
 开机后在「设定菜单 → 自定义固件版本」查看宿主版本、模块版本和本次加载模块的卡。 [双卡加载顺序和配置目录](#配置目录)
 
+r5.1 支持按 MENU 唤醒并加载模块。请配合 v0.49.0 或更新的卡包。使用 r5 时，请先半按快门进入取景。
+
 > **从 SD 卡加载模块时**，相机从待机唤醒后，请等待读卡模块完成初始化。根据 SD 卡性能，通常需要 **1–10 秒**。若暂时看不到扩展菜单，稍后重新打开「设定菜单」查看。[常见问题](card-installation.md#快速问答)
+
+### 通过 USB 更新正式模块
+
+装好 v0.49.0 的四个 BIN 后，在「设定菜单」开启「开发者模式」，用 USB 连接 Windows 电脑，打开 ztools v0.4.0 或更新版本的「相机 USB 模块管理」。核对启动卡后即可更新、卸载或重新安装正式模块。USB 卸载保留卡载入口。若要管理照片和其他普通文件，在「相机卡上文件」中选择目标卡。 [操作说明](developer-mode.md#在-ztools-里通过-usb-管理正式模块)
 
 ### 配置目录
 
@@ -79,9 +99,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    both["两张卡都已就绪且都有 Z72APP.BIN"] --> sd["优先从 SD 加载 · BIN: SD"]
+    both["两张卡都已就绪且都有 Z72APP.BIN"] -->|r5| sd["BIN: SD"]
+    both -->|r5.1| cfb["BIN: CFB"]
     one["只有一张卡可加载 Z72APP.BIN"] --> loaded["从该卡加载 · BIN: SD 或 BIN: CFB"]
     sd --> folder["配置和日志保存在本次加载卡"]
+    cfb --> folder
     loaded --> folder
     folder -->|exFAT| exfat["EXTENSIONS/"]
     folder -->|FAT32| fat32["Z72EXT/"]
@@ -108,13 +130,25 @@ flowchart TD
 
 Back up your data, check the camera model, firmware version, and file checksums, and make sure the battery has enough charge. Keep the camera powered on throughout the firmware update. Proceed only if you understand and accept the risks. The project is provided without warranty. See the [MIT License](../LICENSE).
 
-The standard card package uses independent memory for both processors and requires the existing `1.70-r5` host. Check the installed host under **Setup Menu → Custom firmware version**. If r5 is already installed, update the four BIN files on the card.
+### Upgrading from R5
+
+For a first installation, use `1.70-r5.1`. If you have `1.70-r5`, check the module card under **Setup Menu → Custom firmware version**.
+
+- **CFexpress Type B/XQD (`BIN: CFB`)** — No host upgrade is needed. Keep R5 and update all four BIN files on the card.
+- **SD (`BIN: SD`)** — We recommend upgrading to R5.1 and updating all four BIN files. R5.1 preloads the entry file, adjusts retry intervals and starts loading on MENU wake.
+
+Use the module card, regardless of where photos or videos are stored. When both cards can load modules, R5 prefers SD and R5.1 prefers CFexpress/XQD. After upgrading, check the BIN indicator and settings on the selected card.
+
+On R5.1, update just the card package. Use v0.49.0 or later.
 
 ```mermaid
 flowchart TD
     host{"Current setup"}
-    host -->|First installation or host older than r5| flash["Install the existing 1.70-r5 host"]
-    host -->|Host r5 already installed| copy["Update all four BIN files on the same card"]
+    host -->|First installation or host older than r5| flash["Install host 1.70-r5.1"]
+    host -->|R5 with SD| upgrade["Upgrade to R5.1 recommended"]
+    host -->|R5 with CFexpress or XQD| copy["Update all four BIN files on the same card"]
+    host -->|Already on R5.1| copy
+    upgrade --> copy
     flash --> copy
 ```
 
@@ -126,7 +160,7 @@ On macOS, [build Z7II Tools locally](../tools/macos/README.md#camera-update). In
 
 #### Download the host firmware builder
 
-Open [GitHub Releases](https://github.com/JKWTCN/z7ii-extensions/releases), select the latest release, and download the latest [build-master.exe](../releases/build-master.exe).
+Open [GitHub Releases](https://github.com/JKWTCN/z7ii-extensions/releases), select the latest release, and download the latest [build-master.exe](https://github.com/JKWTCN/z7ii-extensions/releases/latest/download/build-master.exe).
 
 ![Download build-master.exe from the GitHub release assets](images/quick-start/download-build-master.png)
 
@@ -136,7 +170,7 @@ Download Nikon's original C 1.70 firmware for the Z 7II. Choose the Windows vers
 
 #### Build the host firmware
 
-Open [build-master.exe](../releases/build-master.exe). In **Original firmware**, select the original C 1.70 firmware file. In **Host firmware output**, choose where to save the generated file. Click **Build host firmware**.
+Open the builder and check that it shows `1.70-r5.1`. In **Original firmware**, select the original C 1.70 firmware file. In **Host firmware output**, choose where to save the generated file. Click **Build host firmware**.
 
 When the build succeeds, the generated firmware is available at the output location you selected.
 
@@ -162,17 +196,25 @@ Wait for card activity to stop, turn off the camera, and remove the battery. Bac
 
 | File | Purpose |
 | --- | --- |
-| `Z72APP.BIN` | Main card entry point loaded by r5 |
+| `Z72APP.BIN` | Main card entry point loaded by the host |
 | `Z72MAIN.BIN` | Main feature module in dedicated memory |
-| `Z72SLV.BIN` | Secondary card entry point loaded by r5 |
+| `Z72SLV.BIN` | Secondary card entry point loaded by the host |
 | `Z72SMAIN.BIN` | Secondary feature module in dedicated memory |
 | `LUT/` | Matching `.LUT` and `.Y3D` files for [photo 3D LUTs](3d-lut.md#english) |
 | `Z72NPCAL.BIN` | Flexible Color calibration file |
 | `SHUTTER1.WAV` through `SHUTTER5.WAV` | Five sample custom shutter sounds |
 
+For [ASPEC fallback](card-installation.md#aspec-fallback), keep both card entry points in the root. The loader reads `ASPEC/COREM.APM` and the optional `ASPEC/CORES.APM` on the same card only when both `Z72MAIN.BIN` and `Z72SMAIN.BIN` are absent from the root.
+
 Turn on the camera and open **Setup Menu → Custom firmware version** to check the host firmware, module version, and which card loaded the module. [Card priority and settings folder](#settings-folder)
 
+Host r5.1 can load modules when you wake the camera with MENU. Use v0.49.0 or newer card modules. On r5, half-press the shutter to enter live view first.
+
 > **If you load modules from SD**, allow **1–10 seconds** after wake-up for the card reader to initialize. The time varies with SD card performance. If the extension menus are missing, reopen **Setup Menu** after the wait. [Quick Q&A](card-installation.md#quick-qa)
+
+### Update stable modules over USB
+
+After installing all four v0.49.0 BIN files, enable **Developer mode** in the Setup Menu. Connect the camera to a Windows PC and open **Camera USB Modules** in ztools v0.4.0 or later. Check the startup card before updating, uninstalling or reinstalling stable modules. USB removal keeps both loaders on the card. To manage photos and other files, choose the target slot under **Camera Card Files**. [Instructions](developer-mode.md#manage-stable-modules-in-ztools)
 
 ### Settings folder
 
@@ -180,9 +222,11 @@ Check `BIN: SD` or `BIN: CFB` under **Custom firmware version** to identify the 
 
 ```mermaid
 flowchart TD
-    both["Both cards are ready and contain Z72APP.BIN"] --> sd["SD takes priority · BIN: SD"]
+    both["Both cards are ready and contain Z72APP.BIN"] -->|r5| sd["BIN: SD"]
+    both -->|r5.1| cfb["BIN: CFB"]
     one["Only one card has a loadable Z72APP.BIN"] --> loaded["Load from that card · BIN: SD or BIN: CFB"]
     sd --> folder["Save settings and logs on the module card"]
+    cfb --> folder
     loaded --> folder
     folder -->|exFAT| exfat["EXTENSIONS/"]
     folder -->|FAT32| fat32["Z72EXT/"]

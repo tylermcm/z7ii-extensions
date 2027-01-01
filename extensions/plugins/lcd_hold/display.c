@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "lcd_hold.h"
+#include "features.h"
 #include "extension_settings.h"
 #include "inline_call.h"
 
@@ -101,3 +102,7 @@ int lcd_hold_save(u32 option,u32 value)
     __atomic_store_n(&enabled,next&~pending,__ATOMIC_RELEASE);
     return 1;
 }
+
+__attribute__((visibility("hidden"))) const struct z72_feature z72_lcd_hold={
+    .load_settings=lcd_hold_restore,.install_hooks=lcd_hold_install_saved,.update_live=lcd_hold_install_saved
+};
