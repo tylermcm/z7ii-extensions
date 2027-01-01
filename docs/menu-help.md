@@ -26,7 +26,7 @@ v0.49.0 补齐了简体和繁体中文帮助用到的缺字，日语、韩语等
 | `AUTO` | 陷阱对焦持续检测 |
 | `RAW+J` | RAW＋JPEG |
 
-有对应的原厂图片时直接复用。合成图片不可用时，对应数值会回退到短文字。一次开机最多显示 7 种合成图片，包括 `32`（N-Log 文件分段和像素偏移拍摄张数）。 [图片表的位置](native-menu-placement.md#upstream-v0490-merge-2027-01-01)
+有对应的原厂图片时直接复用。合成图片不可用时，对应数值会回退到短文字。全部功能开启时，一次开机最多显示 7 种合成图片，包括 `32`（N-Log 文件分段和像素偏移拍摄张数）。 [图片表的位置](native-menu-placement.md#upstream-v0490-merge-2027-01-01)
 
 v0.36.0 的 R2 测试包已在 Z 7 II C 1.70 上验证繁体帮助的显示和滚动，以及取景时从 i 菜单切换 AF 区域的操作。
 
@@ -56,7 +56,7 @@ Menu rows show the current pre-capture time, pixel-shift shot count and interval
 | `AUTO` | Continuous detection in Trap focus |
 | `RAW+J` | RAW+JPEG |
 
-The module reuses the camera’s pictures where available. If a composed picture is unavailable, the value falls back to short text. Up to seven different composed pictures can be shown between power-on and power-off, including `32` (N-Log file splitting and the number of Pixel shift shots). [Places in the picture table](native-menu-placement.md#upstream-v0490-merge-2027-01-01)
+The module reuses the camera’s pictures where available. If a composed picture is unavailable, the value falls back to short text. With every feature on, up to seven different composed pictures can be shown between power-on and power-off, including `32` (N-Log file splitting and the number of Pixel shift shots). [Places in the picture table](native-menu-placement.md#upstream-v0490-merge-2027-01-01)
 
 The v0.36.0 R2 test build verified Traditional Chinese help display and scrolling, and switching AF areas from the live-view i menu on a Z 7 II running C 1.70.
 
